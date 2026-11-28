@@ -134,7 +134,7 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
         data: {
             url: `${origin}/mcp`,
             transport: 'streamable-http',
-            auth: 'Bearer token created in Settings › Connect to AI',
+            auth: 'Bearer token created in Settings › Connect AI',
             tools: [
                 { name: 'list_accounts', access: 'read' },
                 { name: 'get_account_balance', access: 'read' },

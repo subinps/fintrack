@@ -94,7 +94,7 @@ const navigation = [
   {
     group: 'Account',
     items: [
-      { id: 'connect-ai', label: 'Connect to AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
+      { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
       { id: 'profile', label: 'Profile', icon: UserRound, hint: 'Data and preferences' },
     ],
   },
@@ -283,6 +283,7 @@ export function Dashboard() {
                 <SheetTrigger asChild>
                   <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
                     <Menu className="h-5 w-5" />
+                    <span className="sr-only">Open navigation</span>
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="left" className="flex w-[19rem] flex-col overflow-y-auto border-border bg-card px-3 pb-6 pt-5">

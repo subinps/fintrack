@@ -2,6 +2,22 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+// The API and the MCP endpoint are served by the backend on 3005; the dev and the
+// production preview servers both forward them, so the browser sees one origin and
+// the MCP setup URL a key reports is the host the user actually opened.
+const proxy = {
+    '^/api/': {
+        target: 'http://localhost:3005',
+        changeOrigin: true,
+        xfwd: true,
+    },
+    '^/mcp$': {
+        target: 'http://localhost:3005',
+        changeOrigin: true,
+        xfwd: true,
+    },
+};
+
 // https://vitejs.dev/config/
 export default defineConfig({
     plugins: [react()],
@@ -26,11 +42,11 @@ export default defineConfig({
     server: {
         host: true,
         allowedHosts: true,
-        proxy: {
-            '^/api/': {
-                target: 'http://localhost:3005',
-                changeOrigin: true,
-            },
-        },
+        proxy,
+    },
+    preview: {
+        host: true,
+        allowedHosts: true,
+        proxy,
     },
 });

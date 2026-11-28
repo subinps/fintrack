@@ -6,89 +6,90 @@
 @tailwind utilities;
 
 /*
- * Night Vault — the single source of truth for colour, type, radius, shadow and motion.
- * Layered near-black surfaces, one periwinkle signal (#7AA2FF) and colour reserved for meaning:
- * income green, expense rose, assets blue, liabilities amber, equity violet, investments teal.
- * Dark is the product's native theme; light is the same system printed on cool paper.
+ * Emerald Study — the single source of truth for colour, type, radius, shadow and motion.
+ * Warm deep-green surfaces (#0F211C) under one amber signal (#FFB454), with twelve vivid
+ * category hues so every chart, chip and budget ring has its own personality: jade income,
+ * coral expense, sky assets, gold liabilities, orchid equity, teal investments.
+ * Dark is the product's native theme; light is the same system on green-tinted paper.
  * No component may introduce its own hex value — add a token here instead.
  */
 @layer base {
   :root {
-    /* ── Light: cool paper, periwinkle signal ── */
-    --background: 222 42% 95%;       /* #EEF1F8 */
-    --foreground: 221 39% 10%;       /* #0F1522 */
+    /* ── Light: warm green paper, amber signal ── */
+    --background: 150 33% 95%;       /* #ECF4EE */
+    --foreground: 164 42% 11%;       /* #10231C deep green ink */
     --card: 0 0% 100%;
-    --card-foreground: 221 39% 10%;
+    --card-foreground: 164 42% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 221 39% 10%;
-    --surface: 223 54% 97%;          /* quiet fill inside cards */
-    --surface-strong: 221 50% 94%;
+    --popover-foreground: 164 42% 11%;
+    --surface: 152 30% 96%;          /* quiet fill inside cards */
+    --surface-strong: 150 26% 92%;
 
-    --primary: 228 73% 55%;          /* #3658E0 — 5.8:1 under a white label */
-    --primary-foreground: 0 0% 100%;
-    --primary-soft: 224 100% 95%;    /* periwinkle wash */
-    --primary-strong: 227 72% 38%;   /* #1B3AA8 — 8.2:1 on the wash */
+    --primary: 34 100% 48%;          /* #F59B00 — amber, dark label ~7:1 */
+    --primary-foreground: 33 100% 11%;
+    --primary-soft: 38 100% 93%;     /* amber wash */
+    --primary-strong: 31 100% 34%;   /* #AD6400 — deep amber on the wash */
 
-    --secondary: 222 57% 95%;
-    --secondary-foreground: 221 39% 12%;
-    --muted: 220 36% 95%;
-    --muted-foreground: 220 14% 41%; /* #5A6478 — 5.9:1 on white */
-    --accent: 223 100% 96%;
-    --accent-foreground: 227 72% 38%;
+    --secondary: 151 28% 94%;
+    --secondary-foreground: 164 42% 12%;
+    --muted: 150 26% 94%;
+    --muted-foreground: 157 16% 39%; /* #557163 — 5.6:1 on white */
+    --accent: 152 34% 93%;
+    --accent-foreground: 31 100% 32%;
 
-    /* Meaning, never decoration */
-    --income: 152 73% 28%;           /* #137A4A */
+    /* Meaning, vividly told */
+    --income: 158 78% 26%;           /* #0F8A52 */
     --income-foreground: 0 0% 100%;
-    --expense: 352 54% 50%;          /* #C43B4E */
+    --expense: 8 82% 46%;            /* #D64A32 coral */
     --expense-foreground: 0 0% 100%;
-    --assets: 226 62% 48%;           /* #2F53C8 */
-    --liabilities: 35 90% 32%;       /* #9A5E08 */
-    --equity: 260 51% 50%;           /* #6A3FC0 */
-    --investments: 180 81% 25%;      /* #0C7373 */
-    --savings: 43 89% 29%;           /* #8A6508 */
-    --info: 197 88% 31%;             /* #0A6E96 */
-    --warning: 35 90% 32%;
+    --assets: 201 82% 36%;           /* #1173B8 */
+    --liabilities: 33 95% 36%;       /* #B36804 */
+    --equity: 281 62% 44%;           /* #8C33BE */
+    --investments: 174 85% 24%;      /* #06736C */
+    --savings: 86 65% 28%;           /* #4E8A0C */
+    --info: 196 85% 32%;             /* #0C6F96 */
+    --warning: 33 95% 36%;
     --warning-foreground: 0 0% 100%;
     --destructive: var(--expense);
     --destructive-foreground: 0 0% 100%;
     --success: var(--income);
     --success-foreground: 0 0% 100%;
 
-    --border: 220 39% 91%;           /* #DFE5F1 hairline */
-    --border-strong: 219 34% 83%;
-    --input: 219 42% 89%;
-    --ring: 228 73% 55%;
+    --border: 150 20% 88%;           /* #DCE7DE hairline */
+    --border-strong: 150 18% 79%;
+    --input: 150 18% 85%;
+    --ring: 34 100% 48%;
 
-    --radius: 1rem;                  /* 16px — the vault radius */
-    --radius-control: 0.625rem;      /* 10px */
-    --radius-panel: 1rem;
+    --radius: 1.25rem;               /* 20px — the study radius */
+    --radius-control: 0.75rem;       /* 12px */
+    --radius-panel: 1.25rem;
 
-    --grid-line: 220 34% 89%;
-    --shadow-panel: 0 1px 2px 0 hsl(222 40% 20% / 0.04), 0 12px 28px -20px hsl(222 40% 20% / 0.26);
-    --shadow-lifted: 0 2px 4px -2px hsl(222 40% 20% / 0.08), 0 30px 60px -30px hsl(222 40% 20% / 0.3);
+    --grid-line: 150 20% 87%;
+    --shadow-panel: 0 1px 2px 0 hsl(164 45% 12% / 0.05), 0 12px 28px -20px hsl(164 45% 12% / 0.3);
+    --shadow-lifted: 0 2px 4px -2px hsl(164 45% 12% / 0.1), 0 30px 60px -30px hsl(164 45% 12% / 0.34);
 
     /* Charts and the account/category palette share one hand-tuned ramp */
-    --chart-1: 227 79% 57%;          /* #3D63E8 */
-    --chart-2: 177 83% 34%;          /* #0F9E96 */
-    --chart-3: 259 70% 59%;          /* #7C4DE0 */
-    --chart-4: 39 78% 42%;           /* #C08418 */
-    --chart-5: 350 64% 55%;          /* #D6455C */
-    --chart-6: 151 74% 31%;          /* #158A52 */
-    --chart-7: 199 71% 39%;          /* #1D7FAB */
-    --chart-8: 314 37% 51%;          /* #B0559B */
+    --chart-1: 33 95% 46%;           /* #DA8A06 amber */
+    --chart-2: 157 78% 32%;          /* #12855A jade */
+    --chart-3: 200 88% 44%;          /* #0C79C4 sky */
+    --chart-4: 8 85% 54%;            /* #E2563C coral */
+    --chart-5: 283 65% 52%;          /* #A63FD4 orchid */
+    --chart-6: 173 85% 30%;          /* #0B7C74 teal */
+    --chart-7: 44 100% 44%;          /* #E0B000 gold */
+    --chart-8: 322 75% 48%;          /* #C92590 magenta */
 
-    --cat-1: 227 79% 57%;
-    --cat-2: 177 83% 34%;
-    --cat-3: 259 70% 59%;
-    --cat-4: 39 78% 42%;
-    --cat-5: 350 64% 55%;
-    --cat-6: 151 74% 31%;
-    --cat-7: 199 71% 39%;
-    --cat-8: 314 37% 51%;
-    --cat-9: 27 73% 44%;
-    --cat-10: 231 52% 56%;
-    --cat-11: 74 72% 31%;
-    --cat-12: 155 50% 36%;
+    --cat-1: 33 95% 46%;
+    --cat-2: 157 78% 32%;
+    --cat-3: 200 88% 44%;
+    --cat-4: 8 85% 54%;
+    --cat-5: 283 65% 52%;
+    --cat-6: 173 85% 30%;
+    --cat-7: 44 100% 44%;
+    --cat-8: 322 75% 48%;
+    --cat-9: 24 90% 48%;
+    --cat-10: 233 60% 54%;
+    --cat-11: 86 70% 32%;
+    --cat-12: 146 60% 34%;
 
     /* Motion: feedback 120, layout 200, scene 320 */
     --dur-feedback: 120ms;
@@ -100,156 +101,294 @@
   }
 
   .dark {
-    /* ── Night Vault: layered near-black, periwinkle light ── */
-    --background: 218 22% 7%;        /* #0E1116 */
-    --foreground: 215 52% 94%;       /* #E6EDF7 */
-    --card: 219 26% 11%;             /* #141922 vault surface */
-    --card-foreground: 215 52% 94%;
-    --popover: 218 24% 13%;          /* #191F29 elevated */
-    --popover-foreground: 215 52% 94%;
-    --surface: 216 25% 12%;          /* #161C25 recessed fill */
-    --surface-strong: 215 22% 17%;   /* #222A35 */
+    /* ── Emerald Study: layered deep green, amber light ── */
+    --background: 163 38% 9%;        /* #0F211C the study floor */
+    --foreground: 144 28% 92%;       /* #E4F1E7 */
+    --card: 161 28% 11%;             /* #14281F card surface */
+    --card-foreground: 144 28% 92%;
+    --popover: 160 27% 13%;          /* #182F24 elevated */
+    --popover-foreground: 144 28% 92%;
+    --surface: 160 24% 12%;          /* #16291F recessed fill */
+    --surface-strong: 158 22% 17%;   /* #203729 */
 
-    --primary: 222 100% 74%;         /* #7AA2FF — 7.6:1 under its dark label */
-    --primary-foreground: 224 52% 8%;
-    --primary-soft: 220 45% 16%;     /* #16223A lit wash */
-    --primary-strong: 224 100% 86%;  /* #B9CCFF — 9.9:1 on the wash */
+    --primary: 34 100% 66%;          /* #FFB454 — the amber signal, 9:1 under its dark label */
+    --primary-foreground: 33 100% 10%;
+    --primary-soft: 33 55% 14%;      /* #3A2610 lit wash */
+    --primary-strong: 38 100% 82%;   /* #FFD08A — on the wash */
 
-    --secondary: 215 25% 14%;
-    --secondary-foreground: 215 52% 94%;
-    --muted: 215 24% 14%;
-    --muted-foreground: 215 20% 67%; /* #9AA8BC — 7.3:1 on card */
-    --accent: 216 26% 15%;
-    --accent-foreground: 215 52% 96%;
+    --secondary: 159 22% 14%;
+    --secondary-foreground: 144 28% 92%;
+    --muted: 158 18% 14%;
+    --muted-foreground: 152 16% 70%; /* #A6BFAE — 6.9:1 on card */
+    --accent: 159 26% 15%;
+    --accent-foreground: 144 30% 95%;
 
-    --income: 154 62% 57%;           /* #4FD69B */
-    --income-foreground: 155 60% 8%;
-    --expense: 353 100% 74%;         /* #FF7A8A */
-    --expense-foreground: 353 60% 10%;
-    --assets: 222 100% 74%;          /* #7AA2FF */
-    --liabilities: 36 89% 63%;       /* #F5B14C */
-    --equity: 256 100% 80%;          /* #B69BFF */
-    --investments: 177 64% 55%;      /* #45D6CE */
-    --savings: 43 74% 66%;           /* #E9C46A */
-    --info: 198 81% 69%;             /* #6EC8F0 */
-    --warning: 36 89% 63%;
-    --warning-foreground: 34 82% 7%;
+    --income: 156 72% 55%;           /* #3FD98F jade */
+    --income-foreground: 158 100% 8%;
+    --expense: 8 100% 72%;           /* #FF8A72 coral */
+    --expense-foreground: 8 100% 10%;
+    --assets: 199 95% 70%;           /* #6BCBF6 sky */
+    --liabilities: 42 100% 68%;      /* #FFCB5C gold */
+    --equity: 283 85% 78%;           /* #DA9EFF orchid */
+    --investments: 172 70% 52%;      /* #2CDCC4 teal */
+    --savings: 87 62% 58%;           /* #A8E05B lime */
+    --info: 195 90% 65%;             /* #63C4F2 */
+    --warning: 42 100% 68%;
+    --warning-foreground: 33 100% 9%;
     --destructive: var(--expense);
-    --destructive-foreground: 353 60% 10%;
+    --destructive-foreground: 8 100% 10%;
     --success: var(--income);
-    --success-foreground: 155 60% 8%;
+    --success-foreground: 158 100% 8%;
 
-    --border: 215 21% 17%;           /* #232B36 */
-    --border-strong: 215 19% 25%;    /* #333D4B */
-    --input: 214 20% 21%;
-    --ring: 222 100% 74%;
+    --border: 158 18% 19%;           /* #27402F */
+    --border-strong: 156 18% 27%;    /* #37573F */
+    --input: 157 16% 22%;
+    --ring: 34 100% 66%;
 
-    --grid-line: 215 20% 14%;
-    --shadow-panel: inset 0 1px 0 0 hsl(215 60% 92% / 0.03), 0 1px 2px 0 hsl(220 40% 3% / 0.5),
-      0 18px 40px -28px hsl(220 40% 3% / 0.9);
-    --shadow-lifted: inset 0 1px 0 0 hsl(215 60% 92% / 0.05), 0 2px 6px -2px hsl(220 40% 3% / 0.6),
-      0 40px 80px -36px hsl(220 40% 3% / 0.95);
+    --grid-line: 158 16% 14%;
+    --shadow-panel: inset 0 1px 0 0 hsl(150 60% 88% / 0.04), 0 1px 2px 0 hsl(160 60% 3% / 0.5),
+      0 18px 40px -28px hsl(160 60% 3% / 0.9);
+    --shadow-lifted: inset 0 1px 0 0 hsl(150 60% 88% / 0.06), 0 2px 6px -2px hsl(160 60% 3% / 0.6),
+      0 40px 80px -36px hsl(160 60% 3% / 0.95);
 
-    --chart-1: 222 100% 74%;         /* #7AA2FF */
-    --chart-2: 177 64% 55%;          /* #45D6CE */
-    --chart-3: 256 100% 80%;         /* #B69BFF */
-    --chart-4: 36 89% 63%;           /* #F5B14C */
-    --chart-5: 353 100% 74%;         /* #FF7A8A */
-    --chart-6: 154 62% 57%;          /* #4FD69B */
-    --chart-7: 198 81% 69%;          /* #6EC8F0 */
-    --chart-8: 308 60% 78%;          /* #E9A6E0 */
+    --chart-1: 34 100% 66%;          /* #FFB454 amber */
+    --chart-2: 156 72% 55%;          /* #3FD98F jade */
+    --chart-3: 199 95% 70%;          /* #6BCBF6 sky */
+    --chart-4: 8 100% 72%;           /* #FF8A72 coral */
+    --chart-5: 283 85% 78%;          /* #DA9EFF orchid */
+    --chart-6: 172 70% 52%;          /* #2CDCC4 teal */
+    --chart-7: 42 100% 68%;          /* #FFCB5C gold */
+    --chart-8: 322 80% 74%;          /* #F08BD8 magenta */
 
-    --cat-1: 222 100% 74%;
-    --cat-2: 177 64% 55%;
-    --cat-3: 256 100% 80%;
-    --cat-4: 36 89% 63%;
-    --cat-5: 353 100% 74%;
-    --cat-6: 154 62% 57%;
-    --cat-7: 198 81% 69%;
-    --cat-8: 308 60% 78%;
+    --cat-1: 34 100% 66%;
+    --cat-2: 156 72% 55%;
+    --cat-3: 199 95% 70%;
+    --cat-4: 8 100% 72%;
+    --cat-5: 283 85% 78%;
+    --cat-6: 172 70% 52%;
+    --cat-7: 42 100% 68%;
+    --cat-8: 322 80% 74%;
     --cat-9: 25 100% 68%;
-    --cat-10: 231 82% 78%;
-    --cat-11: 72 66% 65%;
-    --cat-12: 150 47% 66%;
+    --cat-10: 233 90% 76%;
+    --cat-11: 87 62% 58%;
+    --cat-12: 145 60% 58%;
   }
 
-  /* D1.5 accent themes — one attribute on <html>, one token swap, saved per browser */
-  [data-accent='violet'] {
-    --primary: 256 100% 77%;
-    --primary-foreground: 256 52% 8%;
-    --primary-soft: 255 38% 16%;
-    --primary-strong: 256 100% 89%;
-    --ring: 256 100% 77%;
+  /* Surface palettes — settings swaps the whole canvas tone, meaning stays the same */
+  html.dark[data-palette='midnight'] {
+    --background: 222 40% 8%;
+    --foreground: 216 40% 93%;
+    --card: 222 32% 11%;
+    --card-foreground: 216 40% 93%;
+    --popover: 221 30% 13%;
+    --popover-foreground: 216 40% 93%;
+    --surface: 221 28% 12%;
+    --surface-strong: 220 24% 18%;
+    --secondary: 221 26% 14%;
+    --secondary-foreground: 216 40% 93%;
+    --muted: 220 24% 14%;
+    --muted-foreground: 217 18% 70%;
+    --accent: 220 26% 15%;
+    --accent-foreground: 216 40% 95%;
+    --border: 220 22% 20%;
+    --border-strong: 219 20% 28%;
+    --input: 219 22% 23%;
+    --grid-line: 220 20% 14%;
   }
 
-  [data-accent='emerald'] {
-    --primary: 159 63% 54%;
-    --primary-foreground: 157 69% 5%;
-    --primary-soft: 158 41% 12%;
-    --primary-strong: 155 70% 80%;
-    --ring: 159 63% 54%;
+  html:not(.dark)[data-palette='midnight'] {
+    --background: 220 40% 96%;
+    --foreground: 222 40% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 40% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 40% 12%;
+    --surface: 220 36% 97%;
+    --surface-strong: 219 34% 93%;
+    --secondary: 220 32% 95%;
+    --secondary-foreground: 222 40% 12%;
+    --muted: 220 30% 95%;
+    --muted-foreground: 220 14% 40%;
+    --accent: 220 34% 94%;
+    --accent-foreground: 222 40% 14%;
+    --border: 219 30% 89%;
+    --border-strong: 219 28% 80%;
+    --input: 219 30% 86%;
+    --grid-line: 219 30% 88%;
   }
 
-  [data-accent='rose'] {
-    --primary: 349 100% 78%;
-    --primary-foreground: 346 64% 8%;
-    --primary-soft: 343 41% 15%;
-    --primary-strong: 349 100% 89%;
-    --ring: 349 100% 78%;
+  html.dark[data-palette='plum'] {
+    --background: 270 30% 10%;
+    --foreground: 270 30% 94%;
+    --card: 270 26% 12%;
+    --card-foreground: 270 30% 94%;
+    --popover: 269 25% 14%;
+    --popover-foreground: 270 30% 94%;
+    --surface: 269 23% 13%;
+    --surface-strong: 268 20% 19%;
+    --secondary: 268 20% 14%;
+    --secondary-foreground: 270 30% 94%;
+    --muted: 268 20% 15%;
+    --muted-foreground: 268 15% 72%;
+    --accent: 268 22% 16%;
+    --accent-foreground: 270 30% 95%;
+    --border: 268 18% 22%;
+    --border-strong: 267 16% 30%;
+    --input: 267 18% 24%;
+    --grid-line: 268 18% 15%;
   }
 
-  [data-accent='amber'] {
-    --primary: 36 89% 63%;
-    --primary-foreground: 34 82% 7%;
-    --primary-soft: 35 55% 13%;
-    --primary-strong: 37 100% 83%;
-    --ring: 36 89% 63%;
+  html:not(.dark)[data-palette='plum'] {
+    --background: 270 30% 96%;
+    --foreground: 270 35% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 270 35% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 270 35% 12%;
+    --surface: 270 26% 97%;
+    --surface-strong: 269 24% 93%;
+    --secondary: 270 24% 95%;
+    --secondary-foreground: 270 35% 12%;
+    --muted: 269 24% 95%;
+    --muted-foreground: 268 12% 40%;
+    --accent: 269 26% 94%;
+    --accent-foreground: 270 35% 16%;
+    --border: 268 22% 90%;
+    --border-strong: 268 20% 81%;
+    --input: 268 20% 87%;
+    --grid-line: 268 22% 89%;
   }
 
-  html:not(.dark)[data-accent='violet'] {
-    --primary: 255 66% 56%;
+  html.dark[data-palette='sand'] {
+    --background: 28 18% 9%;
+    --foreground: 36 25% 92%;
+    --card: 28 16% 12%;
+    --card-foreground: 36 25% 92%;
+    --popover: 27 15% 14%;
+    --popover-foreground: 36 25% 92%;
+    --surface: 27 14% 13%;
+    --surface-strong: 26 12% 18%;
+    --secondary: 26 14% 14%;
+    --secondary-foreground: 36 25% 92%;
+    --muted: 26 14% 14%;
+    --muted-foreground: 32 12% 70%;
+    --accent: 26 16% 15%;
+    --accent-foreground: 36 25% 94%;
+    --border: 26 12% 20%;
+    --border-strong: 25 12% 28%;
+    --input: 25 12% 23%;
+    --grid-line: 26 12% 14%;
+  }
+
+  html:not(.dark)[data-palette='sand'] {
+    --background: 36 30% 95%;
+    --foreground: 28 25% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 28 25% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 28 25% 12%;
+    --surface: 36 24% 96%;
+    --surface-strong: 35 22% 92%;
+    --secondary: 36 24% 94%;
+    --secondary-foreground: 28 25% 12%;
+    --muted: 35 22% 94%;
+    --muted-foreground: 32 10% 40%;
+    --accent: 35 24% 93%;
+    --accent-foreground: 28 25% 16%;
+    --border: 34 20% 88%;
+    --border-strong: 34 18% 79%;
+    --input: 34 18% 85%;
+    --grid-line: 34 20% 87%;
+  }
+
+  /* Palette tiles in settings preview the canvas each choice paints */
+  .palette-preview {
+    border: 1px solid hsl(var(--border));
+  }
+
+  .palette-preview[data-palette='emerald'] { background: hsl(161 28% 12%); }
+  .palette-preview[data-palette='midnight'] { background: hsl(222 32% 11%); }
+  .palette-preview[data-palette='plum'] { background: hsl(270 26% 12%); }
+  .palette-preview[data-palette='sand'] { background: hsl(28 16% 12%); }
+
+  /* D1.5 accent themes — one attribute on <html>, one token swap, saved per browser.
+     The default accent is the amber signal; these four re-point --primary and --ring. */
+  [data-accent='jade'] {
+    --primary: 156 72% 55%;
+    --primary-foreground: 158 100% 8%;
+    --primary-soft: 158 45% 12%;
+    --primary-strong: 152 80% 80%;
+    --ring: 156 72% 55%;
+  }
+
+  [data-accent='coral'] {
+    --primary: 8 100% 72%;
+    --primary-foreground: 8 100% 10%;
+    --primary-soft: 8 55% 14%;
+    --primary-strong: 10 100% 84%;
+    --ring: 8 100% 72%;
+  }
+
+  [data-accent='orchid'] {
+    --primary: 283 85% 78%;
+    --primary-foreground: 285 100% 9%;
+    --primary-soft: 283 45% 15%;
+    --primary-strong: 285 95% 88%;
+    --ring: 283 85% 78%;
+  }
+
+  [data-accent='sky'] {
+    --primary: 199 95% 70%;
+    --primary-foreground: 200 100% 9%;
+    --primary-soft: 199 55% 13%;
+    --primary-strong: 200 100% 84%;
+    --ring: 199 95% 70%;
+  }
+
+  html:not(.dark)[data-accent='jade'] {
+    --primary: 158 78% 26%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 256 100% 96%;
-    --primary-strong: 255 60% 42%;
-    --ring: 255 66% 56%;
+    --primary-soft: 152 60% 92%;
+    --primary-strong: 160 85% 18%;
+    --ring: 158 78% 26%;
   }
 
-  html:not(.dark)[data-accent='emerald'] {
-    --primary: 159 79% 27%;
+  html:not(.dark)[data-accent='coral'] {
+    --primary: 8 80% 46%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 152 54% 93%;
-    --primary-strong: 160 83% 18%;
-    --ring: 159 79% 27%;
+    --primary-soft: 8 90% 94%;
+    --primary-strong: 8 75% 34%;
+    --ring: 8 80% 46%;
   }
 
-  html:not(.dark)[data-accent='rose'] {
-    --primary: 349 59% 47%;
+  html:not(.dark)[data-accent='orchid'] {
+    --primary: 281 60% 44%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 349 84% 95%;
-    --primary-strong: 349 64% 34%;
-    --ring: 349 59% 47%;
+    --primary-soft: 282 85% 94%;
+    --primary-strong: 282 65% 32%;
+    --ring: 281 60% 44%;
   }
 
-  html:not(.dark)[data-accent='amber'] {
-    --primary: 35 90% 32%;
+  html:not(.dark)[data-accent='sky'] {
+    --primary: 201 82% 38%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 39 85% 92%;
-    --primary-strong: 35 93% 22%;
-    --ring: 35 90% 32%;
+    --primary-soft: 199 90% 93%;
+    --primary-strong: 202 85% 26%;
+    --ring: 201 82% 38%;
   }
 
   /* Accent swatches in the picker preview the exact colour each choice produces */
-  .accent-swatch[data-swatch='blue'] { background: hsl(222 100% 74%); }
-  .accent-swatch[data-swatch='violet'] { background: hsl(256 100% 77%); }
-  .accent-swatch[data-swatch='emerald'] { background: hsl(159 63% 54%); }
-  .accent-swatch[data-swatch='rose'] { background: hsl(349 100% 78%); }
-  .accent-swatch[data-swatch='amber'] { background: hsl(36 89% 63%); }
+  .accent-swatch[data-swatch='amber'] { background: hsl(34 100% 66%); }
+  .accent-swatch[data-swatch='jade'] { background: hsl(156 72% 55%); }
+  .accent-swatch[data-swatch='coral'] { background: hsl(8 100% 72%); }
+  .accent-swatch[data-swatch='orchid'] { background: hsl(283 85% 78%); }
+  .accent-swatch[data-swatch='sky'] { background: hsl(199 95% 70%); }
 
-  html:not(.dark) .accent-swatch[data-swatch='blue'] { background: hsl(228 73% 55%); }
-  html:not(.dark) .accent-swatch[data-swatch='violet'] { background: hsl(255 66% 56%); }
-  html:not(.dark) .accent-swatch[data-swatch='emerald'] { background: hsl(159 79% 27%); }
-  html:not(.dark) .accent-swatch[data-swatch='rose'] { background: hsl(349 59% 47%); }
-  html:not(.dark) .accent-swatch[data-swatch='amber'] { background: hsl(35 90% 32%); }
+  html:not(.dark) .accent-swatch[data-swatch='amber'] { background: hsl(34 100% 48%); }
+  html:not(.dark) .accent-swatch[data-swatch='jade'] { background: hsl(158 78% 26%); }
+  html:not(.dark) .accent-swatch[data-swatch='coral'] { background: hsl(8 80% 46%); }
+  html:not(.dark) .accent-swatch[data-swatch='orchid'] { background: hsl(281 60% 44%); }
+  html:not(.dark) .accent-swatch[data-swatch='sky'] { background: hsl(201 82% 38%); }
 
   * {
     @apply border-border;
@@ -270,14 +409,16 @@
     font-family: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-feature-settings: 'cv05' 1, 'ss03' 1;
     text-rendering: optimizeLegibility;
-    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.07) 0%, transparent 62%),
-      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--chart-3) / 0.05) 0%, transparent 55%);
+    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.14) 0%, transparent 62%),
+      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--expense) / 0.07) 0%, transparent 55%),
+      radial-gradient(ellipse 60% 40% at 50% 120%, hsl(var(--investments) / 0.08) 0%, transparent 60%);
     background-attachment: fixed;
   }
 
   .dark body {
-    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.1) 0%, transparent 62%),
-      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--chart-3) / 0.04) 0%, transparent 55%);
+    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.16) 0%, transparent 62%),
+      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--expense) / 0.07) 0%, transparent 55%),
+      radial-gradient(ellipse 60% 40% at 50% 120%, hsl(var(--investments) / 0.1) 0%, transparent 60%);
   }
 
   ::selection {
@@ -322,20 +463,20 @@
 }
 
 @layer components {
-  /* The vault light: one halo behind the net-worth figure, nothing else glows */
+  /* The study light: an amber halo behind the net-worth figure, jade answering from below */
   .glow-balance {
     background:
-      radial-gradient(ellipse 60% 100% at 82% 0%, hsl(var(--primary) / 0.2) 0%, transparent 62%),
-      radial-gradient(ellipse 50% 80% at 0% 100%, hsl(var(--equity) / 0.08) 0%, transparent 68%),
+      radial-gradient(ellipse 60% 100% at 82% 0%, hsl(var(--primary) / 0.22) 0%, transparent 62%),
+      radial-gradient(ellipse 50% 80% at 0% 100%, hsl(var(--income) / 0.1) 0%, transparent 68%),
       hsl(var(--card));
   }
 
   .glow-banner {
-    background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--investments) / 0.1) 100%);
+    background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--investments) / 0.12) 100%);
   }
 
   .pill-glow {
-    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.25), 0 6px 18px -10px hsl(var(--primary) / 0.6);
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.3), 0 6px 18px -10px hsl(var(--primary) / 0.65);
   }
 
   /* Micro-label for eyebrows, column heads and metadata: quiet, letterspaced sans */
@@ -385,9 +526,9 @@
 
   /* Code surface stays dark in both themes, like a terminal */
   .code-block {
-    background-color: hsl(218 26% 9%);
-    border: 1px solid hsl(0 0% 100% / 0.06);
-    color: hsl(215 40% 88%);
+    background-color: hsl(163 32% 8%);
+    border: 1px solid hsl(150 60% 88% / 0.08);
+    color: hsl(148 35% 88%);
     border-radius: var(--radius-panel);
     font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
@@ -489,7 +630,7 @@
   .border-gradient {
     position: relative;
     background: linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box,
-      linear-gradient(135deg, hsl(var(--primary)), hsl(var(--chart-3))) border-box;
+      linear-gradient(135deg, hsl(var(--primary)), hsl(var(--chart-8))) border-box;
     border: 1px solid transparent;
   }
 }

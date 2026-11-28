@@ -1,37 +1,183 @@
 export const ACCENT_STORAGE_KEY = 'fintrack.accent';
+export const CUSTOM_ACCENT_STORAGE_KEY = 'fintrack.accent.custom';
+export const PALETTE_STORAGE_KEY = 'fintrack.palette';
 
 export const ACCENTS = [
-  { id: 'blue', label: 'Periwinkle (default)' },
-  { id: 'violet', label: 'Violet' },
-  { id: 'emerald', label: 'Emerald' },
-  { id: 'rose', label: 'Rose' },
-  { id: 'amber', label: 'Amber' },
+  { id: 'amber', label: 'Amber (default)' },
+  { id: 'jade', label: 'Jade' },
+  { id: 'coral', label: 'Coral' },
+  { id: 'orchid', label: 'Orchid' },
+  { id: 'sky', label: 'Sky' },
 ] as const;
 
-export type AccentId = (typeof ACCENTS)[number]['id'];
+export type PresetAccentId = (typeof ACCENTS)[number]['id'];
+export type AccentId = PresetAccentId | 'custom';
+
+export const PALETTES = [
+  { id: 'emerald', label: 'Emerald', hint: 'Deep green, the house theme' },
+  { id: 'midnight', label: 'Midnight', hint: 'Cool blue-black ledger' },
+  { id: 'plum', label: 'Plum', hint: 'Violet evening' },
+  { id: 'sand', label: 'Sand', hint: 'Warm paper' },
+] as const;
+
+export type PaletteId = (typeof PALETTES)[number]['id'];
+
+const CUSTOM_ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-soft', '--primary-strong', '--ring'];
 
 export function isAccentId(value: string | null): value is AccentId {
-  return ACCENTS.some((accent) => accent.id === value);
+  return value === 'custom' || ACCENTS.some((accent) => accent.id === value);
 }
 
-/** Applies one accent token set to <html>; everything reads --primary from there. */
-export function applyAccent(id: AccentId) {
-  const root = document.documentElement;
-  if (id === 'blue') delete root.dataset.accent;
-  else root.dataset.accent = id;
+export function isPaletteId(value: string | null): value is PaletteId {
+  return PALETTES.some((palette) => palette.id === value);
+}
+
+export function readStoredAccent(): AccentId {
   try {
-    localStorage.setItem(ACCENT_STORAGE_KEY, id);
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+    return isAccentId(stored) ? stored : 'amber';
+  } catch {
+    return 'amber';
+  }
+}
+
+export function readStoredCustomHex(): string {
+  try {
+    return localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) ?? '#FFB454';
+  } catch {
+    return '#FFB454';
+  }
+}
+
+export function readStoredPalette(): PaletteId {
+  try {
+    const stored = localStorage.getItem(PALETTE_STORAGE_KEY);
+    return isPaletteId(stored) ? stored : 'emerald';
+  } catch {
+    return 'emerald';
+  }
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function hexToHsl(hex: string): { h: number; s: number; l: number } | null {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return null;
+  const int = parseInt(match[1], 16);
+  const r = ((int >> 16) & 255) / 255;
+  const g = ((int >> 8) & 255) / 255;
+  const b = (int & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const l = (max + min) / 2;
+  let h = 0;
+  if (delta !== 0) {
+    if (max === r) h = 60 * (((g - b) / delta) % 6);
+    else if (max === g) h = 60 * ((b - r) / delta + 2);
+    else h = 60 * ((r - g) / delta + 4);
+  }
+  if (h < 0) h += 360;
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1));
+  return { h, s: s * 100, l: l * 100 };
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const sn = s / 100;
+  const ln = l / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let rgb: [number, number, number];
+  if (hp < 1) rgb = [c, x, 0];
+  else if (hp < 2) rgb = [x, c, 0];
+  else if (hp < 3) rgb = [0, c, x];
+  else if (hp < 4) rgb = [0, x, c];
+  else if (hp < 5) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  const m = ln - c / 2;
+  return [rgb[0] + m, rgb[1] + m, rgb[2] + m];
+}
+
+function relativeLuminance(rgb: [number, number, number]) {
+  const [r, g, b] = rgb.map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a: number, b: number) {
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Move lightness until the accent clears 4.5:1 against the theme's card surface. */
+function accessibleLightness(h: number, s: number, l: number, isDark: boolean) {
+  const surface = isDark ? relativeLuminance([0.09, 0.16, 0.13]) : 1;
+  let candidate = clamp(l, isDark ? 48 : 24, isDark ? 88 : 58);
+  for (let step = 0; step < 64; step += 1) {
+    const lum = relativeLuminance(hslToRgb(h, s, candidate));
+    if (contrastRatio(lum, surface) >= 4.5) break;
+    candidate = clamp(candidate + (isDark ? 1 : -1), isDark ? 20 : 14, 92);
+  }
+  return candidate;
+}
+
+function persist(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
   } catch {
     /* private mode: the choice simply does not persist */
   }
 }
 
-/** Called once before first paint so the saved accent does not flash. */
-export function applyStoredAccent() {
-  try {
-    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
-    if (isAccentId(stored)) applyAccent(stored);
-  } catch {
-    /* no access to storage: default accent */
+/** Applies one accent token set to <html>; everything reads --primary from there. */
+export function applyAccent(id: AccentId, customHex?: string, darkOverride?: boolean) {
+  const root = document.documentElement;
+  CUSTOM_ACCENT_VARS.forEach((name) => root.style.removeProperty(name));
+  root.removeAttribute('data-accent');
+  const isDark = darkOverride ?? root.classList.contains('dark');
+
+  if (id === 'custom') {
+    const hex = customHex ?? readStoredCustomHex();
+    const hsl = hexToHsl(hex);
+    if (!hsl) {
+      applyAccent('amber');
+      return;
+    }
+    const lightness = accessibleLightness(hsl.h, hsl.s, hsl.l, isDark);
+    const primaryLum = relativeLuminance(hslToRgb(hsl.h, hsl.s, lightness));
+    const onLight = contrastRatio(primaryLum, 1) >= contrastRatio(primaryLum, 0.01);
+    const h = hsl.h.toFixed(0);
+    const s = hsl.s.toFixed(0);
+    root.dataset.accent = 'custom';
+    root.style.setProperty('--primary', `${h} ${s}% ${lightness.toFixed(0)}%`);
+    root.style.setProperty('--ring', `${h} ${s}% ${lightness.toFixed(0)}%`);
+    root.style.setProperty('--primary-foreground', onLight ? '0 0% 100%' : `${h} 100% 8%`);
+    root.style.setProperty('--primary-soft', isDark ? `${h} 45% 14%` : `${h} 85% 94%`);
+    root.style.setProperty('--primary-strong', isDark ? `${h} 100% 84%` : `${h} 65% 30%`);
+    persist(ACCENT_STORAGE_KEY, 'custom');
+    persist(CUSTOM_ACCENT_STORAGE_KEY, `#${hex.replace('#', '').toUpperCase()}`);
+    return;
   }
+
+  if (id !== 'amber') root.dataset.accent = id;
+  persist(ACCENT_STORAGE_KEY, id);
+}
+
+/** Applies one surface palette; emerald is the default and needs no attribute. */
+export function applyPalette(id: PaletteId) {
+  const root = document.documentElement;
+  if (id === 'emerald') delete root.dataset.palette;
+  else root.dataset.palette = id;
+  persist(PALETTE_STORAGE_KEY, id);
+}
+
+/** Called on boot and whenever the theme flips so a custom accent stays readable. */
+export function applyStoredAppearance() {
+  const accent = readStoredAccent();
+  applyPalette(readStoredPalette());
+  if (accent === 'custom') applyAccent('custom', readStoredCustomHex());
+  else applyAccent(accent);
 }

@@ -50,7 +50,7 @@ export const PAGE_HELP = {
   profile: {
     title: 'Your account and preferences',
     steps: [
-      'Appearance changes the theme and the accent colour for this browser instantly.',
+      'Appearance changes the theme, the canvas palette (Emerald, Midnight, Plum, Sand) and the accent colour for this browser instantly — pick any custom accent with the pipette.',
       'Security holds your password and the list of devices that are signed in — revoke anything you do not recognise.',
       'Export All Data downloads the whole ledger as JSON; delete requests remove the account and everything in it.',
     ],

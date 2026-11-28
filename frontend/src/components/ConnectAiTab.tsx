@@ -88,12 +88,62 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
+function KeyReadyCard({ created, onDismiss }: { created: McpTokenCreated; onDismiss: () => void }) {
+  const snippet = useMemo(() => {
+    const config = created.setup.claudeDesktop;
+    return typeof config === 'string' ? config : JSON.stringify(config, null, 2);
+  }, [created]);
+
+  return (
+    <section className="panel space-y-4 border-primary/40 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-[17px] font-semibold tracking-[-0.01em]">
+            <ShieldCheck className="h-4 w-4 text-primary" /> Key ready
+          </h2>
+          <p className="mt-1 max-w-prose text-[13px] leading-relaxed text-muted-foreground">
+            Your MCP server is ready to use. This is the only time the secret is shown, so paste it into your AI client now.
+          </p>
+        </div>
+        <Button variant="ghost" size="icon" aria-label="Hide the new key" onClick={onDismiss} className="shrink-0">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      <div className="rounded-xl border border-border bg-muted/40 p-3">
+        <p className="eyebrow">Secret</p>
+        <code className="mono mt-1 block break-all text-[12px] leading-relaxed text-foreground">{created.token}</code>
+      </div>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="eyebrow">Claude Desktop / Cursor config</p>
+          <CopyButton value={snippet} label="Copy JSON" />
+        </div>
+        <pre className="mono max-h-52 overflow-y-auto whitespace-pre-wrap break-all rounded-xl border border-border bg-muted/40 p-3 text-[11px] leading-relaxed">
+          {snippet}
+        </pre>
+      </div>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="eyebrow">Claude Code</p>
+          <CopyButton value={created.setup.claudeCode} label="Copy command" />
+        </div>
+        <pre className="mono overflow-y-auto whitespace-pre-wrap break-all rounded-xl border border-border bg-muted/40 p-3 text-[11px]">
+          {created.setup.claudeCode}
+        </pre>
+      </div>
+      <Button onClick={onDismiss}>Done</Button>
+    </section>
+  );
+}
+
 function CreateKeyDialog({
   open,
   onOpenChange,
+  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCreated: (created: McpTokenCreated) => void;
 }) {
   const { data: accounts } = useGetAccounts();
   const create = useCreateMcpToken();
@@ -102,7 +152,6 @@ function CreateKeyDialog({
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
   const [canWrite, setCanWrite] = useState(true);
   const [allowList, setAllowList] = useState<number[]>([]);
-  const [created, setCreated] = useState<McpTokenCreated | null>(null);
 
   const reset = () => {
     setName('');
@@ -110,7 +159,6 @@ function CreateKeyDialog({
     setWriteMode('DRAFT');
     setCanWrite(true);
     setAllowList([]);
-    setCreated(null);
   };
 
   const submit = () => {
@@ -128,19 +176,15 @@ function CreateKeyDialog({
       },
       {
         onSuccess: (data) => {
-          setCreated(data);
+          onCreated(data);
+          reset();
+          onOpenChange(false);
           toast.success('Key created — copy it now, it is shown once');
         },
         onError: () => toast.error('Could not create the key'),
       }
     );
   };
-
-  const snippet = useMemo(() => {
-    if (!created) return '';
-    const config = created.setup.claudeDesktop;
-    return typeof config === 'string' ? config : JSON.stringify(config, null, 2);
-  }, [created]);
 
   return (
     <Dialog
@@ -151,53 +195,7 @@ function CreateKeyDialog({
       }}
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[560px]">
-        {created ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-primary" /> Key ready
-              </DialogTitle>
-              <DialogDescription>
-                This is the only time the secret is shown. Paste it into your AI client now.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="rounded-xl border border-border bg-muted/40 p-3">
-                <p className="eyebrow">Secret</p>
-                <code className="mono mt-1 block break-all text-[12px] leading-relaxed text-foreground">{created.token}</code>
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="eyebrow">Claude Desktop / Cursor config</p>
-                  <CopyButton value={snippet} label="Copy JSON" />
-                </div>
-                <pre className="mono max-h-52 overflow-auto rounded-xl border border-border bg-muted/40 p-3 text-[11px] leading-relaxed">
-                  {snippet}
-                </pre>
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="eyebrow">Claude Code</p>
-                  <CopyButton value={created.setup.claudeCode} label="Copy command" />
-                </div>
-                <pre className="mono overflow-x-auto rounded-xl border border-border bg-muted/40 p-3 text-[11px]">
-                  {created.setup.claudeCode}
-                </pre>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button
-                onClick={() => {
-                  reset();
-                  onOpenChange(false);
-                }}
-              >
-                Done
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <>
+        <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-primary" /> New access key
@@ -309,8 +307,7 @@ function CreateKeyDialog({
                 Create key
               </Button>
             </DialogFooter>
-          </>
-        )}
+        </>
       </DialogContent>
     </Dialog>
   );
@@ -373,6 +370,7 @@ function KeyCard({ token, onRevoke }: { token: McpToken; onRevoke: () => void })
 export function ConnectAiTab() {
   const [panel, setPanel] = useState<Panel>('keys');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createdKey, setCreatedKey] = useState<McpTokenCreated | null>(null);
   const tokens = useMcpTokens();
   const setup = useMcpSetup();
   const audit = useMcpAudit();
@@ -393,7 +391,7 @@ export function ConnectAiTab() {
     <div className="space-y-6">
       <SectionHeading
         eyebrow="AI access"
-        title="Connect to AI"
+        title="Connect AI"
         description="Hand your ledger to Claude, Cursor or any MCP client. Every call is logged, writes can land as drafts, and each key can be revoked in one tap."
         action={
           <Button onClick={() => setCreateOpen(true)} className="gap-2">
@@ -404,8 +402,10 @@ export function ConnectAiTab() {
 
       <PageGuide {...PAGE_HELP['connect-ai']} />
 
+      {createdKey && <KeyReadyCard created={createdKey} onDismiss={() => setCreatedKey(null)} />}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="panel space-y-4 p-5">
+        <div className="panel min-w-0 space-y-4 p-5">
           <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-muted/30 p-1">
             {(
               [
@@ -598,7 +598,7 @@ export function ConnectAiTab() {
           ) : null}
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           <div className="panel space-y-3 p-5">
             <p className="eyebrow">Endpoint</p>
             {setup.isLoading ? (
@@ -676,7 +676,7 @@ export function ConnectAiTab() {
         </aside>
       </div>
 
-      <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={setCreatedKey} />
     </div>
   );
 }

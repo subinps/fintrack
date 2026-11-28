@@ -97,7 +97,7 @@ app.post('/mcp', async (req, res) => {
     if (!token) {
         res.status(401).json({
             jsonrpc: '2.0',
-            error: { code: -32001, message: 'Missing or invalid FinTrack token. Create one in Settings > Connect to AI.' },
+            error: { code: -32001, message: 'Missing or invalid FinTrack token. Create one in Settings › Connect AI.' },
             id: null,
         });
         return;

@@ -3,10 +3,9 @@ import { useAuth } from '../context/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { User, Mail, Shield, Trash2, Smartphone, Laptop, Globe, Download, Upload, LayoutDashboard, Palette, Sun } from 'lucide-react';
+import { User, Mail, Shield, Trash2, Smartphone, Laptop, Globe, Download, Upload, LayoutDashboard, Sun } from 'lucide-react';
 import { PageGuide } from '@/components/system/PageGuide';
-import { AccentPicker } from '@/components/system/AccentPicker';
-import { ThemeChooser } from '@/components/ThemeToggle';
+import { AppearanceSettings } from '@/components/system/AppearanceSettings';
 import { PAGE_HELP } from '@/lib/page-help';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -250,22 +249,8 @@ export function ProfileTab() {
 
       <PageGuide {...PAGE_HELP.profile} />
 
-      <section className="grid gap-4 md:grid-cols-2" aria-label="Appearance and habits">
-        <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
-          <div className="mb-4 flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Palette className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <h3 className="text-body font-semibold text-foreground">Appearance</h3>
-              <p className="text-caption text-muted-foreground">Kept on this browser, not your account.</p>
-            </div>
-          </div>
-          <p className="eyebrow mb-2">Theme</p>
-          <ThemeChooser />
-          <div className="my-4 h-px bg-border" aria-hidden="true" />
-          <AccentPicker />
-        </div>
+      <section className="grid gap-4" aria-label="Appearance and habits">
+        <AppearanceSettings />
 
         <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
           <div className="mb-4 flex items-center gap-2.5">
@@ -277,7 +262,7 @@ export function ProfileTab() {
               <p className="text-caption text-muted-foreground">The screen you land on after signing in.</p>
             </div>
           </div>
-          <div className="grid gap-2" role="group" aria-label="Start screen">
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Start screen">
             {[
               { id: 'overview', label: 'Overview', hint: 'Net worth and this month' },
               { id: 'transactions', label: 'Transactions', hint: 'The full ledger' },

@@ -1,8 +1,9 @@
-import { ThemeProvider } from 'next-themes';
+import { ThemeProvider, useTheme } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { applyAccent, readStoredAccent, readStoredCustomHex } from './components/system/accent';
 import { LoginPage } from './pages/LoginPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
@@ -72,10 +73,22 @@ function AppContent() {
   );
 }
 
+/** A custom accent re-derives its tokens whenever light and dark swap. */
+function AppearanceSync() {
+  const { resolvedTheme } = useTheme();
+  useEffect(() => {
+    if (readStoredAccent() === 'custom' && resolvedTheme) {
+      applyAccent('custom', readStoredCustomHex(), resolvedTheme === 'dark');
+    }
+  }, [resolvedTheme]);
+  return null;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+        <AppearanceSync />
         <BrowserRouter>
           <AuthProvider>
             <AppContent />
