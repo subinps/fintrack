@@ -26,9 +26,10 @@ const withAndroidAllowBackup = (config) => {
       mainApplication.$['tools:replace'] = 'android:allowBackup';
     }
 
-    // Explicitly set android:allowBackup="true" (or false, depending on what we want, but usually true for main app)
+    // Keep the ledger and captured notifications out of cloud/device backups.
     // The error says main app has true, lib has false. We want to keep true (or whatever main app has) and override lib.
     // So just adding tools:replace is enough to say "use mine".
+    mainApplication.$['android:allowBackup'] = 'false';
     
     return config;
   });
