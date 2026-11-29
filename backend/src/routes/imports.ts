@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { assertOwnedAccounts, LedgerError, postTransaction } from '../services/ledger';
-import { matchRules, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
+import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { strictLimiter } from '../lib/validation';
 import { accountsTemplate } from '../services/report-files';
@@ -298,6 +298,18 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
 
         const toPost = rows.filter((row) => !(mode === 'statement' && row.matchSplitId));
 
+        // BE-A11: load matching rules and existing idempotency keys once for the whole file
+        // instead of querying per row.
+        const ruleMatcher = await loadRuleMatcher(userId);
+        const knownKeys = new Set<string>();
+        if (skipDuplicates) {
+            const existing = await prisma.transaction.findMany({
+                where: { userId, idempotencyKey: { startsWith: `import:${accountId}:` } },
+                select: { idempotencyKey: true },
+            });
+            for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
+        }
+
         for (let index = 0; index < toPost.length; index += 1) {
             const row = toPost[index];
             try {
@@ -307,20 +319,14 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     continue;
                 }
                 const key = importKey(accountId, row);
-                if (skipDuplicates) {
-                    const already = await prisma.transaction.findFirst({
-                        where: { userId, idempotencyKey: key },
-                        select: { id: true },
-                    });
-                    if (already) {
-                        result.skipped += 1;
-                        continue;
-                    }
+                if (skipDuplicates && knownKeys.has(key)) {
+                    result.skipped += 1;
+                    continue;
                 }
 
                 let categoryId = row.categoryAccountId ?? null;
                 if (!categoryId) {
-                    const rule = await matchRules(userId, row.description);
+                    const rule = ruleMatcher(row.description);
                     categoryId = rule?.accountId ?? (await ensureUncategorised(paise < 0n ? 'EXPENSE' : 'INCOME'));
                 } else {
                     await assertOwnedAccounts(userId, [categoryId]);
@@ -345,6 +351,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     });
                 }
                 result.posted += 1;
+                knownKeys.add(key);
             } catch (error) {
                 result.failed.push({ index, error: error instanceof Error ? error.message : 'Could not post this row.' });
             }

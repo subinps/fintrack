@@ -338,31 +338,43 @@ const daysApart = (left: string, right: string): number => {
 };
 
 /** First active rule (lowest priority number wins) whose pattern matches the description. */
-export async function matchRules(
-    userId: string,
-    description: string
-): Promise<{ ruleId: string; name: string; accountId: number; accountName: string } | null> {
+export type ImportRuleMatcher = (description: string) => { ruleId: string; name: string; accountId: number; accountName: string } | null;
+
+/**
+ * Load the user's active rules once and return a synchronous matcher (BE-A11: the import loop
+ * used to re-query every rule for every row).
+ */
+export async function loadRuleMatcher(userId: string): Promise<ImportRuleMatcher> {
     const rules = await prisma.importRule.findMany({
         where: { userId, active: true },
         orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
         include: { account: { select: { id: true, name: true } } },
     });
-    const haystack = description.toLowerCase();
-    for (const rule of rules) {
-        let hit = false;
-        if (rule.matchType === 'EQUALS') hit = haystack.trim() === rule.pattern.toLowerCase().trim();
-        else if (rule.matchType === 'REGEX') {
-            try {
-                hit = new RegExp(rule.pattern, 'i').test(description);
-            } catch {
-                hit = false;
+    return (description: string) => {
+        const haystack = description.toLowerCase();
+        for (const rule of rules) {
+            let hit = false;
+            if (rule.matchType === 'EQUALS') hit = haystack.trim() === rule.pattern.toLowerCase().trim();
+            else if (rule.matchType === 'REGEX') {
+                try {
+                    hit = new RegExp(rule.pattern, 'i').test(description);
+                } catch {
+                    hit = false;
+                }
+            } else hit = haystack.includes(rule.pattern.toLowerCase());
+            if (hit) {
+                return { ruleId: rule.id, name: rule.name, accountId: rule.accountId, accountName: rule.account.name };
             }
-        } else hit = haystack.includes(rule.pattern.toLowerCase());
-        if (hit) {
-            return { ruleId: rule.id, name: rule.name, accountId: rule.accountId, accountName: rule.account.name };
         }
-    }
-    return null;
+        return null;
+    };
+}
+
+export async function matchRules(
+    userId: string,
+    description: string
+): Promise<{ ruleId: string; name: string; accountId: number; accountName: string } | null> {
+    return (await loadRuleMatcher(userId))(description);
 }
 
 /**
@@ -389,7 +401,7 @@ export async function annotateRows(
         prisma.transactionSplit.findMany({
             where: {
                 accountId,
-                transaction: { userId, date: { gte: from, lte: to } },
+                transaction: { userId, deletedAt: null, date: { gte: from, lte: to } },
             },
             include: { transaction: { select: { id: true, date: true, description: true, status: true } } },
         }),
