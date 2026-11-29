@@ -24,6 +24,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space } from '../../src/design-system/tokens';
 import {
   BudgetStatus,
@@ -63,7 +64,7 @@ function money(paise: bigint, currency: string, locale: string) {
   );
 }
 
-export default function PlanScreen() {
+function PlanScreenContent() {
   const router = useRouter();
   const { colors, currency, locale, privacy } = useTheme();
   const snackbar = useSnackbar();
@@ -649,3 +650,11 @@ const styles = StyleSheet.create({
   goalRow: { flexDirection: 'row', justifyContent: 'space-between' },
   tileIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });
+
+export default function PlanScreen() {
+  return (
+    <TabScene>
+      <PlanScreenContent />
+    </TabScene>
+  );
+}

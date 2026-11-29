@@ -104,6 +104,7 @@ export function ListItem({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? `${title}${subtitle ? `, ${subtitle}` : ''}`}
+      android_ripple={{ color: colors.borderStrong }}
       onPress={() => {
         void selectionHaptic();
         onPress();

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Platform,
   RefreshControl,
   ScrollViewProps,
   StyleProp,
@@ -24,7 +25,10 @@ const AnimatedScroll = Animated.createAnimatedComponent(Animated.ScrollView);
 
 export interface ScreenProps {
   title: string;
+  /** Small overline above the title. Android rarely uses these, so it is opt-in and quiet. */
   eyebrow?: string;
+  /** One line under the title, e.g. the period or a count. */
+  subtitle?: string;
   /** Header action row, right aligned (search, filters, privacy). */
   right?: React.ReactNode;
   children: React.ReactNode;
@@ -38,15 +42,17 @@ export interface ScreenProps {
   gutter?: number;
 }
 
-const BAR = 56;
+const BAR = 64;
 
 /**
- * Every screen sits on this shell: a large header that collapses to a pinned bar on scroll, phone
- * gutters, a tablet max-width, pull-to-refresh and a safe area on top.
+ * Every screen sits on this shell: a Material top app bar (64dp) whose title starts large in the
+ * content and collapses into the bar, phone gutters of 16dp, a tablet max width, pull-to-refresh
+ * and a top safe area. Android convention rather than an iOS large-title header.
  */
 export function Screen({
   title,
   eyebrow,
+  subtitle,
   right,
   children,
   scroll = true,
@@ -70,69 +76,65 @@ export function Screen({
     },
   });
 
-  const titleStyle = useAnimatedStyle(() => {
-    const progress = interpolate(y.value, [0, 72], [1, 0], Extrapolation.CLAMP);
-    return {
-      transform: [{ translateY: interpolate(y.value, [0, 72], [0, -12], Extrapolation.CLAMP) }],
-      opacity: progress,
-    };
-  });
-  const barStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(y.value, [12, 48], [0, 1], Extrapolation.CLAMP),
+  const largeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [0, 48], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(y.value, [0, 48], [0, -10], Extrapolation.CLAMP) }],
   }));
-  const pinnedTitleStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(y.value, [36, 64], [0, 1], Extrapolation.CLAMP),
+  const barStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [12, 40], [0, 1], Extrapolation.CLAMP),
+  }));
+  const pinnedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [32, 56], [0, 1], Extrapolation.CLAMP),
+  }));
+  const ruleStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [0, 8], [0, 1], Extrapolation.CLAMP),
   }));
 
   const maxWidth = wide ? 760 : undefined;
-  const side = gutter ?? (wide ? space.xxl : space.xl);
+  const side = gutter ?? (wide ? space.xxl : space.lg);
 
   const header = (
-    <View style={{ paddingTop: space.sm }}>
+    <View style={styles.largeHeader}>
       {eyebrow ? (
-        <Text variant="eyebrow" tone="strong" style={styles.eyebrow}>
+        <Text variant="eyebrow" tone="muted" style={styles.eyebrow}>
           {eyebrow}
         </Text>
       ) : null}
       <Animated.Text
         accessibilityRole="header"
         numberOfLines={1}
-        style={[
-          styles.largeTitle,
-          { color: colors.foreground },
-          titleStyle,
-        ]}
+        style={[styles.largeTitle, { color: colors.foreground }, largeStyle]}
       >
         {title}
       </Animated.Text>
+      {subtitle ? (
+        <Text variant="body" tone="muted" numberOfLines={2} style={styles.subtitle}>
+          {subtitle}
+        </Text>
+      ) : null}
       {headerExtra}
     </View>
   );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-      <View style={[styles.bar, { height: BAR }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.barBackground, { backgroundColor: colors.background }, barStyle]} />
+      <View style={styles.bar}>
         <Animated.Text
           numberOfLines={1}
           accessibilityElementsHidden
-          style={[
-            styles.pinnedTitle,
-            { color: colors.foreground, left: side },
-            pinnedTitleStyle,
-          ]}
+          style={[styles.pinnedTitle, { color: colors.foreground, left: side }, pinnedStyle]}
         >
           {title}
         </Animated.Text>
-        <View style={styles.actions}>{right}</View>
-        <View style={[styles.barRule, { backgroundColor: colors.border }, barStyle]} />
+        <View style={[styles.actions, { right: space.sm }]}>{right}</View>
+        <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
       </View>
 
       {scroll ? (
         <AnimatedScroll
           onScroll={handler}
           scrollEventThrottle={16}
-          contentContainerStyle={{ paddingBottom: 112 }}
+          contentContainerStyle={{ paddingBottom: Platform.OS === 'web' ? 128 : 120 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             onRefresh ? (
@@ -149,13 +151,13 @@ export function Screen({
         >
           <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
             {header}
-            <View style={[{ gap: space.lg, marginTop: space.lg }, contentStyle]}>{children}</View>
+            <View style={[{ gap: space.md }, contentStyle]}>{children}</View>
           </View>
         </AnimatedScroll>
       ) : (
         <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
           {header}
-          <View style={[{ flex: 1, gap: space.lg, marginTop: space.lg }, contentStyle]}>{children}</View>
+          <View style={[{ flex: 1, gap: space.md }, contentStyle]}>{children}</View>
         </View>
       )}
     </View>
@@ -163,31 +165,29 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
-  bar: { justifyContent: 'center' },
-  barBackground: { borderBottomWidth: 0 },
-  barRule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  bar: { height: BAR, justifyContent: 'center' },
   pinnedTitle: {
     position: 'absolute',
-    right: 132,
-    fontSize: 18,
-    lineHeight: 22,
-    letterSpacing: -0.3,
+    right: 140,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
     fontFamily: fontFamily.semibold,
   },
   actions: {
     position: 'absolute',
-    right: space.lg,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.xs,
   },
-  eyebrow: { textTransform: 'uppercase' },
+  rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  largeHeader: { paddingTop: space.xs, paddingBottom: space.sm },
+  eyebrow: { textTransform: 'uppercase', letterSpacing: 1.2 },
   largeTitle: {
     fontFamily: fontFamily.bold,
     fontSize: 30,
     lineHeight: 36,
-    letterSpacing: -0.9,
-    marginTop: space.xs,
-    marginBottom: space.xs,
+    letterSpacing: -0.8,
   },
+  subtitle: { marginTop: 2 },
 });

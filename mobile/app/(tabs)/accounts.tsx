@@ -14,6 +14,7 @@ import {
   Text,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space } from '../../src/design-system/tokens';
 import { useGetBankAccounts, type Account } from '../../src/hooks/useQueries';
 import { minor, sumPaise, type Paise } from '../../src/lib/money';
@@ -35,7 +36,7 @@ function groupLabel(subType?: string) {
   return key.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export default function AccountsScreen() {
+function AccountsScreenContent() {
   const router = useRouter();
   const { colors } = useTheme();
   const { data: accounts, isLoading, isRefetching, error, refetch } = useGetBankAccounts();
@@ -121,5 +122,13 @@ export default function AccountsScreen() {
       )}
       <Fab label="Add account" onPress={() => router.push('/add-account')} style={{ alignSelf: 'flex-start' }} />
     </Screen>
+  );
+}
+
+export default function AccountsScreen() {
+  return (
+    <TabScene>
+      <AccountsScreenContent />
+    </TabScene>
   );
 }

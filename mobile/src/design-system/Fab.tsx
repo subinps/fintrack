@@ -33,6 +33,7 @@ export function Fab({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
       onPress={() => {
         void impactHaptic();
         onPress();
@@ -107,6 +108,7 @@ export function FabMenu({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
+        android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
         onPress={() => {
           void impactHaptic();
           setOpen((previous) => !previous);
@@ -135,11 +137,12 @@ const styles = StyleSheet.create({
     height: 56,
     minWidth: 56,
     paddingHorizontal: space.xl,
-    borderRadius: radius.md + 2,
+    borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
+    overflow: 'hidden',
   },
   menuWrap: { alignItems: 'flex-end', gap: space.sm },
   actions: { alignItems: 'flex-end', gap: space.sm, marginBottom: space.xs },

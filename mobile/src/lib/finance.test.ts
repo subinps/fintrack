@@ -5,6 +5,19 @@ import {
   monthlyCashFlow,
   netWorthTotals,
 } from './finance';
+import {
+  buildJournal,
+  draftFromTransaction,
+  entryDisplay,
+  isInvestmentAccount,
+  journalToSplits,
+  keypadReduce,
+  REALIZED_GAIN_PREVIEW_ID,
+  simpleLegs,
+  unassigned,
+  unposted,
+} from './journal';
+import { visibleTabs } from './tabs';
 import type { Account, Transaction } from '../hooks/useQueries';
 
 function account(id: number, name: string, type: string, balance: string, subType?: string): Account {
@@ -182,5 +195,277 @@ describe('categoryTotals', () => {
     expect(
       categoryTotals(rows, accounts, { from: new Date('2026-11-01T00:00:00Z') }),
     ).toEqual([]);
+  });
+});
+
+describe('entry keypad', () => {
+  it('builds an amount from discrete key presses without an input field', () => {
+    let text = '';
+    for (const key of ['1', '2', '.', '5'] as const) text = keypadReduce(text, key);
+    expect(text).toBe('12.5');
+    expect(keypadReduce('12.5', '5')).toBe('12.55');
+  });
+
+  it('stops at the currency decimal places', () => {
+    expect(keypadReduce('12.55', '7')).toBe('12.55');
+    expect(keypadReduce('12.5', '.')).toBe('12.5');
+  });
+
+  it('treats the first zero as a placeholder, not a leading digit', () => {
+    expect(keypadReduce('', '0')).toBe('0');
+    expect(keypadReduce('0', '5')).toBe('5');
+    expect(keypadReduce('0', '.')).toBe('0.');
+    expect(keypadReduce('0', '00')).toBe('0');
+  });
+
+  it('appends double zeros and deletes one character at a time', () => {
+    expect(keypadReduce('1', '00')).toBe('100');
+    expect(keypadReduce('100', 'back')).toBe('10');
+    expect(keypadReduce('1', 'back')).toBe('');
+  });
+
+  it('caps the whole part at nine digits', () => {
+    expect(keypadReduce('123456789', '9')).toBe('123456789');
+  });
+
+  it('groups typing the way the amount hero shows it', () => {
+    expect(entryDisplay('')).toBe('0');
+    expect(entryDisplay('1234567.8')).toBe('12,34,567.8');
+    expect(entryDisplay('1234567.8', 'en-US')).toBe('1,234,567.8');
+  });
+});
+
+describe('double entry journal', () => {
+  it('posts a single expense as DR category / CR account', () => {
+    const journal = buildJournal({
+      kind: 'EXPENSE',
+      total: 125000n,
+      sourceAccountId: 1,
+      categoryAccountId: 2,
+    });
+    expect(journal.debits.map((row) => [row.accountId, row.amount])).toEqual([[2, 125000n]]);
+    expect(journal.credits.map((row) => [row.accountId, row.amount])).toEqual([[1, 125000n]]);
+    expect(journal.balanced).toBe(true);
+    expect(journalToSplits(journal)).toEqual([
+      { accountId: 2, amount: '125000' },
+      { accountId: 1, amount: '-125000' },
+    ]);
+  });
+
+  it('balances a multi-line entry with an automatic credit leg', () => {
+    const journal = buildJournal({
+      kind: 'EXPENSE',
+      total: 25000n,
+      sourceAccountId: 1,
+      lines: [
+        { key: 'a', accountId: 2, amount: 20000n },
+        { key: 'b', accountId: 3, amount: 5000n },
+      ],
+    });
+    expect(journal.debits).toHaveLength(2);
+    expect(journal.credits).toHaveLength(1);
+    expect(journal.credits[0]).toMatchObject({ accountId: 1, amount: 25000n, auto: true });
+    const splits = journalToSplits(journal);
+    const net = splits.reduce((sum, split) => sum + BigInt(split.amount), 0n);
+    expect(net).toBe(0n);
+  });
+
+  it('keeps the funding leg at the typed amount so a partly assigned split cannot post', () => {
+    const lines = [
+      { key: 'a', accountId: 2, amount: 50000n },
+      { key: 'b', accountId: null, amount: 50000n },
+    ];
+    const journal = buildJournal({ kind: 'EXPENSE', total: 100000n, sourceAccountId: 1, lines });
+    expect(journal.credits).toHaveLength(1);
+    expect(journal.credits[0].amount).toBe(100000n);
+    expect(journal.debitTotal).toBe(50000n);
+    expect(journal.balanced).toBe(false);
+    expect(journal.difference).toBe(-50000n);
+    expect(unassigned(100000n, lines)).toBe(0n);
+    expect(unposted(100000n, lines)).toBe(50000n);
+  });
+
+  it('flags a split whose lines add up to more than the amount', () => {
+    const journal = buildJournal({
+      kind: 'EXPENSE',
+      total: 100000n,
+      sourceAccountId: 1,
+      lines: [
+        { key: 'a', accountId: 2, amount: 70000n },
+        { key: 'b', accountId: 3, amount: 70000n },
+      ],
+    });
+    expect(journal.creditTotal).toBe(100000n);
+    expect(journal.debitTotal).toBe(140000n);
+    expect(journal.balanced).toBe(false);
+  });
+
+  it('mirrors the sides for income', () => {
+    const journal = buildJournal({
+      kind: 'INCOME',
+      total: 500000n,
+      sourceAccountId: 1,
+      categoryAccountId: 9,
+    });
+    expect(journal.credits.map((row) => row.accountId)).toEqual([9]);
+    expect(journal.debits.map((row) => row.accountId)).toEqual([1]);
+    const splits = journalToSplits(journal).sort((a, b) => a.accountId - b.accountId);
+    expect(splits).toEqual([
+      { accountId: 1, amount: '500000' },
+      { accountId: 9, amount: '-500000' },
+    ]);
+  });
+
+  it('moves money between two accounts on a transfer', () => {
+    const journal = buildJournal({
+      kind: 'TRANSFER',
+      total: 300000n,
+      sourceAccountId: 1,
+      transferTo: 4,
+    });
+    expect(journal.debits[0]).toMatchObject({ accountId: 4, side: 'DR' });
+    expect(journal.credits[0]).toMatchObject({ accountId: 1, side: 'CR' });
+    expect(journal.balanced).toBe(true);
+  });
+
+  it('refuses to call an empty entry balanced', () => {
+    const journal = buildJournal({ kind: 'EXPENSE', total: 0n, sourceAccountId: 1, categoryAccountId: null });
+    expect(journal.balanced).toBe(false);
+    expect(unassigned(1000n, [{ key: 'a', accountId: 2, amount: 400n }])).toBe(600n);
+  });
+
+  it('rebuilds the original journal when editing', () => {
+    const existing = transaction(7, '2026-11-20T10:00:00Z', [
+      { accountId: 2, amount: '125000', type: 'EXPENSE' },
+      { accountId: 1, amount: '-125000', type: 'ASSET' },
+    ]);
+    const draft = draftFromTransaction(existing);
+    expect(draft.kind).toBe('EXPENSE');
+    expect(draft.total).toBe(125000n);
+    expect(draft.sourceAccountId).toBe(1);
+    expect(draft.categoryAccountId).toBe(2);
+    expect(draft.lines).toEqual([]);
+  });
+});
+ 
+
+describe('simple mode legs', () => {
+  const fund: Account = {
+    id: 7,
+    name: 'Index Fund',
+    type: 'ASSET',
+    subType: 'mutual-fund',
+    balance: '0',
+    averageBuyPrice: 100_000,
+  };
+  const bank = account(3, 'Bank', 'ASSET', '0');
+
+  it('splits an investment sale at cost basis and books the gain', () => {
+    const legs = simpleLegs({
+      fromId: fund.id,
+      toId: bank.id,
+      amount: 1_500_000n,
+      units: 10,
+      fromAccount: fund,
+      toAccount: bank,
+      gainAccountId: REALIZED_GAIN_PREVIEW_ID,
+    });
+
+    expect(legs).toEqual([
+      { accountId: bank.id, amount: 1_500_000n, units: undefined },
+      { accountId: fund.id, amount: -1_000_000n, units: -10 },
+      { accountId: REALIZED_GAIN_PREVIEW_ID, amount: -500_000n },
+    ]);
+    expect(legs.reduce((total, leg) => total + leg.amount, 0n)).toBe(0n);
+  });
+
+  it('debits an expense account when an investment sells at a loss', () => {
+    const legs = simpleLegs({
+      fromId: fund.id,
+      toId: bank.id,
+      amount: 900_000n,
+      units: 10,
+      fromAccount: fund,
+      toAccount: bank,
+      gainAccountId: 42,
+    });
+
+    expect(legs).toEqual([
+      { accountId: bank.id, amount: 900_000n, units: undefined },
+      { accountId: fund.id, amount: -1_000_000n, units: -10 },
+      { accountId: 42, amount: 100_000n },
+    ]);
+    expect(legs.reduce((total, leg) => total + leg.amount, 0n)).toBe(0n);
+  });
+
+  it('leaves the gain leg out when nothing is gained or lost', () => {
+    const legs = simpleLegs({
+      fromId: fund.id,
+      toId: bank.id,
+      amount: 1_000_000n,
+      units: 10,
+      fromAccount: fund,
+      toAccount: bank,
+      gainAccountId: REALIZED_GAIN_PREVIEW_ID,
+    });
+
+    expect(legs).toHaveLength(2);
+  });
+
+  it('posts a plain transfer when the average cost is unknown', () => {
+    const legs = simpleLegs({
+      fromId: 9,
+      toId: bank.id,
+      amount: 250_000n,
+      units: 4,
+      fromAccount: { id: 9, name: 'New Fund', type: 'ASSET', subType: 'mutual-fund', balance: '0' },
+      toAccount: bank,
+    });
+
+    expect(legs).toEqual([
+      { accountId: bank.id, amount: 250_000n, units: undefined },
+      { accountId: 9, amount: -250_000n, units: -4 },
+    ]);
+  });
+
+  it('carries units on both sides of a purchase', () => {
+    const legs = simpleLegs({
+      fromId: bank.id,
+      toId: fund.id,
+      amount: 500_000n,
+      units: 5,
+      fromAccount: bank,
+      toAccount: fund,
+    });
+
+    expect(legs).toEqual([
+      { accountId: fund.id, amount: 500_000n, units: 5 },
+      { accountId: bank.id, amount: -500_000n, units: undefined },
+    ]);
+  });
+
+  it('treats only asset holdings as investments', () => {
+    expect(isInvestmentAccount(fund)).toBe(true);
+    expect(isInvestmentAccount(bank)).toBe(false);
+    expect(isInvestmentAccount({ ...fund, type: 'EXPENSE' })).toBe(false);
+    expect(isInvestmentAccount(undefined)).toBe(false);
+  });
+});
+
+describe("visible tabs", () => {
+  it("drops routes parked in the (tabs) group so the bar keeps five items", () => {
+    const routes = [
+      { name: "index" },
+      { name: "investments" },
+      { name: "transactions" },
+      { name: "debts" },
+      { name: "settings" },
+    ];
+    expect(visibleTabs(routes).map((route) => route.name)).toEqual(["index", "transactions", "settings"]);
+  });
+
+  it("keeps the declared order of the visible tabs", () => {
+    const routes = [{ name: "settings" }, { name: "index" }, { name: "plan" }];
+    expect(visibleTabs(routes).map((route) => route.name)).toEqual(["settings", "index", "plan"]);
   });
 });

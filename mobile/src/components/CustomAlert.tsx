@@ -1,106 +1,117 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Animated, Dimensions, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-
-const { width } = Dimensions.get('window');
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { Text, useTheme } from '../design-system';
+import { radius, space } from '../design-system/tokens';
+import { selectionHaptic } from '../lib/haptics';
 
 type AlertButton = {
-    text: string;
-    style?: 'default' | 'cancel' | 'destructive';
-    onPress?: () => void;
+  text: string;
+  style?: 'default' | 'cancel' | 'destructive';
+  onPress?: () => void;
 };
 
 type CustomAlertProps = {
-    visible: boolean;
-    title: string;
-    message: string;
-    buttons?: AlertButton[];
-    onClose: () => void;
+  visible: boolean;
+  title: string;
+  message: string;
+  buttons?: AlertButton[];
+  onClose: () => void;
 };
 
+/**
+ * The app's alert, on the design tokens: one card, an icon that matches the intent, and a button
+ * row. Previously it used NativeWind classes whose colours never resolved, so the title and body
+ * rendered invisible on the dark theme.
+ */
 export default function CustomAlert({ visible, title, message, buttons, onClose }: CustomAlertProps) {
-    const [animation] = React.useState(new Animated.Value(0));
+  const { colors } = useTheme();
+  if (!visible) return null;
 
-    React.useEffect(() => {
-        Animated.spring(animation, {
-            toValue: visible ? 1 : 0,
-            useNativeDriver: true,
-            tension: 60,
-            friction: 7,
-        }).start();
-    }, [visible]);
+  const lower = title.toLowerCase();
+  const isError = lower.includes('error') || lower.includes('delete') || lower.includes('fail');
+  const isSuccess = lower.includes('success') || lower.includes('saved') || lower.includes('sent');
+  const tone = isError ? colors.expense : isSuccess ? colors.income : colors.primary;
+  const icon = isError ? 'alert-circle' : isSuccess ? 'checkmark-circle' : 'information-circle';
+  const actions = buttons && buttons.length > 0 ? buttons : [{ text: 'OK', onPress: onClose }];
 
-    if (!visible) return null;
-
-    const handleButtonPress = (btn: AlertButton) => {
-        onClose();
-        if (btn.onPress) {
-            // Small delay to allow animation to start closing or just close immediately
-            btn.onPress();
-        }
-    };
-
-    return (
-        <View style={{ ...StyleSheet.absoluteFillObject, zIndex: 99999, elevation: 99999 }} pointerEvents="auto">
-            <View className="flex-1 justify-center items-center px-6">
-                <View className="absolute inset-0 bg-black/80" />
-
-                <Animated.View
-                    style={{
-                        transform: [{ scale: animation }],
-                        opacity: animation,
-                        width: Math.min(width - 48, 340),
-                    }}
-                    className="overflow-hidden rounded-[32px] bg-surface border border-outline"
-                >
-                    {/* Header / Icon */}
-                    <View className="items-center pt-8 pb-4">
-                        {title.toLowerCase().includes('error') || title.toLowerCase().includes('delete') ? (
-                            <View className="w-16 h-16 rounded-full bg-red-500/10 items-center justify-center mb-4">
-                                <Ionicons name="alert-circle" size={32} color="#ef4444" />
-                            </View>
-                        ) : title.toLowerCase().includes('success') ? (
-                            <View className="w-16 h-16 rounded-full bg-emerald-500/10 items-center justify-center mb-4">
-                                <Ionicons name="checkmark-circle" size={32} color="#10b981" />
-                            </View>
-                        ) : (
-                            <View className="w-16 h-16 rounded-full bg-primary-500/10 items-center justify-center mb-4">
-                                <Ionicons name="information-circle" size={32} color="#8b5cf6" />
-                            </View>
-                        )}
-
-                        <Text className="text-onSurface text-xl font-bold text-center px-6">{title}</Text>
-                    </View>
-
-                    {/* Content */}
-                    <View className="px-8 pb-8">
-                        <Text className="text-onSurfaceVariant text-center text-base leading-6">{message}</Text>
-                    </View>
-
-                    {/* Buttons */}
-                    <View className="flex-row border-t border-outline">
-                        {buttons?.map((btn, index) => (
-                            <TouchableOpacity
-                                key={index}
-                                onPress={() => handleButtonPress(btn)}
-                                className={`flex-1 py-5 items-center justify-center ${index > 0 ? 'border-l border-outline' : ''
-                                    } active:bg-surfaceVariant`}
-                            >
-                                <Text
-                                    className={`font-bold text-base ${btn.style === 'destructive'
-                                        ? 'text-red-500'
-                                        : btn.style === 'cancel'
-                                            ? 'text-onSurfaceVariant'
-                                            : 'text-primary-500'
-                                        }`}
-                                >
-                                    {btn.text}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
-                </Animated.View>
-            </View>
+  return (
+    <Animated.View
+      entering={FadeIn.duration(120)}
+      exiting={FadeOut.duration(120)}
+      style={[StyleSheet.absoluteFillObject, styles.overlay]}
+    >
+      <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.66)' }]} />
+      <View
+        accessibilityViewIsModal
+        style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <View style={styles.body}>
+          <View style={[styles.icon, { backgroundColor: `${tone}22` }]}>
+            <Ionicons name={icon} size={28} color={tone} />
+          </View>
+          <Text variant="h3" style={{ textAlign: 'center' }}>
+            {title}
+          </Text>
+          <Text variant="body" tone="muted" style={{ textAlign: 'center' }}>
+            {message}
+          </Text>
         </View>
-    );
+        <View style={[styles.actions, { borderTopColor: colors.border }]}>
+          {actions.map((button, index) => {
+            const color =
+              button.style === 'destructive'
+                ? colors.expense
+                : button.style === 'cancel'
+                  ? colors.mutedForeground
+                  : colors.primaryStrong;
+            return (
+              <Pressable
+                key={`${button.text}-${index}`}
+                accessibilityRole="button"
+                android_ripple={{ color: colors.borderStrong }}
+                onPress={() => {
+                  void selectionHaptic();
+                  onClose();
+                  button.onPress?.();
+                }}
+                style={({ pressed }) => [
+                  styles.action,
+                  index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+                  pressed && { backgroundColor: colors.surfaceStrong },
+                ]}
+              >
+                <Text variant="label" color={color}>
+                  {button.text}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Animated.View>
+  );
 }
+
+const styles = StyleSheet.create({
+  overlay: { zIndex: 99999, elevation: 99999, alignItems: 'center', justifyContent: 'center' },
+  card: {
+    width: '86%',
+    maxWidth: 360,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  body: { paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.lg, gap: space.sm, alignItems: 'center' },
+  icon: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.xs,
+  },
+  actions: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
+  action: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+});

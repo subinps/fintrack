@@ -1,0 +1,132 @@
+import React from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text, useTheme } from '../../design-system';
+import { fontFamily, radius, space } from '../../design-system/tokens';
+
+export interface AuthScaffoldProps {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  onBack?: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+}
+
+/**
+ * Shared shell for the four auth screens. One column, 440px max, phone-first: a brand bar, a
+ * headline, the form, then the secondary links. No gradient washes — the ledger look is flat
+ * surfaces and a single accent, the same tokens the rest of the app uses.
+ */
+export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }: AuthScaffoldProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.xxl },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.column}>
+          <View style={styles.topRow}>
+            {onBack ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+                hitSlop={8}
+                onPress={onBack}
+                style={({ pressed }) => [
+                  styles.back,
+                  { backgroundColor: pressed ? colors.surfaceStrong : colors.card, borderColor: colors.border },
+                ]}
+              >
+                <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+              </Pressable>
+            ) : (
+              <View style={styles.brand}>
+                <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
+                  <Ionicons name="wallet" size={18} color="#FFFFFF" />
+                </View>
+                <Text style={[styles.wordmark, { color: colors.foreground }]}>FinTrack</Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.head}>
+            {icon ? (
+              <View style={[styles.headIcon, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons name={icon} size={22} color={colors.primaryStrong} />
+              </View>
+            ) : null}
+            <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
+              {title}
+            </Text>
+            {subtitle ? (
+              <Text variant="body" tone="muted">
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.form}>{children}</View>
+          {footer ? <View style={styles.footer}>{footer}</View> : null}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: space.xl,
+  },
+  column: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: space.xl },
+  topRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  mark: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wordmark: { fontFamily: fontFamily.bold, fontSize: 19, lineHeight: 24, letterSpacing: -0.2 },
+  back: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  head: { gap: space.sm },
+  headIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.xs,
+  },
+  title: { fontFamily: fontFamily.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.8 },
+  form: { gap: space.lg },
+  footer: { gap: space.md },
+});

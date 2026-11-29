@@ -57,7 +57,7 @@ export function SegmentedControl<T extends string>({
         styles.track,
         {
           backgroundColor: colors.surfaceStrong,
-          height: dense ? 38 : 44,
+          height: dense ? 40 : 48,
           padding: inset,
         },
       ]}
@@ -80,6 +80,7 @@ export function SegmentedControl<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={option.count !== undefined ? `${option.label}, ${option.count}` : option.label}
+            android_ripple={{ color: colors.borderStrong }}
             onPress={() => {
               if (!active) {
                 void selectionHaptic();
@@ -112,7 +113,7 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     alignItems: 'center',
     overflow: 'hidden',
   },
@@ -121,7 +122,7 @@ const styles = StyleSheet.create({
     top: 4,
     bottom: 4,
     left: 4,
-    borderRadius: radius.pill,
+    borderRadius: radius.xs + 2,
     borderWidth: 1,
   },
   segment: {

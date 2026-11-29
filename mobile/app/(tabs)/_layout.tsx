@@ -1,13 +1,13 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Text, useTheme } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
+import { visibleTabs } from '../../src/lib/tabs';
 
 const ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   index: 'home',
@@ -40,10 +40,6 @@ function TabItem({
   const icon = ICONS[routeName] ?? 'ellipse';
   const label = LABELS[routeName] ?? routeName;
 
-  const capsule = useAnimatedStyle(() => ({
-    transform: [{ scale: withSpring(focused ? 1 : 0.96, { damping: 16, stiffness: 220 }) }],
-  }));
-
   return (
     <Pressable
       accessibilityRole="tab"
@@ -54,33 +50,29 @@ function TabItem({
         onPress();
       }}
       onLongPress={onLongPress}
-      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52 }}
+      android_ripple={{ color: colors.borderStrong, borderless: true }}
+      style={styles.tab}
     >
-      <Animated.View
+      <View
         style={[
-          styles.capsule,
-          {
-            backgroundColor: focused ? colors.primarySoft : 'transparent',
-          },
-          capsule,
+          styles.indicator,
+          { backgroundColor: focused ? colors.primarySoft : 'transparent' },
         ]}
       >
         <Ionicons
           name={focused ? icon : (`${icon}-outline` as keyof typeof Ionicons.glyphMap)}
-          size={20}
+          size={22}
           color={focused ? colors.primaryStrong : colors.mutedForeground}
         />
-        {focused ? (
-          <Text variant="caption" color={colors.primaryStrong} numberOfLines={1}>
-            {label}
-          </Text>
-        ) : null}
-      </Animated.View>
-      {!focused ? (
-        <Text variant="caption" tone="muted" numberOfLines={1} style={{ fontSize: 10, marginTop: 2 }}>
-          {label}
-        </Text>
-      ) : null}
+      </View>
+      <Text
+        variant="caption"
+        numberOfLines={1}
+        color={focused ? colors.primaryStrong : colors.mutedForeground}
+        style={styles.tabLabel}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -100,8 +92,7 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         },
       ]}
     >
-      {state.routes
-        .filter((route) => (descriptors[route.key].options as { href?: unknown }).href !== null)
+      {visibleTabs(state.routes)
         .map((route) => {
           const index = state.routes.findIndex((candidate) => candidate.key === route.key);
           const focused = state.index === index;
@@ -123,13 +114,14 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 }
 
 export default function TabLayout() {
+  const { colors } = useTheme();
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
         headerShown: false,
         lazy: true,
-        sceneStyle: { backgroundColor: 'transparent' },
+        sceneStyle: { backgroundColor: colors.background },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
@@ -144,30 +136,18 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  capsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs + 2,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 56 },
+  indicator: {
+    width: 56,
+    height: 30,
     borderRadius: radius.pill,
-    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  tabLabel: { fontSize: 11, lineHeight: 14, marginTop: 2 },
   bar: {
     flexDirection: 'row',
-    marginHorizontal: space.lg,
-    marginBottom: Platform.OS === 'web' ? space.md : space.xs,
-    paddingTop: space.sm,
-    borderRadius: radius.xl,
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 12,
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    paddingTop: space.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });
