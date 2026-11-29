@@ -16,8 +16,10 @@ on:
           - all
 
 env:
-  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
   NODE_OPTIONS: --openssl-legacy-provider
+
+permissions:
+  contents: read
 
 jobs:
   check-skip:
@@ -95,7 +97,7 @@ jobs:
           npm install -g eas-cli
 
       - name: 📱 Setup EAS build cache
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: ~/.eas-build-local
           key: ${{ runner.os }}-eas-build-local-${{ hashFiles('mobile/package-lock.json') }}
@@ -157,8 +159,9 @@ jobs:
               -PMYAPP_UPLOAD_KEY_ALIAS=$ANDROID_KEY_ALIAS \
               -PMYAPP_UPLOAD_KEY_PASSWORD=$ANDROID_KEY_PASSWORD
           else
-            echo "Keystore file not found. Building with debug signing..."
-            ./gradlew assembleRelease
+            echo "::error::Release keystore missing. Refusing to ship a debug-signed build."
+            echo "::error::Add the ANDROID_KEYSTORE_* secrets (which also writes app/my-upload-key.keystore)."
+            exit 1
           fi
 
       - name: 🏷️ Generate build information
@@ -192,7 +195,7 @@ jobs:
           fi
 
       - name: 📝 Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           draft: true
           name: "${{ steps.build-info.outputs.release_name }}"
