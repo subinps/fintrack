@@ -146,6 +146,33 @@ const loginSchema = z.object({
     password: z.string().min(1, 'Password is required').max(200),
 });
 
+// BE-A5: per-account brute-force backoff. Per process (each PM2 worker keeps its own counter);
+// the IP limiter still applies on top.
+const failedLogins = new Map<string, { count: number; lastAt: number }>();
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+// BE-A4: a fixed hash so an unknown email costs the same bcrypt work as a known one.
+const TIMING_GUARD_HASH = bcrypt.hashSync('fintrack-timing-guard-not-a-password', 12);
+
+function loginLocked(email: string): boolean {
+    const state = failedLogins.get(email);
+    if (!state) return false;
+    if (Date.now() - state.lastAt > LOGIN_LOCK_MS) {
+        failedLogins.delete(email);
+        return false;
+    }
+    return state.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordLoginFailure(email: string): void {
+    const state = failedLogins.get(email);
+    if (!state || Date.now() - state.lastAt > LOGIN_LOCK_MS) {
+        failedLogins.set(email, { count: 1, lastAt: Date.now() });
+        return;
+    }
+    failedLogins.set(email, { count: state.count + 1, lastAt: Date.now() });
+}
+
 router.post('/login', authLimiter, async (req, res) => {
     try {
         const parsed = loginSchema.safeParse(req.body ?? {});
@@ -153,25 +180,31 @@ router.post('/login', authLimiter, async (req, res) => {
             return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
         }
         const { email, password } = parsed.data;
+        const accountKey = email.trim().toLowerCase();
+
+        if (loginLocked(accountKey)) {
+            return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED' });
+        }
 
         // Check user
         const user = await prisma.user.findUnique({
             where: { email },
     });
 
-        if (!user) {
+        // Compare against a dummy hash when the account does not exist so response time
+        // does not reveal whether an email is registered.
+        const validPassword = await bcrypt.compare(password, user?.password ?? TIMING_GUARD_HASH);
+
+        if (!user || !validPassword) {
+            recordLoginFailure(accountKey);
             return res.status(401).json({ error: 'Invalid email or password' });
         }
 
         if (!user.isVerified) {
+            recordLoginFailure(accountKey);
             return res.status(403).json({ error: 'Please verify your email first.' });
         }
-
-        // Check password
-        const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) {
-            return res.status(401).json({ error: 'Invalid email or password' });
-        }
+        failedLogins.delete(accountKey);
 
         // Create access token (short-lived)
         const accessToken = jwt.sign(
