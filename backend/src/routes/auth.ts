@@ -415,6 +415,10 @@ router.post('/logout', authenticateToken, async (req: AuthRequest, res) => {
 router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const { currentRefreshToken } = req.query;
+        const presentedRefreshToken =
+            (typeof currentRefreshToken === 'string' && currentRefreshToken) ||
+            (req as unknown as express.Request & { cookies?: Record<string, string> }).cookies?.[REFRESH_COOKIE] ||
+            '';
 
         const sessions = await prisma.session.findMany({
             where: { userId: req.user!.id },
@@ -430,7 +434,7 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
     });
 
         // Mark current session by comparing hashed refresh token
-        const currentHashedToken = currentRefreshToken ? hashToken(currentRefreshToken as string) : null;
+        const currentHashedToken = presentedRefreshToken ? hashToken(presentedRefreshToken) : null;
 
         const sessionsWithCurrent = sessions.map(s => ({
             id: s.id,
@@ -450,10 +454,8 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
 // Revoke All Other Sessions
 router.delete('/sessions/others', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { password } = req.body;
+        const { password, currentRefreshToken } = req.body ?? {};
         const userId = req.user!.id;
-        const authHeader = req.headers['authorization'];
-        const currentToken = authHeader && authHeader.split(' ')[1];
 
         if (!password) {
             return res.status(400).json({ error: 'Password required' });
@@ -468,15 +470,21 @@ router.delete('/sessions/others', authenticateToken, async (req: AuthRequest, re
             return res.status(400).json({ error: 'Invalid password' });
         }
 
-        if (currentToken) {
-        await prisma.session.deleteMany({
-                where: {
-                    userId,
-                    token: { not: currentToken }
-                }
-    });
+        const presentedRefreshToken =
+            (typeof currentRefreshToken === 'string' && currentRefreshToken) ||
+            (req as unknown as express.Request & { cookies?: Record<string, string> }).cookies?.[REFRESH_COOKIE] ||
+            '';
+        const currentHashedToken = presentedRefreshToken ? hashToken(presentedRefreshToken) : null;
+
+        if (!currentHashedToken) {
+            return res.status(400).json({ error: 'Cannot identify the current session. Sign in again and retry.' });
         }
 
+        // Sessions store sha256 hashes of refresh tokens, so compare against the hash,
+        // never the raw access token from the Authorization header.
+        await prisma.session.deleteMany({
+            where: { userId, token: { not: currentHashedToken } }
+        });
         res.json({ message: 'All other sessions revoked' });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
