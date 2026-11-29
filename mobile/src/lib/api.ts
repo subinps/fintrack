@@ -4,7 +4,8 @@ import * as SecureStore from './secureStore';
 import { mockApi } from '../services/mockApi';
 
 // Web runs behind Metro's same-origin /api proxy; native talks to the host directly.
-const DEFAULT_API_URL = Platform.OS === 'web' ? '/api' : 'http://localhost:3000/api';
+// The port matches PORT in backend/.env (see backend/.env.example).
+const DEFAULT_API_URL = Platform.OS === 'web' ? '/api' : 'http://localhost:3005/api';
 export const API_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL;
 
 const api = axios.create({
@@ -22,15 +23,26 @@ export async function getApiBaseUrl(): Promise<string> {
     return (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || API_URL;
 }
 
+// Plain http is only tolerated for a server on the same phone or the local network.
+const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|[a-z0-9-]+\.local)$/i;
+const FULL_URL = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i;
+
 /** Point the app at another server at runtime; pass null to fall back to the env URL. */
 export async function setApiBaseUrl(url: string | null): Promise<void> {
     if (!url) {
         await SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY);
         return;
     }
-    const trimmed = url.trim().replace(/\/+$/, '');
-    if (!/^https?:\/\/.+/i.test(trimmed)) throw new Error('Enter a full URL starting with http:// or https://');
-    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`);
+    const match = FULL_URL.exec(url.trim());
+    if (!match) throw new Error('Enter a full URL starting with http:// or https://');
+    const protocol = match[1].toLowerCase();
+    const hostWithPort = match[2];
+    const hostname = hostWithPort.replace(/:\d+$/, '').toLowerCase();
+    if (protocol === 'http' && !LOCAL_HOST.test(hostname)) {
+        throw new Error('Use https:// — plain http is only allowed for a local development server');
+    }
+    const base = `${protocol}://${hostWithPort}${(match[3] || '').replace(/\/+$/, '')}`;
+    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, base.endsWith('/api') ? base : `${base}/api`);
 }
 
 // Flag to prevent multiple refresh attempts

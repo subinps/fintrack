@@ -14,7 +14,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
-import api from '../../src/lib/api';
+import api, { getApiBaseUrl, setApiBaseUrl } from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
 
@@ -36,7 +36,7 @@ export default function Login() {
   useEffect(() => {
     void (async () => {
       const savedUrl = await SecureStore.getItemAsync('custom_api_url');
-      setCustomUrl(savedUrl || process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/api');
+      setCustomUrl(savedUrl || api.defaults.baseURL || '');
     })();
   }, []);
 
@@ -53,17 +53,20 @@ export default function Login() {
   }, [showSettings]);
 
   const saveCustomUrl = async () => {
-    if (!customUrl) await SecureStore.deleteItemAsync('custom_api_url');
-    else await SecureStore.setItemAsync('custom_api_url', customUrl);
+    try {
+      await setApiBaseUrl(customUrl || null);
+    } catch (error: any) {
+      showAlert('Invalid server URL', error?.message || 'Enter a full URL starting with http:// or https://');
+      return;
+    }
     setShowSettings(false);
     showAlert('Saved', 'Server URL updated. Restart the app if the connection still fails.');
   };
 
   const resetToDefault = async () => {
-    const defaultUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/api';
-    setCustomUrl(defaultUrl);
+    setCustomUrl((await getApiBaseUrl()) || '');
     setTestResult(null);
-    await SecureStore.deleteItemAsync('custom_api_url');
+    await setApiBaseUrl(null);
   };
 
   const handleTestConnection = async () => {
@@ -74,7 +77,9 @@ export default function Login() {
     setTestingConnection(true);
     setTestResult(null);
     try {
-      const response = await axios.get(`${customUrl}/health`, { timeout: 5000 });
+      const trimmed = customUrl.trim().replace(/\/+$/, '');
+      const base = trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+      const response = await axios.get(`${base}/health`, { timeout: 5000 });
       setTestResult(response.status === 200 ? 'success' : 'error');
     } catch {
       setTestResult('error');
