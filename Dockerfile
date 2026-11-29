@@ -8,6 +8,7 @@ RUN npm run build
 
 # Stage 2: Build Backend
 FROM node:20-alpine as backend-build
+RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app/backend
 COPY backend/package*.json ./
 RUN npm ci
@@ -18,6 +19,7 @@ RUN npm prune --production
 
 # Stage 3: Production
 FROM node:20-alpine
+RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 ENV NODE_ENV=production
 

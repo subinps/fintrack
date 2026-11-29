@@ -241,6 +241,7 @@ export function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-command-palette=""
         className="top-[10%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -346,12 +347,8 @@ export function CommandPalette({
             open
           </span>
           <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-            <kbd className="mono rounded-sm border border-border bg-surface px-1 py-0.5 text-[10px]">n</kbd>
-            new entry
-          </span>
-          <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
-            <kbd className="mono rounded-sm border border-border bg-surface px-1 py-0.5 text-[10px]">g</kbd>
-            then a letter
+            <kbd className="mono rounded-sm border border-border bg-surface px-1 py-0.5 text-[10px]">esc</kbd>
+            close
           </span>
           <button
             type="button"

@@ -310,32 +310,58 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     setCreateTarget({ kind, index });
   };
 
-  const switchMode = (next: 'simple' | 'advanced') => {
-    if (next === mode) return;
-    setFormError(null);
-    if (next === 'advanced') {
-      const paise = parseRupeesToPaise(simpleForm.amount);
-      setAdvancedForm({ description: simpleForm.description, date: simpleForm.date });
-      if (paise && simpleForm.fromAccountId && simpleForm.toAccountId) {
-        setAdvancedSplits(simpleToDraftSplits(simpleForm.fromAccountId, simpleForm.toAccountId, paise));
+  const switchMode = useCallback(
+    (next: 'simple' | 'advanced') => {
+      if (next === mode) return;
+      setFormError(null);
+      if (next === 'advanced') {
+        const paise = parseRupeesToPaise(simpleForm.amount);
+        setAdvancedForm({ description: simpleForm.description, date: simpleForm.date });
+        if (paise && simpleForm.fromAccountId && simpleForm.toAccountId) {
+          setAdvancedSplits(simpleToDraftSplits(simpleForm.fromAccountId, simpleForm.toAccountId, paise));
+        }
+      } else {
+        const reduced = draftSplitsToSimple(advancedSplits);
+        if (reduced) {
+          setSimpleForm((current) => ({
+            ...current,
+            amount: (reduced.amountPaise / 100).toString(),
+            fromAccountId: reduced.fromAccountId,
+            toAccountId: reduced.toAccountId,
+            description: advancedForm.description,
+            date: advancedForm.date,
+          }));
+        }
       }
-    } else {
-      const reduced = draftSplitsToSimple(advancedSplits);
-      if (reduced) {
-        setSimpleForm((current) => ({
-          ...current,
-          amount: (reduced.amountPaise / 100).toString(),
-          fromAccountId: reduced.fromAccountId,
-          toAccountId: reduced.toAccountId,
-          description: advancedForm.description,
-          date: advancedForm.date,
-        }));
-      }
-    }
-    setMode(next);
-  };
+      setMode(next);
+    },
+    [mode, simpleForm, advancedForm, advancedSplits],
+  );
 
   const canUseSimple = advancedSplits.length <= 2;
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Shift + → / Shift + ← switch editors from anywhere in the sheet. A handler on the
+  // form missed the left arrow once a field it focused had unmounted, so this listens on
+  // the window and only steps aside when another dialog owns the keyboard.
+  useEffect(() => {
+    if (!open) return;
+    const onShiftArrow = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && !contentRef.current?.contains(active)) return;
+      if (event.key === 'ArrowRight' && mode === 'simple') {
+        event.preventDefault();
+        switchMode('advanced');
+      } else if (event.key === 'ArrowLeft' && mode === 'advanced' && canUseSimple) {
+        event.preventDefault();
+        switchMode('simple');
+      }
+    };
+    window.addEventListener('keydown', onShiftArrow, true);
+    return () => window.removeEventListener('keydown', onShiftArrow, true);
+  }, [open, mode, canUseSimple, switchMode]);
 
   const addSplit = () => setAdvancedSplits((current) => [...current, { accountId: '', debit: '', credit: '', units: '' }]);
 
@@ -511,17 +537,6 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       event.preventDefault();
       void handleSubmit(event as unknown as React.FormEvent, !transaction);
     }
-    // Shift + → opens the multi-posting editor, Shift + ← goes back to simple.
-    if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (event.key === 'ArrowRight' && mode === 'simple') {
-        event.preventDefault();
-        switchMode('advanced');
-      }
-      if (event.key === 'ArrowLeft' && mode === 'advanced' && canUseSimple) {
-        event.preventDefault();
-        switchMode('simple');
-      }
-    }
     if (event.key === 'Escape') {
       event.stopPropagation();
       if (confirmDiscard) {
@@ -545,9 +560,10 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       }}
     >
       <DialogContent
+        ref={contentRef}
         showClose={false}
         container={typeof document === 'undefined' ? null : document.getElementById('main-content')}
-        className="flex max-h-[min(92dvh,40rem)] w-[calc(100vw-1.5rem)] max-w-[38rem] flex-col gap-0 overflow-hidden p-0 sm:w-full"
+        className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1.5rem)] max-w-[38rem] flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)] sm:w-full"
         onEscapeKeyDown={(event) => {
           event.preventDefault();
           askClose();
@@ -560,7 +576,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           askClose();
         }}
       >
-        <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2.5 text-left sm:px-5">
+        <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2 text-left sm:px-5">
           <div className="min-w-0">
             <DialogTitle className="text-base leading-tight tracking-[-0.02em]">
               {transaction ? 'Edit transaction' : 'New transaction'}
@@ -577,7 +593,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         </DialogHeader>
 
         <form onSubmit={(event) => void handleSubmit(event)} onKeyDown={onFormKeyDown} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 [scroll-behavior:auto] sm:px-5">
+          <div data-sheet-body="" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-2 [scroll-behavior:auto] sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div role="group" aria-label="Entry mode" className="inline-flex rounded-full border border-border bg-surface p-0.5">
                 {(['simple', 'advanced'] as const).map((entry) => {
@@ -587,6 +603,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       key={entry}
                       type="button"
                       onClick={() => switchMode(entry)}
+                      tabIndex={-1}
                       aria-pressed={mode === entry}
                       disabled={disabled}
                       title={disabled ? 'This entry has more than two postings, so it needs the multi editor.' : undefined}
@@ -639,6 +656,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         <button
                           key={value}
                           type="button"
+                          tabIndex={-1}
                           onClick={() => {
                             markTouched();
                             setSimpleForm((current) => ({ ...current, amount: String(value) }));
@@ -651,6 +669,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       {simpleForm.amount && (
                         <button
                           type="button"
+                          tabIndex={-1}
                           onClick={() => {
                             markTouched();
                             setSimpleForm((current) => ({ ...current, amount: '' }));
@@ -716,6 +735,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   <div className="flex items-center gap-2 pt-0.5">
                     <button
                       type="button"
+                      tabIndex={-1}
                       onClick={() => requestCreate('from', '')}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-strong hover:underline"
                     >
@@ -756,94 +776,107 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       </span>
                     </div>
                     <div className="space-y-2">
-                      {advancedSplits.map((split, index) => (
-                        <div
-                          key={index}
-                          className="space-y-2 rounded-control border border-border bg-surface/60 p-2.5"
-                        >
-                          <div className="flex items-end gap-2">
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <Label htmlFor={`split-account-${index}`}>Account</Label>
-                              <AccountPicker
-                                id={`split-account-${index}`}
-                                label={`Posting ${index + 1} account`}
-                                value={split.accountId}
-                                onChange={(accountId) => {
-                                  markTouched();
-                                  updateSplit(index, 'accountId', accountId);
-                                }}
-                                onCreateAccount={(seed) => requestCreate('split', seed, index)}
-                                accounts={accounts ?? []}
-                                recentKey="fintrack.tx.recent.from"
-                              />
+                      <div className="hidden gap-x-2 px-2 text-[11px] font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]">
+                        <span>Account</span>
+                        <span>Debit (in)</span>
+                        <span>Credit (out)</span>
+                        <span className="w-9" aria-hidden />
+                      </div>
+                      <div className="space-y-1.5">
+                        {advancedSplits.map((split, index) => (
+                          <div
+                            key={index}
+                            className="rounded-control border border-border bg-surface/60 p-2"
+                          >
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]">
+                              <div className="col-start-1 row-start-1 min-w-0">
+                                <Label htmlFor={`split-account-${index}`} className="sr-only">
+                                  Account
+                                </Label>
+                                <AccountPicker
+                                  id={`split-account-${index}`}
+                                  label={`Posting ${index + 1} account`}
+                                  value={split.accountId}
+                                  onChange={(accountId) => {
+                                    markTouched();
+                                    updateSplit(index, 'accountId', accountId);
+                                  }}
+                                  onCreateAccount={(seed) => requestCreate('split', seed, index)}
+                                  accounts={accounts ?? []}
+                                  recentKey="fintrack.tx.recent.from"
+                                />
+                              </div>
+                              <div className="col-span-2 row-start-2 grid grid-cols-2 gap-2 sm:contents">
+                                <div className="space-y-1 sm:space-y-0">
+                                  <Label htmlFor={`split-debit-${index}`} className="text-[11px] text-muted-foreground sm:sr-only">
+                                    Debit (in)
+                                  </Label>
+                                  <Input
+                                    id={`split-debit-${index}`}
+                                    inputMode="decimal"
+                                    placeholder="0.00"
+                                    value={split.debit}
+                                    onChange={(event) => {
+                                      markTouched();
+                                      updateSplit(index, 'debit', event.target.value);
+                                    }}
+                                    ref={index === 0 ? debitRef : undefined}
+                                    className="font-mono tabular-nums"
+                                  />
+                                </div>
+                                <div className="space-y-1 sm:space-y-0">
+                                  <Label htmlFor={`split-credit-${index}`} className="text-[11px] text-muted-foreground sm:sr-only">
+                                    Credit (out)
+                                  </Label>
+                                  <Input
+                                    id={`split-credit-${index}`}
+                                    inputMode="decimal"
+                                    placeholder="0.00"
+                                    value={split.credit}
+                                    onChange={(event) => {
+                                      markTouched();
+                                      updateSplit(index, 'credit', event.target.value);
+                                    }}
+                                    className="font-mono tabular-nums"
+                                  />
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                tabIndex={-1}
+                                onClick={() => removeSplit(index)}
+                                disabled={advancedSplits.length <= 2}
+                                aria-label={`Remove posting ${index + 1}`}
+                                className="col-start-2 row-start-1 justify-self-end sm:col-start-4"
+                              >
+                                <Trash2 className="size-4 text-destructive" aria-hidden />
+                              </Button>
                             </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => removeSplit(index)}
-                              disabled={advancedSplits.length <= 2}
-                              aria-label={`Remove posting ${index + 1}`}
-                            >
-                              <Trash2 className="size-4 text-destructive" aria-hidden />
-                            </Button>
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="space-y-1">
-                              <Label htmlFor={`split-debit-${index}`} className="text-[11px] text-muted-foreground">
-                                Debit (in)
-                              </Label>
+                            {isInvestmentAccount(split.accountId) && (
                               <Input
-                                id={`split-debit-${index}`}
+                                placeholder="Units"
                                 inputMode="decimal"
-                                placeholder="0.00"
-                                value={split.debit}
-                                onChange={(event) => {
-                                  markTouched();
-                                  updateSplit(index, 'debit', event.target.value);
-                                }}
-                                ref={index === 0 ? debitRef : undefined}
-                                className="font-mono tabular-nums"
+                                value={split.units}
+                                onChange={(event) => updateSplit(index, 'units', event.target.value)}
+                                className="mt-1.5 font-mono tabular-nums"
+                                aria-label={`Posting ${index + 1} units`}
                               />
-                            </div>
-                            <div className="space-y-1">
-                              <Label htmlFor={`split-credit-${index}`} className="text-[11px] text-muted-foreground">
-                                Credit (out)
-                              </Label>
-                              <Input
-                                id={`split-credit-${index}`}
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                value={split.credit}
-                                onChange={(event) => {
-                                  markTouched();
-                                  updateSplit(index, 'credit', event.target.value);
-                                }}
-                                className="font-mono tabular-nums"
-                              />
-                            </div>
+                            )}
                           </div>
-                          {isInvestmentAccount(split.accountId) && (
-                            <Input
-                              placeholder="Units"
-                              inputMode="decimal"
-                              value={split.units}
-                              onChange={(event) => updateSplit(index, 'units', event.target.value)}
-                              className="font-mono tabular-nums"
-                              aria-label={`Posting ${index + 1} units`}
-                            />
-                          )}
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Button type="button" variant="outline" size="sm" onClick={addSplit} className="flex-1">
+                      <Button type="button" variant="outline" size="sm" tabIndex={-1} onClick={addSplit} className="flex-1">
                         <PlusCircle className="size-4" aria-hidden /> Add posting
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
+                        tabIndex={-1}
                         onClick={() => setAdvancedSplits(applyRemainder(advancedSplits))}
                         disabled={!remainder}
                         title={remainder ? `Put ${formatINR(remainder.paise)} on posting ${remainder.index + 1}` : 'Already balanced'}
@@ -888,7 +921,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               </div>
             </div>
 
-            <div className="space-y-1.5 border-t border-border pt-3">
+            <div className="space-y-1.5 border-t border-border pt-2.5">
               <TagEditor
                 id={`transaction-tags-${mode}`}
                 tags={tagList}
@@ -930,7 +963,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
             </div>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 sm:px-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-5">
             <p className="hidden text-[11px] text-muted-foreground sm:block">
               <kbd className="rounded border border-border bg-surface px-1 font-mono">⌘</kbd>
               <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">↵</kbd> saves

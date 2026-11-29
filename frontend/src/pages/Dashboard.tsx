@@ -32,6 +32,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NotificationBell } from '../components/NotificationBell';
 import { CommandPalette } from '../components/CommandPalette';
+import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -105,29 +106,7 @@ const navigation = [
 
 const navItems = navigation.flatMap((group) => group.items);
 
-/** `g` then this letter jumps straight to the tab, from anywhere in the app. */
-const jumpKeys: Record<string, string> = {
-  o: 'overview',
-  e: 'income-expense',
-  b: 'budgets',
-  i: 'investments',
-  a: 'accounts',
-  v: 'insights',
-  t: 'transactions',
-  k: 'reconcile',
-  c: 'recurring',
-  m: 'automations',
-  h: 'chart-of-accounts',
-  x: 'trash',
-  d: 'debts',
-  s: 'shared',
-  r: 'reports',
-  y: 'tax',
-  w: 'connect-ai',
-  p: 'profile',
-};
-
-const keyByTab = Object.fromEntries(Object.entries(jumpKeys).map(([key, id]) => [id, key]));
+const keyByTab = Object.fromEntries(Object.entries(JUMP_TABS).map(([key, id]) => [id, key]));
 
 const paletteSections = navItems.map((item) => ({
   id: item.id,
@@ -281,70 +260,60 @@ export function Dashboard() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const command = event.metaKey || event.ctrlKey;
-      const key = event.key.toLowerCase();
-      if (command && key === 'k') {
-        event.preventDefault();
-        setShortcutsOpen(false);
-        setPaletteOpen((previous) => !previous);
-        return;
-      }
       const target = event.target as HTMLElement | null;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
-      const modalOpen = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') != null;
-      if (typing || modalOpen) return;
-      if (command && event.key === 'Enter') {
-        event.preventDefault();
-        setPendingTransaction(true);
-        setEntryReturnTab(activeTabRef.current === 'transactions' ? null : activeTabRef.current);
-        setActiveTab('transactions');
-        return;
-      }
-      if (event.altKey) {
-        const tabs: Record<string, string> = { e: 'income-expense', i: 'investments', t: 'transactions', s: 'shared' };
-        const tab = tabs[key];
-        if (tab) {
-          event.preventDefault();
-          setActiveTab(tab);
-          setMobileNavOpen(false);
+
+      // Our two overlays toggle themselves shut; any other dialog swallows every shortcut.
+      const otherDialog =
+        document.querySelector(
+          '[role="dialog"][data-state="open"]:not([data-shortcut-sheet]):not([data-command-palette]), [role="alertdialog"][data-state="open"]'
+        ) != null;
+      const ownOverlay = document.querySelector('[data-shortcut-sheet][data-state="open"], [data-command-palette][data-state="open"]') != null;
+
+      const action = resolveShortcut({
+        key: event.key,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        repeat: event.repeat,
+        defaultPrevented: event.defaultPrevented,
+        typing,
+        ownOverlay,
+        otherDialog,
+        jumpArmed: jumpRef.current !== null && Date.now() <= jumpRef.current.until,
+      });
+      jumpRef.current = null;
+      if (action.type === 'none') return;
+      event.preventDefault();
+
+      switch (action.type) {
+        case 'toggle-search':
+          setShortcutsOpen(false);
+          setPaletteOpen((previous) => !previous);
+          break;
+        case 'open-search':
+          setShortcutsOpen(false);
+          setPaletteOpen(true);
+          break;
+        case 'toggle-shortcuts':
+          setPaletteOpen(false);
+          setShortcutsOpen((previous) => !previous);
+          break;
+        case 'new-transaction': {
+          const from = activeTabRef.current;
+          setEntryReturnTab(from === 'transactions' ? null : from);
+          setPendingTransaction(true);
+          setActiveTab('transactions');
+          break;
         }
-        return;
-      }
-      if (command || event.shiftKey) return;
-      const jumping = jumpRef.current !== null && Date.now() <= jumpRef.current.until;
-      if (jumping) {
-        jumpRef.current = null;
-        const tab = jumpKeys[key];
-        if (tab) {
-          event.preventDefault();
-          setActiveTab(tab);
+        case 'jump':
+          setActiveTab(action.tab);
           setMobileNavOpen(false);
-          return;
-        }
-      }
-      if (key === 'g') {
-        event.preventDefault();
-        jumpRef.current = { until: Date.now() + 1600 };
-        return;
-      }
-      if (event.key === '/' || event.key === 'k') {
-        event.preventDefault();
-        setShortcutsOpen(false);
-        setPaletteOpen(true);
-        return;
-      }
-      if (event.key === '?') {
-        event.preventDefault();
-        setShortcutsOpen((previous) => !previous);
-        return;
-      }
-      if (key === 'n' || key === 'c') {
-        event.preventDefault();
-        const from = activeTabRef.current;
-        setEntryReturnTab(from === 'transactions' ? null : from);
-        setPendingTransaction(true);
-        setActiveTab('transactions');
+          break;
+        case 'arm-jump':
+          jumpRef.current = { until: Date.now() + 1600 };
+          break;
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -611,7 +580,7 @@ export function Dashboard() {
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
-      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} sections={paletteSections} />
 
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>

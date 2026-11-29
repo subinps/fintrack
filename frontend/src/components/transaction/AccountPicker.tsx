@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCommandState } from 'cmdk';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, CreditCard, Landmark, LineChart, Plus, Scale, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
-import { ACCOUNT_TYPE_LABEL as TYPE_LABEL, ACCOUNT_TYPE_ORDER as TYPE_ORDER, groupAccountsByType, scoreMatch } from '@/lib/account-match';
+import { ACCOUNT_TYPE_LABEL as TYPE_LABEL, ACCOUNT_TYPE_ORDER as TYPE_ORDER, groupAccountsByType } from '@/lib/account-match';
 import type { Account } from '@/hooks/useQueries';
 
 const TYPE_ICON: Record<string, typeof Wallet> = {
@@ -30,23 +28,6 @@ export const accountIcon = (account: Pick<Account, 'type' | 'subType'> | undefin
   if (account.subType?.toLowerCase().includes('invest')) return LineChart;
   return TYPE_ICON[account.type] ?? Wallet;
 };
-
-const filterAccount = (value: string, search: string, keywords?: string[]) => {
-  const [name = value, typeLabel = '', type = '', subType = ''] = keywords ?? [];
-  return scoreMatch(search, name, typeLabel, type, subType);
-};
-
-/**
- * Mirrors cmdk's highlighted row into a ref. Subscribing reads the store without
- * writing component state, so moving the highlight cannot re-enter the render.
- */
-function ActiveValue({ onChange }: { onChange: (value: string) => void }) {
-  const value = useCommandState((state) => state.value);
-  useEffect(() => {
-    onChange(value);
-  }, [value, onChange]);
-  return null;
-}
 
 const readRecents = (key: string): number[] => {
   try {
@@ -80,6 +61,10 @@ type AccountPickerProps = {
   onCreateAccount?: (seedName: string) => void;
 };
 
+/**
+ * A combobox, not a button: the field itself takes the letters you type and the list
+ * narrows in place. Alt+↓ (or a click) opens the whole list, ↑↓ walk it, ↵ picks.
+ */
 export function AccountPicker({
   id,
   value,
@@ -93,21 +78,18 @@ export function AccountPicker({
   onCreateAccount,
 }: AccountPickerProps) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [filter, setFilter] = useState<TypeFilter>('all');
   const [query, setQuery] = useState('');
-  // cmdk owns the highlighted row; mirror it in a ref so Enter can use it without
-  // writing state from onValueChange (that render loop froze the sheet).
-  const activeRef = useRef('');
-  const rememberActive = useCallback((next: string) => {
-    activeRef.current = next;
-  }, []);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [filter, setFilter] = useState<TypeFilter>('all');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<{ side: 'up' | 'down'; maxHeight: number }>({ side: 'down', maxHeight: 320 });
 
   const selected = accounts.find((account) => String(account.id) === value);
   const [recentIds, setRecentIds] = useState<number[]>(() => (recentKey ? readRecents(recentKey) : []));
   useEffect(() => {
-    setRecentIds(recentKey ? readRecents(recentKey) : []);
+    if (open) setRecentIds(recentKey ? readRecents(recentKey) : []);
   }, [recentKey, open]);
 
   const visible = useMemo(
@@ -117,153 +99,230 @@ export function AccountPicker({
       ),
     [accounts, excludeIds, filter],
   );
-  const recents = recentIds
-    .map((recentId) => visible.find((account) => account.id === recentId))
-    .filter((account): account is Account => Boolean(account));
+  const recents = useMemo(
+    () =>
+      recentIds
+        .map((recentId) => visible.find((account) => account.id === recentId))
+        .filter((account): account is Account => Boolean(account)),
+    [recentIds, visible],
+  );
   const searching = query.trim().length > 0;
   const groups = useMemo(() => {
     const pool = searching ? visible : visible.filter((account) => !recentIds.includes(account.id));
     return groupAccountsByType(pool, query);
   }, [visible, recentIds, searching, query]);
 
-  const choose = (account: Account) => {
-    onChange(String(account.id));
-    if (recentKey) rememberAccount(recentKey, account.id);
-    setOpen(false);
-  };
+  /** Rows in the order the keyboard walks them: recents first while browsing. */
+  const flat = useMemo(
+    () => [...(searching ? [] : recents), ...groups.flatMap((group) => group.accounts)],
+    [groups, recents, searching],
+  );
 
-  const closeAndReset = (next: boolean) => {
-    setOpen(next);
-    if (!next) {
-      setQuery('');
-      activeRef.current = '';
-    }
-  };
-
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  const onTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key.length === 1 && /[\p{L}\p{N}]/u.test(event.key)) {
-      event.preventDefault();
-      setQuery(event.key);
-      openPicker();
-      return;
-    }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      setQuery('');
-      openPicker();
-    }
-  };
-
-  // The list opens as a panel inside the sheet rather than a portaled popover: a
-  // portal to <body> sits outside the modal dialog's focus scope, and the two
-  // fighting over focus froze the page.
-  const openPicker = () => {
-    setOpen(true);
-  };
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, filter, open]);
 
   useEffect(() => {
     if (!open) return;
-    inputRef.current?.focus();
-    wrapRef.current?.scrollIntoView({ block: 'nearest' });
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && wrapRef.current?.contains(target)) return;
-      closeAndReset(false);
+      closeList();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const row = listRef.current.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open]);
+
+  // Keep the list inside the sheet: flip it upward and clamp its height rather than
+  // pushing the sheet body into a scrollbar.
+  useEffect(() => {
+    if (!open) return;
+    const scroller = wrapRef.current?.closest<HTMLElement>('[data-sheet-body]') ?? null;
+    const measure = () => {
+      const rect = wrapRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const bounds = scroller?.getBoundingClientRect();
+      const ceiling = bounds ? bounds.top : 8;
+      const floor = bounds ? bounds.bottom : window.innerHeight - 8;
+      const below = floor - rect.bottom - 12;
+      const above = rect.top - ceiling - 12;
+      const side: 'up' | 'down' = below < 240 && above > below ? 'up' : 'down';
+      setPanel({ side, maxHeight: Math.max(180, Math.min(side === 'up' ? above : below, 360)) });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    scroller?.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      window.removeEventListener('resize', measure);
+      scroller?.removeEventListener('scroll', measure);
+    };
+  }, [open]);
+
+  const closeList = () => {
+    setOpen(false);
+    setQuery('');
+  };
+
+  const choose = (account: Account) => {
+    onChange(String(account.id));
+    if (recentKey) rememberAccount(recentKey, account.id);
+    closeList();
+    fieldRef.current?.focus();
+  };
+
+  const createFromQuery = () => {
+    const seed = query.trim();
+    if (!seed || !onCreateAccount) return;
+    closeList();
+    onCreateAccount(seed);
+  };
+
+  const move = (delta: number) => {
+    if (!flat.length) return;
+    setActiveIndex((current) => (current + delta + flat.length) % flat.length);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const alt = event.altKey;
+    if ((alt && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) || (event.key === 'ArrowDown' && !open)) {
+      event.preventDefault();
+      setOpen(true);
+      setQuery('');
+      return;
+    }
+    if (!open) return;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        move(1);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        move(-1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        setActiveIndex(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        setActiveIndex(Math.max(0, flat.length - 1));
+        break;
+      case 'PageDown':
+        event.preventDefault();
+        setActiveIndex((current) => Math.min(flat.length - 1, current + 5));
+        break;
+      case 'PageUp':
+        event.preventDefault();
+        setActiveIndex((current) => Math.max(0, current - 5));
+        break;
+      case 'Enter': {
+        const target = flat[activeIndex];
+        if (target) {
+          event.preventDefault();
+          choose(target);
+        } else if (searching && onCreateAccount) {
+          event.preventDefault();
+          createFromQuery();
+        }
+        break;
+      }
+      case 'Escape':
+        // Only the list closes; without this the dialog behind it would close too.
+        event.preventDefault();
+        event.stopPropagation();
+        closeList();
+        break;
+      case 'Tab':
+        closeList();
+        break;
+      default:
+        break;
+    }
+  };
+
   const TriggerIcon = accountIcon(selected);
+  const listId = `${id ?? 'account'}-listbox`;
+  const activeAccount = flat[activeIndex];
 
   return (
     <div ref={wrapRef} className="relative">
-        <button
-          type="button"
-          ref={triggerRef}
+      <div
+        className={cn(
+          'flex h-10 items-center gap-2 rounded-control border border-input bg-card px-2 text-sm transition-[border-color,box-shadow] duration-150',
+          'hover:border-border-strong focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25',
+          invalid && 'border-destructive focus-within:ring-destructive',
+        )}
+      >
+        <span className="icon-square size-7 shrink-0 rounded-lg">
+          <TriggerIcon className="size-3.5" strokeWidth={2} aria-hidden />
+        </span>
+        <input
+          ref={fieldRef}
           id={id}
+          type="text"
+          role="combobox"
+          autoComplete="off"
+          spellCheck={false}
           aria-label={label}
           aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={open && activeAccount ? `${listId}-${activeAccount.id}` : undefined}
           aria-invalid={invalid || undefined}
-          onKeyDown={onTriggerKeyDown}
-          onClick={() => (open ? closeAndReset(false) : openPicker())}
-          title={`${label} — press a letter to jump to that account`}
+          placeholder={selected?.name ?? placeholder}
+          value={open ? query : selected?.name ?? ''}
+          onChange={(event) => {
+            setOpen(true);
+            setQuery(event.target.value);
+          }}
+          onKeyDown={onKeyDown}
+          onMouseDown={() => {
+            if (!open) setOpen(true);
+          }}
+          onFocus={(event) => {
+            // Tabbing in keeps the name selected rather than opening the list.
+            event.currentTarget.select();
+          }}
           className={cn(
-            'field-trigger justify-between',
-            invalid && 'border-destructive focus-visible:ring-destructive',
+            'h-9 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none',
+            !open && !selected && 'text-muted-foreground',
           )}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="icon-square size-7 shrink-0 rounded-lg">
-              <TriggerIcon className="size-3.5" strokeWidth={2} aria-hidden />
-            </span>
-            <span className={cn('truncate', selected ? 'text-foreground' : 'text-muted-foreground')}>
-              {selected?.name ?? placeholder}
-            </span>
+        />
+        {selected && !open && (
+          <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
+            {formatINR(Math.abs(Number(selected.balance ?? 0)))}
           </span>
-          <span className="flex shrink-0 items-center gap-2">
-            {selected && (
-              <span className="hidden font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
-                {formatINR(Math.abs(Number(selected.balance ?? 0)))}
-              </span>
-            )}
-            <ChevronDown className="size-4 text-muted-foreground" strokeWidth={2} aria-hidden />
-          </span>
-        </button>
+        )}
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden />
+      </div>
       {open && (
         <div
           data-account-picker=""
-          className="absolute left-0 top-[calc(100%+0.25rem)] z-40 w-[min(22rem,calc(100vw-3rem))] overflow-hidden rounded-xl border border-border bg-popover shadow-lifted"
-          onKeyDownCapture={(event) => {
-            if (event.key !== 'Escape') return;
-            // Escape closes the picker only; without this the dialog behind it closes too.
-            event.preventDefault();
-            event.stopPropagation();
-            closeAndReset(false);
-            triggerRef.current?.focus();
-          }}
+          style={{ maxHeight: panel.maxHeight }}
+          className={cn(
+            'absolute left-0 z-40 flex w-[min(22rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lifted',
+            panel.side === 'up' ? 'bottom-[calc(100%+0.25rem)]' : 'top-[calc(100%+0.25rem)]',
+          )}
         >
-        <Command filter={filterAccount} loop>
-          <ActiveValue onChange={rememberActive} />
-          <CommandInput
-            ref={inputRef}
-            value={query}
-            onValueChange={setQuery}
-            placeholder="Type a letter or a name — B for Bank"
-            className="h-10 py-2"
-            aria-label={`Search ${label.toLowerCase()}`}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              // Nothing matched: Enter offers to create the typed account.
-              if (onCreateAccount && query.trim() && !groups.length) {
-                event.preventDefault();
-                event.stopPropagation();
-                const seed = query.trim();
-                closeAndReset(false);
-                onCreateAccount(seed);
-                return;
-              }
-              const pool = searching ? groups.flatMap((group) => group.accounts) : [...recents, ...groups.flatMap((group) => group.accounts)];
-              const target = pool.find((account) => String(account.id) === activeRef.current) ?? pool[0];
-              if (!target) return;
-              event.preventDefault();
-              event.stopPropagation();
-              choose(target);
-            }}
-          />
           <div className="flex flex-wrap items-center gap-1.5 border-b border-border p-2" role="group" aria-label="Filter by account group">
             {FILTERS.map((entry) => (
               <button
                 key={entry.id}
                 type="button"
+                tabIndex={-1}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setFilter(entry.id)}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                     event.preventDefault();
-                    inputRef.current?.focus();
+                    fieldRef.current?.focus();
                   }
                 }}
                 aria-pressed={filter === entry.id}
@@ -278,60 +337,129 @@ export function AccountPicker({
               </button>
             ))}
           </div>
-          <CommandList className="max-h-64">
-            <CommandEmpty className="px-3 py-4 text-sm text-muted-foreground">
-              <p>No account matches “{query.trim()}”.</p>
-              {onCreateAccount && query.trim() && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-2 w-full justify-center"
-                  onClick={() => {
-                    const seed = query.trim();
-                    closeAndReset(false);
-                    onCreateAccount(seed);
-                  }}
-                >
-                  <Plus className="size-4" aria-hidden /> Create “{query.trim()}”
-                </Button>
-              )}
-            </CommandEmpty>
-            {recents.length > 0 && !searching && (
-              <CommandGroup heading="Recent">
-                {recents.map((account) => (
-                  <Row
-                    key={`recent-${account.id}`}
-                    itemValue={`recent-${account.id}`}
-                    account={account}
-                    selected={String(account.id) === value}
-                    onSelect={() => choose(account)}
-                  />
-                ))}
-              </CommandGroup>
+          <div
+            ref={listRef}
+            id={listId}
+            role="listbox"
+            aria-label={label}
+            className="min-h-0 max-h-64 flex-1 overflow-y-auto py-1"
+          >
+            {!flat.length && (
+              <div className="px-3 py-4 text-sm text-muted-foreground">
+                <p>No account matches “{query.trim()}”.</p>
+                {onCreateAccount && searching && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 w-full justify-center"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={createFromQuery}
+                  >
+                    <Plus className="size-4" aria-hidden /> Create “{query.trim()}”
+                  </Button>
+                )}
+              </div>
             )}
-            {groups.map((group) => (
-              <CommandGroup key={group.type} heading={`${group.label} · ${group.accounts.length}`}>
-                {group.accounts.map((account) => (
-                  <Row
-                    key={account.id}
-                    itemValue={String(account.id)}
-                    account={account}
-                    selected={String(account.id) === value}
-                    onSelect={() => choose(account)}
-                  />
-                ))}
-              </CommandGroup>
-            ))}
-          </CommandList>
+            {!searching && recents.length > 0 && (
+              <Group
+                heading="Recent"
+                accounts={recents}
+                offset={0}
+                activeIndex={activeIndex}
+                value={value}
+                listId={listId}
+                onHover={setActiveIndex}
+                onSelect={choose}
+              />
+            )}
+            {groups.map((group, groupIndex) => {
+              const offset =
+                (searching ? 0 : recents.length) +
+                groups.slice(0, groupIndex).reduce((total, entry) => total + entry.accounts.length, 0);
+              return (
+                <Group
+                  key={group.type}
+                  heading={`${group.label} · ${group.accounts.length}`}
+                  accounts={group.accounts}
+                  offset={offset}
+                  activeIndex={activeIndex}
+                  value={value}
+                  listId={listId}
+                  onHover={setActiveIndex}
+                  onSelect={choose}
+                />
+              );
+            })}
+          </div>
           <div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+            <Hint keys="type" label="to filter" />
+            <Hint keys="alt ↓" label="open" />
             <Hint keys="↑↓" label="move" />
             <Hint keys="↵" label="choose" />
             <Hint keys="esc" label="close" />
           </div>
-        </Command>
         </div>
       )}
+    </div>
+  );
+}
+
+function Group({
+  heading,
+  accounts,
+  offset,
+  activeIndex,
+  value,
+  listId,
+  onHover,
+  onSelect,
+}: {
+  heading: string;
+  accounts: Account[];
+  offset: number;
+  activeIndex: number;
+  value: string;
+  listId: string;
+  onHover: (index: number) => void;
+  onSelect: (account: Account) => void;
+}) {
+  return (
+    <div role="group" aria-label={heading}>
+      <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{heading}</p>
+      {accounts.map((account, index) => {
+        const absolute = offset + index;
+        const Icon = accountIcon(account);
+        const selected = String(account.id) === value;
+        const active = absolute === activeIndex;
+        return (
+          <div
+            key={account.id}
+            id={`${listId}-${account.id}`}
+            role="option"
+            aria-selected={selected}
+            data-index={absolute}
+            tabIndex={-1}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => onHover(absolute)}
+            onClick={() => onSelect(account)}
+            className={cn(
+              'flex cursor-pointer items-center gap-2 px-3 py-2 text-sm',
+              active ? 'bg-primary/15 text-foreground ring-1 ring-inset ring-primary/40' : 'text-foreground',
+            )}
+          >
+            <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{account.name}</span>
+            {account.subType && (
+              <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground sm:inline">{account.subType}</span>
+            )}
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+              {formatINR(Math.abs(Number(account.balance ?? 0)))}
+            </span>
+            {selected && <Check className="size-4 shrink-0 text-primary" strokeWidth={2} aria-hidden />}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -342,38 +470,5 @@ function Hint({ keys, label }: { keys: string; label: string }) {
       <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px] leading-4 text-foreground">{keys}</kbd>
       {label}
     </span>
-  );
-}
-
-function Row({
-  itemValue,
-  account,
-  selected,
-  onSelect,
-}: {
-  itemValue: string;
-  account: Account;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const Icon = accountIcon(account);
-  return (
-    <CommandItem
-      value={itemValue}
-      keywords={[account.name, TYPE_LABEL[account.type] ?? '', account.type, account.subType ?? '']}
-      aria-label={account.name}
-      onSelect={onSelect}
-      className="gap-2 data-[selected=true]:bg-primary/15 data-[selected=true]:text-foreground data-[selected=true]:ring-1 data-[selected=true]:ring-inset data-[selected=true]:ring-primary/40"
-    >
-      <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{account.name}</span>
-      {account.subType && (
-        <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground sm:inline">{account.subType}</span>
-      )}
-      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-        {formatINR(Math.abs(Number(account.balance ?? 0)))}
-      </span>
-      {selected && <Check className="size-4 shrink-0 text-primary" strokeWidth={2} aria-hidden />}
-    </CommandItem>
   );
 }

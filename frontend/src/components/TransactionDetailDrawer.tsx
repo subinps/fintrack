@@ -39,9 +39,12 @@ export function TransactionDetailDrawer({
   useEffect(() => {
     if (transactionId == null) return;
     const handler = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
       const target = event.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // The drawer is one open dialog; anything else on top of it owns the keyboard.
+      if (document.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]').length > 1) return;
       if (event.key === 'j' && nextId != null) {
         event.preventDefault();
         onNavigate(nextId);

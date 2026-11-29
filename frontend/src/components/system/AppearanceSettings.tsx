@@ -18,7 +18,7 @@ import {
 /** Full colour-theme control: theme mode, canvas palette, and a free custom accent. */
 export function AppearanceSettings() {
   const [accent, setAccent] = useState<AccentId>('azure');
-  const [customHex, setCustomHex] = useState('#1A8CF0');
+  const [customHex, setCustomHex] = useState(() => readStoredCustomHex());
   const [palette, setPalette] = useState<PaletteId>('void');
   const { resolvedTheme } = useTheme();
 

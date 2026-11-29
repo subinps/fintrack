@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt } from '../hooks/useQueries';
+import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt, useGetTransactions } from '../hooks/useQueries';
 import { Plus, CreditCard, AlertCircle, Edit, Trash2, TrendingUp } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import type { Account } from '../hooks/useQueries';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
+import { liabilityCycle, describeCycle } from '../lib/liability-due';
 import { PageGuide } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 import { LoansPanel } from './LoansPanel';
@@ -21,6 +22,7 @@ import { LoansPanel } from './LoansPanel';
 export function DebtsTab() {
   const { data: debts, isLoading: debtsLoading } = useGetDebts();
   const { data: receivables, isLoading: receivablesLoading } = useGetReceivables();
+  const { data: transactions } = useGetTransactions({ limit: 1000 });
   const addDebt = useAddDebt();
   const editDebt = useEditDebt();
   const deleteDebt = useDeleteDebt();
@@ -156,10 +158,18 @@ export function DebtsTab() {
   const totalReceivables = assets.reduce((sum, debt) => sum + Number(debt.balance), 0);
 
   const renderDebtCard = (debt: Account) => {
-    const dueDate = debt.dueDate ? new Date(debt.dueDate) : null;
-    const daysUntilDue = dueDate ? Math.ceil((dueDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null;
-    const isOverdue = daysUntilDue !== null && daysUntilDue < 0;
     const isReceivable = debt.type === 'ASSET';
+    // Liabilities derive their next instalment from payments actually posted, so
+    // paying on time clears the reminder instead of waiting for the stored date.
+    const cycle = !isReceivable && debt.dueDate ? liabilityCycle(debt, transactions ?? []) : null;
+    const fallbackDue = isReceivable && debt.dueDate ? new Date(debt.dueDate) : null;
+    const dueDate = cycle ? cycle.due : fallbackDue;
+    const daysUntilDue = dueDate
+      ? cycle
+        ? cycle.days
+        : Math.ceil((dueDate.getTime() - Date.now()) / 86_400_000)
+      : null;
+    const isOverdue = daysUntilDue !== null && daysUntilDue < 0;
     const balance = Math.abs(Number(debt.balance));
 
     return (
@@ -221,23 +231,27 @@ export function DebtsTab() {
               {formatCurrency(balance)}
             </p>
           </div>
-          {dueDate && (
+          {dueDate && daysUntilDue !== null ? (
             <div>
-              <div className="flex justify-between text-sm mb-1">
-                <span className="text-muted-foreground">Due Date</span>
-                <span className={isOverdue ? 'text-destructive font-medium' : 'text-foreground'}>
+              <div className="flex justify-between gap-2 text-sm mb-1">
+                <span className="text-muted-foreground">{cycle ? 'Next instalment' : 'Due Date'}</span>
+                <span className={`tabular ${isOverdue ? 'text-destructive font-medium' : 'text-foreground'}`}>
                   {dueDate.toLocaleDateString('en-IN')}
                 </span>
               </div>
               {isOverdue ? (
-                <p className="text-xs text-destructive font-medium">Overdue by {Math.abs(daysUntilDue!)} days</p>
+                <p className="text-xs text-destructive font-medium">Overdue by {Math.abs(daysUntilDue)} days</p>
               ) : (
-                <p className="text-xs text-muted-foreground">{daysUntilDue} days remaining</p>
+                <p className="text-xs text-muted-foreground">
+                  {daysUntilDue === 0 ? 'Due today' : `${daysUntilDue} ${daysUntilDue === 1 ? 'day' : 'days'} remaining`}
+                </p>
               )}
+              {cycle && <p className="mt-1 text-xs text-muted-foreground">{describeCycle(cycle)}</p>}
             </div>
-          )}
-          {!dueDate && (
-            <p className="text-xs text-muted-foreground">No due date set</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {!isReceivable && debt.dueDate ? 'All instalments recorded' : 'No due date set'}
+            </p>
           )}
         </CardContent>
       </Card>

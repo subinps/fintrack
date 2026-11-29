@@ -146,7 +146,7 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
       <PageGuide {...PAGE_HELP.reports} />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto sm:overflow-visible">
           <TabsTrigger value="pnl">Profit and loss</TabsTrigger>
           <TabsTrigger value="balance">Balance sheet</TabsTrigger>
           <TabsTrigger value="cash">Cash flow</TabsTrigger>

@@ -1,4 +1,5 @@
 import type { Account, NetWorthSnapshot, Transaction } from '../hooks/useQueries';
+import { liabilityCycle } from './liability-due';
 
 export type { NetWorthSnapshot };
 
@@ -347,7 +348,7 @@ export function buildSignals(input: {
   summary: AccountSummary;
   health: HealthScore;
 }): Signal[] {
-  const { accounts, cashflow, recurring, categories, summary, health } = input;
+  const { accounts, transactions, cashflow, recurring, categories, summary, health } = input;
   const signals: Signal[] = [];
   const current = cashflow[cashflow.length - 1];
   const previous = cashflow[cashflow.length - 2];
@@ -401,21 +402,27 @@ export function buildSignals(input: {
 
   const soon = accounts
     .filter((account) => account.type === 'LIABILITY' && account.dueDate)
-    .map((account) => {
-      const due = new Date(account.dueDate as string);
-      const days = Math.ceil((due.getTime() - Date.now()) / 86_400_000);
-      return { account, due, days };
-    })
-    .filter((item) => item.days >= -1 && item.days <= 14)
-    .sort((a, b) => a.days - b.days)[0];
+    .map((account) => ({ account, cycle: liabilityCycle(account, transactions) }))
+    .filter((item) => item.cycle !== null)
+    .map((item) => ({ account: item.account, cycle: item.cycle! }))
+    .filter((item) => item.cycle.days >= -1 && item.cycle.days <= 14)
+    .sort((a, b) => a.cycle.days - b.cycle.days)[0];
   if (soon) {
+    const { cycle } = soon;
+    const dueLabel = cycle.due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const evidence =
+      cycle.paidPaise > 0
+        ? `Part paid ${formatINR(cycle.paidPaise)} of ${formatINR(cycle.expectedPaise)}.`
+        : 'No payment recorded for this cycle yet.';
     signals.push({
       id: 'due',
       tone: 'critical',
       icon: 'calendar',
       tag: 'Due soon',
-      title: `${soon.account.name} payment is ${soon.days <= 0 ? 'due now' : `in ${soon.days} day${soon.days === 1 ? '' : 's'}`}`,
-      detail: `Outstanding ${formatINR(Math.abs(num(soon.account.balance)))}. ${soon.due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} at ${soon.account.interestRate ?? '—'}% interest.`,
+      title: `${soon.account.name} payment ${
+        cycle.days < 0 ? 'is overdue' : cycle.days === 0 ? 'is due today' : `is due in ${cycle.days} day${cycle.days === 1 ? '' : 's'}`
+      }`,
+      detail: `Outstanding ${formatINR(Math.abs(num(soon.account.balance)))}. ${dueLabel} at ${soon.account.interestRate ?? '—'}% interest. ${evidence}`,
       action: { label: 'Open debts', tab: 'debts' },
     });
   }
