@@ -133,8 +133,8 @@ export async function startWorker(): Promise<void> {
     await boss.schedule(QUEUES.automation, '* * * * *', {}, { tz: 'UTC' });
 
     // Transactional email: sign-up verification and password resets leave the
-    // request path here. A send failure is logged, not retried forever — an
-    // address that bounces will not start working on the next attempt.
+    // request path here. A failed send is retried with backoff, then kept as a
+    // failed job so it can be inspected rather than lost.
     await boss.work(
         QUEUES.email,
         { batchSize: 5, pollingIntervalSeconds: 2 },
@@ -142,7 +142,9 @@ export async function startWorker(): Promise<void> {
             for (const job of jobs) {
                 const { to, subject, html } = job.data;
                 const sent = await sendMail(to, subject, html);
-                if (!sent) logger.warn({ jobId: job.id, subject }, 'queued email was not delivered');
+                // BE-B17: a transient SMTP failure throws so pg-boss retries with backoff and
+                // the message lands in the failed set for inspection instead of being dropped.
+                if (!sent) throw new Error(`email delivery failed for job ${job.id}`);
             }
         }
     );

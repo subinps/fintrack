@@ -608,15 +608,24 @@ export interface BudgetTemplate {
 }
 
 /** Daily sweep: keeps alerts correct as periods roll over even when no transaction is posted. */
-export async function evaluateAllBudgetAlerts(now: Date = new Date()): Promise<{ users: number; sent: number }> {
+export async function evaluateAllBudgetAlerts(now: Date = new Date()): Promise<{ users: number; sent: number; failed: number }> {
     const rows = await prisma.budget.findMany({
         where: { deletedAt: null },
         select: { userId: true },
         distinct: ['userId'],
     });
     let sent = 0;
-    for (const row of rows) sent += await evaluateBudgetAlerts(row.userId, now);
-    return { users: rows.length, sent };
+    let failed = 0;
+    for (const row of rows) {
+        // BE-B10: one user's bad data must not stop the sweep for everyone else.
+        try {
+            sent += await evaluateBudgetAlerts(row.userId, now);
+        } catch (error) {
+            failed += 1;
+            console.error('Budget alert sweep failed for one user', error instanceof Error ? error.message : error);
+        }
+    }
+    return { users: rows.length, sent, failed };
 }
 
 export const BUDGET_TEMPLATES: BudgetTemplate[] = [    {
