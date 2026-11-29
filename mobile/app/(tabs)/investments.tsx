@@ -1,288 +1,250 @@
-import { View, Text, ScrollView, RefreshControl, TouchableOpacity, FlatList, ActivityIndicator } from 'react-native';
-import { useState, useCallback, useMemo } from 'react';
-import { useGetInvestments } from '../../src/hooks/useQueries';
-import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
-import { Ionicons } from '@expo/vector-icons';
-import { useColorScheme } from 'nativewind';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as Haptics from '../../src/lib/haptics';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Fab,
+  ListItem,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
+import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
+import { minor, percentChange, sumPaise, type Paise } from '../../src/lib/money';
+import { formatPercent } from '../../src/lib/money';
+import { impactHaptic } from '../../src/lib/haptics';
+
+type Row = Account & { symbol?: string; units?: number; lastMarketPrice?: string | number };
+
+const TYPE_LABELS: Record<string, string> = {
+  'mutual-fund': 'Mutual funds',
+  stock: 'Stocks',
+  equity: 'Equity',
+  'fixed-deposit': 'Fixed deposits',
+  'recurring-deposit': 'Recurring deposits',
+  crypto: 'Crypto',
+  gold: 'Gold',
+  'nps': 'NPS',
+  'ppf': 'PPF',
+  'bond': 'Bonds',
+  'real-estate': 'Real estate',
+  'other-investment': 'Other',
+};
+
+function typeLabel(subType?: string) {
+  if (!subType) return TYPE_LABELS['other-investment'];
+  return TYPE_LABELS[subType] ?? subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+}
 
 export default function InvestmentsScreen() {
-    const router = useRouter();
-    const { data: investments, isLoading, refetch } = useGetInvestments();
-    const refreshAllPrices = useRefreshAllPrices();
-    const { getPrice } = useCachedMarketData();
-    const [refreshing, setRefreshing] = useState(false);
-    const [refreshingItems, setRefreshingItems] = useState<Record<number, boolean>>({});
-    const [selectedType, setSelectedType] = useState<string | null>(null);
-    const { colorScheme } = useColorScheme();
-    const isDark = colorScheme === 'dark';
+  const router = useRouter();
+  const { colors, locale } = useTheme();
+  const { data: investments, isLoading, isRefetching, error, refetch } = useGetInvestments();
+  const refreshAllPrices = useRefreshAllPrices();
+  const { getPrice } = useCachedMarketData();
+  const [busy, setBusy] = useState(false);
+  const [selectedType, setSelectedType] = useState<string | null>(null);
 
-    const onRefresh = useCallback(async () => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setRefreshing(true);
-        try {
-            await refetch();
-            if (investments && investments.length > 0) {
-                const symbolsToRefresh = investments
-                    .filter(inv => inv.symbol)
-                    .map(inv => ({ symbol: inv.symbol!, accountId: inv.id }));
+  const valueOf = useCallback(
+    (investment: Row): Paise => {
+      const livePrice = investment.symbol ? getPrice(investment.symbol) : null;
+      if (livePrice && investment.units) return minor(livePrice * investment.units);
+      if (investment.lastMarketPrice && investment.units) {
+        return minor(Number(investment.lastMarketPrice) * investment.units);
+      }
+      return minor(investment.balance);
+    },
+    [getPrice],
+  );
 
-                if (symbolsToRefresh.length > 0) {
-                    await refreshAllPrices.mutateAsync(symbolsToRefresh);
-                }
-            }
-        } catch (error) {
-            console.error("Refresh failed", error);
-        } finally {
-            setRefreshing(false);
-        }
-    }, [investments, refetch, refreshAllPrices]);
-
-    const onRefreshItem = async (item: any) => {
-        if (!item.symbol) return;
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        setRefreshingItems(prev => ({ ...prev, [item.id]: true }));
-        try {
-            await refreshAllPrices.mutateAsync([{ symbol: item.symbol, accountId: item.id }]);
-        } catch (error) {
-            console.error("Failed to refresh item", error);
-        } finally {
-            setRefreshingItems(prev => ({ ...prev, [item.id]: false }));
-        }
-    };
-
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
-    };
-
-    const calculateCurrentValue = (investment: any) => {
-        const livePrice = investment.symbol ? getPrice(investment.symbol) : null;
-        if (livePrice && investment.units) {
-            return livePrice * investment.units * 100;
-        }
-        if (investment.lastMarketPrice && investment.units) {
-            return Number(investment.lastMarketPrice) * investment.units * 100;
-        }
-        return Number(investment.balance);
-    };
-
-    const totalValue = useMemo(() => {
-        return investments?.reduce((sum, inv) => sum + calculateCurrentValue(inv), 0) || 0;
-    }, [investments, getPrice]);
-
-    const groupedInvestments = useMemo(() => {
-        if (!investments) return {};
-        const groups: { [key: string]: any[] } = {};
-        investments.forEach(inv => {
-            const type = inv.subType || 'other-investment';
-            if (!groups[type]) groups[type] = [];
-            groups[type].push(inv);
-        });
-        return groups;
-    }, [investments]);
-
-    const renderInvestmentCard = ({ item }: { item: any }) => {
-        const currentValue = calculateCurrentValue(item);
-        const invested = Number(item.balance);
-        const change = currentValue - invested;
-        const changePercent = invested > 0 ? (change / invested) * 100 : 0;
-        const isPositive = change >= 0;
-        const isRefreshingItem = refreshingItems[item.id];
-
-        return (
-            <TouchableOpacity
-                key={item.id}
-                className="mb-3 rounded-2xl overflow-hidden border border-outline bg-surface active:bg-surfaceVariant"
-                onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: item.id } })}
-                activeOpacity={0.7}
-            >
-                <View className="p-4">
-                    <View className="flex-row justify-between items-start mb-2">
-                        <View className="flex-1 mr-2">
-                            <Text className="text-onSurface font-semibold text-base" numberOfLines={1}>{item.name}</Text>
-                            <Text className="text-onSurfaceVariant text-xs font-medium">{item.symbol || 'No Symbol'}</Text>
-                        </View>
-                        <View className="items-end">
-                            <Text className="text-onSurface font-bold text-lg">{formatCurrency(currentValue)}</Text>
-                            <Text className={`text-xs font-medium ${isPositive ? 'text-success' : 'text-error'}`}>
-                                {isPositive ? '+' : ''}{formatCurrency(change)} ({changePercent.toFixed(1)}%)
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View className="flex-row justify-between mt-2 pt-2 border-t border-outline items-center">
-                        <View>
-                            <Text className="text-onSurfaceVariant text-[10px] uppercase font-bold tracking-wider">Invested</Text>
-                            <Text className="text-onSurfaceVariant text-xs font-medium">{formatCurrency(invested)}</Text>
-                        </View>
-                        <View>
-                            <Text className="text-onSurfaceVariant text-[10px] uppercase font-bold tracking-wider">Units</Text>
-                            <Text className="text-onSurfaceVariant text-xs font-medium">{item.units?.toFixed(4) || '0'}</Text>
-                        </View>
-                        <View>
-                            <Text className="text-onSurfaceVariant text-[10px] uppercase font-bold tracking-wider">Live Price</Text>
-                            <View className="flex-row items-center gap-1">
-                                <Text className="text-primary-400 text-xs font-medium">
-                                    {item.symbol && getPrice(item.symbol)
-                                        ? formatCurrency(getPrice(item.symbol)! * 100)
-                                        : (item.lastMarketPrice ? formatCurrency(Number(item.lastMarketPrice) * 100) : '-')}
-                                </Text>
-                                {item.symbol && (
-                                    <TouchableOpacity
-                                        onPress={(e) => {
-                                            e.stopPropagation();
-                                            onRefreshItem(item);
-                                        }}
-                                        disabled={isRefreshingItem}
-                                        className="p-1"
-                                    >
-                                        {isRefreshingItem ? (
-                                            <ActivityIndicator size={10} color="#60a5fa" />
-                                        ) : (
-                                            <Ionicons name="refresh" size={12} color="#60a5fa" />
-                                        )}
-                                    </TouchableOpacity>
-                                )}
-                            </View>
-                        </View>
-                    </View>
-                </View>
-            </TouchableOpacity>
-        );
-    };
-
-    const renderCategoryCard = (type: string, items: any[]) => {
-        const typeTotal = items.reduce((sum, inv) => sum + calculateCurrentValue(inv), 0);
-
-        return (
-            <TouchableOpacity
-                key={type}
-                onPress={() => setSelectedType(type)}
-                className="mb-3 rounded-2xl overflow-hidden border border-outline bg-surface active:bg-surfaceVariant"
-                activeOpacity={0.7}
-            >
-                <View className="p-4 flex-row justify-between items-center">
-                    <View className="flex-row items-center gap-3">
-                        <View className="w-10 h-10 rounded-full bg-primary-500/10 items-center justify-center">
-                            <Ionicons
-                                name={type === 'crypto' ? 'logo-bitcoin' : type === 'stock' ? 'trending-up' : 'pie-chart'}
-                                size={20}
-                                color="#3b82f6"
-                            />
-                        </View>
-                        <View>
-                            <Text className="text-onSurface font-semibold text-lg capitalize">{type.replace('-', ' ')}</Text>
-                            <Text className="text-onSurfaceVariant text-xs font-medium">{items.length} Investments</Text>
-                        </View>
-                    </View>
-                    <View className="items-end">
-                        <Text className="text-onSurface font-bold text-lg">{formatCurrency(typeTotal)}</Text>
-                        <Ionicons name="chevron-forward" size={16} color={isDark ? "#94a3b8" : "#6b7280"} />
-                    </View>
-                </View>
-            </TouchableOpacity>
-        );
-    };
-
-    if (selectedType) {
-        const items = groupedInvestments[selectedType] || [];
-        const typeTotal = items.reduce((sum, inv) => sum + calculateCurrentValue(inv), 0);
-
-        return (
-            <View className="flex-1 bg-background">
-                <View className="pt-12 px-6 pb-4 flex-row items-center justify-between">
-                    <View className="flex-row items-center gap-4">
-                        <TouchableOpacity
-                            onPress={() => setSelectedType(null)}
-                            className="w-10 h-10 rounded-full bg-surfaceVariant items-center justify-center"
-                        >
-                            <Ionicons name="arrow-back" size={24} color={isDark ? "#94a3b8" : "#a1a1aa"} />
-                        </TouchableOpacity>
-                        <View>
-                            <Text className="text-onSurface text-2xl font-bold capitalize">{selectedType.replace('-', ' ')}</Text>
-                            <Text className="text-primary-400 font-semibold">{formatCurrency(typeTotal)}</Text>
-                        </View>
-                    </View>
-                </View>
-
-                <FlatList
-                    data={items}
-                    renderItem={renderInvestmentCard}
-                    keyExtractor={item => item.id.toString()}
-                    contentContainerStyle={{ padding: 16 }}
-                    refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />
-                    }
-                />
-            </View>
-        );
+  const onRefresh = useCallback(async () => {
+    void impactHaptic();
+    setBusy(true);
+    try {
+      await refetch();
+      const symbols = (investments ?? [])
+        .filter((row) => row.symbol)
+        .map((row) => ({ symbol: row.symbol as string, accountId: row.id }));
+      if (symbols.length > 0) await refreshAllPrices.mutateAsync(symbols);
+    } finally {
+      setBusy(false);
     }
+  }, [investments, refetch, refreshAllPrices]);
 
+  const groups = useMemo(() => {
+    const buckets = new Map<string, Row[]>();
+    (investments as Row[] | undefined)?.forEach((row) => {
+      const key = row.subType || 'other-investment';
+      buckets.set(key, [...(buckets.get(key) ?? []), row]);
+    });
+    return [...buckets.entries()]
+      .map(([key, rows]) => ({
+        key,
+        rows,
+        value: sumPaise(rows.map(valueOf)),
+        invested: sumPaise(rows.map((row) => minor(row.balance))),
+      }))
+      .sort((a, b) => (b.value > a.value ? 1 : -1));
+  }, [investments, valueOf]);
+
+  const totalValue = useMemo(() => sumPaise(groups.map((group) => group.value)), [groups]);
+  const totalInvested = useMemo(() => sumPaise(groups.map((group) => group.invested)), [groups]);
+  const gain = totalValue - totalInvested;
+  const gainPercent = percentChange(totalInvested, totalValue);
+
+  const rows = selectedType ? groups.find((group) => group.key === selectedType)?.rows ?? [] : [];
+
+  const renderRow = (row: Row, index: number, count: number) => {
+    const value = valueOf(row);
+    const invested = minor(row.balance);
+    const change = percentChange(invested, value);
     return (
-        <View className="flex-1 bg-background">
-            <View className="absolute top-12 right-6 z-10">
-                <TouchableOpacity
-                    onPress={onRefresh}
-                    className="w-10 h-10 rounded-full bg-surfaceVariant items-center justify-center backdrop-blur-md"
-                    disabled={refreshing}
-                >
-                    {refreshing ? (
-                        <ActivityIndicator size="small" color="white" />
-                    ) : (
-                        <Ionicons name="refresh" size={20} color={isDark ? "#94a3b8" : "#a1a1aa"} />
-                    )}
-                </TouchableOpacity>
-            </View>
-
-            <ScrollView
-                contentContainerStyle={{ padding: 16, paddingTop: 60 }}
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />
-                }
-            >
-                <View className="mb-8">
-                    <Text className="text-3xl font-bold text-onSurface mb-1">Portfolio</Text>
-                    <Text className="text-onSurfaceVariant">Track your wealth growth</Text>
-                </View>
-
-                {/* Total Value Card */}
-                <LinearGradient
-                    colors={['#3b82f6', '#1e6482', '#1d4ed8']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    className="rounded-3xl p-8 mb-8 border border-white/10 overflow-hidden"
-                >
-                    <Text className="text-blue-100 font-medium mb-1 text-lg opacity-80">Total Portfolio Value</Text>
-                    <Text className="text-5xl font-bold text-white mt-1 tracking-tight">{formatCurrency(totalValue)}</Text>
-
-                </LinearGradient>
-
-                <Text className="text-onSurface font-bold text-lg mb-4">Categories</Text>
-
-                {Object.keys(groupedInvestments).length > 0 ? (
-                    Object.entries(groupedInvestments).map(([type, items]) => renderCategoryCard(type, items))
-                ) : (
-                    <View className="items-center py-10">
-                        <Text className="text-onSurfaceVariant">No investments found.</Text>
-                    </View>
-                )}
-            </ScrollView>
-
-            <TouchableOpacity
-                className="absolute bottom-6 right-6 w-16 h-16 bg-primary-600 rounded-full items-center justify-center border border-outline"
-                onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    router.push('/add-investment');
-                }}
-            >
-                <Ionicons name="add" size={32} color="white" />
-            </TouchableOpacity>
-        </View>
+      <ListItem
+        key={row.id}
+        title={row.name}
+        subtitle={row.symbol ? `${row.symbol}${row.units ? ` · ${row.units} units` : ''}` : typeLabel(row.subType)}
+        icon="trending-up-outline"
+        iconTone={colors.info}
+        trailing={
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Money value={value} size="body" />
+            {change !== null ? (
+              <Text variant="caption" tabular tone={change >= 0 ? 'income' : 'expense'}>
+                {formatPercent(change, locale, 1)}
+              </Text>
+            ) : null}
+          </View>
+        }
+        chevron
+        divider={index < count - 1}
+        onPress={() => router.push({ pathname: '/edit-investment/[id]', params: { id: row.id } })}
+      />
     );
+  };
+
+  if (selectedType) {
+    const group = groups.find((entry) => entry.key === selectedType);
+    return (
+      <Screen
+        title={typeLabel(selectedType)}
+        eyebrow="Holdings"
+        right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
+        refreshing={busy}
+        onRefresh={onRefresh}
+        headerExtra={
+          group ? (
+            <Card padding={space.xl} style={{ gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                CURRENT VALUE
+              </Text>
+              <Money value={group.value} size="title" animate />
+              <Text variant="caption" tone="muted">
+                Invested <Money value={group.invested} size="caption" tone="muted" /> · {group.rows.length} holdings
+              </Text>
+            </Card>
+          ) : undefined
+        }
+      >
+        <Card padding={0}>{rows.map((row, index) => renderRow(row, index, rows.length))}</Card>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      title="Portfolio"
+      eyebrow="Investments"
+      refreshing={busy}
+      onRefresh={onRefresh}
+      right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
+      headerExtra={
+        <Card padding={space.xl} style={{ gap: space.xs }}>
+          <Text variant="eyebrow" tone="muted">
+            PORTFOLIO VALUE
+          </Text>
+          <Money value={totalValue} size="display" animate />
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Chip
+              label={`${gain >= 0n ? '+' : ''}${formatPercent(gainPercent, locale, 1)}`}
+              tone={gain >= 0n ? colors.income : colors.expense}
+              icon={gain >= 0n ? 'arrow-up' : 'arrow-down'}
+            />
+            <Text variant="caption" tone="muted">
+              <Money value={gain >= 0n ? gain : -gain} size="caption" tone={gain >= 0n ? 'income' : 'expense'} /> vs{' '}
+              <Money value={totalInvested} size="caption" tone="muted" /> invested
+            </Text>
+          </View>
+        </Card>
+      }
+    >
+      {error ? (
+        <ErrorState message="We could not load your portfolio." onRetry={onRefresh} />
+      ) : isLoading ? (
+        <SkeletonList rows={4} />
+      ) : groups.length === 0 ? (
+        <EmptyState
+          icon="trending-up-outline"
+          title="No holdings yet"
+          body="Add your mutual funds, stocks or deposits to track them against live prices."
+          actionLabel="Add investment"
+          onAction={() => router.push('/add-investment')}
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title="By category" hint="Tap a category to see every holding" />
+          {groups.map((group) => {
+            const share = totalValue > 0n ? Number((group.value * 10000n) / totalValue) / 100 : 0;
+            return (
+              <Card
+                key={group.key}
+                padding={space.lg}
+                onPress={() => setSelectedType(group.key)}
+                style={{ gap: space.sm }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text variant="title">{typeLabel(group.key)}</Text>
+                  <Money value={group.value} size="title" />
+                </View>
+                <View
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: colors.surfaceStrong,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <View
+                    style={{
+                      width: `${Math.max(2, Math.min(100, share))}%`,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.primary,
+                    }}
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text variant="caption" tone="muted">
+                    {group.rows.length} {group.rows.length === 1 ? 'holding' : 'holdings'}
+                  </Text>
+                  <Text variant="caption" tabular tone="muted">
+                    {share.toFixed(1)}% of portfolio
+                  </Text>
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+      )}
+      <Fab label="Add investment" icon="add" onPress={() => router.push('/add-investment')} style={{ alignSelf: 'flex-start' }} />
+    </Screen>
+  );
 }

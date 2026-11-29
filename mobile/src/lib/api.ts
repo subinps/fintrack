@@ -5,15 +5,33 @@ import { mockApi } from '../services/mockApi';
 
 // Web runs behind Metro's same-origin /api proxy; native talks to the host directly.
 const DEFAULT_API_URL = Platform.OS === 'web' ? '/api' : 'http://localhost:3000/api';
-const API_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL;
+export const API_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL;
 
 const api = axios.create({
     baseURL: API_URL,
+    timeout: 20_000,
 });
 
 // Token storage keys
 const ACCESS_TOKEN_KEY = 'accessToken';
 const REFRESH_TOKEN_KEY = 'refreshToken';
+export const CUSTOM_API_URL_KEY = 'custom_api_url';
+
+/** The server URL in force right now (runtime override wins over the build-time env). */
+export async function getApiBaseUrl(): Promise<string> {
+    return (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || API_URL;
+}
+
+/** Point the app at another server at runtime; pass null to fall back to the env URL. */
+export async function setApiBaseUrl(url: string | null): Promise<void> {
+    if (!url) {
+        await SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY);
+        return;
+    }
+    const trimmed = url.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/.+/i.test(trimmed)) throw new Error('Enter a full URL starting with http:// or https://');
+    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`);
+}
 
 // Flag to prevent multiple refresh attempts
 let isRefreshing = false;
@@ -123,17 +141,20 @@ api.interceptors.response.use(
             }
 
             try {
-                // Get the base URL for refresh request
-                const customApiUrl = await SecureStore.getItemAsync('custom_api_url');
-                const baseUrl = customApiUrl || API_URL;
+                const baseUrl = await getApiBaseUrl();
 
                 const response = await axios.post(
                     `${baseUrl}/auth/refresh`,
-                    { refreshToken }
+                    { refreshToken },
+                    { timeout: 15_000 }
                 );
 
-                const { accessToken } = response.data;
+                const { accessToken, refreshToken: rotatedRefreshToken } = response.data;
                 await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
+                // The backend may rotate refresh tokens; persist it when it does.
+                if (rotatedRefreshToken) {
+                    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, rotatedRefreshToken);
+                }
 
                 processQueue(null, accessToken);
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;

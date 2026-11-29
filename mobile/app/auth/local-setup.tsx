@@ -7,11 +7,13 @@ import { useAuth } from '../../src/context/AuthContext';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAlert } from '../../src/context/AlertContext';
+import { useTheme } from '../../src/design-system';
 
 export default function LocalSetup() {
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
     const accent = isDark ? '#58B596' : '#1F6E5A';
+    const { colors } = useTheme();
     const muted = isDark ? '#98A6A0' : '#5A615D';
     const [name, setName] = useState('');
     const { enterLocalMode } = useAuth();
@@ -56,18 +58,17 @@ export default function LocalSetup() {
                         <View className="w-20 h-20 bg-primary/10 rounded-3xl items-center justify-center mb-6 border border-primary/25">
                             <Ionicons name="phone-portrait-outline" size={40} color={accent} />
                         </View>
-                        <Text className="text-4xl font-bold text-onSurface tracking-tight text-center">
+                        <Text className="text-4xl font-bold text-onSurface tracking-tight text-center" style={{ color: colors.foreground }}>
                             Offline Mode
                         </Text>
-                        <Text className="text-onSurfaceVariant mt-3 text-base text-center px-4 leading-6">
+                        <Text className="text-onSurfaceVariant mt-3 text-base text-center px-4 leading-6" style={{ color: colors.foreground }}>
                             Your data stays on this device. No internet required, complete privacy.
                         </Text>
                     </Animated.View>
 
                     <Animated.View entering={FadeInUp.delay(260).springify()} className="bg-surface border border-outline rounded-[32px] p-8 space-y-6">
                         <View className="space-y-2">
-                            <Text className="text-onSurfaceVariant ml-1 font-medium text-sm uppercase tracking-wider">Your Name</Text>
-                            <View className="flex-row items-center bg-surfaceVariant border border-outline rounded-2xl px-4 h-16">
+                            <View className="flex-row items-center bg-surfaceVariant border border-outline rounded-2xl px-4 h-16" accessibilityLabel="Your name">
                                 <Ionicons name="person-outline" size={22} color={muted} />
                                 <TextInput
                                     className="flex-1 text-onSurface ml-3 text-lg font-medium"
@@ -98,7 +99,7 @@ export default function LocalSetup() {
                             accessibilityLabel="Back to login"
                         >
                             <Ionicons name="arrow-back" size={18} color={muted} />
-                            <Text className="text-onSurfaceVariant font-medium text-base">Back to Login</Text>
+                            <Text className="text-onSurfaceVariant font-medium text-base" style={{ color: colors.foreground }}>Back to Login</Text>
                         </TouchableOpacity>
                     </View>
                 </ScrollView>

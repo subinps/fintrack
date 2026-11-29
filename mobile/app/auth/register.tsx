@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, DimensionValue, Linking } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useColorScheme } from 'nativewind';
+import { useTheme } from '../../src/design-system';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useAuth } from '../../src/context/AuthContext';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -13,6 +14,7 @@ export default function Register() {
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
     const accent = isDark ? '#58B596' : '#1F6E5A';
+    const { colors } = useTheme();
     const muted = isDark ? '#98A6A0' : '#5A615D';
     const danger = isDark ? '#DE7060' : '#AA3928';
     const [name, setName] = useState('');
@@ -174,10 +176,10 @@ export default function Register() {
                         <View className="w-16 h-16 bg-primary/10 rounded-2xl items-center justify-center mb-4 border border-primary/25">
                             <Ionicons name="person-add" size={32} color={accent} />
                         </View>
-                        <Text className="text-4xl font-bold text-onSurface tracking-tight">
+                        <Text className="text-4xl font-bold text-onSurface tracking-tight" style={{ color: colors.foreground }}>
                             Create Account
                         </Text>
-                        <Text className="text-onSurfaceVariant mt-2 text-base text-center px-6">
+                        <Text className="text-onSurfaceVariant mt-2 text-base text-center px-6" style={{ color: colors.mutedForeground }}>
                             Join FinTrack and take control of your wealth today.
                         </Text>
                     </Animated.View>

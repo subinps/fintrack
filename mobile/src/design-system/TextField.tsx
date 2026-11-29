@@ -1,0 +1,127 @@
+import React, { useState } from 'react';
+import {
+  StyleProp,
+  StyleSheet,
+  TextInput,
+  TextInputProps,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from './ThemeProvider';
+import { Text } from './Text';
+import { figures, fontFamily, radius, space, typeScale } from './tokens';
+
+export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
+  label?: string;
+  hint?: string;
+  error?: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  /** Money entry: mono figures at display size. */
+  amount?: boolean;
+  prefix?: string;
+  suffix?: string;
+  containerStyle?: StyleProp<ViewStyle>;
+  /** Renders a flat field with no border, for sheets and inline editing. */
+  bare?: boolean;
+}
+
+export function TextField({
+  label,
+  hint,
+  error,
+  icon,
+  amount = false,
+  prefix,
+  suffix,
+  containerStyle,
+  bare,
+  onFocus,
+  onBlur,
+  ...rest
+}: TextFieldProps) {
+  const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
+  const borderColor = error ? colors.expense : focused ? colors.primary : bare ? 'transparent' : colors.border;
+
+  return (
+    <View style={[{ gap: space.xs }, containerStyle]}>
+      {label ? (
+        <Text variant="caption" tone="muted">
+          {label}
+        </Text>
+      ) : null}
+      <View
+        style={[
+          styles.field,
+          {
+            borderColor,
+            backgroundColor: bare ? 'transparent' : colors.surface,
+            minHeight: amount ? 74 : 52,
+            paddingHorizontal: space.lg,
+          },
+        ]}
+      >
+        {icon ? <Ionicons name={icon} size={18} color={colors.mutedForeground} /> : null}
+        {prefix ? (
+          <Text variant={amount ? 'h1' : 'body'} tone="muted" tabular={amount} monoSize={amount ? 'h1' : undefined}>
+            {prefix}
+          </Text>
+        ) : null}
+        <TextInput
+          accessibilityLabel={rest.accessibilityLabel ?? label}
+          placeholderTextColor={colors.mutedForeground}
+          selectionColor={colors.primary}
+          onFocus={(event) => {
+            setFocused(true);
+            onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
+          }}
+          style={[
+            styles.input,
+            {
+              color: error ? colors.expense : colors.foreground,
+              fontFamily: amount ? figures.h2.family : fontFamily.regular,
+              fontSize: amount ? figures.h2.size : typeScale.body.size,
+              letterSpacing: amount ? figures.h2.tracking : 0,
+              paddingVertical: amount ? space.md : 0,
+            },
+          ]}
+          {...rest}
+        />
+        {suffix ? (
+          <Text variant="label" tone="muted">
+            {suffix}
+          </Text>
+        ) : null}
+      </View>
+      {error ? (
+        <Text variant="caption" tone="expense">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text variant="caption" tone="muted">
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+  },
+  input: {
+    flex: 1,
+    padding: 0,
+    margin: 0,
+  },
+});

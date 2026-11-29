@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import api from '../../src/lib/api';
 import Animated, { FadeInDown, FadeInUp, useSharedValue, useAnimatedStyle, withRepeat, withTiming, Easing } from 'react-native-reanimated';
 import { useAlert } from '../../src/context/AlertContext';
+import { useTheme } from '../../src/design-system';
 import * as SecureStore from '../../src/lib/secureStore';
 import { Modal, TouchableWithoutFeedback, Keyboard, Dimensions, BackHandler } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -27,6 +28,7 @@ export default function Login() {
     const { showAlert } = useAlert();
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
+    const { colors } = useTheme();
     const accent = isDark ? '#58B596' : '#1F6E5A';
     const muted = isDark ? '#98A6A0' : '#5A615D';
     const danger = isDark ? '#DE7060' : '#AA3928';
@@ -210,10 +212,10 @@ export default function Login() {
                         <View className="w-24 h-24 bg-primary/10 rounded-3xl items-center justify-center mb-6 border border-primary/25">
                             <Ionicons name="wallet-outline" size={48} color={accent} />
                         </View>
-                        <Text className="text-5xl font-bold text-onSurface tracking-tight">
+                        <Text className="text-5xl font-bold text-onSurface tracking-tight" style={{ color: colors.foreground }}>
                             FinTrack
                         </Text>
-                        <Text className="text-onSurfaceVariant mt-3 text-lg font-medium tracking-wide">
+                        <Text className="text-onSurfaceVariant mt-3 text-lg font-medium tracking-wide" style={{ color: colors.mutedForeground }}>
                             Track Smart, Grow Fast.
                         </Text>
                     </Animated.View>
@@ -304,14 +306,15 @@ export default function Login() {
                             <Text className="text-onSurfaceVariant ml-2 font-semibold tracking-wide uppercase text-xs">Server Settings</Text>
                         </TouchableOpacity>
 
-                        <Link href="/auth/local-setup" asChild>
-                            <TouchableOpacity
-                                className="flex-row items-center bg-primary/10 px-6 py-3 rounded-2xl border border-primary/25 active:bg-primary/20"
-                            >
-                                <Ionicons name="phone-portrait-outline" size={18} color={accent} />
-                                <Text className="text-primary ml-2 font-semibold tracking-wide uppercase text-xs">Continue in Local Mode</Text>
-                            </TouchableOpacity>
-                        </Link>
+                        <TouchableOpacity
+                            onPress={() => router.replace('/auth/local-setup')}
+                            accessibilityRole="link"
+                            accessibilityLabel="Continue in Local Mode"
+                            className="flex-row items-center bg-primary/10 px-6 py-3 rounded-2xl border border-primary/25 active:bg-primary/20"
+                        >
+                            <Ionicons name="phone-portrait-outline" size={18} color={accent} />
+                            <Text className="text-primary ml-2 font-semibold tracking-wide uppercase text-xs">Continue in Local Mode</Text>
+                        </TouchableOpacity>
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
