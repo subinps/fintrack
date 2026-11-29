@@ -88,9 +88,8 @@ router.post('/register', authLimiter, async (req, res) => {
             return res.status(409).json({ error: 'User already exists' });
         }
 
-        // Hash password
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
+        // Hash password (cost 12)
+        const hashedPassword = await bcrypt.hash(password, 12);
 
         // Create user
         const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -178,14 +177,14 @@ router.post('/login', authLimiter, async (req, res) => {
         const accessToken = jwt.sign(
             { id: user.id, email: user.email, type: 'access' },
             JWT_SECRET,
-            { expiresIn: ACCESS_TOKEN_EXPIRY }
+            { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
         );
 
         // Create refresh token (long-lived)
         const refreshToken = jwt.sign(
             { id: user.id, email: user.email, type: 'refresh' },
             REFRESH_SECRET,
-            { expiresIn: REFRESH_TOKEN_EXPIRY }
+            { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );
 
         // Create Session
@@ -630,18 +629,23 @@ router.post('/reset-password', authLimiter, async (req, res) => {
             return res.status(400).json({ error: 'Invalid or expired reset token' });
         }
 
-        // Hash new password
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
+        // Hash new password. bcrypt stores the cost inside the hash, so existing
+        // hashes keep verifying at their original cost while new ones get 12.
+        const hashedPassword = await bcrypt.hash(password, 12);
 
-        await prisma.user.update({
-            where: { id: user.id },
-            data: {
-                password: hashedPassword,
-                resetToken: null,
-                resetTokenExpiry: null
-            }
-    });
+        // A reset is a recovery action: sessions that existed before it may belong to
+        // whoever had the account, so they are revoked in the same transaction.
+        await prisma.$transaction([
+            prisma.user.update({
+                where: { id: user.id },
+                data: {
+                    password: hashedPassword,
+                    resetToken: null,
+                    resetTokenExpiry: null
+                }
+            }),
+            prisma.session.deleteMany({ where: { userId: user.id } })
+        ]);
 
         res.json({ message: 'Password reset successfully' });
     } catch (error) {
@@ -663,7 +667,7 @@ router.post('/refresh', async (req, res) => {
         // Verify refresh token
         let decoded;
         try {
-            decoded = jwt.verify(presentedToken, REFRESH_SECRET) as { id: string; email: string; type: string };
+            decoded = jwt.verify(presentedToken, REFRESH_SECRET, { algorithms: ['HS256'] }) as { id: string; email: string; type: string };
         } catch (err) {
             return res.status(401).json({ error: 'Invalid or expired refresh token' });
         }
@@ -696,7 +700,7 @@ router.post('/refresh', async (req, res) => {
         const accessToken = jwt.sign(
             { id: user.id, email: user.email, type: 'access' },
             JWT_SECRET,
-            { expiresIn: ACCESS_TOKEN_EXPIRY }
+            { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
         );
 
         if (!fromCookie) {
@@ -713,7 +717,7 @@ router.post('/refresh', async (req, res) => {
         const rotatedRefreshToken = jwt.sign(
             { id: user.id, email: user.email, type: 'refresh' },
             REFRESH_SECRET,
-            { expiresIn: REFRESH_TOKEN_EXPIRY }
+            { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );
 
         await prisma.$transaction([

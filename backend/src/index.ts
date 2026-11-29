@@ -63,6 +63,22 @@ if (missingEnv.length > 0) {
     process.exit(1);
 }
 
+// A short or placeholder signing key can be brute-forced offline from any token
+// the app has issued, so a weak key must never reach production. Developers and
+// tests keep booting with a loud warning instead of a hard stop.
+const jwtSecretValue = process.env.JWT_SECRET ?? '';
+const weakSecretReasons: string[] = [];
+if (jwtSecretValue.length < 32) weakSecretReasons.push(`JWT_SECRET is ${jwtSecretValue.length} characters; use at least 32 random bytes`);
+if (/your_super_secret|change_?me|secret_key_here|example/i.test(jwtSecretValue)) weakSecretReasons.push('JWT_SECRET still looks like a placeholder value');
+if (weakSecretReasons.length > 0) {
+    const message = `Weak JWT_SECRET: ${weakSecretReasons.join('; ')}`;
+    if (process.env.NODE_ENV === 'production') {
+        logger.error(`CRITICAL: ${message}`);
+        process.exit(1);
+    }
+    logger.warn(`${message}. Acceptable for local development only.`);
+}
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
