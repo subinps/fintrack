@@ -32,10 +32,20 @@ function publicSnippet(url: string, token: string) {
     };
 }
 
+const HOST_PATTERN = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::\d{1,5})?$/i;
+
+function safeHost(value: string | undefined): string | null {
+    if (!value) return null;
+    const host = value.split(',')[0].trim().toLowerCase();
+    return HOST_PATTERN.test(host) ? host : null;
+}
+
 function requestOrigin(req: AuthRequest) {
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
-    const proto = (String(req.headers['x-forwarded-proto'] ?? '').split(',')[0] || req.protocol).trim();
-    const host = (String(req.headers['x-forwarded-host'] ?? '').split(',')[0] || req.get('host') || 'localhost:3005').trim();
+    // Only forward headers that pass a strict host check, so an injected
+    // X-Forwarded-Host cannot land an attacker's URL in the setup snippet.
+    const host = safeHost(String(req.headers['x-forwarded-host'] ?? '')) ?? safeHost(req.get('host')) ?? 'localhost:3005';
+    const proto = req.protocol === 'https' ? 'https' : 'http';
     return `${proto}://${host}`;
 }
 
