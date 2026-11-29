@@ -85,8 +85,15 @@ const PORT = Number(process.env.PORT) || 3000;
 app.use(helmet());
 // Number of proxy hops to trust. Behind one reverse proxy this is 1; deployed
 // bare this must be 0, otherwise X-Forwarded-For lets a client pick its own IP
-// and step around the per-IP rate limiter.
-app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
+// and step around the per-IP rate limiter. Default to loopback only: nginx/PM2
+// on the same host still works, while a direct client can no longer spoof it.
+const trustProxyEnv = process.env.TRUST_PROXY;
+const trustProxy = trustProxyEnv === undefined
+    ? 'loopback'
+    : /^\d+$/.test(trustProxyEnv.trim())
+        ? Number(trustProxyEnv.trim())
+        : trustProxyEnv.trim();
+app.set('trust proxy', trustProxy);
 app.use(cors({
     origin: process.env.FRONTEND_URL || 'http://localhost:5173', // Restrict to frontend domain if set
     credentials: true
