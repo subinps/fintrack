@@ -1,11 +1,11 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetAccounts, useAddAccount, useEditAccount, useDeleteAccount } from '../hooks/useQueries';
-import { Plus, Edit, Trash2, TrendingUp, TrendingDown, Check, ChevronsUpDown, Download, FileSpreadsheet, Search, FileText, Landmark, CreditCard, Scale } from 'lucide-react';
+import { Plus, Edit, Trash2, TrendingUp, TrendingDown, Check, ChevronsUpDown, Download, FileSpreadsheet, Search, FileText, Landmark, CreditCard, Scale, Upload } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
@@ -24,6 +24,7 @@ import { PAGE_HELP } from '@/lib/page-help';
 import { formatINR } from '@/lib/finance';
 import type { LucideIcon } from 'lucide-react';
 import api from '../lib/api';
+import { useImportAccounts } from '../hooks/useFinance';
 
 function CategoryManager() {
     const { data: categories, isLoading } = useGetCategories();
@@ -346,9 +347,50 @@ export function ChartOfAccountsTab() {
         }
     };
 
+    const importAccounts = useImportAccounts();
+    const [importingAccounts, setImportingAccounts] = useState(false);
+    const importRef = useRef<HTMLInputElement>(null);
+
+    const handleImportAccounts = async (file: File) => {
+        setImportingAccounts(true);
+        try {
+            const result = await importAccounts.mutateAsync({ file });
+            const parts = [`${result.created} account${result.created === 1 ? '' : 's'} imported`];
+            if (result.skipped.length) parts.push(`${result.skipped.length} already existed`);
+            if (result.errors.length) parts.push(`${result.errors.length} row${result.errors.length === 1 ? '' : 's'} skipped`);
+            if (result.created === 0) toast.warning(parts.join(' · '));
+            else toast.success(parts.join(' · '));
+            if (result.errors.length) {
+                toast.warning(result.errors.slice(0, 3).map((row) => `Row ${row.row}: ${row.message}`).join(' '), { duration: 12000 });
+            }
+        } catch (error) {
+            const message = (error as { response?: { data?: { error?: string } } }).response?.data?.error;
+            toast.error(message ?? 'Could not import that file.');
+        } finally {
+            setImportingAccounts(false);
+            if (importRef.current) importRef.current.value = '';
+        }
+    };
+
+    const downloadTemplate = async () => {
+        try {
+            const response = await api.get('/imports/template.xlsx', { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'fintrack-account-template.xlsx';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            toast.success('Template downloaded — fill it in and import it back.');
+        } catch {
+            toast.error('Could not build the template.');
+        }
+    };
+
     const handleExport = () => {
         if (!accounts) return;
-
         const headers = ['ID', 'Name', 'Type', 'Sub Type', 'Balance'];
         const csvContent = [
             headers.join(','),
@@ -449,6 +491,37 @@ export function ChartOfAccountsTab() {
                         <Download className="h-4 w-4" />
                         Export CSV
                     </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void downloadTemplate()}
+                        title="Download the .xlsx template with Group and Type dropdowns already filled in"
+                    >
+                        <Download className="h-4 w-4" />
+                        Template
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => importRef.current?.click()}
+                        disabled={importingAccounts}
+                        title="Import a .xlsx or .csv with Name, Type, Sub type and Opening balance columns"
+                    >
+                        <Upload className="h-4 w-4" />
+                        {importingAccounts ? 'Importing…' : 'Import accounts'}
+                    </Button>
+                    <input
+                        ref={importRef}
+                        type="file"
+                        accept=".csv,.xlsx"
+                        className="sr-only"
+                        aria-label="Import accounts from a spreadsheet"
+                        tabIndex={-1}
+                        onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) void handleImportAccounts(file);
+                        }}
+                    />
                     <Dialog>
                         <DialogTrigger asChild>
                             <Button variant="outline" size="sm">

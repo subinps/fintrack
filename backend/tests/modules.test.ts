@@ -82,6 +82,61 @@ describe('transaction tags', () => {
     });
 });
 
+describe('posting days', () => {
+    const window = (from: string, to: string) => `/api/transactions/dates?from=${from}&to=${to}`;
+    const tomorrow = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1))
+        .toISOString()
+        .slice(0, 10);
+
+    it('groups the user postings by day inside the window', async () => {
+        const res = await api(window(monthStart, tomorrow), { token: user.token });
+        assert.equal(res.status, 200);
+        const row = res.body.data.find((entry: any) => entry.date === today);
+        assert.ok(row, 'today should be listed once it carries postings');
+        assert.ok(row.count >= 2, 'both seeded postings land on the same day');
+        for (const entry of res.body.data) {
+            assert.ok(entry.date >= monthStart && entry.date < tomorrow, `${entry.date} is inside the window`);
+        }
+    });
+
+    it('leaves other users out of the answer', async () => {
+        const stranger = await createUser('days-other');
+        await chartOfAccounts(stranger);
+        const past = '2024-02-15';
+        const posted = await postTransactionViaApi(stranger, {
+            description: 'Not mine',
+            date: past,
+            lines: [
+                { accountId: stranger.accounts.food, amount: '1000' },
+                { accountId: stranger.accounts.bank, amount: '-1000' },
+            ],
+        });
+        assert.equal(posted.status, 200);
+
+        const mine = await api(window('2024-02-01', '2024-03-01'), { token: user.token });
+        assert.equal(mine.status, 200);
+        assert.deepEqual(mine.body.data, [], 'another user postings must not leak');
+
+        const theirs = await api(window('2024-02-01', '2024-03-01'), { token: stranger.token });
+        assert.equal(theirs.body.data.length, 1);
+        assert.equal(theirs.body.data[0].date, past);
+        assert.equal(theirs.body.data[0].count, 1);
+    });
+
+    it('rejects an empty or oversized window', async () => {
+        const empty = await api(window('2026-01-10', '2026-01-10'), { token: user.token });
+        assert.equal(empty.status, 400);
+        assert.equal(empty.body.code, 'INVALID_RANGE');
+
+        const oversized = await api(window('2025-01-01', '2026-06-01'), { token: user.token });
+        assert.equal(oversized.status, 400);
+        assert.equal(oversized.body.code, 'INVALID_RANGE');
+
+        const anonymous = await api(window(monthStart, tomorrow));
+        assert.equal(anonymous.status, 401);
+    });
+});
+
 describe('categories', () => {
     it('lists the default categories for every type, not just used ones', async () => {
         const res = await api('/api/categories', { token: user.token });

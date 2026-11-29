@@ -1,11 +1,13 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    accountBalance,
     api,
     BASE_URL,
     chartOfAccounts,
     createUser,
     postTransactionViaApi,
+    prisma,
     startServer,
     stopServer,
     type TestUser,
@@ -132,6 +134,77 @@ describe('xlsx import', () => {
         assert.equal(response.status, 400);
         const body = await response.json();
         assert.match(String(body.error), /Legacy \.xls/);
+    });
+});
+
+describe('chart of accounts import', () => {
+    const workbookBuffer = async () => {
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Accounts');
+        sheet.addRow(['Name', 'Type', 'Sub type', 'Opening balance']);
+        sheet.addRow(['Import Savings', 'Asset', 'Bank', '5000']);
+        sheet.addRow(['Import Fees', 'Expense', 'Bank charges', '']);
+        sheet.addRow(['Import Savings', 'Asset', 'Bank', '200']);
+        sheet.addRow(['Mystery Head', 'Widget', '', '']);
+        return Buffer.from(await workbook.xlsx.writeBuffer());
+    };
+
+    const upload = async () => {
+        const form = new FormData();
+        form.append(
+            'file',
+            new Blob([await workbookBuffer()], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            }),
+            'accounts.xlsx'
+        );
+        const response = await fetch(`${BASE_URL}/api/import/accounts`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        return { status: response.status, body: (await response.json()) as any };
+    };
+
+    it('creates the accounts, skips duplicates and reports bad rows', async () => {
+        const first = await upload();
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+        assert.equal(first.body.created, 2);
+        assert.deepEqual(first.body.skipped, ['Import Savings']);
+        assert.equal(first.body.errors.length, 1);
+        assert.equal(first.body.errors[0].row, 5);
+
+        const savings = await prisma.account.findFirstOrThrow({ where: { userId: user.id, name: 'Import Savings' } });
+        assert.equal(savings.type, 'ASSET');
+        assert.equal(savings.subType, 'Bank');
+        assert.equal(await accountBalance(user, savings.id), 500000n);
+
+        const second = await upload();
+        assert.equal(second.status, 200, JSON.stringify(second.body));
+        assert.equal(second.body.created, 0);
+        assert.deepEqual(second.body.skipped.sort(), ['Import Fees', 'Import Savings', 'Import Savings']);
+    });
+
+    it('rejects a file without a name column', async () => {
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Accounts');
+        sheet.addRow(['Group', 'Amount']);
+        sheet.addRow(['Asset', '10']);
+        const form = new FormData();
+        form.append(
+            'file',
+            new Blob([Buffer.from(await workbook.xlsx.writeBuffer())], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            }),
+            'accounts.xlsx'
+        );
+        const response = await fetch(`${BASE_URL}/api/import/accounts`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        assert.equal(response.status, 400);
+        assert.equal((await response.json()).code, 'NAME_COLUMN_REQUIRED');
     });
 });
 

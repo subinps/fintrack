@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { balanceSheet, cashFlow, profitAndLoss, trialBalance } from '../services/reporting';
+import { reportWorkbook } from '../services/report-files';
 import { LedgerError } from '../services/ledger';
 
 const router = express.Router();
@@ -52,6 +53,43 @@ router.get('/trial-balance', authenticateToken, async (req: AuthRequest, res) =>
     } catch (error) {
         console.error('[reports] trial balance', error);
         res.status(500).json({ error: 'Could not build the trial balance.' });
+    }
+});
+
+router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => {
+    const body = req.body ?? {};
+    const sections = Array.isArray(body.sections) ? body.sections.slice(0, 20) : [];
+    const rows = sections.reduce((total: number, section: { rows?: unknown[] }) => total + (Array.isArray(section.rows) ? Math.min(section.rows.length, 400) : 0), 0);
+    if (!sections.length || rows === 0) throw new LedgerError(400, 'EMPTY', 'Nothing to export.');
+    if (rows > 4000) throw new LedgerError(400, 'TOO_LARGE', 'That report has too many lines to export at once.');
+    const clean = sections.map((section: { label?: unknown; rows?: { label?: unknown; amount?: unknown }[]; totalLabel?: unknown; total?: unknown }) => ({
+        label: String(section.label ?? '').slice(0, 120),
+        rows: (section.rows ?? []).map((row) => ({
+            label: String(row?.label ?? '').slice(0, 200),
+            amount: typeof row?.amount === 'number' && Number.isFinite(row.amount) ? row.amount : null,
+        })),
+        totalLabel: section.totalLabel ? String(section.totalLabel).slice(0, 120) : undefined,
+        total: typeof section.total === 'number' && Number.isFinite(section.total) ? section.total : null,
+    }));
+    try {
+        const buffer = await reportWorkbook(
+            {
+                title: String(body.title ?? 'Report').slice(0, 80),
+                subtitle: String(body.subtitle ?? '').slice(0, 160),
+                sections: clean,
+                note: body.note ? String(body.note).slice(0, 200) : undefined,
+            },
+            Array.isArray(body.rows)
+                ? (body.rows as unknown[][]).slice(0, 4000).map((row) => (Array.isArray(row) ? row.slice(0, 12).map((cell) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : String(cell ?? '').slice(0, 200))) : []))
+                : undefined,
+        );
+        const name = String(body.title ?? 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="fintrack-${name}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+        res.send(buffer);
+    } catch (error) {
+        console.error('[reports] xlsx', error);
+        res.status(500).json({ error: 'Could not build the spreadsheet.' });
     }
 });
 

@@ -36,13 +36,14 @@ export interface Transaction {
 }
 
 // Account Queries
-export function useGetAccounts() {
+export function useGetAccounts(options?: { enabled?: boolean }) {
   return useQuery<Account[]>({
     queryKey: ['accounts'],
     queryFn: async () => {
       const res = await api.get('/accounts');
       return res.data;
     },
+    enabled: options?.enabled,
   });
 }
 
@@ -169,6 +170,34 @@ export function useTransactionTags() {
       return res.data.data || [];
     },
     staleTime: 60_000,
+  });
+}
+
+/** Days that already have postings ("2026-11-15"), for the date picker's dot markers. */
+export function useTransactionDates(from: string, to: string, enabled = true) {
+  return useQuery<{ date: string; count: number }[]>({
+    queryKey: ['transactions', 'dates', from, to],
+    queryFn: async () => {
+      const res = await api.get(`/transactions/dates?from=${from}&to=${to}`);
+      return res.data.data || [];
+    },
+    staleTime: 60_000,
+    enabled,
+  });
+}
+
+export interface TransactionDetail extends Transaction {
+  history?: { id: number; action: string; actor: string | null; createdAt: string }[];
+}
+
+export function useGetTransaction(id: number | null) {
+  return useQuery<TransactionDetail>({
+    queryKey: ['transactions', 'detail', id],
+    queryFn: async () => {
+      const res = await api.get(`/transactions/${id}`);
+      return (res.data.data ?? res.data) as TransactionDetail;
+    },
+    enabled: id != null,
   });
 }
 

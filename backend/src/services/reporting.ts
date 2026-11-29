@@ -47,16 +47,62 @@ export interface StatementLine {
     accountId: number;
     name: string;
     type: AccountType;
+    subType: string | null;
     amount: string;
     previous?: string;
     change?: string | null;
 }
+
+export interface StatementGroup {
+    key: string;
+    label: string;
+    total: string;
+    lines: StatementLine[];
+}
+
+const GROUP_LABELS: Record<string, string> = {
+    bank: 'Bank accounts',
+    cash: 'Cash in hand',
+    wallet: 'Wallets',
+    'credit-card': 'Credit cards',
+    loan: 'Loans',
+    investment: 'Investments',
+    'mutual-fund': 'Mutual funds',
+    equity: 'Capital',
+    category: 'Accounts',
+};
+
+export const groupLabel = (subType: string | null): string => {
+    const key = (subType ?? '').trim().toLowerCase();
+    if (GROUP_LABELS[key]) return GROUP_LABELS[key];
+    if (!key) return 'Other';
+    return key.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+};
+
+/** Statement lines folded into one block per account kind, largest block first. */
+export const groupLines = (lines: StatementLine[]): StatementGroup[] => {
+    const map = new Map<string, StatementLine[]>();
+    for (const line of lines) {
+        const key = (line.subType ?? '').trim().toLowerCase() || 'other';
+        map.set(key, [...(map.get(key) ?? []), line]);
+    }
+    return [...map.entries()]
+        .map(([key, items]) => ({
+            key,
+            label: groupLabel(key),
+            total: formatPaise(items.reduce((sum, line) => sum + rupeesToPaise(line.amount), 0n)),
+            lines: items,
+        }))
+        .sort((a, b) => Math.abs(Number(b.total)) - Math.abs(Number(a.total)));
+};
 
 export interface ProfitAndLoss {
     from: string;
     to: string;
     income: StatementLine[];
     expenses: StatementLine[];
+    incomeGroups: StatementGroup[];
+    expenseGroups: StatementGroup[];
     totalIncome: string;
     totalExpenses: string;
     netProfit: string;
@@ -83,6 +129,7 @@ const linesFrom = (map: Map<number, { name: string; subType: string | null; amou
             accountId,
             name: value.name,
             type,
+            subType: value.subType,
             amount: formatPaise(type === 'INCOME' ? -value.amount : value.amount),
         }))
         .sort((a, b) => Math.abs(Number(b.amount)) - Math.abs(Number(a.amount)));
@@ -115,6 +162,8 @@ export async function profitAndLoss(userId: string, from: Date, to: Date, compar
         to: iso(to),
         income,
         expenses,
+        incomeGroups: groupLines(income),
+        expenseGroups: groupLines(expenses),
         totalIncome: formatPaise(totalIncome),
         totalExpenses: formatPaise(totalExpenses),
         netProfit: formatPaise(net),
@@ -128,6 +177,9 @@ export interface BalanceSheet {
     assets: StatementLine[];
     liabilities: StatementLine[];
     equity: StatementLine[];
+    assetGroups: StatementGroup[];
+    liabilityGroups: StatementGroup[];
+    equityGroups: StatementGroup[];
     totalAssets: string;
     totalLiabilities: string;
     totalEquity: string;
@@ -164,6 +216,9 @@ export async function balanceSheet(userId: string, asOf: Date): Promise<BalanceS
         assets,
         liabilities,
         equity,
+        assetGroups: groupLines(assets),
+        liabilityGroups: groupLines(liabilities),
+        equityGroups: groupLines(equity),
         totalAssets: formatPaise(totalAssets),
         totalLiabilities: formatPaise(totalLiabilities),
         totalEquity: formatPaise(totalEquity),
