@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
-import api, { setTokens, clearTokens, getAccessToken, getRefreshToken } from '../lib/api';
+import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessionExpiredHandler } from '../lib/api';
 import { initDb } from '../services/localDb';
 
 // Define the shape of the AuthContext
@@ -32,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
   const segments = useSegments();
+  const signOutRef = useRef<() => Promise<void>>(async () => {});
 
   // Load token from storage on startup
   useEffect(() => {
@@ -92,6 +93,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Axios interceptor for 401 Unauthorized (token refresh is handled in api.ts)
     // This interceptor handles final sign-out when refresh fails
+    setSessionExpiredHandler(() => {
+      void signOutRef.current();
+    });
     const interceptor = api.interceptors.response.use(
       (response) => response,
       async (error) => {
@@ -109,6 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
+      setSessionExpiredHandler(null);
       api.interceptors.response.eject(interceptor);
     };
   }, []);
@@ -157,6 +162,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
   }, [token]);
+
+  useEffect(() => {
+    signOutRef.current = signOut;
+  }, [signOut]);
 
   return (
     <AuthContext.Provider value={{ user, token, isLoading, signIn, signOut, enterLocalMode }}>

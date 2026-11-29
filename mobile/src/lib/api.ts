@@ -74,6 +74,23 @@ export const clearTokens = async () => {
     await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
 };
 
+// The provider registers its sign-out here so an expired session ends the same way
+// a manual sign-out does (state cleared, user sent back to the login screen).
+let sessionExpiredHandler: (() => void) | null = null;
+
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+    sessionExpiredHandler = handler;
+}
+
+async function endSession(): Promise<void> {
+    await clearTokens();
+    try {
+        sessionExpiredHandler?.();
+    } catch {
+        // Never let the sign-out handler hide the original 401.
+    }
+}
+
 // Request interceptor to add auth token and dynamic baseURL
 api.interceptors.request.use(
     async (config) => {
@@ -147,7 +164,7 @@ api.interceptors.response.use(
 
             const refreshToken = await getRefreshToken();
             if (!refreshToken) {
-                await clearTokens();
+                await endSession();
                 isRefreshing = false;
                 return Promise.reject(error);
             }
@@ -173,7 +190,7 @@ api.interceptors.response.use(
                 return api(originalRequest);
             } catch (refreshError) {
                 processQueue(refreshError as Error, null);
-                await clearTokens();
+                await endSession();
                 return Promise.reject(refreshError);
             } finally {
                 isRefreshing = false;
