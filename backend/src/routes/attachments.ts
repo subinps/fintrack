@@ -33,9 +33,15 @@ const shape = (attachment: { id: string; transactionId: number | null; filename:
 
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     const transactionId = Number.parseInt(String(req.query.transactionId ?? ''), 10);
+    const rawLimit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit)) : 200;
+    const rawPage = req.query.page !== undefined ? Number.parseInt(String(req.query.page)) : 1;
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 500) : 200;
+    const page = Number.isFinite(rawPage) ? Math.max(rawPage, 1) : 1;
     const attachments = await prisma.attachment.findMany({
         where: { userId: req.user!.id, ...(Number.isFinite(transactionId) ? { transactionId } : {}) },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        skip: (page - 1) * limit,
         select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
     });
     res.json(attachments.map(shape));
