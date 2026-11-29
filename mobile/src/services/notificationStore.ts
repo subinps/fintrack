@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system';
 
 const PENDING_FILE = FileSystem.documentDirectory + 'pending_notifications.json';
 const WHITELIST_FILE = FileSystem.documentDirectory + 'whitelisted_apps.json';
+const MAX_PENDING = 200;
 
 
 export interface PendingNotification {
@@ -55,8 +56,9 @@ export const NotificationStore = {
             timestamp: new Date().toISOString(),
             ...notification
         };
-        // Prepend new notification
-        await this.writeJSON(PENDING_FILE, [newNotif, ...list]);
+        // Prepend and keep a bounded queue: an offline device can capture
+        // thousands of bank alerts, and every write re-serialises the file.
+        await this.writeJSON(PENDING_FILE, [newNotif, ...list].slice(0, MAX_PENDING));
     },
 
     async removePending(ids: string[]) {
