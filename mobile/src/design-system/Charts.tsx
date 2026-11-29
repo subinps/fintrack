@@ -336,7 +336,13 @@ export function ChartBars({
       </View>
       <View style={{ flexDirection: 'row', gap }}>
         {data.map((row, index) => (
-          <Text key={`${row.label}-${index}`} variant="caption" tone="muted" style={{ flex: 1, textAlign: 'center' }}>
+          <Text
+            key={`${row.label}-${index}`}
+            variant="caption"
+            tone="muted"
+            numberOfLines={1}
+            style={{ flex: 1, minWidth: 0, textAlign: 'center' }}
+          >
             {row.label}
           </Text>
         ))}

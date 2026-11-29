@@ -129,6 +129,7 @@ export function DeltaChip({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
+        flexShrink: 0,
         gap: 3,
         paddingHorizontal: space.sm,
         paddingVertical: 3,
@@ -137,7 +138,7 @@ export function DeltaChip({
       }}
     >
       <Ionicons name={glyph} size={11} color={resolved} />
-      <Text variant="caption" color={resolved} tabular monoSize="caption">
+      <Text variant="caption" color={resolved} tabular monoSize="caption" numberOfLines={1}>
         {label}
       </Text>
     </View>

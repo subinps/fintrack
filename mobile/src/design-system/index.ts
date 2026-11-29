@@ -12,6 +12,7 @@ export * from './Snackbar';
 export * from './Skeleton';
 export * from './States';
 export * from './Screen';
+export * from './AppBar';
 export * from './SectionHeader';
 export * from './ListItem';
 export * from './SwipeableRow';

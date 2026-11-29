@@ -23,6 +23,7 @@ import {
   TextField,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space } from '../../src/design-system/tokens';
 import { useGetUser, useChangePassword, useResetData, useDeleteUser } from '../../src/hooks/useQueries';
 import { useAuth } from '../../src/context/AuthContext';
@@ -34,7 +35,7 @@ const REMINDER_TITLE = 'Time to track your finances! 💰';
 
 const formatTime = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-export default function SettingsScreen() {
+function SettingsScreenContent() {
   const router = useRouter();
   const { signOut } = useAuth();
   const { data: user, refetch: refetchUser } = useGetUser();
@@ -646,5 +647,13 @@ export default function SettingsScreen() {
         />
       ) : null}
     </Screen>
+  );
+}
+
+export default function SettingsScreen() {
+  return (
+    <TabScene>
+      <SettingsScreenContent />
+    </TabScene>
   );
 }

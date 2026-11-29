@@ -24,6 +24,8 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   containerStyle?: StyleProp<ViewStyle>;
   /** Renders a flat field with no border, for sheets and inline editing. */
   bare?: boolean;
+  /** Trailing control inside the field, e.g. a password reveal toggle. */
+  trailing?: React.ReactNode;
 }
 
 export function TextField({
@@ -36,6 +38,7 @@ export function TextField({
   suffix,
   containerStyle,
   bare,
+  trailing,
   onFocus,
   onBlur,
   ...rest
@@ -92,6 +95,7 @@ export function TextField({
           ]}
           {...rest}
         />
+        {trailing}
         {suffix ? (
           <Text variant="label" tone="muted">
             {suffix}
@@ -117,7 +121,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     borderWidth: 1,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
   },
   input: {
     flex: 1,

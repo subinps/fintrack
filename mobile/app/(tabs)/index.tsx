@@ -4,6 +4,8 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
+  AppBarAction,
+  Button,
   Card,
   ChartAxis,
   ChartBars,
@@ -13,8 +15,6 @@ import {
   DeltaChip,
   EmptyState,
   ErrorState,
-  FabMenu,
-  IconButton,
   ListItem,
   MeterRow,
   Money,
@@ -26,6 +26,7 @@ import {
   Text,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space, radius } from '../../src/design-system/tokens';
 import { useGetAccounts, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
@@ -51,14 +52,14 @@ const RANGES = [
 type Range = (typeof RANGES)[number]['value'];
 const RANGE_DAYS: Record<Range, number> = { '1M': 31, '3M': 92, '6M': 183, '1Y': 366 };
 
-export default function HomeScreen() {
+function HomeScreenContent() {
   const router = useRouter();
   const { colors, privacy, togglePrivacy, currency, locale } = useTheme();
   const [range, setRange] = useState<Range>('3M');
 
   const accounts = useGetAccounts();
   const points = useNetWorthPoints();
-  const transactions = useTransactionFeed({});
+  const transactions = useTransactionFeed({ limit: 200 });
   const budgets = useBudgets();
   const safeToSpend = useSafeToSpend();
   const goals = useGoals();
@@ -108,8 +109,8 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      title="Your money today"
-      eyebrow={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
+      title="Overview"
+      subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
       refreshing={accounts.isRefetching || transactions.isRefetching}
       onRefresh={() => {
         void accounts.refetch();
@@ -118,22 +119,15 @@ export default function HomeScreen() {
       }}
       right={
         <>
-          <IconButton
+          <AppBarAction
             icon={privacy ? 'eye-off' : 'eye'}
             label={privacy ? 'Show balances' : 'Hide balances'}
-            variant="tonal"
             onPress={togglePrivacy}
           />
-          <IconButton
-            icon="search"
-            label="Search"
-            variant="tonal"
-            onPress={() => router.push('/search')}
-          />
-          <IconButton
+          <AppBarAction icon="search" label="Search" onPress={() => router.push('/search')} />
+          <AppBarAction
             icon="notifications-outline"
             label={`Notifications${unread ? `, ${unread} unread` : ''}`}
-            variant="tonal"
             badge={unread}
             onPress={() => router.push('/notifications')}
           />
@@ -156,7 +150,7 @@ export default function HomeScreen() {
         <Animated.View entering={FadeInDown.duration(320)}>
           <View style={[styles.hero, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.heroTop}>
-              <View style={{ gap: 2 }}>
+              <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
                 <Text variant="eyebrow" tone="muted" style={styles.caps}>
                   Net worth
                 </Text>
@@ -218,9 +212,24 @@ export default function HomeScreen() {
       )}
 
       <View style={styles.quickRow}>
-        <QuickAction icon="add" label="Add" hint="Expense, income, transfer" onPress={() => router.push('/add-transaction')} tone={colors.primary} />
-        <QuickAction icon="trending-up" label="Insights" hint="Where money went" onPress={() => router.push('/insights')} tone={colors.investments} />
-        <QuickAction icon="document-text-outline" label="Reports" hint="P&L, balance sheet" onPress={() => router.push('/reports')} tone={colors.equity} />
+        <QuickAction
+          icon="arrow-up"
+          label="Expense"
+          onPress={() => router.push('/add-transaction?type=EXPENSE')}
+          tone={colors.expense}
+        />
+        <QuickAction
+          icon="arrow-down"
+          label="Income"
+          onPress={() => router.push('/add-transaction?type=INCOME')}
+          tone={colors.income}
+        />
+        <QuickAction
+          icon="swap-horizontal"
+          label="Transfer"
+          onPress={() => router.push('/add-transaction?type=TRANSFER')}
+          tone={colors.primary}
+        />
       </View>
 
       {!hasAccounts && !accounts.isLoading ? (
@@ -247,27 +256,25 @@ export default function HomeScreen() {
         }
       />
       <Card style={{ gap: space.md }}>
-        <View style={styles.splitRow}>
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
-              In
-            </Text>
-            <Money value={flow.income} size="h2" tone="income" />
-          </View>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
-              Out
-            </Text>
-            <Money value={flow.expense} size="h2" tone="expense" />
-          </View>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
-              Saved
-            </Text>
-            <Money value={flow.net} size="h2" tone={flow.net >= 0n ? 'income' : 'expense'} />
-          </View>
+        <View style={styles.flowLine}>
+          <Text variant="caption" tone="muted">
+            In
+          </Text>
+          <Money value={flow.income} size="body" tone="income" compact />
+          <Text variant="caption" tone="muted">
+            ·
+          </Text>
+          <Text variant="caption" tone="muted">
+            Out
+          </Text>
+          <Money value={flow.expense} size="body" tone="expense" compact />
+          <Text variant="caption" tone="muted">
+            ·
+          </Text>
+          <Text variant="caption" tone="muted">
+            Saved
+          </Text>
+          <Money value={flow.net} size="body" tone={flow.net >= 0n ? 'income' : 'expense'} compact signed />
         </View>
         <ChartBars
           data={months.map((bucket) => ({
@@ -278,11 +285,15 @@ export default function HomeScreen() {
           height={112}
           formatValue={(value) => formatPaise(minor(Math.round(value)), { currency, locale, compact: true })}
         />
-        <Text variant="caption" tone="muted">
-          {digest.data
-            ? `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent — ${formatPercent(digest.data.changePercent)} versus last month.`
-            : `Six months of cash flow. ${formatPercent(trend)} change in spending against last month.`}
-        </Text>
+        <View style={{ marginTop: space.xs }}>
+          <Text variant="caption" tone="muted">
+            {digest.data
+              ? `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent — ${formatPercent(digest.data.changePercent)} versus last month.`
+              : trend === null
+                ? 'Six months of cash flow. No prior month to compare.'
+                : `Six months of cash flow. Spending ${formatPercent(trend)} vs last month.`}
+          </Text>
+        </View>
       </Card>
 
       <SectionHeader
@@ -429,12 +440,25 @@ export default function HomeScreen() {
             {recent.map((entry, index) => {
               const kind = transactionKind(entry);
               const amount = transactionAmount(entry);
-              const category = entry.splits.find((split) => split.account?.type === kind)?.account?.name;
+              const debits = entry.splits
+                .filter((split) => BigInt(split.amount) > 0n && split.account)
+                .map((split) => split.account?.name)
+                .join(', ');
+              const credits = entry.splits
+                .filter((split) => BigInt(split.amount) < 0n && split.account)
+                .map((split) => split.account?.name)
+                .join(', ');
               return (
                 <ListItem
                   key={entry.id}
                   title={entry.description || 'Untitled'}
-                  subtitle={`${category ?? 'Transfer'} · ${relativeDay(entry.date)}`}
+                  subtitle={
+                    debits || credits
+                      ? `${debits ? `DR ${debits}` : ''}${debits && credits ? ' · ' : ''}${
+                          credits ? `CR ${credits}` : ''
+                        }`
+                      : relativeDay(entry.date)
+                  }
                   icon={kind === 'INCOME' ? 'arrow-down-circle-outline' : kind === 'EXPENSE' ? 'cart-outline' : 'swap-horizontal-outline'}
                   iconTone={kind === 'INCOME' ? colors.income : kind === 'EXPENSE' ? colors.expense : colors.primary}
                   divider={index !== recent.length - 1}
@@ -490,15 +514,6 @@ export default function HomeScreen() {
         </Card>
       ) : null}
 
-      <FabMenu
-        label="Quick add"
-        style={{ marginTop: space.sm }}
-        actions={[
-          { label: 'Expense', icon: 'cart-outline', tone: colors.expense, onPress: () => router.push('/add-transaction?type=EXPENSE') },
-          { label: 'Income', icon: 'cash-outline', tone: colors.income, onPress: () => router.push('/add-transaction?type=INCOME') },
-          { label: 'Transfer', icon: 'swap-horizontal', onPress: () => router.push('/add-transaction?type=TRANSFER') },
-        ]}
-      />
     </Screen>
   );
 }
@@ -506,13 +521,11 @@ export default function HomeScreen() {
 function QuickAction({
   icon,
   label,
-  hint,
   onPress,
   tone,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  hint: string;
   onPress: () => void;
   tone: string;
 }) {
@@ -520,7 +533,8 @@ function QuickAction({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} — ${hint}`}
+      accessibilityLabel={label}
+      android_ripple={{ color: colors.borderStrong }}
       onPress={onPress}
       style={({ pressed }) => [
         styles.quickCard,
@@ -531,14 +545,11 @@ function QuickAction({
         },
       ]}
     >
-      <View style={[styles.quickIcon, { backgroundColor: `${tone}24` }]}>
+      <View style={[styles.quickIcon, { backgroundColor: `${tone}22` }]}>
         <Ionicons name={icon} size={18} color={tone} />
       </View>
       <Text variant="label" numberOfLines={1}>
         {label}
-      </Text>
-      <Text variant="caption" tone="muted" numberOfLines={2}>
-        {hint}
       </Text>
     </Pressable>
   );
@@ -546,35 +557,45 @@ function QuickAction({
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: radius.xl,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     padding: space.lg,
     gap: space.md,
   },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
+  flowLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, rowGap: 2 },
   splitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  splitCell: { flex: 1, gap: 2 },
+  splitCell: { flex: 1, minWidth: 0, gap: 2 },
   rule: { width: StyleSheet.hairlineWidth, height: 28 },
   caps: { textTransform: 'uppercase' },
   quickRow: { flexDirection: 'row', gap: space.sm },
   quickCard: {
     flex: 1,
-    borderRadius: radius.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: space.md,
-    gap: space.xs,
-    minHeight: 104,
+    paddingHorizontal: space.sm + 2,
+    minHeight: 52,
   },
   quickIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.pill,
+    width: 30,
+    height: 30,
+    borderRadius: radius.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: space.xs,
   },
   safeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   paceDot: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
   donutRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   categoryRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });
+
+export default function HomeScreen() {
+  return (
+    <TabScene>
+      <HomeScreenContent />
+    </TabScene>
+  );
+}

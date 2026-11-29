@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, Text, AppState, AppStateStatus, TouchableOpacity, Platform } from 'react-native';
+import { View, AppState, AppStateStatus, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, Text, useTheme } from '../design-system';
 
 export default function BiometricLock({ children }: { children: React.ReactNode }) {
+    const { colors } = useTheme();
     const [isLocked, setIsLocked] = useState(false);
     const [isEnabled, setIsEnabled] = useState(false);
     const appState = useRef(AppState.currentState);
@@ -68,21 +70,21 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
 
     if (isLocked) {
         return (
-            <View className="flex-1 bg-background items-center justify-center z-50 absolute top-0 left-0 right-0 bottom-0">
-                <View className="items-center">
-                    <View className="w-24 h-24 rounded-full bg-primary-500/20 items-center justify-center mb-6">
-                        <Ionicons name="lock-closed" size={48} color="#3b82f6" />
+            <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+                <View style={{ alignItems: 'center', gap: 12 }}>
+                    <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name="lock-closed" size={40} color={colors.primaryStrong} />
                     </View>
-                    <Text className="text-2xl font-bold text-onSurface mb-2">FinTrack Locked</Text>
-                    <Text className="text-onSurfaceVariant mb-8">Unlock to access your finances</Text>
-
-                    <TouchableOpacity
+                    <Text variant="h2">FinTrack is locked</Text>
+                    <Text variant="body" tone="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
+                        Unlock to get back to your ledger. Balances stay hidden until you do.
+                    </Text>
+                    <Button
+                        label="Unlock"
+                        icon="finger-print"
+                        size="lg"
                         onPress={authenticate}
-                        className="bg-primary-600 px-8 py-4 rounded-2xl flex-row items-center"
-                    >
-                        <Ionicons name="finger-print" size={24} color="white" style={{ marginRight: 10 }} />
-                        <Text className="text-white font-bold text-lg">Unlock</Text>
-                    </TouchableOpacity>
+                    />
                 </View>
             </View>
         );

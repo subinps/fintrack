@@ -188,11 +188,14 @@ export interface TransactionPageInfo {
   truncated: boolean;
 }
 
-export function useGetTransactions(status: 'COMPLETED' | 'DRAFT' | 'VOIDED' = 'COMPLETED') {
+export function useGetTransactions(
+  status: 'COMPLETED' | 'DRAFT' | 'VOIDED' = 'COMPLETED',
+  limit = -1,
+) {
   return useQuery<Transaction[]>({
-    queryKey: ['transactions', status],
+    queryKey: ['transactions', status, limit],
     queryFn: async () => {
-      const res = await api.get('/transactions', { params: { status, limit: -1 } });
+      const res = await api.get('/transactions', { params: { status, limit } });
       const payload = res.data;
       if (Array.isArray(payload)) return payload;
       if (Array.isArray(payload?.data)) return payload.data;
@@ -248,10 +251,13 @@ export function useTransactionPage(query: TransactionQuery = {}) {
   });
 }
 
-/** The web-equivalent "unfiltered feed": up to the API's 500-row cap, filtered in memory. */
-export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor' | 'limit'> = {}) {
-  const { enabled = true, ...filters } = query;
-  const request = useGetTransactions(filters.status === 'VOIDED' ? 'VOIDED' : filters.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED');
+/** The feed: one page of rows (not the 500-row cap), filtered in memory exactly like the web app. */
+export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor'> = {}) {
+  const { enabled = true, limit = 120, ...filters } = query;
+  const request = useGetTransactions(
+    filters.status === 'VOIDED' ? 'VOIDED' : filters.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
+    limit,
+  );
   const items = useMemo(() => {
     const rows = request.data ?? [];
     const term = filters.search?.trim().toLowerCase() ?? '';

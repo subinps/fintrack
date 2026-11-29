@@ -3,9 +3,11 @@ import { useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import * as SecureStore from '../src/lib/secureStore';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { useTheme } from '../src/design-system';
 
 export default function IndexScreen() {
     const router = useRouter();
+    const { colors } = useTheme();
 
     useEffect(() => {
         checkAuth();
@@ -40,8 +42,8 @@ export default function IndexScreen() {
     };
 
     return (
-        <View className="flex-1 bg-background justify-center items-center">
-            <ActivityIndicator size="large" color="#3b82f6" />
+        <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="large" color={colors.primary} />
         </View>
     );
 }

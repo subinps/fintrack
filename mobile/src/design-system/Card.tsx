@@ -42,10 +42,10 @@ export function Card({
         styles.card,
         {
           backgroundColor: background,
-          borderColor: variant === 'outline' ? colors.border : accent ? colors.border : 'transparent',
-          borderWidth: variant === 'outline' ? 1 : 0,
+          borderColor: variant === 'outline' ? colors.border : accent ? colors.border : colors.border,
+          borderWidth: StyleSheet.hairlineWidth,
           padding,
-          ...(variant === 'solid' ? shadow(1) : {}),
+          ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },
         style,
       ]}
@@ -65,8 +65,9 @@ export function Card({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      android_ripple={{ color: colors.borderStrong }}
       onPress={onPress}
-      style={({ pressed }) => [{ opacity: pressed ? 0.86 : 1 }]}
+      style={({ pressed }) => [{ opacity: pressed ? 0.9 : 1 }]}
     >
       {body}
     </Pressable>
@@ -83,7 +84,7 @@ export function deltaColor(colors: Colors, value: number | bigint): string {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     overflow: 'hidden',
   },
   accent: {

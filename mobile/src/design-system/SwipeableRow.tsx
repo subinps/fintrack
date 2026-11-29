@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
@@ -29,6 +29,7 @@ export function SwipeableRow({
   const actionWidth = 84;
   const translateX = useRef(new Animated.Value(0)).current;
   const openRef = useRef(false);
+  const [revealed, setRevealed] = useState(false);
   const width = actions.length * actionWidth;
 
   const pan = useMemo(
@@ -36,6 +37,9 @@ export function SwipeableRow({
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, gesture) =>
           enabled && Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderGrant: () => {
+          if (enabled) setRevealed(true);
+        },
         onPanResponderMove: (_, gesture) => {
           const base = openRef.current ? -width : 0;
           const next = Math.min(0, Math.max(-width - 24, base + gesture.dx));
@@ -44,6 +48,7 @@ export function SwipeableRow({
         onPanResponderRelease: (_, gesture) => {
           const shouldOpen = openRef.current ? gesture.dx < 40 : gesture.dx < -40;
           openRef.current = shouldOpen;
+          setRevealed(shouldOpen);
           Animated.spring(translateX, {
             toValue: shouldOpen ? -width : 0,
             useNativeDriver: true,
@@ -52,6 +57,7 @@ export function SwipeableRow({
           }).start();
         },
         onPanResponderTerminate: () => {
+          setRevealed(openRef.current);
           Animated.spring(translateX, {
             toValue: openRef.current ? -width : 0,
             useNativeDriver: true,
@@ -63,6 +69,7 @@ export function SwipeableRow({
 
   const close = () => {
     openRef.current = false;
+    setRevealed(false);
     Animated.timing(translateX, {
       toValue: 0,
       duration: reduceMotion ? 0 : 160,
@@ -74,28 +81,30 @@ export function SwipeableRow({
 
   return (
     <View style={styles.wrap}>
-      <View style={[styles.actions, { width }]} pointerEvents="box-none">
-        {actions.map((action) => (
-          <Pressable
-            key={action.label}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            onPress={() => {
-              close();
-              action.onPress();
-            }}
-            style={({ pressed }) => [
-              styles.action,
-              { backgroundColor: action.tone, opacity: pressed ? 0.8 : 1 },
-            ]}
-          >
-            <Ionicons name={action.icon} size={19} color="#FFFFFF" />
-            <Text variant="caption" color="#FFFFFF" numberOfLines={1}>
-              {action.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {revealed ? (
+        <View style={[styles.actions, { width }]} pointerEvents="box-none">
+          {actions.map((action) => (
+            <Pressable
+              key={action.label}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              onPress={() => {
+                close();
+                action.onPress();
+              }}
+              style={({ pressed }) => [
+                styles.action,
+                { backgroundColor: action.tone, opacity: pressed ? 0.8 : 1 },
+              ]}
+            >
+              <Ionicons name={action.icon} size={19} color="#FFFFFF" />
+              <Text variant="caption" color="#FFFFFF" numberOfLines={1}>
+                {action.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       <Animated.View style={{ transform: [{ translateX }] }} {...pan.panHandlers}>
         {children}
       </Animated.View>
