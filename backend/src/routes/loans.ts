@@ -35,11 +35,11 @@ router.get('/:accountId/schedule', authenticateToken, async (req: AuthRequest, r
         });
         if (!account) return res.status(404).json({ error: 'Loan not found.' });
 
-        const splits = await prisma.transactionSplit.findMany({
+        const totals = await prisma.transactionSplit.aggregate({
             where: { accountId, transaction: { userId: req.user!.id, status: { not: 'VOIDED' }, deletedAt: null } },
-            select: { amount: true },
+            _sum: { amount: true },
         });
-        const balance = splits.reduce((sum, split) => sum + split.amount, 0n);
+        const balance = totals._sum.amount ?? 0n;
         const outstanding = balance < 0n ? -balance : balance;
         const principal = account.loanPrincipalPaise ?? outstanding;
         // A sanctioned loan with nothing posted yet amortises its full principal.

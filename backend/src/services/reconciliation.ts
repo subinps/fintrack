@@ -87,29 +87,31 @@ export interface ReconSummary {
 
 export async function summarise(userId: string, accountId: number): Promise<ReconSummary> {
     const account = await assertOwned(userId, accountId);
-    const splits = await prisma.transactionSplit.findMany({
-        where: { accountId, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
-        select: { amount: true, reconciledAt: true },
-    });
-    let ledger = 0n;
-    let cleared = 0n;
-    let clearedCount = 0;
-    let last: Date | null = null;
-    for (const split of splits) {
-        ledger += split.amount;
-        if (split.reconciledAt) {
-            cleared += split.amount;
-            clearedCount += 1;
-            if (!last || split.reconciledAt > last) last = split.reconciledAt;
-        }
-    }
+    // BE-B5: totals, counts and the last cleared date are computed in SQL instead of loading
+    // every split of the account and summing them in JS.
+    const base = { accountId, transaction: { userId, status: { not: 'VOIDED' as const }, deletedAt: null } };
+    const clearedWhere = { ...base, reconciledAt: { not: null } };
+    const [ledgerAgg, clearedAgg, totalCount, clearedCount, lastCleared] = await Promise.all([
+        prisma.transactionSplit.aggregate({ where: base, _sum: { amount: true } }),
+        prisma.transactionSplit.aggregate({ where: clearedWhere, _sum: { amount: true } }),
+        prisma.transactionSplit.count({ where: base }),
+        prisma.transactionSplit.count({ where: clearedWhere }),
+        prisma.transactionSplit.findFirst({
+            where: clearedWhere,
+            orderBy: { reconciledAt: 'desc' },
+            select: { reconciledAt: true },
+        }),
+    ]);
+    const ledger = ledgerAgg._sum.amount ?? 0n;
+    const cleared = clearedAgg._sum.amount ?? 0n;
+    const last = lastCleared?.reconciledAt ?? null;
     return {
         accountId,
         accountName: account.name,
         ledgerBalance: formatPaise(ledger),
         clearedBalance: formatPaise(cleared),
         unclearedBalance: formatPaise(ledger - cleared),
-        unclearedCount: splits.length - clearedCount,
+        unclearedCount: totalCount - clearedCount,
         clearedCount,
         lastReconciledAt: last ? last.toISOString() : null,
     };

@@ -28,11 +28,12 @@ const monthBounds = (offset = 0) => {
 };
 
 const sumByType = async (userId: string, type: 'INCOME' | 'EXPENSE', from: Date, to: Date): Promise<bigint> => {
-    const splits = await prisma.transactionSplit.findMany({
+    // BE-B5: let Postgres total the splits rather than streaming every row into memory.
+    const agg = await prisma.transactionSplit.aggregate({
         where: { account: { userId, type }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { gte: from, lte: to } } },
-        select: { amount: true },
+        _sum: { amount: true },
     });
-    const total = splits.reduce((sum, split) => sum + split.amount, 0n);
+    const total = agg._sum.amount ?? 0n;
     return type === 'INCOME' ? -total : total;
 };
 
