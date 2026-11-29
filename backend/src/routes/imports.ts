@@ -308,7 +308,10 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                 }
                 const key = importKey(accountId, row);
                 if (skipDuplicates) {
-                    const already = await prisma.transaction.findUnique({ where: { idempotencyKey: key }, select: { id: true } });
+                    const already = await prisma.transaction.findFirst({
+                        where: { userId, idempotencyKey: key },
+                        select: { id: true },
+                    });
                     if (already) {
                         result.skipped += 1;
                         continue;

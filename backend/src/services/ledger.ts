@@ -177,8 +177,10 @@ export async function postTransaction(input: PostTransactionInput) {
         created = await prisma.$transaction(run);
     } catch (error) {
         if (isUniqueViolation(error) && input.idempotencyKey) {
-            const existing = await prisma.transaction.findUnique({
-                where: { idempotencyKey: input.idempotencyKey },
+            // Keys are scoped per user (unique index userId+idempotencyKey): never
+            // resolve another user's transaction on a collision.
+            const existing = await prisma.transaction.findFirst({
+                where: { userId: input.userId, idempotencyKey: input.idempotencyKey },
                 include: withSplits,
             });
             if (existing) return existing;

@@ -291,13 +291,14 @@ model Transaction {
   updatedAt DateTime @updatedAt
 
   status         TransactionStatus @default(COMPLETED)
-  idempotencyKey String?           @unique
+  idempotencyKey String?
   source         String            @default("MANUAL") // MANUAL, IMPORT, RECURRING, AUTOMATION
   sourceId       String?
   tags           String[]          @default([])
   deletedAt      DateTime?
   voidReason     String?
 
+  @@unique([userId, idempotencyKey])
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
   @@index([userId, deletedAt])
   @@index([tags], type: Gin)
