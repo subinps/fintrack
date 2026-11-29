@@ -41,12 +41,25 @@ const sendLedgerError = (res: express.Response, error: unknown, fallbackMessage:
     return res.status(500).json({ error: fallbackMessage });
 };
 
+// Split lines arrive from browsers, the mobile app and MCP tokens alike, so a
+// decimal rupee amount or a missing accountId is a client error (400), not a
+// crash: BigInt("12.50") would otherwise throw its way into a 500.
 const linesFromBody = (splits: any[]): LedgerLine[] =>
-    (splits ?? []).map((split: any) => ({
-        accountId: parseInt(split.accountId),
-        amount: BigInt(split.amount),
-        units: split.units ?? null,
-    }));
+    (splits ?? []).map((split: any) => {
+        const accountId = Number(split?.accountId);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+            throw new LedgerError(400, 'INVALID_SPLIT', 'Every split needs an accountId that is a positive whole number');
+        }
+        const rawAmount = typeof split?.amount === 'string' ? split.amount.trim() : String(split?.amount ?? '');
+        if (!/^-?\d+$/.test(rawAmount)) {
+            throw new LedgerError(400, 'INVALID_SPLIT', 'Split amounts are integer paise as a string, e.g. "1250" for ₹12.50');
+        }
+        return {
+            accountId,
+            amount: BigInt(rawAmount),
+            units: split.units ?? null,
+        };
+    });
 
 
 const parseStatusFilter = (raw: unknown): Prisma.TransactionWhereInput['status'] => {
