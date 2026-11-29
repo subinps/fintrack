@@ -1,4 +1,33 @@
-# Changelog — FinTrack mobile
+# Changelog — FinTrack
+
+## Unreleased — documentation rewritten, configuration defaults corrected
+
+### Added
+
+- **README rewritten for the whole product**, not just the mobile app: what the app is and who it is for,
+  a feature tour of all 18 dashboard panels, architecture diagram, five-minute quick start, one
+  configuration table per package with the five variables the API requires to boot, an API overview of
+  every route group, the MCP setup with all 20 tools and the draft-write model, the mobile app, testing,
+  Docker deployment and a troubleshooting table.
+- **`AGENT.md`**: the map a coding agent needs — the six invariants (paise, signed balanced splits,
+  ledger-service writes, soft delete, derived balances, token write mode), repository map,
+  feature → route → service → panel table, how to run and verify, a checklist for adding a feature,
+  and the pitfalls that have cost time before.
+
+### Fixed
+
+- **API port was documented three different ways.** `backend/.env.example` now sets `PORT=3005` and
+  says that `frontend/vite.config.ts` proxies `/api` and `/mcp` to it. `frontend/.env.example` no longer
+  tells you to set `VITE_API_URL=http://localhost:3000`, which bypassed the proxy and broke every
+  request; it now uses the relative `/api`. `mobile/.env.example` points at `3005` and explains the LAN
+  address for devices.
+- **The mobile login screen pre-filled `http://localhost:3000/api`** from two hard-coded fallbacks, so a
+  working connection was replaced by a dead one when the URL was edited. Both now read the resolved
+  `api.defaults.baseURL`.
+- **Password-reset links pointed at the API origin**, where the `/reset-password` page does not exist.
+  `APP_URL` in the example now uses the Vite origin, which serves the page and proxies verification.
+- Removed `GEMINI_API_KEY` from `backend/.env.example`: the backend never read it. The key is entered in
+  the mobile app and kept in the device secure store.
 
 ## Unreleased — every screen on the design system, parity gaps closed
 
