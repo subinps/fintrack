@@ -1,180 +1,146 @@
-import { Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
-import { useGetLedger, useGetAccounts } from '../../src/hooks/useQueries';
-import { Ionicons } from '@expo/vector-icons';
-import { useState, useCallback } from 'react';
-import { View } from 'react-native'; // Keep View for other components
+import React from 'react';
+import { View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useGetAccounts, useGetLedger } from '../../src/hooks/useQueries';
+import { decimalToMinor, minor } from '../../src/lib/money';
+import { formatDate } from '../../src/lib/format';
+
+type Entry = {
+  id: number;
+  description?: string;
+  date: string;
+  debit?: string | null;
+  credit?: string | null;
+  balance?: string | number | null;
+  transactionId?: number | null;
+  accountInvolved?: string | null;
+};
 
 export default function LedgerScreen() {
-    const { id } = useLocalSearchParams();
-    const router = useRouter();
-    const accountId = Number(id);
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { colors, locale } = useTheme();
+  const accountId = Number(id);
 
-    const { data: accounts } = useGetAccounts();
-    const account = accounts?.find(a => a.id === accountId);
+  const { data: accounts } = useGetAccounts();
+  const account = accounts?.find((entry) => entry.id === accountId);
+  const { data: ledger, isLoading, isRefetching, refetch } = useGetLedger(accountId);
 
-    const { data: ledgerData, isLoading, refetch } = useGetLedger(accountId);
-    const [refreshing, setRefreshing] = useState(false);
+  const isCreditNormal = account?.type === 'LIABILITY' || account?.type === 'INCOME';
+  const entries = (ledger ?? []) as Entry[];
 
-    const onRefresh = useCallback(async () => {
-        setRefreshing(true);
-        try {
-            await refetch();
-        } finally {
-            setRefreshing(false);
-        }
-    }, [refetch]);
-
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 2,
-        }).format(value);
-    };
-
-    const formatDate = (dateString: string) => {
-        return new Date(dateString).toLocaleDateString('en-IN', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-        });
-    };
-
-    if (isLoading || !account) {
-        return (
-            <View className="flex-1 bg-background justify-center items-center">
-                <ActivityIndicator size="large" color="#3b82f6" />
-            </View>
-        );
-    }
-
-    return (
-        <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-            <Stack.Screen options={{
-                headerShown: false,
-            }} />
-
-            {/* Header with Back Button */}
-            <View className="px-4 py-2 flex-row items-center">
-                <TouchableOpacity
-                    onPress={() => router.back()}
-                    className="w-10 h-10 rounded-full bg-surfaceVariant items-center justify-center mr-4"
-                >
-                    <Ionicons name="arrow-back" size={24} color="#3b82f6" />
-                </TouchableOpacity>
-                <Text className="text-onSurface text-xl font-bold flex-1" numberOfLines={1}>{account.name}</Text>
-                <View className="flex-row gap-2">
-                    <TouchableOpacity
-                        onPress={() => router.push({ pathname: '/account-history/[id]', params: { id: accountId } })}
-                        className="w-10 h-10 rounded-full bg-surfaceVariant items-center justify-center"
-                    >
-                        <Ionicons name="time-outline" size={20} color="#3b82f6" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        onPress={() => router.push({ pathname: '/edit-account/[id]', params: { id: accountId } })}
-                        className="w-10 h-10 rounded-full bg-surfaceVariant items-center justify-center"
-                    >
-                        <Ionicons name="create-outline" size={20} color="#3b82f6" />
-                    </TouchableOpacity>
-                </View>
-            </View>
-
-            {/* Account Summary Header */}
-            <View className="px-4 pt-4 pb-4">
-                <View className="bg-surface border border-outline rounded-2xl p-6">
-                    <Text className="text-onSurfaceVariant text-xs font-medium uppercase tracking-wider mb-2">Current Balance</Text>
-                    <Text className={`text-4xl font-bold ${account.type === 'LIABILITY' ? 'text-red-400' : 'text-emerald-400'}`}>
-                        {formatCurrency(Number(account.balance) / 100)}
-                    </Text>
-                    <View className="flex-row items-center mt-2">
-                        <View className={`w-2 h-2 rounded-full mr-2 ${account.type === 'LIABILITY' ? 'bg-red-400' : 'bg-emerald-400'}`} />
-                        <Text className="text-onSurfaceVariant text-sm capitalize font-medium">{account.subType?.replace('-', ' ') || account.type}</Text>
-                    </View>
-                </View>
-            </View>
-
-            <FlatList
-                data={ledgerData || []}
-                keyExtractor={(item) => item.id.toString()}
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />
-                }
-                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}
-                ItemSeparatorComponent={() => <View className="h-3" />}
-                ListEmptyComponent={
-                    <View className="items-center justify-center py-20">
-                        <Ionicons name="documents-outline" size={48} color="#374151" />
-                        <Text className="text-onSurfaceVariant mt-4 font-medium">No transactions found</Text>
-                    </View>
-                }
-                renderItem={({ item }) => {
-                    const debit = item.debit ? parseFloat(item.debit) : 0;
-                    const credit = item.credit ? parseFloat(item.credit) : 0;
-
-                    let colorClass = 'text-onSurface';
-                    let sign = '';
-                    let displayAmount = 0;
-
-                    if (account.type === 'LIABILITY' || account.type === 'INCOME') {
-                        if (credit > 0) {
-                            colorClass = 'text-red-400';
-                            sign = '+';
-                            displayAmount = credit;
-                        } else if (debit > 0) {
-                            colorClass = 'text-emerald-400';
-                            sign = '-';
-                            displayAmount = debit;
-                        }
-                    } else {
-                        if (debit > 0) {
-                            colorClass = 'text-emerald-400';
-                            sign = '+';
-                            displayAmount = debit;
-                        } else if (credit > 0) {
-                            colorClass = 'text-red-400';
-                            sign = '-';
-                            displayAmount = credit;
-                        }
-                    }
-
-                    return (
-                        <TouchableOpacity
-                            className="bg-surface border border-outline rounded-xl p-4 flex-row justify-between items-center active:bg-surfaceVariant"
-                            onPress={() => {
-                                if (item.transactionId) {
-                                    router.push({ pathname: '/edit-transaction/[id]', params: { id: item.transactionId } });
-                                }
-                            }}
-                            disabled={!item.transactionId}
-                        >
-                            <View className="flex-1 mr-4">
-                                <Text className="text-onSurface font-semibold text-base mb-1" numberOfLines={1}>{item.description}</Text>
-                                <View className="flex-row items-center">
-                                    <Text className="text-onSurfaceVariant text-xs font-medium">{formatDate(item.date)}</Text>
-                                    {item.accountInvolved && (
-                                        <>
-                                            <Text className="text-gray-600 text-xs mx-1">•</Text>
-                                            <Text className="text-onSurfaceVariant text-xs" numberOfLines={1}>{item.accountInvolved}</Text>
-                                        </>
-                                    )}
-                                </View>
-                            </View>
-                            <View className="items-end">
-                                <Text className={`font-bold text-lg ${colorClass}`}>
-                                    {sign}{formatCurrency(displayAmount)}
-                                </Text>
-                                {item.balance !== undefined && (
-                                    <Text className="text-onSurfaceVariant text-xs mt-1 font-medium">
-                                        Bal: {formatCurrency(parseFloat(item.balance))}
-                                    </Text>
-                                )}
-                            </View>
-                        </TouchableOpacity>
-                    );
-                }}
+  return (
+    <Screen
+      title={account?.name ?? 'Ledger'}
+      eyebrow={account?.subType ? account.subType.replace(/[-_]/g, ' ') : (account?.type ?? 'Account').toLowerCase()}
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+      right={
+        <View style={{ flexDirection: 'row', gap: space.xs }}>
+          <Button
+            label="History"
+            variant="ghost"
+            size="sm"
+            icon="time-outline"
+            onPress={() => router.push({ pathname: '/account-history/[id]', params: { id: accountId } })}
+          />
+          <Button
+            label="Edit"
+            variant="outline"
+            size="sm"
+            icon="create-outline"
+            onPress={() => router.push({ pathname: '/edit-account/[id]', params: { id: accountId } })}
+          />
+        </View>
+      }
+      headerExtra={
+        <Card padding={space.xl} style={{ gap: space.xs }}>
+          <Text variant="eyebrow" tone="muted">
+            CURRENT BALANCE
+          </Text>
+          <Money
+            value={minor(account?.balance ?? 0)}
+            size="display"
+            tone={account?.type === 'LIABILITY' || account?.type === 'EXPENSE' ? 'expense' : 'income'}
+            animate
+          />
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            <Chip label={`${entries.length} entries`} />
+            <Chip
+              label={isCreditNormal ? 'Credit normal' : 'Debit normal'}
+              tone={colors.primarySoft}
+              toneText={colors.primary}
             />
-        </SafeAreaView>
-    );
+          </View>
+        </Card>
+      }
+    >
+      {isLoading ? (
+        <SkeletonList rows={6} />
+      ) : entries.length === 0 ? (
+        <EmptyState
+          icon="documents-outline"
+          title="No entries yet"
+          body="Transactions that touch this account land here in the order they were posted."
+          actionLabel="Add transaction"
+          onAction={() => router.push('/add-transaction')}
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title="Entries" hint="Newest first · tap to open the transaction" />
+          <Card padding={0}>
+            {entries.map((entry, index) => {
+              const debit = entry.debit ? decimalToMinor(entry.debit) : 0n;
+              const credit = entry.credit ? decimalToMinor(entry.credit) : 0n;
+              const inflow = isCreditNormal ? credit : debit;
+              const outflow = isCreditNormal ? debit : credit;
+              const amount = inflow > 0n ? inflow : -outflow;
+              return (
+                <ListItem
+                  key={entry.id}
+                  title={entry.description ?? 'Entry'}
+                  subtitle={[formatDate(entry.date, locale), entry.accountInvolved].filter(Boolean).join(' · ')}
+                  meta={entry.balance !== undefined && entry.balance !== null ? `Balance ${Number(entry.balance).toLocaleString(locale)}` : undefined}
+                  icon={amount >= 0n ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
+                  iconTone={amount >= 0n ? colors.income : colors.expense}
+                  trailing={<Money value={amount} size="body" tone={amount >= 0n ? 'income' : 'expense'} />}
+                  chevron={!!entry.transactionId}
+                  divider={index < entries.length - 1}
+                  onPress={
+                    entry.transactionId
+                      ? () => router.push({ pathname: '/edit-transaction/[id]', params: { id: entry.transactionId as number } })
+                      : undefined
+                  }
+                />
+              );
+            })}
+          </Card>
+          <Card padding={0}>
+            <ListItem
+              title="Reconcile this account"
+              subtitle="Match entries against a bank statement"
+              icon="checkmark-done-outline"
+              iconTone={colors.primary}
+              chevron
+              onPress={() => router.push('/reconcile')}
+            />
+          </Card>
+        </View>
+      )}
+    </Screen>
+  );
 }

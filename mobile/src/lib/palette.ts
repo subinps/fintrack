@@ -1,42 +1,71 @@
-import { useColorScheme } from 'nativewind';
+import { useTheme } from '../design-system/ThemeProvider';
+import { COLORS } from '../design-system/tokens';
 
-// JS-side mirror of the CSS tokens in global.css, for props that cannot take a className
-// (icon color, switch trackColor, chart props, placeholderTextColor).
-const light = {
-    background: '#F7F5F0',
-    surface: '#FEFDFB',
-    surfaceVariant: '#EFEBE3',
-    onSurface: '#1D211E',
-    onBackground: '#1D211E',
-    onSurfaceVariant: '#5A615D',
-    outline: '#DEDAD1',
-    primary: '#1F6E5A',
-    primaryForeground: '#FBFAF7',
-    success: '#186A4B',
-    error: '#AA3928',
-    warning: '#9A5A0F',
-    info: '#1E6482',
+/**
+ * Legacy adapter: older screens import `usePalette()` for props that cannot take a className
+ * (icon colours, switch tracks, chart series). Values now come from the single token file, so
+ * there is no second palette to drift.
+ */
+export type Palette = {
+  background: string;
+  surface: string;
+  surfaceVariant: string;
+  onSurface: string;
+  onBackground: string;
+  onSurfaceVariant: string;
+  outline: string;
+  primary: string;
+  primaryForeground: string;
+  primarySoft: string;
+  success: string;
+  error: string;
+  warning: string;
+  info: string;
+  income: string;
+  expense: string;
+  assets: string;
+  liabilities: string;
+  equity: string;
+  investments: string;
+  savings: string;
+  charts: readonly string[];
+  categories: readonly string[];
+  isDark: boolean;
 };
 
-const dark = {
-    background: '#0D1210',
-    surface: '#131A17',
-    surfaceVariant: '#252E2A',
-    onSurface: '#E9EDEA',
-    onBackground: '#EFECE5',
-    onSurfaceVariant: '#98A6A0',
-    outline: '#28322D',
-    primary: '#58B596',
-    primaryForeground: '#0A1710',
-    success: '#4DC0A0',
-    error: '#DE7060',
-    warning: '#F0B34D',
-    info: '#79B4DC',
-};
+function build(theme: 'light' | 'dark' | 'amoled'): Palette {
+  const colors = COLORS[theme];
+  return {
+    background: colors.background,
+    surface: colors.card,
+    surfaceVariant: colors.surfaceStrong,
+    onSurface: colors.foreground,
+    onBackground: colors.foreground,
+    onSurfaceVariant: colors.mutedForeground,
+    outline: colors.border,
+    primary: colors.primary,
+    primaryForeground: colors.onPrimary,
+    primarySoft: colors.primarySoft,
+    success: colors.income,
+    error: colors.expense,
+    warning: colors.warning,
+    info: colors.info,
+    income: colors.income,
+    expense: colors.expense,
+    assets: colors.assets,
+    liabilities: colors.liabilities,
+    equity: colors.equity,
+    investments: colors.investments,
+    savings: colors.savings,
+    charts: colors.charts,
+    categories: colors.categories,
+    isDark: theme !== 'light',
+  };
+}
 
-export type Palette = typeof light;
+const PALETTES = { light: build('light'), dark: build('dark'), amoled: build('amoled') } as const;
 
 export function usePalette(): Palette {
-    const { colorScheme } = useColorScheme();
-    return colorScheme === 'dark' ? dark : light;
+  const { theme } = useTheme();
+  return PALETTES[theme];
 }

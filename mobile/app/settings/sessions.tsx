@@ -1,213 +1,187 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
-import { useGetSessions, useRevokeSession, useRevokeOtherSessions, Session } from '../../src/hooks/useQueries';
-import { formatDistanceToNow } from 'date-fns';
-import { useColorScheme } from 'nativewind';
-
+import { View } from 'react-native';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  Screen,
+  SectionHeader,
+  Sheet,
+  SkeletonList,
+  Text,
+  TextField,
+  useSnackbar,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useGetSessions, useRevokeOtherSessions, useRevokeSession } from '../../src/hooks/useQueries';
 import { useAlert } from '../../src/context/AlertContext';
 
+const VISIBLE = 4;
+
+function deviceIcon(device: string) {
+  const lower = device.toLowerCase();
+  if (lower.includes('mobile') || lower.includes('iphone') || lower.includes('android')) return 'phone-portrait-outline' as const;
+  if (lower.includes('mac') || lower.includes('windows') || lower.includes('linux')) return 'laptop-outline' as const;
+  return 'globe-outline' as const;
+}
+
+function ago(iso: string) {
+  const diff = Date.now() - new Date(iso).getTime();
+  const minutes = Math.round(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
+
 export default function ActiveSessionsScreen() {
-    const router = useRouter();
-    const { showAlert } = useAlert();
-    const { data: sessions, isLoading, refetch } = useGetSessions();
-    const revokeSession = useRevokeSession();
-    const revokeOtherSessions = useRevokeOtherSessions();
-    const [revokingId, setRevokingId] = useState<string | null>(null);
-    const { colorScheme } = useColorScheme();
-    const isDark = colorScheme === 'dark';
+  const { showAlert } = useAlert();
+  const snackbar = useSnackbar();
+  const { data: sessions, isLoading, refetch } = useGetSessions();
+  const revokeSession = useRevokeSession();
+  const revokeOthers = useRevokeOtherSessions();
 
-    // Modal State
-    const [showPasswordModal, setShowPasswordModal] = useState(false);
-    const [password, setPassword] = useState('');
-    const [verifying, setVerifying] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
-    const handleRevoke = (sessionId: string) => {
-        showAlert(
-            "Revoke Session",
-            "Are you sure you want to log out this device?",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Revoke",
-                    style: "destructive",
-                    onPress: async () => {
-                        setRevokingId(sessionId);
-                        try {
-                            await revokeSession.mutateAsync(sessionId);
-                            refetch();
-                        } catch (error) {
-                            showAlert("Error", "Failed to revoke session");
-                        } finally {
-                            setRevokingId(null);
-                        }
-                    }
+  const rows = sessions ?? [];
+  const visible = showAll ? rows : rows.slice(0, VISIBLE);
+
+  const confirmRevoke = (id: string, device: string) => {
+    showAlert('Log out this device', `${device || 'This device'} loses access immediately.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Log out',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await revokeSession.mutateAsync(id);
+            void refetch();
+            snackbar.show({ message: 'Device signed out' });
+          } catch (error) {
+            snackbar.show({ message: 'Could not sign that device out', tone: 'expense' });
+          }
+        },
+      },
+    ]);
+  };
+
+  const confirmOthers = async () => {
+    if (!password) {
+      setPasswordError('Enter your password to sign the other devices out.');
+      return;
+    }
+    setPasswordError(null);
+    try {
+      await revokeOthers.mutateAsync(password);
+      setShowPassword(false);
+      setPassword('');
+      void refetch();
+      snackbar.show({ message: 'Other devices signed out' });
+    } catch (error) {
+      setPasswordError('That password did not work. Try again.');
+    }
+  };
+
+  return (
+    <Screen title="Sessions" eyebrow="Security">
+      <Text variant="body" tone="muted">
+        Every sign-in is a row here. Revoke anything you do not recognise; the current device stays signed in.
+      </Text>
+
+      {isLoading ? (
+        <SkeletonList rows={3} />
+      ) : rows.length === 0 ? (
+        <EmptyState icon="shield-checkmark-outline" title="No sessions listed" body="Sign-in records appear here after your next login." />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader
+            title="Signed in"
+            hint={`${rows.length} ${rows.length === 1 ? 'device' : 'devices'}`}
+          />
+          <Card padding={0}>
+            {visible.map((session, index) => (
+              <ListItem
+                key={session.id}
+                title={session.device || 'Unknown device'}
+                subtitle={`${session.ip} · ${ago(session.lastActive)}`}
+                icon={deviceIcon(session.device || '')}
+                iconTone={session.isCurrent ? 'primary' : undefined}
+                trailing={
+                  session.isCurrent ? (
+                    <Chip label="This device" tone="primary" />
+                  ) : (
+                    <Button
+                      label="Revoke"
+                      variant="ghost"
+                      size="sm"
+                      icon="log-out-outline"
+                      onPress={() => confirmRevoke(session.id, session.device)}
+                    />
+                  )
                 }
-            ]
-        );
-    };
-
-    const handleRevokeOthersClick = () => {
-        setPassword('');
-        setShowPasswordModal(true);
-    };
-
-    const confirmRevokeOthers = async () => {
-        if (!password) {
-            showAlert("Error", "Please enter your password");
-            return;
-        }
-        setVerifying(true);
-        try {
-            await revokeOtherSessions.mutateAsync(password);
-            setShowPasswordModal(false);
-            showAlert("Success", "All other sessions have been revoked.");
-            refetch();
-        } catch (error: any) {
-            const message = error.response?.data?.error || "Failed to revoke sessions. Check your password.";
-            showAlert("Error", message);
-        } finally {
-            setVerifying(false);
-        }
-    };
-
-    const getDeviceIcon = (deviceString: string) => {
-        const lower = deviceString.toLowerCase();
-        if (lower.includes('mobile') || lower.includes('iphone') || lower.includes('android')) return 'phone-portrait-outline';
-        if (lower.includes('mac') || lower.includes('windows') || lower.includes('linux')) return 'laptop-outline';
-        return 'globe-outline';
-    };
-
-    return (
-        <View className="flex-1 bg-background">
-            <Stack.Screen options={{
-                headerShown: true,
-                title: 'Active Sessions',
-                headerStyle: { backgroundColor: isDark ? '#0f172a' : '#ffffff' },
-                headerTintColor: isDark ? '#fff' : '#000',
-                headerTitleStyle: { fontWeight: 'bold' },
-            }} />
-
-            <ScrollView className="flex-1 px-4 py-6">
-                <Text className="text-onSurfaceVariant text-sm mb-6">
-                    Manage the devices where you are currently logged in.
-                </Text>
-
-                {isLoading ? (
-                    <ActivityIndicator size="large" color="#3b82f6" />
-                ) : (
-                    <View className="space-y-4">
-                        {sessions?.map((session) => (
-                            <View
-                                key={session.id}
-                                className={`rounded-2xl overflow-hidden border ${session.isCurrent ? 'border-blue-500/50 bg-blue-500/10' : 'border-outline bg-surface'}`}
-                            >
-                                <View className="p-4">
-                                    <View className="flex-row items-center justify-between">
-                                        <View className="flex-row items-center flex-1">
-                                            <View className={`w-10 h-10 rounded-full items-center justify-center ${session.isCurrent ? 'bg-blue-500/20' : 'bg-surfaceVariant'}`}>
-                                                <Ionicons name={getDeviceIcon(session.device || '')} size={20} color={session.isCurrent ? '#60a5fa' : (isDark ? '#94a3b8' : '#64748b')} />
-                                            </View>
-                                            <View className="ml-3 flex-1">
-                                                <View className="flex-row items-center">
-                                                    <Text className="text-onSurface font-semibold text-base" numberOfLines={1}>
-                                                        {session.device || 'Unknown Device'}
-                                                    </Text>
-                                                    {session.isCurrent && (
-                                                        <View className="ml-2 px-2 py-0.5 bg-blue-500/20 rounded-full border border-blue-500/30">
-                                                            <Text className="text-blue-400 text-[10px] font-bold">CURRENT</Text>
-                                                        </View>
-                                                    )}
-                                                </View>
-                                                <Text className="text-onSurfaceVariant text-xs mt-1">
-                                                    {session.ip} • Last active {formatDistanceToNow(new Date(session.lastActive), { addSuffix: true })}
-                                                </Text>
-                                            </View>
-                                        </View>
-
-                                        {!session.isCurrent && (
-                                            <TouchableOpacity
-                                                onPress={() => handleRevoke(session.id)}
-                                                disabled={revokingId === session.id}
-                                                className="p-2"
-                                            >
-                                                {revokingId === session.id ? (
-                                                    <ActivityIndicator size="small" color="#ef4444" />
-                                                ) : (
-                                                    <Ionicons name="trash-outline" size={20} color="#ef4444" />
-                                                )}
-                                            </TouchableOpacity>
-                                        )}
-                                    </View>
-                                </View>
-                            </View>
-                        ))}
-                    </View>
-                )}
-
-                {sessions && sessions.length > 1 && (
-                    <TouchableOpacity
-                        onPress={handleRevokeOthersClick}
-                        className="mt-8 bg-red-500/10 border border-red-500/30 p-4 rounded-xl flex-row items-center justify-center active:bg-red-500/20"
-                    >
-                        <Ionicons name="log-out-outline" size={20} color="#ef4444" />
-                        <Text className="text-red-400 font-semibold ml-2">Log Out All Other Devices</Text>
-                    </TouchableOpacity>
-                )}
-            </ScrollView>
-
-            {/* Password Confirmation Modal */}
-            <Modal
-                visible={showPasswordModal}
-                transparent={true}
-                animationType="fade"
-                onRequestClose={() => setShowPasswordModal(false)}
-            >
-                <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                    className="flex-1 bg-black/80 justify-center px-6"
-                >
-                    <View className="bg-surface border border-outline rounded-2xl p-6">
-                        <View className="flex-row justify-between items-center mb-6">
-                            <Text className="text-xl font-bold text-onSurface">Confirm Logout</Text>
-                            <TouchableOpacity onPress={() => setShowPasswordModal(false)}>
-                                <Ionicons name="close" size={24} color={isDark ? "#94a3b8" : "#64748b"} />
-                            </TouchableOpacity>
-                        </View>
-
-                        <Text className="text-onSurfaceVariant mb-4">
-                            Please enter your password to confirm logging out all other devices.
-                        </Text>
-
-                        <View className="bg-surfaceVariant border border-outline rounded-xl px-4 py-3 mb-6 flex-row items-center">
-                            <Ionicons name="lock-closed-outline" size={20} color={isDark ? "#94a3b8" : "#64748b"} />
-                            <TextInput
-                                className="flex-1 text-onSurface ml-3 text-base"
-                                placeholder="Enter your password"
-                                placeholderTextColor="#64748b"
-                                secureTextEntry
-                                value={password}
-                                onChangeText={setPassword}
-                                autoFocus
-                            />
-                        </View>
-
-                        <TouchableOpacity
-                            className="bg-red-600 h-12 rounded-xl items-center justify-center flex-row"
-                            onPress={confirmRevokeOthers}
-                            disabled={verifying}
-                        >
-                            {verifying ? (
-                                <ActivityIndicator color="white" size="small" />
-                            ) : (
-                                <Text className="text-white font-bold text-lg">Log Out Others</Text>
-                            )}
-                        </TouchableOpacity>
-                    </View>
-                </KeyboardAvoidingView>
-            </Modal>
+                divider={index < visible.length - 1}
+              />
+            ))}
+          </Card>
+          {rows.length > VISIBLE ? (
+            <Button
+              label={showAll ? 'Show fewer' : `Show all ${rows.length} sessions`}
+              variant="ghost"
+              size="sm"
+              onPress={() => setShowAll(!showAll)}
+            />
+          ) : null}
         </View>
-    );
+      )}
+
+      {rows.length > 1 ? (
+        <Button
+          label="Log out all other devices"
+          variant="outline"
+          icon="shield-outline"
+          fullWidth
+          onPress={() => {
+            setPassword('');
+            setPasswordError(null);
+            setShowPassword(true);
+          }}
+        />
+      ) : null}
+
+      <Sheet
+        visible={showPassword}
+        onClose={() => setShowPassword(false)}
+        title="Confirm logout"
+        description="Your password proves it is really you."
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="Password"
+            value={password}
+            onChangeText={(text) => {
+              setPassword(text);
+              setPasswordError(null);
+            }}
+            secureTextEntry
+            autoFocus
+            error={passwordError ?? undefined}
+          />
+          <Button
+            label="Log out other devices"
+            fullWidth
+            variant="danger"
+            loading={revokeOthers.isPending}
+            onPress={() => void confirmOthers()}
+          />
+        </View>
+      </Sheet>
+    </Screen>
+  );
 }

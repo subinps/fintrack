@@ -1,178 +1,167 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
-import { useState, useEffect } from 'react';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useEditInvestment, useDeleteInvestment, useGetInvestments } from '../../src/hooks/useQueries';
-
+import React, { useEffect, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Button,
+  Card,
+  Chip,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  TextField,
+  useSnackbar,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useDeleteInvestment, useEditInvestment, useGetInvestments } from '../../src/hooks/useQueries';
 import { useAlert } from '../../src/context/AlertContext';
+import { decimalToMinor, minor, minorToDecimal } from '../../src/lib/money';
+
+const TYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'] as const;
+const label = (value: string) => value.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 export default function EditInvestmentScreen() {
-    const router = useRouter();
-    const { showAlert } = useAlert();
-    const { id } = useLocalSearchParams();
-    const investmentId = Number(id);
+  const router = useRouter();
+  const { showAlert } = useAlert();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const investmentId = Number(id);
+  const snackbar = useSnackbar();
 
-    const editInvestment = useEditInvestment();
-    const deleteInvestment = useDeleteInvestment();
-    const { data: investments } = useGetInvestments();
+  const editInvestment = useEditInvestment();
+  const deleteInvestment = useDeleteInvestment();
+  const { data: investments, isLoading } = useGetInvestments();
+  const investment = investments?.find((entry) => entry.id === investmentId);
 
-    const [name, setName] = useState('');
-    const [symbol, setSymbol] = useState('');
-    const [units, setUnits] = useState('');
-    const [balance, setBalance] = useState('');
-    const [subType, setSubType] = useState('stock');
+  const [name, setName] = useState('');
+  const [symbol, setSymbol] = useState('');
+  const [units, setUnits] = useState('');
+  const [balance, setBalance] = useState('');
+  const [subType, setSubType] = useState('stock');
+  const [error, setError] = useState<string | null>(null);
 
-    const types = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'];
+  useEffect(() => {
+    if (!investment) return;
+    setName(investment.name);
+    setSymbol(investment.symbol ?? '');
+    setUnits(investment.units != null ? String(investment.units) : '');
+    setBalance(minorToDecimal(minor(investment.balance)));
+    setSubType(investment.subType || 'stock');
+  }, [investment]);
 
-    useEffect(() => {
-        if (investments && investmentId) {
-            const inv = investments.find(i => i.id === investmentId);
-            if (inv) {
-                setName(inv.name);
-                setSymbol(inv.symbol || '');
-                setUnits(inv.units?.toString() || '');
-                setBalance(inv.balance ? (Number(inv.balance) / 100).toString() : '');
-                setSubType(inv.subType || 'stock');
-            }
-        }
-    }, [investments, investmentId]);
+  const save = async () => {
+    if (!name.trim()) {
+      setError('This holding needs a name.');
+      return;
+    }
+    const unitCount = Number.parseFloat(units);
+    if (!Number.isFinite(unitCount) || unitCount < 0) {
+      setError('Units must be a number, zero or more.');
+      return;
+    }
+    setError(null);
+    try {
+      await editInvestment.mutateAsync({
+        id: investmentId,
+        name: name.trim(),
+        type: 'ASSET',
+        subType,
+        symbol: symbol ? symbol.toUpperCase() : undefined,
+        units: unitCount,
+        balance: decimalToMinor(balance || '0').toString(),
+      });
+      router.back();
+    } catch (submitError) {
+      snackbar.show({ message: 'Could not save the holding', tone: 'expense' });
+    }
+  };
 
-    const handleSave = async () => {
-        if (!name || !units) return;
-
-        try {
-            const unitsVal = parseFloat(units);
-            const balanceVal = parseFloat(balance) * 100; // Convert to cents
-
-            await editInvestment.mutateAsync({
-                id: investmentId,
-                name,
-                type: 'ASSET',
-                subType,
-                symbol: symbol ? symbol.toUpperCase() : undefined,
-                units: unitsVal,
-                balance: balanceVal.toString(), // Update balance (invested amount)
-            });
+  const confirmDelete = () => {
+    showAlert('Delete holding', 'The holding and its cost basis disappear from the portfolio.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteInvestment.mutateAsync(investmentId);
             router.back();
-        } catch (error) {
-            console.error(error);
-            showAlert("Error", "Failed to update investment");
-        }
-    };
+          } catch (deleteError) {
+            snackbar.show({ message: 'Could not delete the holding', tone: 'expense' });
+          }
+        },
+      },
+    ]);
+  };
 
-    const handleDelete = () => {
-        showAlert(
-            "Delete Investment",
-            "Are you sure you want to delete this investment?",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            await deleteInvestment.mutateAsync(investmentId);
-                            router.back();
-                        } catch (error) {
-                            console.error(error);
-                            showAlert("Error", "Failed to delete investment");
-                        }
-                    }
-                }
-            ]
-        );
-    };
-
+  if (isLoading) {
     return (
-        <View className="flex-1 bg-background">
-            <View className="flex-row items-center justify-between px-4 py-4 border-b border-outline mt-8">
-                <TouchableOpacity onPress={() => router.back()}>
-                    <Text className="text-primary-400 text-lg">Cancel</Text>
-                </TouchableOpacity>
-                <Text className="text-onSurface text-lg font-bold">Edit Investment</Text>
-                <TouchableOpacity onPress={handleSave} disabled={editInvestment.isPending}>
-                    <Text className={`text-lg font-bold ${editInvestment.isPending ? 'text-gray-500' : 'text-primary-400'}`}>
-                        Save
-                    </Text>
-                </TouchableOpacity>
-            </View>
-
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1">
-                <ScrollView className="flex-1 p-4">
-                    <View className="space-y-4">
-                        <View>
-                            <Text className="text-onSurfaceVariant mb-2 ml-1">Name</Text>
-                            <TextInput
-                                className="bg-surface border border-outline rounded-xl px-4 py-4 text-onSurface text-base"
-                                placeholder="e.g., Reliance Industries"
-                                placeholderTextColor="#6b7280"
-                                value={name}
-                                onChangeText={setName}
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-onSurfaceVariant mb-2 ml-1">Symbol (Optional)</Text>
-                            <TextInput
-                                className="bg-surface border border-outline rounded-xl px-4 py-4 text-onSurface text-base"
-                                placeholder="e.g., RELIANCE.BSE"
-                                placeholderTextColor="#6b7280"
-                                value={symbol}
-                                onChangeText={text => setSymbol(text.toUpperCase())}
-                                autoCapitalize="characters"
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-onSurfaceVariant mb-2 ml-1">Units</Text>
-                            <TextInput
-                                className="bg-surface border border-outline rounded-xl px-4 py-4 text-onSurface text-base"
-                                placeholder="0"
-                                placeholderTextColor="#6b7280"
-                                keyboardType="numeric"
-                                value={units}
-                                onChangeText={setUnits}
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-onSurfaceVariant mb-2 ml-1">Total Invested Amount (₹)</Text>
-                            <TextInput
-                                className="bg-surface border border-outline rounded-xl px-4 py-4 text-onSurface text-base"
-                                placeholder="0"
-                                placeholderTextColor="#6b7280"
-                                keyboardType="numeric"
-                                value={balance}
-                                onChangeText={setBalance}
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-onSurfaceVariant mb-2 ml-1">Type</Text>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
-                                {types.map(t => (
-                                    <TouchableOpacity
-                                        key={t}
-                                        onPress={() => setSubType(t)}
-                                        className={`px-4 py-3 rounded-xl border ${subType === t ? 'bg-primary-600 border-primary-500' : 'bg-surface border-outline'}`}
-                                    >
-                                        <Text className={`font-medium capitalize ${subType === t ? 'text-white' : 'text-onSurfaceVariant'}`}>
-                                            {t.replace('-', ' ')}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-                        </View>
-                    </View>
-
-                    {/* Delete Button */}
-                    <TouchableOpacity
-                        className="mt-8 mb-8 p-4 bg-red-500/10 border border-red-500/20 rounded-xl items-center"
-                        onPress={handleDelete}
-                    >
-                        <Text className="text-red-500 font-bold text-lg">Delete Investment</Text>
-                    </TouchableOpacity>
-                </ScrollView>
-            </KeyboardAvoidingView>
-        </View>
+      <Screen title="Edit investment">
+        <SkeletonList rows={3} />
+      </Screen>
     );
+  }
+
+  return (
+    <Screen
+      title={investment?.name ?? 'Edit investment'}
+      eyebrow="Portfolio"
+      right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+    >
+      <Card padding={space.xl} style={{ gap: space.xs }}>
+        <Text variant="eyebrow" tone="muted">
+          INVESTED AMOUNT
+        </Text>
+        <Money value={minor(balance || '0')} size="display" animate />
+        <Text variant="caption" tone="muted">
+          This is your cost basis, not the live market value.
+        </Text>
+      </Card>
+
+      <Card padding={space.lg} style={{ gap: space.md }}>
+        <TextField
+          label="Name"
+          value={name}
+          onChangeText={(text) => {
+            setName(text);
+            setError(null);
+          }}
+          error={error ?? undefined}
+        />
+        <TextField
+          label="Symbol"
+          value={symbol}
+          onChangeText={(text) => setSymbol(text.toUpperCase())}
+          placeholder="e.g. RELIANCE.BSE"
+          autoCapitalize="characters"
+        />
+        <View style={{ flexDirection: 'row', gap: space.md }}>
+          <View style={{ flex: 1 }}>
+            <TextField label="Units" value={units} onChangeText={setUnits} keyboardType="decimal-pad" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField label="Invested" value={balance} onChangeText={setBalance} keyboardType="decimal-pad" amount />
+          </View>
+        </View>
+      </Card>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader title="Asset class" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+          {TYPES.map((entry) => (
+            <Chip key={entry} label={label(entry)} selected={entry === subType} onPress={() => setSubType(entry)} />
+          ))}
+        </ScrollView>
+      </View>
+
+      <Button
+        label={editInvestment.isPending ? 'Saving…' : 'Save changes'}
+        fullWidth
+        size="lg"
+        loading={editInvestment.isPending}
+        onPress={() => void save()}
+      />
+      <Button label="Delete holding" variant="ghost" icon="trash-outline" onPress={confirmDelete} />
+    </Screen>
+  );
 }

@@ -1,117 +1,109 @@
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
-import { AutomationHistoryService, AutomationLog } from '../../src/services/automationHistory';
-import { format } from 'date-fns';
-
+import React, { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { AutomationHistoryService, type AutomationLog } from '../../src/services/automationHistory';
 import { useAlert } from '../../src/context/AlertContext';
 
+const TONE: Record<string, 'income' | 'expense' | 'muted'> = {
+  SUCCESS: 'income',
+  FAILED: 'expense',
+  IGNORED: 'muted',
+  PROCESSING: 'muted',
+};
+
 export default function AutomationHistoryScreen() {
-    const router = useRouter();
-    const { showAlert } = useAlert();
-    const [logs, setLogs] = useState<AutomationLog[]>([]);
-    const [refreshing, setRefreshing] = useState(false);
+  const { colors } = useTheme();
+  const { showAlert } = useAlert();
+  const [logs, setLogs] = useState<AutomationLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-    const loadLogs = async () => {
-        const data = await AutomationHistoryService.getLogs();
-        setLogs(data);
-    };
+  const load = useCallback(async () => {
+    setLogs(await AutomationHistoryService.getLogs());
+    setLoading(false);
+  }, []);
 
-    const onRefresh = async () => {
-        setRefreshing(true);
-        await loadLogs();
-        setRefreshing(false);
-    };
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-    useEffect(() => {
-        loadLogs();
-    }, []);
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
 
-    const handleClearLogs = () => {
-        showAlert(
-            "Clear History",
-            "Are you sure you want to clear all automation logs?",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Clear",
-                    style: "destructive",
-                    onPress: async () => {
-                        await AutomationHistoryService.clearLogs();
-                        loadLogs();
-                    }
-                }
-            ]
-        );
-    };
+  const clear = () => {
+    showAlert('Clear history', 'Every automation log on this device is deleted.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: async () => {
+          await AutomationHistoryService.clearLogs();
+          await load();
+        },
+      },
+    ]);
+  };
 
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'SUCCESS': return 'text-green-500';
-            case 'FAILED': return 'text-red-500';
-            case 'IGNORED': return 'text-gray-500';
-            case 'PROCESSING': return 'text-blue-500';
-            default: return 'text-onSurface';
-        }
-    };
+  const dot = (status: string) => (TONE[status] === 'expense' ? colors.expense : TONE[status] === 'income' ? colors.income : colors.mutedForeground);
 
-    return (
-        <View className="flex-1 bg-background">
-            <View className="pt-12 px-4 pb-4 border-b border-outline flex-row items-center justify-between bg-surface">
-                <TouchableOpacity onPress={() => router.back()} className="p-2">
-                    <Ionicons name="arrow-back" size={24} color="#3b82f6" />
-                </TouchableOpacity>
-                <Text className="text-xl font-bold text-onSurface">Automation History</Text>
-                <TouchableOpacity onPress={handleClearLogs} className="p-2">
-                    <Ionicons name="trash-outline" size={24} color="#ef4444" />
-                </TouchableOpacity>
-            </View>
-
-            <ScrollView
-                className="flex-1 px-4"
-                contentContainerStyle={{ paddingBottom: 20, paddingTop: 16 }}
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#a855f7" />
-                }
-            >
-                {logs.length === 0 ? (
-                    <View className="items-center justify-center py-20">
-                        <Ionicons name="list-outline" size={48} color="#4b5563" />
-                        <Text className="text-onSurfaceVariant mt-4 text-center">No automation logs found.</Text>
-                        <Text className="text-onSurfaceVariant text-xs mt-2 text-center max-w-[250px]">
-                            Notifications processed by the automation system will appear here.
-                        </Text>
-                    </View>
-                ) : (
-                    logs.map((log) => (
-                        <View key={log.id} className="bg-surface border border-outline rounded-xl p-4 mb-3">
-                            <View className="flex-row justify-between items-start mb-2">
-                                <Text className={`font-bold text-xs ${getStatusColor(log.status)}`}>
-                                    {log.status}
-                                </Text>
-                                <Text className="text-onSurfaceVariant text-xs">
-                                    {format(new Date(log.timestamp), 'MMM d, h:mm a')}
-                                </Text>
-                            </View>
-
-                            <Text className="text-onSurface font-medium mb-1">{log.result}</Text>
-
-                            <Text className="text-onSurfaceVariant text-xs italic mb-2" numberOfLines={2}>
-                                "{log.notificationText}"
-                            </Text>
-
-                            {log.details && (
-                                <View className="bg-surfaceVariant rounded p-2 mt-1">
-                                    <Text className="text-onSurfaceVariant text-[10px] font-mono">
-                                        {JSON.stringify(log.details, null, 2)}
-                                    </Text>
-                                </View>
-                            )}
-                        </View>
-                    ))
-                )}
-            </ScrollView>
+  return (
+    <Screen
+      title="Automation log"
+      eyebrow="What the rules did"
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      right={logs.length > 0 ? <Button label="Clear" variant="ghost" size="sm" icon="trash-outline" onPress={clear} /> : undefined}
+    >
+      {loading ? (
+        <SkeletonList rows={4} />
+      ) : logs.length === 0 ? (
+        <EmptyState
+          icon="flash-outline"
+          title="No automation runs yet"
+          body="When a notification is processed by your rules, the result is logged here with what it changed."
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title="Recent runs" hint={`${logs.length} entries on this device`} />
+          <Card padding={0}>
+            {logs.map((log, index) => (
+              <ListItem
+                key={log.id}
+                title={log.result}
+                subtitle={`${log.notificationText}`}
+                icon="flash-outline"
+                iconTone={dot(log.status)}
+                meta={new Date(log.timestamp).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                trailing={<Chip label={log.status} />}
+                divider={index < logs.length - 1}
+              />
+            ))}
+          </Card>
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            Tap Clear to wipe the local log; your rules are not affected.
+          </Text>
         </View>
-    );
+      )}
+    </Screen>
+  );
 }

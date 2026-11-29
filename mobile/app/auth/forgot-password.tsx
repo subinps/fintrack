@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useRouter, Link } from 'expo-router';
 import { useColorScheme } from 'nativewind';
+import { useTheme } from '../../src/design-system';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +13,7 @@ export default function ForgotPassword() {
     const { colorScheme } = useColorScheme();
     const isDark = colorScheme === 'dark';
     const accent = isDark ? '#58B596' : '#1F6E5A';
+    const { colors } = useTheme();
     const muted = isDark ? '#98A6A0' : '#5A615D';
     const danger = isDark ? '#DE7060' : '#AA3928';
     const [email, setEmail] = useState('');
@@ -131,10 +133,10 @@ export default function ForgotPassword() {
                         <View className="w-16 h-16 bg-primary/10 rounded-2xl items-center justify-center mb-4 border border-primary/25">
                             <Ionicons name="key-outline" size={32} color={accent} />
                         </View>
-                        <Text className="text-4xl font-bold text-onSurface tracking-tight text-center">
-                            Forgot Password?
+                        <Text className="text-4xl font-bold text-onSurface tracking-tight text-center" style={{ color: colors.foreground }}>
+                            Reset Password
                         </Text>
-                        <Text className="text-onSurfaceVariant mt-2 text-base text-center px-6">
+                        <Text className="text-onSurfaceVariant mt-2 text-base text-center px-6" style={{ color: colors.mutedForeground }}>
                             Enter your email and we'll send you instructions to reset your password.
                         </Text>
                     </Animated.View>

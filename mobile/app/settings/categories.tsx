@@ -1,118 +1,128 @@
-import { View, Text, TouchableOpacity, ScrollView, TextInput, ActivityIndicator } from 'react-native';
-import { useState } from 'react';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useGetCategories, useAddCategory, useDeleteCategory } from '../../src/hooks/useQueries';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useMemo, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  SwipeableRow,
+  Text,
+  TextField,
+  useSnackbar,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useAddCategory, useDeleteCategory, useGetCategories } from '../../src/hooks/useQueries';
 
-const CATEGORY_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE'];
+const TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE'] as const;
+type CategoryType = (typeof TYPES)[number];
 
 export default function CategoriesScreen() {
-    const router = useRouter();
-    const { data: categories, isLoading } = useGetCategories();
-    const addCategory = useAddCategory();
-    const deleteCategory = useDeleteCategory();
+  const { colors } = useTheme();
+  const snackbar = useSnackbar();
+  const { data: categories, isLoading } = useGetCategories();
+  const addCategory = useAddCategory();
+  const deleteCategory = useDeleteCategory();
 
-    const [selectedType, setSelectedType] = useState('ASSET');
-    const [newCategory, setNewCategory] = useState('');
-    const [isAdding, setIsAdding] = useState(false);
+  const [type, setType] = useState<CategoryType>('ASSET');
+  const [draft, setDraft] = useState('');
 
-    const filteredCategories = categories?.filter(c => c.type === selectedType) || [];
+  const rows = useMemo(
+    () => (categories ?? []).filter((category) => category.type === type).sort((a, b) => a.name.localeCompare(b.name)),
+    [categories, type],
+  );
 
-    const handleAdd = async () => {
-        if (!newCategory.trim()) return;
-        try {
-            await addCategory.mutateAsync({ name: newCategory, type: selectedType });
-            setNewCategory('');
-            setIsAdding(false);
-        } catch (error) {
-            console.error('Failed to add category', error);
-        }
-    };
+  const handleAdd = async () => {
+    if (!draft.trim()) return;
+    try {
+      await addCategory.mutateAsync({ name: draft.trim(), type });
+      setDraft('');
+      snackbar.show({ message: `${draft.trim()} added` });
+    } catch (error) {
+      snackbar.show({ message: 'Could not add that category', tone: 'expense' });
+    }
+  };
 
-    const handleDelete = (id: number) => {
-        deleteCategory.mutate(id);
-    };
+  return (
+    <Screen title="Categories" eyebrow="Chart of accounts">
+      <View style={{ gap: space.md }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+          {TYPES.map((entry) => (
+            <Chip key={entry} label={entry} selected={entry === type} onPress={() => setType(entry)} />
+          ))}
+        </ScrollView>
+        <Card padding={space.lg} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              value={draft}
+              onChangeText={setDraft}
+              placeholder={`New ${type.toLowerCase()} category`}
+              onSubmitEditing={() => void handleAdd()}
+              returnKeyType="done"
+            />
+          </View>
+          <Button
+            label="Add"
+            icon="add"
+            size="md"
+            loading={addCategory.isPending}
+            disabled={!draft.trim()}
+            onPress={() => void handleAdd()}
+          />
+        </Card>
+      </View>
 
-    return (
-        <View className="flex-1 bg-background">
-            <View className="pt-12 pb-4 px-4 border-b border-outline bg-surface">
-                <View className="flex-row items-center justify-between">
-                    <TouchableOpacity onPress={() => router.back()} className="p-2 -ml-2">
-                        <Ionicons name="arrow-back" size={24} color="#3b82f6" />
-                    </TouchableOpacity>
-                    <Text className="text-xl font-bold text-onSurface">Categories</Text>
-                    <TouchableOpacity onPress={() => setIsAdding(!isAdding)} className="p-2 -mr-2">
-                        <Ionicons name="add" size={24} color="#3b82f6" />
-                    </TouchableOpacity>
-                </View>
-
-                {/* Type Selector */}
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-4">
-                    {CATEGORY_TYPES.map(type => (
-                        <TouchableOpacity
-                            key={type}
-                            onPress={() => setSelectedType(type)}
-                            className={`mr-3 px-4 py-2 rounded-full border ${selectedType === type ? 'bg-primary-600 border-primary-500' : 'bg-surface border-outline'}`}
-                        >
-                            <Text className={`font-medium ${selectedType === type ? 'text-white' : 'text-onSurfaceVariant'}`}>
-                                {type}
-                            </Text>
-                        </TouchableOpacity>
-                    ))}
-                </ScrollView>
-            </View>
-
-            {/* Add New Input */}
-            {isAdding && (
-                <View className="p-4 bg-surface border-b border-outline">
-                    <View className="flex-row gap-2">
-                        <TextInput
-                            className="flex-1 bg-surface border border-outline rounded-xl px-4 py-3 text-onSurface"
-                            placeholder={`New ${selectedType.toLowerCase()} category...`}
-                            placeholderTextColor="#6b7280"
-                            value={newCategory}
-                            onChangeText={setNewCategory}
-                            autoFocus
-                        />
-                        <TouchableOpacity
-                            onPress={handleAdd}
-                            disabled={addCategory.isPending}
-                            className="bg-primary-600 px-4 justify-center rounded-xl"
-                        >
-                            {addCategory.isPending ? (
-                                <ActivityIndicator color="white" />
-                            ) : (
-                                <Ionicons name="checkmark" size={24} color="white" />
-                            )}
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            )}
-
-            <ScrollView className="flex-1 p-4">
-                {isLoading ? (
-                    <ActivityIndicator size="large" color="#3b82f6" className="mt-8" />
-                ) : (
-                    <View className="space-y-2">
-                        {filteredCategories.length === 0 ? (
-                            <Text className="text-onSurfaceVariant text-center mt-8">No categories found for {selectedType}</Text>
-                        ) : (
-                            filteredCategories.map(category => (
-                                <View key={category.id} className="flex-row items-center justify-between p-4 bg-surface border border-outline rounded-xl">
-                                    <Text className="text-onSurface font-medium">{category.name}</Text>
-                                    <TouchableOpacity
-                                        onPress={() => handleDelete(category.id)}
-                                        className="p-2 -mr-2"
-                                    >
-                                        <Ionicons name="trash-outline" size={20} color="#ef4444" />
-                                    </TouchableOpacity>
-                                </View>
-                            ))
-                        )}
-                    </View>
-                )}
-            </ScrollView>
+      {isLoading ? (
+        <SkeletonList rows={6} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon="pricetags-outline"
+          title={`No ${type.toLowerCase()} categories`}
+          body="Add one above and it becomes available when you classify a transaction."
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title={`${type[0]}${type.slice(1).toLowerCase()}`} hint="Swipe left to remove" />
+          <Card padding={0}>
+            {rows.map((category, index) => (
+              <SwipeableRow
+                key={category.id}
+                actions={[
+                  {
+                    label: 'Delete',
+                    icon: 'trash-outline',
+                    tone: colors.expense,
+                    onPress: () => deleteCategory.mutate(category.id),
+                  },
+                ]}
+              >
+                <ListItem
+                  title={category.name}
+                  icon="pricetag-outline"
+                  iconTone={colors.mutedForeground}
+                  divider={index < rows.length - 1}
+                  trailing={
+                    <Button
+                      label="Remove"
+                      variant="ghost"
+                      size="sm"
+                      accent={colors.expense}
+                      onPress={() => deleteCategory.mutate(category.id)}
+                    />
+                  }
+                />
+              </SwipeableRow>
+            ))}
+          </Card>
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            Removing a category leaves the transactions that already used it untouched.
+          </Text>
         </View>
-    );
+      )}
+    </Screen>
+  );
 }

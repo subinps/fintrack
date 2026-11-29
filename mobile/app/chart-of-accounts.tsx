@@ -1,210 +1,179 @@
-import { View, Text, SectionList, TouchableOpacity, TextInput, Alert, ActivityIndicator, ScrollView, Platform, UIManager } from 'react-native';
-import { useState, useMemo } from 'react';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useGetAccounts, useDeleteAccount } from '../src/hooks/useQueries';
-import { Account } from '../src/hooks/useQueries';
-
-if (Platform.OS === 'android') {
-    if (UIManager.setLayoutAnimationEnabledExperimental) {
-        UIManager.setLayoutAnimationEnabledExperimental(true);
-    }
-}
-
-const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'];
-
+import React, { useMemo, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  SwipeableRow,
+  Text,
+  TextField,
+  useTheme,
+} from '../src/design-system';
+import { space } from '../src/design-system/tokens';
+import { useDeleteAccount, useGetAccounts, type Account } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
+import { minor, sumPaise } from '../src/lib/money';
+
+const TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
+type AccountType = (typeof TYPES)[number];
+
+const LABELS: Record<AccountType, string> = {
+  ASSET: 'Assets',
+  LIABILITY: 'Liabilities',
+  EQUITY: 'Equity',
+  INCOME: 'Income',
+  EXPENSE: 'Expenses',
+};
+
+const kindLabel = (subType?: string) => {
+  if (!subType) return '';
+  return subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+};
 
 export default function ChartOfAccountsScreen() {
-    const router = useRouter();
-    const { showAlert } = useAlert();
-    const { initialSearch } = useLocalSearchParams();
-    const { data: accounts, isLoading } = useGetAccounts();
-    const deleteAccount = useDeleteAccount();
-    const [searchQuery, setSearchQuery] = useState('');
-    const [activeTab, setActiveTab] = useState(initialSearch && ACCOUNT_TYPES.includes(String(initialSearch)) ? String(initialSearch) : 'ASSET');
+  const router = useRouter();
+  const { showAlert } = useAlert();
+  const { initialSearch } = useLocalSearchParams<{ initialSearch?: string }>();
+  const { colors } = useTheme();
+  const { data: accounts, isLoading, isRefetching, refetch } = useGetAccounts();
+  const removeAccount = useDeleteAccount();
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState<AccountType>(
+    initialSearch && TYPES.includes(initialSearch as AccountType) ? (initialSearch as AccountType) : 'ASSET',
+  );
 
-    const sections = useMemo(() => {
-        if (!accounts) return [];
+  const groups = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const filtered = (accounts ?? []).filter((account) => {
+      if (account.type !== type) return false;
+      if (!term) return true;
+      return (
+        account.name.toLowerCase().includes(term) ||
+        (account.subType ?? '').toLowerCase().includes(term)
+      );
+    });
+    const buckets = new Map<string, Account[]>();
+    filtered.forEach((account) => {
+      const key = kindLabel(account.subType) || 'Unclassified';
+      buckets.set(key, [...(buckets.get(key) ?? []), account]);
+    });
+    return [...buckets.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, rows]) => ({
+        label,
+        rows,
+        total: sumPaise(rows.map((row) => minor(row.balance))),
+      }));
+  }, [accounts, query, type]);
 
-        let filteredAccounts = accounts;
+  const total = useMemo(() => sumPaise(groups.map((group) => group.total)), [groups]);
 
-        // Filter by Tab
-        if (activeTab === 'ASSET') {
-            filteredAccounts = accounts.filter(a => a.type === 'ASSET');
-        } else {
-            filteredAccounts = accounts.filter(a => a.type === activeTab);
-        }
+  const confirmDelete = (account: Account) => {
+    showAlert('Delete account', `${account.name} and its ledger links will be removed. This cannot be undone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await removeAccount.mutateAsync(account.id);
+          } catch (error) {
+            showAlert('Could not delete', 'This account still has transactions attached.');
+          }
+        },
+      },
+    ]);
+  };
 
-        // Filter by Search
-        if (searchQuery) {
-            const query = searchQuery.toLowerCase();
-            filteredAccounts = filteredAccounts.filter(a =>
-                a.name.toLowerCase().includes(query) ||
-                (a.subType && a.subType.toLowerCase().includes(query))
-            );
-        }
+  const tone = type === 'LIABILITY' || type === 'EXPENSE' ? 'expense' : 'income';
 
-        // Group by subType
-        const groups: Record<string, Account[]> = {};
-        filteredAccounts.forEach(acc => {
-            const subType = acc.subType ? acc.subType.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'Other';
-            if (!groups[subType]) groups[subType] = [];
-            groups[subType].push(acc);
-        });
-
-        // Convert to SectionList format
-        return Object.keys(groups).sort().map(category => ({
-            title: category,
-            data: groups[category],
-            total: groups[category].reduce((sum, acc) => sum + Number(acc.balance), 0)
-        }));
-
-    }, [accounts, activeTab, searchQuery]);
-
-    const handleDelete = (id: number) => {
-        showAlert(
-            "Delete Account",
-            "Are you sure you want to delete this account? This action cannot be undone.",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            await deleteAccount.mutateAsync(id);
-                        } catch (error) {
-                            showAlert("Error", "Failed to delete account. It may have associated transactions.");
-                        }
-                    }
-                }
-            ]
-        );
-    };
-
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
-    };
-
-    if (isLoading) {
-        return (
-            <View className="flex-1 bg-background justify-center items-center">
-                <ActivityIndicator size="large" color="#3b82f6" />
-            </View>
-        );
-    }
-
-    return (
-        <View className="flex-1 bg-background">
-            {/* Header */}
-            <View className="flex-row items-center justify-between px-4 py-4 border-b border-outline mt-8">
-                <View className="flex-row items-center gap-2">
-                    <TouchableOpacity onPress={() => router.back()}>
-                        <Ionicons name="arrow-back" size={24} color="#3b82f6" />
-                    </TouchableOpacity>
-                    <Text className="text-onSurface text-lg font-bold ml-2">Chart of Accounts</Text>
-                </View>
-                <TouchableOpacity onPress={() => router.push('/add-account')}>
-                    <Ionicons name="add" size={24} color="#3b82f6" />
-                </TouchableOpacity>
-            </View>
-
-            {/* Tabs */}
-            <View className="px-4 pt-4">
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2 pb-4">
-                    {ACCOUNT_TYPES.map(type => (
-                        <TouchableOpacity
-                            key={type}
-                            onPress={() => setActiveTab(type)}
-                            className={`px-4 py-2 rounded-full border ${activeTab === type ? 'bg-primary-600 border-primary-500' : 'bg-surface border-outline'}`}
-                        >
-                            <Text className={`font-medium text-sm ${activeTab === type ? 'text-white' : 'text-onSurfaceVariant'}`}>
-                                {type}
-                            </Text>
-                        </TouchableOpacity>
-                    ))}
-                </ScrollView>
-            </View>
-
-            {/* Search */}
-            <View className="px-4 pb-4">
-                <View className="bg-surface rounded-xl flex-row items-center px-4 border border-outline">
-                    <Ionicons name="search" size={20} color="#9ca3af" />
-                    <TextInput
-                        className="flex-1 p-3 text-onSurface"
-                        placeholder={`Search ${activeTab.toLowerCase()} accounts...`}
-                        placeholderTextColor="#6b7280"
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                </View>
-            </View>
-
-            {/* Content */}
-            <SectionList
-                sections={sections}
-                keyExtractor={(item) => item.id.toString()}
-                renderItem={({ item }) => (
-                    <TouchableOpacity
-                        className="flex-row justify-between items-center p-4 bg-surface border-b border-outline mx-4 mb-2 rounded-lg"
-                        onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: item.id } })}
-                    >
-                        <View className="flex-row items-center gap-3 flex-1 mr-4">
-                            <View className={`w-10 h-10 rounded-full items-center justify-center flex-shrink-0 ${item.type === 'ASSET' ? 'bg-emerald-500/10' :
-                                item.type === 'LIABILITY' ? 'bg-red-500/10' :
-                                    item.type === 'INCOME' ? 'bg-blue-500/10' :
-                                        'bg-gray-500/10'
-                                }`}>
-                                <Ionicons
-                                    name={
-                                        item.type === 'ASSET' ? 'wallet-outline' :
-                                            item.type === 'LIABILITY' ? 'trending-down-outline' :
-                                                item.type === 'INCOME' ? 'trending-up-outline' :
-                                                    'list-outline'
-                                    }
-                                    size={20}
-                                    color={
-                                        item.type === 'ASSET' ? '#34d399' :
-                                            item.type === 'LIABILITY' ? '#f87171' :
-                                                item.type === 'INCOME' ? '#60a5fa' :
-                                                    '#9ca3af'
-                                    }
-                                />
-                            </View>
-                            <View className="flex-1">
-                                <Text className="text-onSurface font-medium text-base" numberOfLines={1} ellipsizeMode="tail">{item.name}</Text>
-                                <Text className="text-onSurfaceVariant text-xs capitalize">{item.subType || item.type}</Text>
-                            </View>
-                        </View>
-                        <View className="items-end flex-shrink-0">
-                            <Text className={`font-bold text-base ${item.type === 'LIABILITY' || item.type === 'EXPENSE' ? 'text-error' : 'text-success'
-                                }`}>
-                                {formatCurrency(Number(item.balance))}
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                )}
-                renderSectionHeader={({ section: { title, total } }) => (
-                    <View className="flex-row justify-between items-center px-4 py-2 bg-background/95 backdrop-blur-md mt-2">
-                        <Text className="text-onSurfaceVariant font-bold uppercase text-xs tracking-wider">{title}</Text>
-                        <Text className={`font-bold text-xs ${activeTab === 'LIABILITY' || activeTab === 'EXPENSE' ? 'text-error' : 'text-success'}`}>
-                            {formatCurrency(total)}
-                        </Text>
-                    </View>
-                )}
-                ListEmptyComponent={
-                    <View className="items-center justify-center py-20">
-                        <Text className="text-onSurfaceVariant">No accounts found</Text>
-                    </View>
-                }
-                contentContainerStyle={{ paddingBottom: 100 }}
-                stickySectionHeadersEnabled={true}
-            />
+  return (
+    <Screen
+      title={LABELS[type]}
+      eyebrow="Chart of accounts"
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+      headerExtra={
+        <View style={{ gap: space.md }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+            {TYPES.map((entry) => (
+              <Chip
+                key={entry}
+                label={LABELS[entry]}
+                selected={entry === type}
+                onPress={() => setType(entry)}
+              />
+            ))}
+          </ScrollView>
+          <TextField
+            value={query}
+            onChangeText={setQuery}
+            placeholder={`Search ${LABELS[type].toLowerCase()}`}
+            icon="search"
+            returnKeyType="search"
+            clearButtonMode="while-editing"
+          />
+          <Card padding={space.lg} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text variant="caption" tone="muted">
+              {groups.reduce((count, group) => count + group.rows.length, 0)} ledgers
+            </Text>
+            <Money value={total} size="title" tone={tone} />
+          </Card>
         </View>
-    );
+      }
+    >
+      {isLoading ? (
+        <SkeletonList rows={6} />
+      ) : groups.length === 0 ? (
+        <EmptyState
+          icon="git-branch-outline"
+          title={query ? 'Nothing matches' : `No ${LABELS[type].toLowerCase()} yet`}
+          body={query ? 'Try a shorter search.' : 'Add an account and it shows up in this ledger tree.'}
+          actionLabel={query ? undefined : 'Add account'}
+          onAction={query ? undefined : () => router.push('/add-account')}
+        />
+      ) : (
+        groups.map((group) => (
+          <View key={group.label} style={{ gap: space.sm }}>
+            <SectionHeader
+              title={group.label}
+              action={<Money value={group.total} size="caption" tone={group.total < 0n ? 'expense' : 'muted'} />}
+            />
+            <Card padding={0}>
+              {group.rows.map((account, index) => (
+                <SwipeableRow
+                  key={account.id}
+                  actions={[
+                    {
+                      label: 'Delete',
+                      icon: 'trash-outline',
+                      tone: colors.expense,
+                      onPress: () => confirmDelete(account),
+                    },
+                  ]}
+                >
+                  <ListItem
+                    title={account.name}
+                    subtitle={kindLabel(account.subType) || LABELS[type].slice(0, -1)}
+                    icon={type === 'ASSET' ? 'wallet-outline' : type === 'LIABILITY' ? 'card-outline' : 'list-outline'}
+                    iconTone={tone === 'expense' ? colors.expense : colors.income}
+                    trailing={<Money value={minor(account.balance)} size="body" tone={tone} />}
+                    chevron
+                    divider={index < group.rows.length - 1}
+                    onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
+                  />
+                </SwipeableRow>
+              ))}
+            </Card>
+          </View>
+        ))
+      )}
+    </Screen>
+  );
 }

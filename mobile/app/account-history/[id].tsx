@@ -1,142 +1,92 @@
-import { View, Text, ActivityIndicator, TouchableOpacity, Dimensions } from 'react-native';
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import React, { useState } from 'react';
+import { View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import {
+  Card,
+  ChartLine,
+  EmptyState,
+  Money,
+  Screen,
+  SectionHeader,
+  SegmentedControl,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
 import { useGetAccountBalanceHistory, useGetAccounts } from '../../src/hooks/useQueries';
-import { LineChart } from 'react-native-gifted-charts';
-import { useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
-import { useColorScheme } from 'nativewind';
+import { minor } from '../../src/lib/money';
+import { formatDate } from '../../src/lib/format';
+
+type Period = 'day' | 'month';
 
 export default function AccountHistoryScreen() {
-    const { id } = useLocalSearchParams();
-    const accountId = Number(id);
-    const router = useRouter();
-    const { data: accounts } = useGetAccounts();
-    const account = accounts?.find(a => a.id === accountId);
-    const [period, setPeriod] = useState<'day' | 'month'>('day');
-    const { colorScheme } = useColorScheme();
-    const isDark = colorScheme === 'dark';
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const accountId = Number(id);
+  const { colors, locale, currency } = useTheme();
+  const [period, setPeriod] = useState<Period>('day');
+  const { data: accounts } = useGetAccounts();
+  const account = accounts?.find((entry) => entry.id === accountId);
+  const { data: history, isLoading } = useGetAccountBalanceHistory(accountId, period);
 
-    const { data: history, isLoading } = useGetAccountBalanceHistory(accountId, period);
+  const points = (history ?? []).map((point) => ({
+    label: formatDate(point.date, locale),
+    value: point.balance,
+  }));
 
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
-    };
+  const first = points[0]?.value ?? 0;
+  const last = points[points.length - 1]?.value ?? 0;
+  const change = last - first;
 
-    const chartData = history?.map(point => ({
-        value: point.balance / 100,
-        label: new Date(point.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-        dataPointText: formatCurrency(point.balance),
-    })) || [];
+  return (
+    <Screen title="Balance history" eyebrow={account?.name ?? 'Account'}>
+      <Card padding={space.xl} style={{ gap: space.xs }}>
+        <Text variant="eyebrow" tone="muted">
+          CURRENT BALANCE
+        </Text>
+        <Money value={minor(account?.balance ?? 0)} size="display" animate />
+        <Text variant="caption" tone={change >= 0 ? 'income' : 'expense'}>
+          {change >= 0 ? 'Up ' : 'Down '}
+          <Money value={change >= 0 ? change : -change} size="caption" tone={change >= 0 ? 'income' : 'expense'} /> over{' '}
+          {period === 'day' ? 'the last days' : 'the last months'}
+        </Text>
+      </Card>
 
-    if (isLoading || !account) {
-        return (
-            <View className="flex-1 bg-background justify-center items-center">
-                <ActivityIndicator size="large" color="#3b82f6" />
-            </View>
-        );
-    }
+      <SegmentedControl<Period>
+        value={period}
+        onChange={setPeriod}
+        accessibilityLabel="History granularity"
+        options={[
+          { value: 'day', label: 'Daily' },
+          { value: 'month', label: 'Monthly' },
+        ]}
+      />
 
-    return (
-        <View className="flex-1 bg-background">
-            <Stack.Screen options={{
-                title: 'Balance History',
-                headerStyle: { backgroundColor: isDark ? '#020617' : '#fff' },
-                headerTintColor: isDark ? '#fff' : '#000',
-                headerTitleStyle: { fontWeight: 'bold' },
-            }} />
-
-            <View className="p-4">
-                <Text className="text-onSurfaceVariant text-sm uppercase mb-1">{account.name}</Text>
-                <Text className="text-3xl font-bold text-onSurface mb-6">
-                    {formatCurrency(Number(account.balance))}
-                </Text>
-
-                {/* Period Selector */}
-                <View className="flex-row bg-surface p-1 rounded-xl border border-outline mb-6">
-                    <TouchableOpacity
-                        className={`flex-1 py-2 rounded-lg items-center ${period === 'day' ? 'bg-surfaceVariant border border-outline' : ''}`}
-                        onPress={() => setPeriod('day')}
-                    >
-                        <Text className={`font-bold ${period === 'day' ? 'text-onSurface' : 'text-onSurfaceVariant'}`}>Daily</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        className={`flex-1 py-2 rounded-lg items-center ${period === 'month' ? 'bg-surfaceVariant border border-outline' : ''}`}
-                        onPress={() => setPeriod('month')}
-                    >
-                        <Text className={`font-bold ${period === 'month' ? 'text-onSurface' : 'text-onSurfaceVariant'}`}>Monthly</Text>
-                    </TouchableOpacity>
-                </View>
-
-                {/* Chart */}
-                <View className="bg-surface p-4 rounded-2xl border border-outline items-center">
-                    {chartData.length > 0 ? (
-                        <LineChart
-                            data={chartData}
-                            color="#10b981"
-                            thickness={2}
-                            startFillColor="rgba(16, 185, 129, 0.3)"
-                            endFillColor="rgba(16, 185, 129, 0.01)"
-                            startOpacity={0.9}
-                            endOpacity={0.2}
-                            initialSpacing={20}
-                            noOfSections={4}
-                            yAxisTextStyle={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
-                            xAxisLabelTextStyle={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: 10 }}
-                            rulesColor="rgba(255,255,255,0.1)"
-                            rulesType="solid"
-                            yAxisColor="transparent"
-                            xAxisColor="transparent"
-                            width={Dimensions.get('window').width - 80}
-                            height={250}
-                            curved
-                            isAnimated
-                            hideDataPoints={false}
-                            dataPointsColor="#10b981"
-                            dataPointsRadius={4}
-                            pointerConfig={{
-                                pointerStripHeight: 160,
-                                pointerStripColor: 'lightgray',
-                                pointerStripWidth: 2,
-                                pointerColor: 'lightgray',
-                                radius: 6,
-                                pointerLabelWidth: 100,
-                                pointerLabelHeight: 90,
-                                activatePointersOnLongPress: true,
-                                autoAdjustPointerLabelPosition: false,
-                                pointerLabelComponent: (items: any) => {
-                                    return (
-                                        <View
-                                            style={{
-                                                height: 90,
-                                                width: 100,
-                                                justifyContent: 'center',
-                                                marginTop: -30,
-                                                marginLeft: -40,
-                                            }}>
-                                            <Text style={{ color: 'white', fontSize: 14, marginBottom: 6, textAlign: 'center' }}>
-                                                {items[0].date}
-                                            </Text>
-                                            <View style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: 'white' }}>
-                                                <Text style={{ fontWeight: 'bold', textAlign: 'center' }}>
-                                                    {items[0].value}
-                                                </Text>
-                                            </View>
-                                        </View>
-                                    );
-                                },
-                            }}
-                        />
-                    ) : (
-                        <View className="h-64 justify-center items-center">
-                            <Text className="text-onSurfaceVariant">No history data available</Text>
-                        </View>
-                    )}
-                </View>
-            </View>
+      {isLoading ? (
+        <SkeletonList rows={2} />
+      ) : points.length < 2 ? (
+        <EmptyState
+          icon="analytics-outline"
+          title="Not enough history yet"
+          body="Once this account has a few posted transactions, its balance line appears here."
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title="Balance over time" hint={`${points.length} points`} />
+          <Card padding={space.lg}>
+            <ChartLine
+              data={points}
+              height={200}
+              color={colors.primary}
+              formatValue={(value) =>
+                new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
+                  value / 100,
+                )
+              }
+            />
+          </Card>
         </View>
-    );
+      )}
+    </Screen>
+  );
 }

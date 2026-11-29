@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import api from '../lib/api';
+import { minor, Paise } from '../lib/money';
 
 
 // New Types
@@ -32,6 +34,7 @@ export interface Transaction {
   description: string;
   splits: TransactionSplit[];
   status: 'COMPLETED' | 'DRAFT' | 'VOIDED';
+  tags?: string[];
 }
 
 // Account Queries
@@ -176,20 +179,129 @@ export function useDeleteCategory() {
 }
 
 // Transaction Queries
-export function useGetTransactions(status: 'COMPLETED' | 'DRAFT' = 'COMPLETED') {
+export interface TransactionPageInfo {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  nextCursor: string | null;
+  truncated: boolean;
+}
+
+export function useGetTransactions(status: 'COMPLETED' | 'DRAFT' | 'VOIDED' = 'COMPLETED') {
   return useQuery<Transaction[]>({
     queryKey: ['transactions', status],
     queryFn: async () => {
-      const res = await api.get(`/transactions?status=${status}&limit=-1`);
-
-      // Handle different response formats
-      if (Array.isArray(res.data)) return res.data;
-      if (res.data.data && Array.isArray(res.data.data)) return res.data.data;
-      if (res.data.transactions && Array.isArray(res.data.transactions)) return res.data.transactions;
-
+      const res = await api.get('/transactions', { params: { status, limit: -1 } });
+      const payload = res.data;
+      if (Array.isArray(payload)) return payload;
+      if (Array.isArray(payload?.data)) return payload.data;
       return [];
     },
   });
+}
+
+export interface TransactionQuery {
+  status?: 'COMPLETED' | 'DRAFT' | 'VOIDED' | 'ALL';
+  tag?: string;
+  limit?: number;
+  cursor?: string | null;
+  /** Client-side (the API has no text search): payee, note, amount or account name. */
+  search?: string;
+  from?: string;
+  to?: string;
+  accountId?: number | null;
+  type?: 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'ALL';
+  minAmount?: Paise | null;
+  maxAmount?: Paise | null;
+  enabled?: boolean;
+}
+
+/**
+ * One page of the ledger with the web app's filters. The API filters by status, tag and cursor;
+ * search, date range, account and amount are applied here over the loaded page, exactly like the
+ * web client does.
+ */
+export function useTransactionPage(query: TransactionQuery = {}) {
+  const { status = 'COMPLETED', tag, limit = 50, cursor, enabled = true } = query;
+  return useQuery<{ items: Transaction[]; pagination: TransactionPageInfo }>({
+    queryKey: ['transactions', 'page', status, tag ?? '', limit, cursor ?? ''],
+    queryFn: async () => {
+      const res = await api.get('/transactions', {
+        params: { status, limit, ...(tag ? { tag } : {}), ...(cursor ? { cursor } : {}) },
+      });
+      const payload = res.data ?? {};
+      const items: Transaction[] = Array.isArray(payload) ? payload : payload.data ?? [];
+      return {
+        items,
+        pagination: payload.pagination ?? {
+          total: items.length,
+          page: 1,
+          limit,
+          totalPages: 1,
+          nextCursor: null,
+          truncated: false,
+        },
+      };
+    },
+    enabled,
+  });
+}
+
+/** The web-equivalent "unfiltered feed": up to the API's 500-row cap, filtered in memory. */
+export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor' | 'limit'> = {}) {
+  const { enabled = true, ...filters } = query;
+  const request = useGetTransactions(filters.status === 'VOIDED' ? 'VOIDED' : filters.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED');
+  const items = useMemo(() => {
+    const rows = request.data ?? [];
+    const term = filters.search?.trim().toLowerCase() ?? '';
+    return rows.filter((row) => {
+      if (filters.accountId) {
+        const matchesAccount = row.splits.some((split) => split.accountId === filters.accountId);
+        if (!matchesAccount) return false;
+      }
+      if (filters.from && new Date(row.date) < new Date(filters.from)) return false;
+      if (filters.to && new Date(row.date) > new Date(`${filters.to}T23:59:59`)) return false;
+      if (filters.type && filters.type !== 'ALL' && transactionKind(row) !== filters.type) return false;
+      const total = transactionAmount(row);
+      if (filters.minAmount !== undefined && filters.minAmount !== null && absolute(total) < filters.minAmount) return false;
+      if (filters.maxAmount !== undefined && filters.maxAmount !== null && absolute(total) > filters.maxAmount) return false;
+      if (term) {
+        const haystack = `${row.description} ${row.splits.map((split) => split.account?.name ?? '').join(' ')} ${total}`.toLowerCase();
+        if (!haystack.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [request.data, filters.search, filters.accountId, filters.from, filters.to, filters.type, filters.minAmount, filters.maxAmount]);
+
+  return { ...request, data: enabled ? items : [], all: request.data ?? [] };
+}
+
+const absolute = (value: Paise): Paise => (value < 0n ? -value : value);
+
+/** Income, expense or transfer, derived from the split accounts (the API stores no type field). */
+export function transactionKind(row: Transaction): 'INCOME' | 'EXPENSE' | 'TRANSFER' {
+  const kinds = row.splits.map((split) => split.account?.type);
+  if (kinds.includes('INCOME')) return 'INCOME';
+  if (kinds.includes('EXPENSE')) return 'EXPENSE';
+  return 'TRANSFER';
+}
+
+/** The transaction's headline amount, in minor units, always positive (sign lives in `kind`). */
+export function transactionAmount(row: Transaction): Paise {
+  const expense = row.splits
+    .filter((split) => split.account?.type === 'EXPENSE')
+    .reduce((total, split) => total + minor(split.amount), 0n);
+  if (expense !== 0n) return expense;
+  const income = row.splits
+    .filter((split) => split.account?.type === 'INCOME')
+    .reduce((total, split) => total - minor(split.amount), 0n);
+  if (income !== 0n) return income;
+  // A transfer has two asset legs (+X and -X); report the moved amount once.
+  return row.splits.reduce((largest, split) => {
+    const value = absolute(minor(split.amount));
+    return value > largest ? value : largest;
+  }, 0n);
 }
 
 export function useGetTransaction(id: number) {
@@ -203,29 +315,47 @@ export function useGetTransaction(id: number) {
   });
 }
 
+export interface TransactionSplitInput {
+  accountId: number;
+  /** Minor units, already balanced by the caller. */
+  amount: string;
+  units?: string;
+}
+
+export interface TransactionInput {
+  description: string;
+  date: Date | string;
+  splits: TransactionSplitInput[];
+  status?: 'COMPLETED' | 'DRAFT';
+  tags?: string[];
+}
+
+function transactionPayload(data: TransactionInput) {
+  return {
+    description: data.description,
+    date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
+    status: data.status ?? 'COMPLETED',
+    tags: data.tags,
+    splits: data.splits.map((split) => ({
+      accountId: split.accountId,
+      amount: split.amount,
+      ...(split.units ? { units: split.units } : {}),
+    })),
+  };
+}
+
 export function useAddTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { description: string; date: Date; splits: { accountId: number; amount: number }[]; status?: 'COMPLETED' | 'DRAFT'; type?: string; category?: string; notes?: string }) => {
-      // Pass all data to API (Mock API will handle it)
-      const payload = {
-        description: data.description,
-        date: data.date.toISOString(),
-        splits: data.splits.map(s => ({
-          accountId: s.accountId,
-          amount: s.amount.toString(),
-        })),
-        status: data.status || 'COMPLETED',
-        type: data.type,
-        category: data.category,
-        notes: data.notes
-      };
-      const res = await api.post('/transactions', payload);
+    mutationFn: async (data: TransactionInput) => {
+      const res = await api.post('/transactions', transactionPayload(data));
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['netWorthHistory'] });
+      queryClient.invalidateQueries({ queryKey: ['budgets'] });
     },
   });
 }
@@ -233,23 +363,15 @@ export function useAddTransaction() {
 export function useEditTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { id: number; description: string; date: Date; splits: { accountId: number; amount: number }[]; status?: 'COMPLETED' | 'DRAFT' }) => {
-      const payload = {
-        description: data.description,
-        date: data.date.toISOString(),
-        splits: data.splits.map(s => ({
-          accountId: s.accountId,
-          amount: s.amount.toString(),
-        })),
-        status: data.status,
-      };
-      const res = await api.put(`/transactions/${data.id}`, payload);
+    mutationFn: async (data: TransactionInput & { id: number }) => {
+      const res = await api.put(`/transactions/${data.id}`, transactionPayload(data));
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['transaction'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['budgets'] });
     },
   });
 }
@@ -284,26 +406,30 @@ export function useApproveTransaction() {
   });
 }
 
+/**
+ * CSV/OFX import in one call: preview (server maps columns and flags duplicates) then commit the
+ * rows the user kept. Replaces the old `POST /transactions/import` route, which no longer exists.
+ */
 export function useImportTransactions() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { accountId: string; file: any }) => {
+    mutationFn: async (data: { accountId: string; file: { uri: string; name?: string; mimeType?: string }; rows?: unknown[] }) => {
       const formData = new FormData();
       formData.append('accountId', data.accountId);
-
-      // React Native FormData expects an object with uri, name, type
       formData.append('file', {
         uri: data.file.uri,
-        name: data.file.name || 'import.xlsx',
-        type: data.file.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      } as any);
+        name: data.file.name || 'import.csv',
+        type: data.file.mimeType || 'text/csv',
+      } as unknown as Blob);
 
-      const res = await api.post('/transactions/import', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+      const preview = await api.post('/import/preview', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
-      return res.data;
+      if (data.rows) {
+        const res = await api.post('/import/commit', { accountId: data.accountId, rows: data.rows });
+        return res.data;
+      }
+      return preview.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });

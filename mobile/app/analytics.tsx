@@ -1,138 +1,181 @@
-import { View, Text, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import React, { useMemo } from 'react';
+import { View } from 'react-native';
+import {
+  Card,
+  ChartBars,
+  ChartDonut,
+  EmptyState,
+  ListItem,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../src/design-system';
+import { space } from '../src/design-system/tokens';
 import { useGetTransactions } from '../src/hooks/useQueries';
-import { BarChart, PieChart } from 'react-native-gifted-charts';
-import { useMemo, useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useColorScheme } from 'nativewind';
+import { decimalToMinor, sumPaise, type Paise } from '../src/lib/money';
+
+const MONTHS = 6;
 
 export default function AnalyticsScreen() {
-    const router = useRouter();
-    const { data: transactions } = useGetTransactions();
-    const screenWidth = Dimensions.get('window').width;
-    const [selectedPeriod, setSelectedPeriod] = useState<'ALL' | 'MONTH'>('ALL');
-    const { colorScheme } = useColorScheme();
-    const isDark = colorScheme === 'dark';
+  const { colors, locale, currency } = useTheme();
+  const { data: transactions, isLoading, isRefetching, refetch } = useGetTransactions();
 
-    const chartData = useMemo(() => {
-        if (!transactions) return { barData: [], pieData: [] };
+  const analytics = useMemo(() => {
+    const buckets = new Map<string, { label: string; income: Paise; expense: Paise }>();
+    const categories = new Map<string, Paise>();
+    const now = new Date();
+    for (let index = MONTHS - 1; index >= 0; index -= 1) {
+      const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+      const key = `${date.getFullYear()}-${date.getMonth()}`;
+      buckets.set(key, {
+        label: date.toLocaleDateString(locale, { month: 'short' }),
+        income: 0n,
+        expense: 0n,
+      });
+    }
 
-        let totalIncome = 0;
-        let totalExpense = 0;
-        const categoryTotals: { [key: string]: number } = {};
+    (transactions ?? []).forEach((transaction) => {
+      const date = new Date(transaction.date);
+      if (Number.isNaN(date.getTime())) return;
+      const key = `${date.getFullYear()}-${date.getMonth()}`;
+      const bucket = buckets.get(key);
+      transaction.splits.forEach((split) => {
+        const amount = decimalToMinor(split.amount);
+        if (split.account?.type === 'INCOME') {
+          if (bucket) bucket.income += amount < 0n ? -amount : amount;
+        } else if (split.account?.type === 'EXPENSE') {
+          const spend = amount > 0n ? amount : -amount;
+          if (bucket) bucket.expense += spend;
+          const name = split.account?.name ?? 'Uncategorised';
+          categories.set(name, (categories.get(name) ?? 0n) + spend);
+        }
+      });
+    });
 
-        transactions.forEach(tx => {
-            tx.splits.forEach(split => {
-                const amount = Number(split.amount); // BigInt string to number
-                const type = split.account?.type;
-                const categoryName = split.account?.name || 'Uncategorized';
+    const months = [...buckets.values()];
+    const topCategories = [...categories.entries()]
+      .sort(([, a], [, b]) => (b > a ? 1 : -1))
+      .slice(0, 5)
+      .map(([name, value], index) => ({
+        label: name,
+        value,
+        color: [colors.primary, colors.info, colors.warning, colors.income, colors.expense][index % 5],
+      }));
 
-                if (type === 'INCOME') {
-                    if (amount < 0) totalIncome += Math.abs(amount);
-                } else if (type === 'EXPENSE') {
-                    if (amount > 0) {
-                        totalExpense += amount;
-                        categoryTotals[categoryName] = (categoryTotals[categoryName] || 0) + amount;
-                    }
+    return {
+      months,
+      topCategories,
+      income: sumPaise(months.map((month) => month.income)),
+      expense: sumPaise(months.map((month) => month.expense)),
+    };
+  }, [transactions, locale, colors]);
+
+  const net = analytics.income - analytics.expense;
+  const toMajor = (value: number) => value / 100;
+
+  return (
+    <Screen
+      title="Analytics"
+      eyebrow={`Last ${MONTHS} months`}
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+      headerExtra={
+        <Card padding={space.xl} style={{ gap: space.xs }}>
+          <Text variant="eyebrow" tone="muted">
+            NET FLOW
+          </Text>
+          <Money value={net} size="display" tone={net >= 0n ? 'income' : 'expense'} animate />
+          <Text variant="caption" tone="muted">
+            <Money value={analytics.income} size="caption" tone="income" /> in ·{' '}
+            <Money value={analytics.expense} size="caption" tone="expense" /> out
+          </Text>
+        </Card>
+      }
+    >
+      {isLoading ? (
+        <SkeletonList rows={4} />
+      ) : (transactions?.length ?? 0) === 0 ? (
+        <EmptyState
+          icon="analytics-outline"
+          title="No history to chart"
+          body="Add a few transactions and this page fills with monthly bars and where the money went."
+          actionLabel="Add transaction"
+          onAction={() => void 0}
+        />
+      ) : (
+        <>
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Income vs expense" hint="One bar pair per month" />
+            <Card padding={space.lg} style={{ gap: space.md }}>
+              <ChartBars
+                data={analytics.months.map((month) => ({
+                  label: month.label,
+                  income: toMajor(Number(month.income)),
+                  expense: toMajor(Number(month.expense)),
+                }))}
+                formatValue={(value) =>
+                  new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
                 }
-            });
-        });
-
-        const barData = [
-            { value: totalIncome / 100, label: 'Income', frontColor: '#10b981' },
-            { value: totalExpense / 100, label: 'Expense', frontColor: '#ef4444' },
-        ];
-
-        const pieData = Object.entries(categoryTotals)
-            .map(([name, value], index) => ({
-                value: value / 100,
-                text: name,
-                color: ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'][index % 5],
-                legendFontColor: isDark ? '#fff' : '#000',
-                legendFontSize: 12,
-            }))
-            .sort((a, b) => b.value - a.value)
-            .slice(0, 5); // Top 5 categories
-
-        return { barData, pieData };
-    }, [transactions, isDark]);
-
-    return (
-        <View className="flex-1 bg-background">
-            <View className="pt-16 pb-4 px-6 bg-background z-10 flex-row items-center gap-4">
-                <TouchableOpacity onPress={() => router.back()}>
-                    <Ionicons name="arrow-back" size={24} color={isDark ? "white" : "black"} />
-                </TouchableOpacity>
-                <Text className="text-3xl font-bold text-onSurface">Analytics</Text>
-            </View>
-
-            <ScrollView contentContainerStyle={{ padding: 16 }}>
-                {/* Income vs Expense Bar Chart */}
-                <View className="bg-surface rounded-3xl p-6 border border-outline mb-6">
-                    <Text className="text-onSurface text-lg font-bold mb-6">Income vs Expense</Text>
-                    {chartData.barData.some(d => d.value > 0) ? (
-                        <BarChart
-                            data={chartData.barData}
-                            barWidth={40}
-                            noOfSections={4}
-                            barBorderRadius={4}
-                            frontColor="lightgray"
-                            yAxisThickness={0}
-                            xAxisThickness={0}
-                            yAxisTextStyle={{ color: 'gray' }}
-                            xAxisLabelTextStyle={{ color: 'gray' }}
-                            width={screenWidth - 100}
-                            height={200}
-                            isAnimated
-                        />
-                    ) : (
-                        <Text className="text-onSurfaceVariant text-center py-8">No transaction data available.</Text>
-                    )}
+              />
+              <View style={{ flexDirection: 'row', gap: space.md }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.income }} />
+                  <Text variant="caption" tone="muted">
+                    Income
+                  </Text>
                 </View>
-
-                {/* Expense Breakdown Pie Chart */}
-                <View className="bg-surface rounded-3xl p-6 border border-outline mb-6">
-                    <Text className="text-onSurface text-lg font-bold mb-6">Top Expenses</Text>
-                    {chartData.pieData.length > 0 ? (
-                        <>
-                            <View className="items-center">
-                                <PieChart
-                                    data={chartData.pieData}
-                                    donut
-                                    showGradient
-                                    sectionAutoFocus
-                                    radius={90}
-                                    innerRadius={60}
-                                    innerCircleColor={isDark ? '#0f172a' : '#ffffff'} // Match card bg (Slate 900 vs White)
-                                    centerLabelComponent={() => {
-                                        return (
-                                            <View style={{ justifyContent: 'center', alignItems: 'center' }}>
-                                                <Text style={{ fontSize: 22, color: isDark ? 'white' : 'black', fontWeight: 'bold' }}>
-                                                    {chartData.pieData.length}
-                                                </Text>
-                                                <Text style={{ fontSize: 14, color: isDark ? 'white' : 'black' }}>Cats</Text>
-                                            </View>
-                                        );
-                                    }}
-                                />
-                            </View>
-                            <View className="mt-6 space-y-3">
-                                {chartData.pieData.map((item, index) => (
-                                    <View key={index} className="flex-row items-center justify-between">
-                                        <View className="flex-row items-center gap-2">
-                                            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }} />
-                                            <Text className="text-onSurfaceVariant">{item.text}</Text>
-                                        </View>
-                                        <Text className="text-onSurface font-bold">₹{item.value.toFixed(0)}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        </>
-                    ) : (
-                        <Text className="text-onSurfaceVariant text-center py-8">No expense data available.</Text>
-                    )}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.expense }} />
+                  <Text variant="caption" tone="muted">
+                    Expense
+                  </Text>
                 </View>
-            </ScrollView>
-        </View>
-    );
+              </View>
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Top expense categories" hint="Five largest, by amount spent" />
+            <Card padding={space.lg} style={{ gap: space.lg, alignItems: 'center' }}>
+              {analytics.topCategories.length === 0 ? (
+                <Text variant="body" tone="muted">
+                  No expenses logged in this window yet.
+                </Text>
+              ) : (
+                <>
+                  <ChartDonut
+                    segments={analytics.topCategories.map((category) => ({
+                      label: category.label,
+                      value: Number(category.value) / 100,
+                      color: category.color,
+                    }))}
+                    centerLabel="spent"
+                    centerValue={new Intl.NumberFormat(locale, {
+                      style: 'currency',
+                      currency,
+                      maximumFractionDigits: 0,
+                    }).format(toMajor(Number(analytics.expense)))}
+                  />
+                  <View style={{ width: '100%', gap: space.xs }}>
+                    {analytics.topCategories.map((category) => (
+                      <ListItem
+                        key={category.label}
+                        title={category.label}
+                        icon="ellipse"
+                        iconTone={category.color}
+                        trailing={<Money value={category.value} size="body" />}
+                      />
+                    ))}
+                  </View>
+                </>
+              )}
+            </Card>
+          </View>
+        </>
+      )}
+    </Screen>
+  );
 }
