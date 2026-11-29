@@ -5,9 +5,14 @@ import { authenticateToken } from '../middleware/auth';
 
 const router = express.Router();
 
+const SYMBOL_PATTERN = /^[A-Za-z0-9.\-^]{1,16}$/;
+const MAX_BATCH_SYMBOLS = 50;
+const PRICE_FETCH_CONCURRENCY = 4;
+
 router.get('/:symbol', authenticateToken, async (req, res) => {
     try {
         const { symbol } = req.params;
+        if (!SYMBOL_PATTERN.test(symbol)) return res.status(400).json({ error: 'Invalid symbol' });
         const upperSymbol = symbol.toUpperCase();
 
         // 1. Check Cache
@@ -110,6 +115,14 @@ router.post('/batch', authenticateToken, async (req, res) => {
         if (!Array.isArray(symbols) || symbols.length === 0) {
             return res.status(400).json({ error: 'Invalid symbols array' });
         }
+        // BE-B9: cap the batch and accept only plain ticker characters, so nothing user-supplied
+        // is spliced into the upstream URL unchecked.
+        if (symbols.length > MAX_BATCH_SYMBOLS) {
+            return res.status(400).json({ error: `A batch can hold at most ${MAX_BATCH_SYMBOLS} symbols` });
+        }
+        if (!symbols.every((symbol) => typeof symbol === 'string' && SYMBOL_PATTERN.test(symbol))) {
+            return res.status(400).json({ error: 'Invalid symbol' });
+        }
 
         const uniqueSymbols = [...new Set(symbols.map((s: string) => s.toUpperCase()))];
         const results: any[] = [];
@@ -137,54 +150,56 @@ router.post('/batch', authenticateToken, async (req, res) => {
             }
         });
 
-        // 3. Fetch from API (sequentially or parallel? Parallel is better but maybe rate limited?)
-        // Let's do sequential for safety against rate limits, or small batches.
-        // Given the user had "flooding" issues, let's be careful.
-        // But since this is a batch request from the client, the client is waiting.
-        // Let's try parallel with Promise.all but maybe limited concurrency if needed.
-        // For now, simple Promise.all.
+        // 3. Fetch the stale symbols with bounded concurrency so one big batch cannot flood the upstream.
+        const queues: string[][] = Array.from({ length: Math.min(PRICE_FETCH_CONCURRENCY, toFetch.length) }, () => []);
+        toFetch.forEach((sym, index) => queues[index % queues.length].push(sym));
 
-        const apiPromises = toFetch.map(async (sym) => {
-            try {
-                const response = await axios.get(`https://tools.subinps.in/price/${sym}`, {
-                    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FinTrack/1.0)' }
-                });
-                const data = response.data;
-                let price = null;
-                if (data && typeof data.price === 'number') price = data.price;
-                else if (data && typeof data.price === 'string') price = parseFloat(data.price);
-
-                if (price !== null && !isNaN(price) && price > 0) {
-                    // Update DB
-                    const updated = await prisma.marketPrice.upsert({
-                        where: { symbol: sym },
-                        update: { price, lastUpdated: new Date() },
-                        create: { symbol: sym, price, lastUpdated: new Date() }
+        const worker = async (queue: string[]) => {
+            const out: any[] = [];
+            for (const sym of queue) {
+                try {
+                    const response = await axios.get(`https://tools.subinps.in/price/${sym}`, {
+                        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FinTrack/1.0)' }
                     });
-                    return {
-                        symbol: sym,
-                        price: Number(updated.price),
-                        lastUpdated: updated.lastUpdated,
-                        source: 'api'
-                    };
-                }
-            } catch (error) {
-                console.error(`Failed to fetch ${sym}:`, error);
-            }
-            // Fallback to stale cache if available
-            const cached = cacheMap.get(sym);
-            if (cached) {
-                return {
-                    symbol: cached.symbol,
-                    price: Number(cached.price),
-                    lastUpdated: cached.lastUpdated,
-                    source: 'cache-stale'
-                };
-            }
-            return { symbol: sym, error: 'Failed to fetch' };
-        });
+                    const data = response.data;
+                    let price = null;
+                    if (data && typeof data.price === 'number') price = data.price;
+                    else if (data && typeof data.price === 'string') price = parseFloat(data.price);
 
-        const apiResults = await Promise.all(apiPromises);
+                    if (price !== null && !isNaN(price) && price > 0) {
+                        const updated = await prisma.marketPrice.upsert({
+                            where: { symbol: sym },
+                            update: { price, lastUpdated: new Date() },
+                            create: { symbol: sym, price, lastUpdated: new Date() }
+                        });
+                        out.push({
+                            symbol: sym,
+                            price: Number(updated.price),
+                            lastUpdated: updated.lastUpdated,
+                            source: 'api'
+                        });
+                        continue;
+                    }
+                } catch (error) {
+                    console.error(`Failed to fetch ${sym}:`, error instanceof Error ? error.message : 'unknown error');
+                }
+                // Fallback to stale cache if available
+                const cached = cacheMap.get(sym);
+                if (cached) {
+                    out.push({
+                        symbol: cached.symbol,
+                        price: Number(cached.price),
+                        lastUpdated: cached.lastUpdated,
+                        source: 'cache-stale'
+                    });
+                } else {
+                    out.push({ symbol: sym, error: 'Failed to fetch' });
+                }
+            }
+            return out;
+        };
+
+        const apiResults = queues.length ? (await Promise.all(queues.map(worker))).flat() : [];
         results.push(...apiResults);
 
         res.json(results);
