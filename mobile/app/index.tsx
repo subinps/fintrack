@@ -15,26 +15,35 @@ export default function IndexScreen() {
 
     const checkAuth = async () => {
         try {
-            const token = await SecureStore.getItemAsync('token');
-            if (token) {
-                const biometricEnabled = await SecureStore.getItemAsync('biometric_enabled');
-                if (biometricEnabled === 'true') {
-                    const result = await LocalAuthentication.authenticateAsync({
-                        promptMessage: 'Unlock FinTrack',
-                        disableDeviceFallback: false,
-                    });
+            // Local (offline) mode has no server tokens; AuthContext restores its user.
+            const mode = await SecureStore.getItemAsync('app_mode');
+            if (mode === 'local') {
+                router.replace('/(tabs)');
+                return;
+            }
 
-                    if (result.success) {
-                        router.replace('/(tabs)');
-                    } else {
-                        // Biometric failed or cancelled, go to login to enter password
-                        router.replace('/auth/login');
-                    }
-                } else {
+            // Access token is what the API client restores on startup ('token' was never written).
+            const accessToken = await SecureStore.getItemAsync('accessToken');
+            if (!accessToken) {
+                router.replace('/auth/login');
+                return;
+            }
+
+            const biometricEnabled = await SecureStore.getItemAsync('biometric_enabled');
+            if (biometricEnabled === 'true') {
+                const result = await LocalAuthentication.authenticateAsync({
+                    promptMessage: 'Unlock FinTrack',
+                    disableDeviceFallback: false,
+                });
+
+                if (result.success) {
                     router.replace('/(tabs)');
+                } else {
+                    // Biometric failed or cancelled, go to login to enter password
+                    router.replace('/auth/login');
                 }
             } else {
-                router.replace('/auth/login');
+                router.replace('/(tabs)');
             }
         } catch (e) {
             router.replace('/auth/login');

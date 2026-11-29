@@ -1,15 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, AppState, AppStateStatus, Platform } from 'react-native';
+import { View, AppState, AppStateStatus } from 'react-native';
+import { useRouter } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Text, useTheme } from '../design-system';
+import { useAuth } from '../context/AuthContext';
 
 export default function BiometricLock({ children }: { children: React.ReactNode }) {
     const { colors } = useTheme();
+    const { signOut } = useAuth();
+    const router = useRouter();
     const [isLocked, setIsLocked] = useState(false);
     const [isEnabled, setIsEnabled] = useState(false);
+    const [authError, setAuthError] = useState<string | null>(null);
     const appState = useRef(AppState.currentState);
     const insets = useSafeAreaInsets();
 
@@ -45,12 +50,14 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
 
     const authenticate = async () => {
         try {
+            setAuthError(null);
             const hasHardware = await LocalAuthentication.hasHardwareAsync();
             const isEnrolled = await LocalAuthentication.isEnrolledAsync();
 
             if (!hasHardware || !isEnrolled) {
-                // Fallback or disable if not available
-                setIsLocked(false);
+                // Fail closed: an enabled app lock must never open because biometrics
+                // became unavailable. Sign-out is the escape hatch.
+                setAuthError('Biometrics are unavailable on this device. Sign out and sign in with your password.');
                 return;
             }
 
@@ -62,10 +69,18 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
 
             if (result.success) {
                 setIsLocked(false);
+                setAuthError(null);
+            } else {
+                setAuthError('Unlock cancelled.');
             }
         } catch (error) {
-            console.error("Authentication error:", error);
+            setAuthError('Unlock failed. Try again.');
         }
+    };
+
+    const handleSignOut = async () => {
+        await signOut();
+        router.replace('/auth/login');
     };
 
     if (isLocked) {
@@ -79,11 +94,22 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                     <Text variant="body" tone="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
                         Unlock to get back to your ledger. Balances stay hidden until you do.
                     </Text>
+                    {authError ? (
+                        <Text variant="caption" tone="muted" style={{ textAlign: 'center', marginBottom: 8 }}>
+                            {authError}
+                        </Text>
+                    ) : null}
                     <Button
                         label="Unlock"
                         icon="finger-print"
                         size="lg"
                         onPress={authenticate}
+                    />
+                    <Button
+                        label="Sign out"
+                        variant="ghost"
+                        size="md"
+                        onPress={handleSignOut}
                     />
                 </View>
             </View>
