@@ -94,11 +94,18 @@ router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => 
 });
 
 router.post('/export-csv', authenticateToken, (req: AuthRequest, res) => {
-    const rows = (req.body?.rows ?? []) as (string | number)[][];
-    if (!Array.isArray(rows) || rows.length === 0) throw new LedgerError(400, 'EMPTY', 'Nothing to export.');
+    const raw = req.body?.rows;
+    if (!Array.isArray(raw) || raw.length === 0) throw new LedgerError(400, 'EMPTY', 'Nothing to export.');
+    // Cap the payload the same way the xlsx export does (BE-B11).
+    if (raw.length > 4000) throw new LedgerError(400, 'TOO_LARGE', 'That report has too many rows to export at once.');
+    const rows = (raw as unknown[][]).map((row) =>
+        Array.isArray(row) ? row.slice(0, 12).map((cell) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : String(cell ?? '').slice(0, 200))) : []
+    );
     const escape = (value: string | number) => {
-        const text = String(value ?? '');
-        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        let text = String(value ?? '');
+        // Neutralise spreadsheet formulas so an exported cell cannot execute on open.
+        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     const csv = rows.map((row) => row.map(escape).join(',')).join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
