@@ -420,21 +420,27 @@ export async function postMyShare(userId: string, groupId: string, expenseId: st
         throw new LedgerError(400, 'NO_EXPENSE_ACCOUNT', 'Add an expense account before posting a share');
     }
 
-    const posted = await postTransaction({
-        userId,
-        description: `Shared: ${expense.description}`,
-        date: expense.date,
-        lines: [
-            { accountId: toAccountId, amount: myShare.amountPaise },
-            { accountId, amount: -myShare.amountPaise },
-        ],
-        tags: ['split'],
-    });
+    // BE-B8: the ledger entry and the link back to the group expense land together or not at all.
+    return prisma.$transaction(async (tx) => {
+        const posted = await postTransaction({
+            userId,
+            description: `Shared: ${expense.description}`,
+            date: expense.date,
+            lines: [
+                { accountId: toAccountId, amount: myShare.amountPaise },
+                { accountId, amount: -myShare.amountPaise },
+            ],
+            tags: ['split'],
+            client: tx,
+        });
 
-    await prisma.splitExpense.update({
-        where: { id: expense.id },
-        data: { transactionId: posted.id },
-    });
+        // Guard against a concurrent post slipping in between the check and the write.
+        const linked = await tx.splitExpense.updateMany({
+            where: { id: expense.id, transactionId: null },
+            data: { transactionId: posted.id },
+        });
+        if (linked.count !== 1) throw new LedgerError(409, 'ALREADY_POSTED', 'This share is already in your ledger');
 
-    return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
+        return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
+    });
 }

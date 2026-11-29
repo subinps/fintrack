@@ -352,27 +352,31 @@ router.post('/:id/items/copy', writeLimiter, async (req: AuthRequest, res) => {
     if (source.id === target.id) return badRequest(res, 'Pick a different budget to copy from', 'INVALID_SOURCE');
 
     const idMap = new Map<string, string>();
-    for (const item of source.items) {
-        const created = await prisma.budgetItem.create({
-            data: {
-                budgetId: target.id,
-                name: item.name,
-                accountId: item.accountId,
-                tag: item.tag,
-                amountPaise: item.amountPaise,
-                percent: item.percent,
-                alertAt: item.alertAt,
-            },
-            select: { id: true },
-        });
-        idMap.set(item.id, created.id);
-    }
-    for (const item of source.items) {
-        if (!item.parentId) continue;
-        const newParent = idMap.get(item.parentId);
-        const newId = idMap.get(item.id);
-        if (newParent && newId) await prisma.budgetItem.update({ where: { id: newId }, data: { parentId: newParent } });
-    }
+    // BE-B8: copy the categories and their parent links atomically, so a mid-way failure
+    // cannot leave a budget with duplicated children.
+    await prisma.$transaction(async (tx) => {
+        for (const item of source.items) {
+            const created = await tx.budgetItem.create({
+                data: {
+                    budgetId: target.id,
+                    name: item.name,
+                    accountId: item.accountId,
+                    tag: item.tag,
+                    amountPaise: item.amountPaise,
+                    percent: item.percent,
+                    alertAt: item.alertAt,
+                },
+                select: { id: true },
+            });
+            idMap.set(item.id, created.id);
+        }
+        for (const item of source.items) {
+            if (!item.parentId) continue;
+            const newParent = idMap.get(item.parentId);
+            const newId = idMap.get(item.id);
+            if (newParent && newId) await tx.budgetItem.update({ where: { id: newId }, data: { parentId: newParent } });
+        }
+    });
 
     res.status(201).json({ data: await freshStatus(req.user!.id, target.id) });
 });
