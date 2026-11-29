@@ -1,6 +1,6 @@
 import type { Response } from 'express';
 import { z } from 'zod';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 export const readLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -28,6 +28,17 @@ export const strictLimiter = rateLimit({
     legacyHeaders: false,
     skip: () => process.env.NODE_ENV === 'test',
     message: { error: 'Too many requests for this action. Try again in a few minutes.', code: 'RATE_LIMITED' },
+});
+
+/** Uploads cost storage, so they get their own hourly bucket per account (BE-A12). */
+export const uploadLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === 'test',
+    keyGenerator: (req) => (req as { user?: { id?: string } }).user?.id ?? ipKeyGenerator(req.ip ?? 'unknown'),
+    message: { error: 'Too many uploads. Try again later.', code: 'RATE_LIMITED' },
 });
 
 /**

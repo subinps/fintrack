@@ -2,10 +2,15 @@ import express from 'express';
 import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { uploadLimiter } from '../lib/validation';
 
 const router = express.Router();
 
 const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'application/pdf']);
+
+const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+// Types we are willing to hand back to the browser as inline content.
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -36,7 +41,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     res.json(attachments.map(shape));
 });
 
-router.post('/', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async (req: AuthRequest, res) => {
     try {
         if (!req.file) return res.status(400).json({ error: 'Choose a file to attach.' });
         const transactionId = req.body.transactionId ? Number.parseInt(String(req.body.transactionId), 10) : null;
@@ -45,6 +50,11 @@ router.post('/', authenticateToken, upload.single('file'), async (req: AuthReque
             if (!owned) return res.status(404).json({ error: 'Transaction not found.' });
             const count = await prisma.attachment.count({ where: { transactionId } });
             if (count >= 10) return res.status(400).json({ error: 'This receipt already has 10 attachments.' });
+        }
+        // BE-A12: cap total storage per account so uploads cannot grow without bound.
+        const stored = await prisma.attachment.aggregate({ where: { userId: req.user!.id }, _sum: { sizeBytes: true } });
+        if ((stored._sum.sizeBytes ?? 0) + req.file.size > MAX_STORAGE_BYTES) {
+            return res.status(400).json({ error: 'Your attachment storage is full. Delete a receipt to make room.' });
         }
         const attachment = await prisma.attachment.create({
             data: {
@@ -70,8 +80,16 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
         select: { data: true, mimeType: true, filename: true },
     });
     if (!attachment) return res.status(404).json({ error: 'Attachment not found.' });
-    res.setHeader('Content-Type', attachment.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(attachment.filename)}"`);
+    const inline = INLINE_TYPES.has(attachment.mimeType);
+    res.setHeader('Content-Type', inline ? attachment.mimeType : 'application/octet-stream');
+    // Never let a stored file run as a same-origin document.
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader(
+        'Content-Disposition',
+        `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`
+    );
     res.send(Buffer.from(attachment.data));
 });
 
