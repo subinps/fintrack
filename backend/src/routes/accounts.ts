@@ -1,7 +1,9 @@
 import express from 'express';
+import { z } from 'zod';
 import { Account, Prisma, TransactionSplit } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { parseBody } from '../lib/validation';
 import ExcelJS from 'exceljs';
 import { LedgerError, postTransaction } from '../services/ledger';
 import { emitLedgerEvent } from '../lib/events';
@@ -31,8 +33,10 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 
         const priceMap = new Map(marketPrices.map(mp => [mp.symbol, mp]));
 
-        // Balances and unit legs for every account in two queries, not two per account.
+        // Balances for every account, unit legs only for the ones that can hold units (BE-A9:
+        // the previous query loaded every split of every account just to price investments).
         const accountIds = accounts.map((acc: Account) => acc.id);
+        const unitAccountIds = accounts.filter((acc: Account) => acc.symbol || acc.units != null).map((acc: Account) => acc.id);
         const completedSplitsWhere = {
             accountId: { in: accountIds },
             transaction: { status: 'COMPLETED' as const, deletedAt: null },
@@ -45,7 +49,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                 _sum: { amount: true },
             }),
             prisma.transactionSplit.findMany({
-                where: completedSplitsWhere,
+                where: { ...completedSplitsWhere, accountId: { in: unitAccountIds } },
                 select: {
                     id: true,
                     accountId: true,
@@ -140,112 +144,100 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 // Create account
+const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] as const;
+const optionalMoney = z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? undefined : value),
+    z.coerce.number().finite().min(-1e12).max(1e12).optional()
+);
+const ACCOUNT_BASE = {
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    type: z.enum(ACCOUNT_TYPES),
+    subType: z.string().trim().max(60).nullish(),
+    interestRate: optionalMoney,
+    dueDate: z.string().datetime({ offset: true }).or(z.string().date()).nullish(),
+    symbol: z.string().trim().regex(/^[A-Za-z0-9.\-^]{1,16}$/, 'Invalid symbol').nullish(),
+    units: optionalMoney,
+    lastMarketPrice: optionalMoney,
+};
+const CREATE_ACCOUNT_SCHEMA = z.object({
+    ...ACCOUNT_BASE,
+    openingBalance: z.union([z.string(), z.number()]).optional(),
+});
+const UPDATE_ACCOUNT_SCHEMA = z.object(ACCOUNT_BASE).partial();
+
+/** Parse a client money value (rupees) into paise without ever producing NaN. */
+function toPaise(value: string | number | undefined): bigint {
+    if (value === undefined || value === '') return 0n;
+    const amount = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(amount)) throw new LedgerError(400, 'INVALID_AMOUNT', 'That amount is not a number');
+    return BigInt(Math.round(amount * 100));
+}
+
 router.post('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { name, type, subType, interestRate, dueDate, symbol, units, openingBalance, lastMarketPrice } = req.body;
+        const parsed = parseBody(CREATE_ACCOUNT_SCHEMA, req.body);
+        if (!parsed.ok) return res.status(400).json(parsed.error);
+        const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice, openingBalance } = parsed.data;
+        const openingPaise = toPaise(openingBalance);
 
-        // Auto-create category if it doesn't exist
-        if (subType) {
-            const existingCategory = await prisma.category.findFirst({
-                where: {
-                    userId: req.user!.id,
-                    type,
-                    name: subType
-                }
-            });
-
-            if (!existingCategory) {
-                await prisma.category.create({
-                    data: {
-                        userId: req.user!.id,
-                        type,
-                        name: subType
-                    }
+        const account = await prisma.$transaction(async (tx) => {
+            // Auto-create category if it doesn't exist
+            if (subType) {
+                const existingCategory = await tx.category.findFirst({
+                    where: { userId: req.user!.id, type, name: subType },
                 });
+                if (!existingCategory) {
+                    await tx.category.create({ data: { userId: req.user!.id, type, name: subType } });
+                }
             }
-        }
 
-        let account;
-        try {
-            account = await prisma.account.create({
+            const created = await tx.account.create({
                 data: {
                     name,
                     type,
-                    subType,
-                    interestRate: interestRate ? parseFloat(interestRate) : null,
+                    subType: subType ?? null,
+                    interestRate: interestRate ?? null,
                     dueDate: dueDate ? new Date(dueDate) : null,
-                    symbol,
-                    units: units ? parseFloat(units) : null,
-                    lastMarketPrice: lastMarketPrice ? parseFloat(lastMarketPrice) : null,
+                    symbol: symbol ?? null,
+                    units: units ?? null,
+                    lastMarketPrice: lastMarketPrice ?? null,
                     userId: req.user!.id,
                 },
             });
-        } catch (error) {
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-                return res.status(409).json({ error: `An account named "${name}" of type ${type} already exists` });
-            }
-            throw error;
-        }
 
-        // Handle Opening Balance
-        if (openingBalance && parseFloat(openingBalance) !== 0) {
-            const amount = BigInt(Math.round(parseFloat(openingBalance) * 100)); // Assuming 2 decimal places
-
-            // Find or Create 'Opening Balance Equity' account
-            let equityAccount = await prisma.account.findFirst({
-                where: {
-                    userId: req.user!.id,
-                    name: 'Opening Balance Equity',
-                    type: 'EQUITY'
+            // Handle Opening Balance in the same transaction as the account itself.
+            if (openingPaise !== 0n) {
+                let equityAccount = await tx.account.findFirst({
+                    where: { userId: req.user!.id, name: 'Opening Balance Equity', type: 'EQUITY' },
+                });
+                if (!equityAccount) {
+                    equityAccount = await tx.account.create({
+                        data: { name: 'Opening Balance Equity', type: 'EQUITY', userId: req.user!.id },
+                    });
                 }
-            });
 
-            if (!equityAccount) {
-                equityAccount = await prisma.account.create({
-                    data: {
-                        name: 'Opening Balance Equity',
-                        type: 'EQUITY',
-                        userId: req.user!.id,
-                    }
+                // ASSET/EXPENSE rise on the debit side; LIABILITY/INCOME/EQUITY on the credit side.
+                const debit = type === 'ASSET' || type === 'EXPENSE';
+                await postTransaction({
+                    userId: req.user!.id,
+                    description: 'Opening Balance',
+                    date: new Date(),
+                    lines: [
+                        { accountId: created.id, amount: debit ? openingPaise : -openingPaise, units: units ?? null },
+                        { accountId: equityAccount.id, amount: debit ? -openingPaise : openingPaise },
+                    ],
+                    client: tx,
                 });
             }
 
-            // Determine Debit/Credit based on Account Type
-            // Asset/Expense: Debit (+) is increase.
-            // Liability/Income/Equity: Credit (-) is increase.
-
-            let split1Amount = BigInt(0);
-            let split2Amount = BigInt(0);
-
-            if (type === 'ASSET' || type === 'EXPENSE') {
-                split1Amount = amount; // Debit
-                split2Amount = -amount; // Credit
-            } else {
-                // LIABILITY, INCOME, EQUITY
-                split1Amount = -amount; // Credit
-                split2Amount = amount; // Debit
-            }
-
-            await postTransaction({
-                userId: req.user!.id,
-                description: 'Opening Balance',
-                date: new Date(),
-                lines: [
-                    {
-                        accountId: account.id,
-                        amount: split1Amount,
-                        units: units ? parseFloat(units) : null // Add units here
-                    },
-                    { accountId: equityAccount.id, amount: split2Amount }
-                ],
-            });
-        }
+            return created;
+        });
 
         emitLedgerEvent({ type: 'account.changed', userId: req.user!.id, accountIds: [account.id] });
 
         res.json(serializeAccount({
             ...account,
-            balance: openingBalance ? (Math.round(parseFloat(openingBalance) * 100)).toString() : '0',
+            balance: openingPaise.toString(),
         }));
     } catch (error) {
         if (error instanceof LedgerError) {
@@ -263,7 +255,10 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
 router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const { id } = req.params;
-        const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice } = req.body;
+        const parsed = parseBody(UPDATE_ACCOUNT_SCHEMA, req.body);
+        if (!parsed.ok) return res.status(400).json(parsed.error);
+        const patch = parsed.data;
+        const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice } = patch;
 
         // Auto-create category if it doesn't exist
         if (subType) {
@@ -275,7 +270,7 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
                 }
             });
 
-            if (!existingCategory) {
+            if (!existingCategory && type) {
                 await prisma.category.create({
                     data: {
                         userId: req.user!.id,
@@ -289,14 +284,14 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const account = await prisma.account.update({
             where: { id: parseInt(id), userId: req.user!.id },
             data: {
-                name,
-                type,
-                subType,
-                interestRate: interestRate ? parseFloat(interestRate) : null,
+                ...(name !== undefined ? { name } : {}),
+                ...(type !== undefined ? { type } : {}),
+                ...(subType !== undefined ? { subType } : {}),
+                interestRate: interestRate ?? null,
                 dueDate: dueDate ? new Date(dueDate) : null,
-                symbol,
-                units: units ? parseFloat(units) : null,
-                lastMarketPrice: lastMarketPrice ? parseFloat(lastMarketPrice) : null,
+                symbol: symbol ?? null,
+                units: units ?? null,
+                lastMarketPrice: lastMarketPrice ?? null,
             },
         });
 
