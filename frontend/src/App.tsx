@@ -2,7 +2,8 @@ import { ThemeProvider, useTheme } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { applyAccent, readStoredAccent, readStoredCustomHex } from './components/system/accent';
 import { LoginPage } from './pages/LoginPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -16,8 +17,6 @@ import { LandingPage } from './pages/LandingPage';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
-
-const queryClient = new QueryClient();
 
 function AppContent() {
   const { user, isLoading } = useAuth();
@@ -67,7 +66,7 @@ function AppContent() {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/api-docs" element={<ApiDocsPage />} />
-        <Route path="/" element={user ? <Dashboard /> : <LoginPage />} />
+        <Route path="/" element={user ? <Dashboard /> : <LandingPage />} />
       </Routes>
     </Suspense>
   );

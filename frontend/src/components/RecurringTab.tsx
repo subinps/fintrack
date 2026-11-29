@@ -949,7 +949,7 @@ export function RecurringTab() {
                   type="button"
                   onClick={() => setDays(option)}
                   className={`rounded-full px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                    days === option ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                    days === option ? 'bg-primary-solid text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {option}d

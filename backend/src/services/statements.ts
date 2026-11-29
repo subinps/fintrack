@@ -1,4 +1,4 @@
-import XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 
@@ -165,17 +165,40 @@ export function parseOfx(text: string): string[][] {
     return rows;
 }
 
+/** Flattens a worksheet to strings, one array per row, dates as ISO days. */
+export function sheetToRows(sheet: ExcelJS.Worksheet): string[][] {
+    const rows: string[][] = [];
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+        const cells: string[] = [];
+        row.eachCell({ includeEmpty: true }, (cell, column) => {
+            if (cell.type === ExcelJS.ValueType.Date && cell.value instanceof Date) {
+                cells[column - 1] = cell.value.toISOString().slice(0, 10);
+            } else {
+                cells[column - 1] = (cell.text ?? '').toString().trim();
+            }
+        });
+        for (let i = 0; i < cells.length; i += 1) if (cells[i] === undefined) cells[i] = '';
+        rows.push(cells);
+    });
+    return rows;
+}
+
 /** Reads CSV, XLSX or OFX/QFX into a header row plus raw rows. */
-export function readFile(file: { buffer: Buffer; originalname: string }): Reading {
+export async function readFile(file: { buffer: Buffer; originalname: string }): Promise<Reading> {
     const name = (file.originalname || '').toLowerCase();
-    if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
-        const workbook = XLSX.read(file.buffer, { type: 'buffer', cellDates: true });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, raw: false, defval: '' }) as unknown as string[][];
-        const nonEmpty = raw.filter((row) => row.some((cell) => String(cell ?? '').trim() !== ''));
+    if (name.endsWith('.xls') && !name.endsWith('.xlsx')) {
+        throw new Error('Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.');
+    }
+    if (name.endsWith('.xlsx')) {
+        const workbook = new ExcelJS.Workbook();
+        // exceljs declares its own Buffer shape; narrow Node's generic Buffer at the boundary.
+        await workbook.xlsx.load(file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+        const sheet = workbook.worksheets[0];
+        if (!sheet) throw new Error('The spreadsheet has no sheets.');
+        const nonEmpty = sheetToRows(sheet).filter((row) => row.some((cell) => String(cell ?? '').trim() !== ''));
         if (nonEmpty.length === 0) throw new Error('The spreadsheet is empty.');
-        const [headers, ...rows] = nonEmpty;
-        return { source: 'XLSX', headers: headers.map((cell) => String(cell ?? '').trim()), rows: rows.map((row) => row.map((cell) => String(cell ?? '').trim())) };
+        const [headers, ...dataRows] = nonEmpty;
+        return { source: 'XLSX', headers: headers.map((cell) => String(cell ?? '').trim()), rows: dataRows.map((row) => row.map((cell) => String(cell ?? '').trim())) };
     }
     const text = file.buffer.toString('utf8');
     if (name.endsWith('.ofx') || name.endsWith('.qfx') || /<OFX>/i.test(text.slice(0, 400))) {

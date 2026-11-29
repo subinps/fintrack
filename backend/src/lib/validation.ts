@@ -15,6 +15,9 @@ export const writeLimiter = rateLimit({
     max: 300,
     standardHeaders: true,
     legacyHeaders: false,
+    // The suite posts hundreds of transactions from one address; the bucket is for
+    // abuse, not for the test runner.
+    skip: () => process.env.NODE_ENV === 'test',
     message: { error: 'Too many changes at once. Please slow down.', code: 'RATE_LIMITED' },
 });
 
@@ -23,6 +26,7 @@ export const strictLimiter = rateLimit({
     max: 60,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === 'test',
     message: { error: 'Too many requests for this action. Try again in a few minutes.', code: 'RATE_LIMITED' },
 });
 

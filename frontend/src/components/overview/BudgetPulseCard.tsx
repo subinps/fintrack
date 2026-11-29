@@ -51,8 +51,8 @@ export function BudgetPulseCard({ onOpen }: { onOpen: () => void }) {
         <div>
           <p className="eyebrow">Budgets · this month</p>
           <p className="mono mt-1.5 text-[22px] font-medium tabular-nums tracking-[-0.02em] text-foreground">
-            {rupees(String(totalSpent))}
-            <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">of {rupees(String(totalLimit))}</span>
+            {rupees(String(totalSpent))}{' '}
+            <span className="text-[12px] font-normal text-muted-foreground">of {rupees(String(totalLimit))}</span>
           </p>
         </div>
         <div className="text-right">

@@ -135,18 +135,30 @@ export function useGetAccountBalanceHistory(accountId: number, period: 'day' | '
 }
 
 // Transaction Queries
-export function useGetTransactions(params?: { limit?: number; page?: number }, options?: { enabled?: boolean }) {
-  return useQuery<Transaction[]>({
+export interface TransactionPage {
+  data: Transaction[];
+  pagination: { total: number; page: number; limit: number; totalPages: number; truncated?: boolean };
+}
+
+/** The list envelope, for callers that need to know the server capped the result. */
+export function useGetTransactionPage(params?: { limit?: number; page?: number }, options?: { enabled?: boolean }) {
+  return useQuery<TransactionPage>({
     queryKey: ['transactions', params],
     queryFn: async () => {
       const limit = params?.limit ?? -1;
       const page = params?.page ?? 1;
       const res = await api.get(`/transactions?limit=${limit}&page=${page}`);
-      // Handle new response format { data: [], pagination: {} }
-      return res.data.data || res.data;
+      return res.data.data
+        ? res.data
+        : { data: res.data, pagination: { total: res.data.length ?? 0, page, limit, totalPages: 1 } };
     },
     enabled: options?.enabled,
   });
+}
+
+export function useGetTransactions(params?: { limit?: number; page?: number }, options?: { enabled?: boolean }) {
+  const query = useGetTransactionPage(params, options);
+  return { ...query, data: query.data?.data as Transaction[] | undefined };
 }
 
 export function useTransactionTags() {

@@ -2,6 +2,7 @@ import type { Job } from 'pg-boss';
 import { logger } from '../lib/logger';
 import { onLedgerEvent } from '../lib/events';
 import { enqueue, getQueue, QUEUES, RETRY_LIMIT, startQueue } from '../lib/queue';
+import { sendMail } from '../lib/mailer';
 import { createNotification } from '../services/notifications';
 import { snapshotNetWorth } from '../services/networth';
 import { refreshMarketPrices } from './prices';
@@ -16,6 +17,12 @@ export interface NetWorthJobData {
 
 export interface PricesJobData {
     reason?: string;
+}
+
+export interface EmailJobData {
+    to: string;
+    subject: string;
+    html: string;
 }
 
 let workerStarted = false;
@@ -124,6 +131,21 @@ export async function startWorker(): Promise<void> {
 
     // Cron automations are minute-resolution, so the sweep ticks every minute.
     await boss.schedule(QUEUES.automation, '* * * * *', {}, { tz: 'UTC' });
+
+    // Transactional email: sign-up verification and password resets leave the
+    // request path here. A send failure is logged, not retried forever — an
+    // address that bounces will not start working on the next attempt.
+    await boss.work(
+        QUEUES.email,
+        { batchSize: 5, pollingIntervalSeconds: 2 },
+        async (jobs: Job<EmailJobData>[]) => {
+            for (const job of jobs) {
+                const { to, subject, html } = job.data;
+                const sent = await sendMail(to, subject, html);
+                if (!sent) logger.warn({ jobId: job.id, subject }, 'queued email was not delivered');
+            }
+        }
+    );
 
     // Nightly at 23:59 UTC, matching the schedule the old node-cron jobs used.
     await boss.schedule(QUEUES.prices, '59 23 * * *', {}, { tz: 'UTC' });

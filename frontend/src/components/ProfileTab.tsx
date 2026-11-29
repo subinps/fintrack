@@ -365,7 +365,7 @@ export function ProfileTab() {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="font-semibold text-foreground">{currentSession.device || 'Unknown Device'}</p>
-                            <Badge className="bg-primary text-primary-foreground hover:bg-primary">You</Badge>
+                            <Badge className="bg-primary-solid text-primary-foreground hover:bg-primary-solid">You</Badge>
                           </div>
                           <div className="flex items-center gap-2 text-sm text-muted-foreground mt-0.5">
                             <Globe className="h-3 w-3" />

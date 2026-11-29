@@ -105,7 +105,8 @@ export function CashflowChartCard({
               tick={axisStyle}
               axisLine={false}
               tickLine={false}
-              width={44}
+              width={56}
+              tickMargin={6}
               tickFormatter={(value: number) => formatINR(value, { compact: true })}
             />
             <Tooltip

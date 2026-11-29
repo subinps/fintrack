@@ -7,7 +7,10 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { UAParser } from 'ua-parser-js';
 import rateLimit from 'express-rate-limit';
 import { getHtmlEmail } from '../lib/email';
+import { queueEmail } from '../services/email-queue';
 import { prisma } from '../lib/prisma';
+import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET!; // Validated in index.ts
@@ -40,15 +43,7 @@ const authLimiter = rateLimit({
 });
 
 // Email Transporter
-const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT) || 465,
-    secure: true, // true for 465, false for other ports
-    auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-    },
-});
+// Emails are delivered by the background queue (services/email-queue), not inline.
 
 // The browser keeps its refresh token in this HttpOnly cookie and never sees it.
 // Native clients keep using the Bearer refresh token in the response body.
@@ -69,9 +64,20 @@ const readRefreshToken = (req: express.Request): string | undefined => {
 };
 
 // Register
+const registerSchema = z.object({
+    name: z.string().trim().min(1, 'Name is required').max(120),
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
+    // bcrypt silently ignores bytes past 72, so cap well below that.
+    password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+});
+
 router.post('/register', authLimiter, async (req, res) => {
     try {
-        const { name, email, password } = req.body;
+        const parsed = registerSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
+        }
+        const { name, email, password } = parsed.data;
 
         // Check if user exists
         const existingUser = await prisma.user.findUnique({
@@ -79,7 +85,7 @@ router.post('/register', authLimiter, async (req, res) => {
     });
 
         if (existingUser) {
-            return res.status(400).json({ error: 'User already exists' });
+            return res.status(409).json({ error: 'User already exists' });
         }
 
         // Hash password
@@ -113,16 +119,8 @@ router.post('/register', authLimiter, async (req, res) => {
         );
 
         // A mail outage must not undo a successful sign-up: the user can resend later.
-        try {
-            await transporter.sendMail({
-                from: `"FinTrack" <${process.env.SMTP_USER}>`,
-                to: email,
-                subject: 'Verify your email address',
-                html: emailHtml,
-            });
-        } catch (mailError) {
-            console.error('Verification email failed:', mailError);
-        }
+        // The queue retries delivery; a failure here never fails the request.
+        await queueEmail(email, 'Verify your email address', emailHtml);
 
 
         res.status(201).json({
@@ -134,16 +132,28 @@ router.post('/register', authLimiter, async (req, res) => {
             },
     });
     } catch (error) {
+        // Two sign-ups for the same address can race past the existence check above.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+            return res.status(409).json({ error: 'User already exists' });
+        }
         console.error('Registration error:', error);
         res.status(500).json(safeError(error));
     }
 });
 
 // Login
+const loginSchema = z.object({
+    email: z.string().trim().min(1, 'Email is required').max(254),
+    password: z.string().min(1, 'Password is required').max(200),
+});
+
 router.post('/login', authLimiter, async (req, res) => {
-    console.log('[LOGIN] Request received');
     try {
-        const { email, password } = req.body;
+        const parsed = loginSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
+        }
+        const { email, password } = parsed.data;
 
         // Check user
         const user = await prisma.user.findUnique({
@@ -271,14 +281,7 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
             verificationLink
         );
 
-        await transporter.sendMail({
-            from: `"FinTrack" <${process.env.SMTP_USER}>`,
-            to: email,
-            subject: 'Verify your email address',
-            html: emailHtml,
-        }).catch((mailError) => {
-            console.error('Resend verification email failed:', mailError);
-        });
+        await queueEmail(email, 'Verify your email address', emailHtml);
 
         res.json({ message: 'Verification email sent' });
     } catch (error) {
@@ -590,14 +593,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
             resetLink
         );
 
-        await transporter.sendMail({
-            from: `"FinTrack" <${process.env.SMTP_USER}>`,
-            to: email,
-            subject: 'Password Reset Request',
-            html: emailHtml,
-        }).catch((mailError) => {
-            console.error('Password reset email failed:', mailError);
-        });
+        await queueEmail(email, 'Password Reset Request', emailHtml);
 
         res.json({ message: 'If an account exists with this email, you will receive a reset link.' });
     } catch (error) {

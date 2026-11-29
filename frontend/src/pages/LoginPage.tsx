@@ -289,7 +289,8 @@ export function LoginPage() {
                         </div>
 
                         <p className="mt-8 text-center text-[11px] leading-relaxed text-muted-foreground">
-                            By continuing you agree to the{' '}
+                            By continuing you agree to the
+                            <br />
                             <Link to="/terms" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">terms of service</Link>
                             {' '}and{' '}
                             <Link to="/privacy" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">privacy policy</Link>.

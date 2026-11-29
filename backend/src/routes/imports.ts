@@ -7,8 +7,16 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { assertOwnedAccounts, LedgerError, postTransaction } from '../services/ledger';
 import { matchRules, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
+import { strictLimiter } from '../lib/validation';
 
 const router = express.Router();
+
+// Parsing an upload is the most expensive thing a user can ask for, so it gets a
+// tighter bucket than the global limiter: 60 writes per 15 minutes per IP.
+router.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    return strictLimiter(req, res, next);
+});
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -45,7 +53,7 @@ router.post('/preview', authenticateToken, upload.single('file'), async (req: Au
         const mode: ImportMode = req.body.mode === 'statement' ? 'statement' : 'ledger';
         await OWNED_ACCOUNT(req.user!.id, accountId);
 
-        const reading = readFile({ buffer: req.file.buffer, originalname: req.file.originalname });
+        const reading = await readFile({ buffer: req.file.buffer, originalname: req.file.originalname });
         let mapping = suggestMapping(reading.headers);
         if (req.body.mapping) {
             try {

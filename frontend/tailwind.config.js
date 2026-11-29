@@ -20,7 +20,7 @@ export default {
         },
         extend: {
             fontFamily: {
-                sans: ['Inter Variable', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+                sans: ['Lexend Variable', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
                 mono: ['JetBrains Mono Variable', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
             },
             transitionDuration: {
@@ -36,13 +36,13 @@ export default {
             fontSize: {
                 '2xs': ['0.6875rem', { lineHeight: '1rem', letterSpacing: '0.08em' }],
                 micro: ['0.625rem', { lineHeight: '0.875rem', letterSpacing: '0.12em' }],
-                display: ['clamp(2rem, 1.2rem + 3.2vw, 3.5rem)', { lineHeight: '1.02', letterSpacing: '-0.035em', fontWeight: '600' }],
-                'display-sm': ['clamp(1.5rem, 1.1rem + 1.4vw, 2rem)', { lineHeight: '1.1', letterSpacing: '-0.03em', fontWeight: '600' }],
-                hero: ['clamp(2.4rem, 1.7rem + 2.6vw, 3.6rem)', { lineHeight: '0.98', letterSpacing: '-0.045em', fontWeight: '600' }],
-                stat: ['clamp(1.6rem, 1.25rem + 1.4vw, 2.1rem)', { lineHeight: '1.05', letterSpacing: '-0.035em', fontWeight: '600' }],
-                headline: ['clamp(1.55rem, 1.3rem + 1vw, 2.05rem)', { lineHeight: '1.12', letterSpacing: '-0.03em', fontWeight: '600' }],
-                'title-lg': ['1.15rem', { lineHeight: '1.3', letterSpacing: '-0.02em', fontWeight: '600' }],
-                title: ['0.95rem', { lineHeight: '1.4', letterSpacing: '-0.01em', fontWeight: '600' }],
+                display: ['clamp(2.1rem, 1.3rem + 3.4vw, 3.6rem)', { lineHeight: '1.02', letterSpacing: '-0.035em', fontWeight: '700' }],
+                'display-sm': ['clamp(1.5rem, 1.1rem + 1.4vw, 2rem)', { lineHeight: '1.1', letterSpacing: '-0.03em', fontWeight: '700' }],
+                hero: ['clamp(2.4rem, 1.7rem + 2.6vw, 3.6rem)', { lineHeight: '0.98', letterSpacing: '-0.045em', fontWeight: '700' }],
+                stat: ['clamp(1.6rem, 1.25rem + 1.4vw, 2.1rem)', { lineHeight: '1.05', letterSpacing: '-0.035em', fontWeight: '700' }],
+                headline: ['clamp(1.55rem, 1.3rem + 1vw, 2.05rem)', { lineHeight: '1.12', letterSpacing: '-0.03em', fontWeight: '700' }],
+                'title-lg': ['1.15rem', { lineHeight: '1.3', letterSpacing: '-0.02em', fontWeight: '700' }],
+                title: ['0.95rem', { lineHeight: '1.4', letterSpacing: '-0.01em', fontWeight: '700' }],
                 body: ['0.875rem', { lineHeight: '1.6' }],
                 small: ['0.8125rem', { lineHeight: '1.5' }],
                 caption: ['0.75rem', { lineHeight: '1.4' }]
@@ -64,7 +64,8 @@ export default {
                     DEFAULT: 'hsl(var(--primary))',
                     foreground: 'hsl(var(--primary-foreground))',
                     soft: 'hsl(var(--primary-soft))',
-                    strong: 'hsl(var(--primary-strong))'
+                    strong: 'hsl(var(--primary-strong))',
+                    solid: 'hsl(var(--primary-solid))'
                 },
                 secondary: {
                     DEFAULT: 'hsl(var(--secondary))',

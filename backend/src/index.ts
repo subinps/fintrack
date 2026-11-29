@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import cookieParser from 'cookie-parser';
@@ -66,11 +67,17 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(helmet());
-app.set('trust proxy', 1); // Trust first proxy (CapRover/Nginx)
+// Number of proxy hops to trust. Behind one reverse proxy this is 1; deployed
+// bare this must be 0, otherwise X-Forwarded-For lets a client pick its own IP
+// and step around the per-IP rate limiter.
+app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
 app.use(cors({
     origin: process.env.FRONTEND_URL || 'http://localhost:5173', // Restrict to frontend domain if set
     credentials: true
 }));
+// Compress JSON and text assets. Dashboard JSON is the largest payload this API
+// sends and it is highly repetitive, so gzip/brotli pays for itself.
+app.use(compression());
 app.use(express.json());
 app.use(cookieParser());
 app.use(pinoHttp({
@@ -123,9 +130,18 @@ app.get('/mcp', (_req, res) => {
     res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST for MCP requests' }, id: null });
 });
 
-// Serve static files from the React frontend app
+// Serve static files from the React frontend app. Vite emits content-hashed
+// filenames, so those may be cached forever; index.html must not be, or a deploy
+// strands clients on chunk names that no longer exist.
 if (process.env.NODE_ENV === 'production') {
-    app.use(express.static(path.join(__dirname, '../public')));
+    app.use(express.static(path.join(__dirname, '../public'), {
+        index: false,
+        maxAge: '1y',
+        immutable: true,
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+        },
+    }));
 }
 
 // Routes
@@ -157,9 +173,16 @@ app.use('/api', insightRoutes);
 app.use('/health', healthRoutes);
 app.use('/api/health', healthRoutes);
 
+// Unknown API routes answer JSON. Without this they fell through to the SPA
+// shell below, so `GET /api/typo` returned 200 HTML and clients parsed a page.
+app.use(['/api', '/api/*', '/mcp', '/mcp/*'], (_req, res) => {
+    res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+});
+
 // Anything that doesn't match the above, send back index.html
 if (process.env.NODE_ENV === 'production') {
-    app.get('*', (req, res) => {
+    app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(__dirname, '../public/index.html'));
     });
 }
@@ -174,6 +197,17 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 });
 
 async function deployMigrations() {
+    // Applying migrations from inside the API process races every time it runs in
+    // more than one instance: N boots checking the same `_prisma_migrations` table.
+    // Production treats this as a release step (the Dockerfile CMD runs it before
+    // node). Development keeps the convenience; set RUN_MIGRATIONS_ON_BOOT=false to
+    // turn it off there too.
+    if (process.env.RUN_MIGRATIONS_ON_BOOT === 'false'
+        || (process.env.NODE_ENV === 'production' && process.env.RUN_MIGRATIONS_ON_BOOT !== 'true')) {
+        logger.info('Skipping migrations at boot; run "npx prisma migrate deploy" as a release step.');
+        return;
+    }
+
     logger.info('Applying database migrations...');
     try {
         const { stdout, stderr } = await execAsync('npx prisma migrate deploy');
@@ -200,6 +234,12 @@ async function main() {
     const server = app.listen(PORT, () => {
         logger.info({ port: PORT }, 'server listening');
     });
+
+    // Bound every socket: one slow query otherwise holds a connection until the
+    // OS gives up (Node's default request timeout is five minutes).
+    server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000);
+    server.headersTimeout = Number(process.env.HEADERS_TIMEOUT_MS ?? 35_000);
+    server.keepAliveTimeout = 65_000;
 
     const shutdown = async (signal: string) => {
         logger.info({ signal }, 'shutting down');

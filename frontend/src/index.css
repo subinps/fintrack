@@ -1,4 +1,4 @@
-@import '@fontsource-variable/inter';
+@import '@fontsource-variable/lexend';
 @import '@fontsource-variable/jetbrains-mono';
 
 @tailwind base;
@@ -6,90 +6,99 @@
 @tailwind utilities;
 
 /*
- * Emerald Study — the single source of truth for colour, type, radius, shadow and motion.
- * Warm deep-green surfaces (#0F211C) under one amber signal (#FFB454), with twelve vivid
- * category hues so every chart, chip and budget ring has its own personality: jade income,
- * coral expense, sky assets, gold liabilities, orchid equity, teal investments.
- * Dark is the product's native theme; light is the same system on green-tinted paper.
+ * OLED Void — the single source of truth for colour, type, radius, shadow and motion.
+ * True black (#000) canvas, #0A0A0A–#111 surfaces, 1px #1F1F23 hairlines, one blueprint
+ * blue signal (#1A8CF0) and two diagonal gradient feature surfaces (blue and violet) that
+ * carry the primary actions as white pill buttons. Lexend throughout, white bold headings,
+ * slate body. Dark is the product's native theme; light is the same system on paper.
  * No component may introduce its own hex value — add a token here instead.
  */
 @layer base {
   :root {
-    /* ── Light: warm green paper, amber signal ── */
-    --background: 150 33% 95%;       /* #ECF4EE */
-    --foreground: 164 42% 11%;       /* #10231C deep green ink */
+    /* ── Light: paper, the same blue signal ── */
+    --background: 220 24% 97%;       /* #F5F7FA */
+    --foreground: 222 47% 8%;        /* #0B0F19 ink */
     --card: 0 0% 100%;
-    --card-foreground: 164 42% 11%;
+    --card-foreground: 222 47% 8%;
     --popover: 0 0% 100%;
-    --popover-foreground: 164 42% 11%;
-    --surface: 152 30% 96%;          /* quiet fill inside cards */
-    --surface-strong: 150 26% 92%;
+    --popover-foreground: 222 47% 8%;
+    --surface: 220 22% 96%;
+    --surface-strong: 220 18% 92%;
 
-    --primary: 34 100% 48%;          /* #F59B00 — amber, dark label ~7:1 */
-    --primary-foreground: 33 100% 11%;
-    --primary-soft: 38 100% 93%;     /* amber wash */
-    --primary-strong: 31 100% 34%;   /* #AD6400 — deep amber on the wash */
+    --primary: 208 85% 43%;          /* #1170CC — 4.9:1 under a white label */
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 208 100% 95%;    /* blue wash */
+    --primary-strong: 208 90% 30%;   /* deep blue on the wash */
+    --primary-solid: 208 76% 43%;    /* #1170CC filled CTA */
 
-    --secondary: 151 28% 94%;
-    --secondary-foreground: 164 42% 12%;
-    --muted: 150 26% 94%;
-    --muted-foreground: 157 16% 39%; /* #557163 — 5.6:1 on white */
-    --accent: 152 34% 93%;
-    --accent-foreground: 31 100% 32%;
+    --secondary: 220 18% 94%;
+    --secondary-foreground: 222 47% 10%;
+    --muted: 220 18% 94%;
+    --muted-foreground: 217 14% 38%; /* #535D6C — 5.9:1 on paper */
+    --accent: 220 22% 93%;
+    --accent-foreground: 222 47% 12%;
 
     /* Meaning, vividly told */
-    --income: 158 78% 26%;           /* #0F8A52 */
+    --income: 158 74% 27%;           /* #12734A */
     --income-foreground: 0 0% 100%;
-    --expense: 8 82% 46%;            /* #D64A32 coral */
+    --expense: 351 74% 44%;          /* #C41E38 */
     --expense-foreground: 0 0% 100%;
-    --assets: 201 82% 36%;           /* #1173B8 */
-    --liabilities: 33 95% 36%;       /* #B36804 */
-    --equity: 281 62% 44%;           /* #8C33BE */
-    --investments: 174 85% 24%;      /* #06736C */
-    --savings: 86 65% 28%;           /* #4E8A0C */
-    --info: 196 85% 32%;             /* #0C6F96 */
-    --warning: 33 95% 36%;
+    --assets: 207 80% 38%;           /* #126BB0 */
+    --liabilities: 35 92% 32%;       /* #9C5F06 */
+    --equity: 258 60% 46%;           /* #5B2FB8 */
+    --investments: 188 90% 26%;      /* #066F80 */
+    --savings: 83 65% 30%;           /* #5C7F1B */
+    --info: 199 85% 32%;             /* #0C6B96 */
+    --warning: 35 92% 32%;
     --warning-foreground: 0 0% 100%;
     --destructive: var(--expense);
     --destructive-foreground: 0 0% 100%;
     --success: var(--income);
     --success-foreground: 0 0% 100%;
 
-    --border: 150 20% 88%;           /* #DCE7DE hairline */
-    --border-strong: 150 18% 79%;
-    --input: 150 18% 85%;
-    --ring: 34 100% 48%;
+    --border: 220 16% 89%;           /* #E0E4EA hairline */
+    --border-strong: 220 14% 79%;
+    --input: 220 14% 86%;
+    --ring: 208 85% 43%;
+    --surface-header: 0 0% 100%;
 
-    --radius: 1.25rem;               /* 20px — the study radius */
+    --radius: 1.5rem;                /* 24px — the card radius */
     --radius-control: 0.75rem;       /* 12px */
-    --radius-panel: 1.25rem;
+    --radius-panel: 1.5rem;
 
-    --grid-line: 150 20% 87%;
-    --shadow-panel: 0 1px 2px 0 hsl(164 45% 12% / 0.05), 0 12px 28px -20px hsl(164 45% 12% / 0.3);
-    --shadow-lifted: 0 2px 4px -2px hsl(164 45% 12% / 0.1), 0 30px 60px -30px hsl(164 45% 12% / 0.34);
+    --grid-line: 220 16% 90%;
+    --shadow-panel: 0 1px 2px 0 hsl(222 47% 11% / 0.05), 0 12px 28px -22px hsl(222 47% 11% / 0.22);
+    --shadow-lifted: 0 2px 4px -2px hsl(222 47% 11% / 0.1), 0 30px 60px -30px hsl(222 47% 11% / 0.3);
+
+    /* Feature surfaces — the two gradients from the reference, plus their ink */
+    --feature-blue-from: 208 82% 50%;   /* #1580E8 */
+    --feature-blue-to: 208 76% 43%;     /* #1170CC */
+    --feature-violet-from: 247 90% 60%; /* #4F3DF5 */
+    --feature-violet-to: 275 87% 45%;   /* #8A0FD9 */
+    --feature-violet-ink: 275 88% 36%;  /* violet label on a white pill, 8:1 */
 
     /* Charts and the account/category palette share one hand-tuned ramp */
-    --chart-1: 33 95% 46%;           /* #DA8A06 amber */
-    --chart-2: 157 78% 32%;          /* #12855A jade */
-    --chart-3: 200 88% 44%;          /* #0C79C4 sky */
-    --chart-4: 8 85% 54%;            /* #E2563C coral */
-    --chart-5: 283 65% 52%;          /* #A63FD4 orchid */
-    --chart-6: 173 85% 30%;          /* #0B7C74 teal */
-    --chart-7: 44 100% 44%;          /* #E0B000 gold */
-    --chart-8: 322 75% 48%;          /* #C92590 magenta */
+    --chart-1: 208 85% 43%;
+    --chart-2: 188 90% 30%;
+    --chart-3: 258 60% 46%;
+    --chart-4: 351 74% 44%;
+    --chart-5: 35 92% 32%;
+    --chart-6: 158 74% 27%;
+    --chart-7: 25 90% 42%;
+    --chart-8: 234 60% 48%;
 
-    --cat-1: 33 95% 46%;
-    --cat-2: 157 78% 32%;
-    --cat-3: 200 88% 44%;
-    --cat-4: 8 85% 54%;
-    --cat-5: 283 65% 52%;
-    --cat-6: 173 85% 30%;
-    --cat-7: 44 100% 44%;
-    --cat-8: 322 75% 48%;
-    --cat-9: 24 90% 48%;
-    --cat-10: 233 60% 54%;
-    --cat-11: 86 70% 32%;
-    --cat-12: 146 60% 34%;
+    --cat-1: 208 85% 43%;
+    --cat-2: 258 60% 46%;
+    --cat-3: 188 90% 30%;
+    --cat-4: 351 74% 44%;
+    --cat-5: 35 92% 32%;
+    --cat-6: 158 74% 27%;
+    --cat-7: 25 90% 42%;
+    --cat-8: 234 60% 48%;
+    --cat-9: 340 70% 40%;
+    --cat-10: 291 60% 40%;
+    --cat-11: 83 65% 30%;
+    --cat-12: 172 66% 30%;
 
     /* Motion: feedback 120, layout 200, scene 320 */
     --dur-feedback: 120ms;
@@ -101,204 +110,169 @@
   }
 
   .dark {
-    /* ── Emerald Study: layered deep green, amber light ── */
-    --background: 163 38% 9%;        /* #0F211C the study floor */
-    --foreground: 144 28% 92%;       /* #E4F1E7 */
-    --card: 161 28% 11%;             /* #14281F card surface */
-    --card-foreground: 144 28% 92%;
-    --popover: 160 27% 13%;          /* #182F24 elevated */
-    --popover-foreground: 144 28% 92%;
-    --surface: 160 24% 12%;          /* #16291F recessed fill */
-    --surface-strong: 158 22% 17%;   /* #203729 */
+    /* ── OLED Void: true black, one blueprint blue ── */
+    --background: 0 0% 0%;           /* #000 the void */
+    --foreground: 0 0% 100%;         /* #FFF headings */
+    --card: 0 0% 4%;                 /* #0A0A0A card surface */
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 5%;              /* #0D0D0D elevated */
+    --popover-foreground: 0 0% 100%;
+    --surface: 0 0% 3%;              /* #080808 recessed fill */
+    --surface-strong: 0 0% 7%;       /* #121212 */
 
-    --primary: 34 100% 66%;          /* #FFB454 — the amber signal, 9:1 under its dark label */
-    --primary-foreground: 33 100% 10%;
-    --primary-soft: 33 55% 14%;      /* #3A2610 lit wash */
-    --primary-strong: 38 100% 82%;   /* #FFD08A — on the wash */
+    --primary: 208 88% 52%;          /* #1A8CF0 the signal */
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 210 62% 10%;     /* #0A1A2A lit wash */
+    --primary-strong: 207 89% 73%;   /* #7CC0F7 on the wash */
+    --primary-solid: 208 76% 43%;    /* #1170CC — 4.9:1 under a white label */
 
-    --secondary: 159 22% 14%;
-    --secondary-foreground: 144 28% 92%;
-    --muted: 158 18% 14%;
-    --muted-foreground: 152 16% 70%; /* #A6BFAE — 6.9:1 on card */
-    --accent: 159 26% 15%;
-    --accent-foreground: 144 30% 95%;
+    --secondary: 0 0% 7%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 6%;
+    --muted-foreground: 215 20% 65%; /* #94A3B8 — 7.6:1 on card */
+    --accent: 0 0% 9%;               /* #171717 hover fill */
+    --accent-foreground: 0 0% 100%;
 
-    --income: 156 72% 55%;           /* #3FD98F jade */
-    --income-foreground: 158 100% 8%;
-    --expense: 8 100% 72%;           /* #FF8A72 coral */
-    --expense-foreground: 8 100% 10%;
-    --assets: 199 95% 70%;           /* #6BCBF6 sky */
-    --liabilities: 42 100% 68%;      /* #FFCB5C gold */
-    --equity: 283 85% 78%;           /* #DA9EFF orchid */
-    --investments: 172 70% 52%;      /* #2CDCC4 teal */
-    --savings: 87 62% 58%;           /* #A8E05B lime */
-    --info: 195 90% 65%;             /* #63C4F2 */
-    --warning: 42 100% 68%;
-    --warning-foreground: 33 100% 9%;
+    --income: 158 64% 52%;           /* #34D399 */
+    --income-foreground: 160 100% 6%;
+    --expense: 351 94% 71%;          /* #FB7185 */
+    --expense-foreground: 350 100% 8%;
+    --assets: 198 93% 60%;           /* #38BDF8 */
+    --liabilities: 43 96% 56%;       /* #FBBF24 */
+    --equity: 255 92% 76%;           /* #A78BFA */
+    --investments: 188 86% 53%;      /* #22D3EE */
+    --savings: 83 78% 55%;           /* #A3E635 */
+    --info: 198 93% 60%;
+    --warning: 43 96% 56%;
+    --warning-foreground: 43 100% 8%;
     --destructive: var(--expense);
-    --destructive-foreground: 8 100% 10%;
+    --destructive-foreground: 350 100% 8%;
     --success: var(--income);
-    --success-foreground: 158 100% 8%;
+    --success-foreground: 160 100% 6%;
 
-    --border: 158 18% 19%;           /* #27402F */
-    --border-strong: 156 18% 27%;    /* #37573F */
-    --input: 157 16% 22%;
-    --ring: 34 100% 66%;
+    --border: 240 6% 13%;            /* #1F1F23 the hairline */
+    --border-strong: 240 6% 19%;     /* #2E2E33 */
+    --input: 240 5% 16%;             /* #26262A */
+    --ring: 208 88% 52%;
+    --surface-header: 0 0% 10%;      /* #1A1A1A header icon buttons */
 
-    --grid-line: 158 16% 14%;
-    --shadow-panel: inset 0 1px 0 0 hsl(150 60% 88% / 0.04), 0 1px 2px 0 hsl(160 60% 3% / 0.5),
-      0 18px 40px -28px hsl(160 60% 3% / 0.9);
-    --shadow-lifted: inset 0 1px 0 0 hsl(150 60% 88% / 0.06), 0 2px 6px -2px hsl(160 60% 3% / 0.6),
-      0 40px 80px -36px hsl(160 60% 3% / 0.95);
+    --grid-line: 240 6% 13%;
+    --shadow-panel: 0 1px 2px 0 hsl(0 0% 0% / 0.6), 0 18px 40px -30px hsl(0 0% 0% / 0.9);
+    --shadow-lifted: 0 2px 6px -2px hsl(0 0% 0% / 0.7), 0 40px 80px -40px hsl(0 0% 0% / 1);
 
-    --chart-1: 34 100% 66%;          /* #FFB454 amber */
-    --chart-2: 156 72% 55%;          /* #3FD98F jade */
-    --chart-3: 199 95% 70%;          /* #6BCBF6 sky */
-    --chart-4: 8 100% 72%;           /* #FF8A72 coral */
-    --chart-5: 283 85% 78%;          /* #DA9EFF orchid */
-    --chart-6: 172 70% 52%;          /* #2CDCC4 teal */
-    --chart-7: 42 100% 68%;          /* #FFCB5C gold */
-    --chart-8: 322 80% 74%;          /* #F08BD8 magenta */
+    --chart-1: 208 88% 52%;          /* #1A8CF0 blue */
+    --chart-2: 188 86% 53%;          /* #22D3EE cyan */
+    --chart-3: 255 92% 76%;          /* #A78BFA lavender */
+    --chart-4: 330 81% 70%;          /* #F472B6 pink */
+    --chart-5: 43 96% 56%;           /* #FBBF24 amber */
+    --chart-6: 158 64% 52%;          /* #34D399 emerald */
+    --chart-7: 25 95% 61%;           /* #FB923C orange */
+    --chart-8: 234 89% 74%;          /* #818CF8 indigo */
 
-    --cat-1: 34 100% 66%;
-    --cat-2: 156 72% 55%;
-    --cat-3: 199 95% 70%;
-    --cat-4: 8 100% 72%;
-    --cat-5: 283 85% 78%;
-    --cat-6: 172 70% 52%;
-    --cat-7: 42 100% 68%;
-    --cat-8: 322 80% 74%;
-    --cat-9: 25 100% 68%;
-    --cat-10: 233 90% 76%;
-    --cat-11: 87 62% 58%;
-    --cat-12: 145 60% 58%;
+    --cat-1: 208 88% 52%;
+    --cat-2: 258 88% 66%;            /* #8B5CF6 violet */
+    --cat-3: 188 86% 53%;
+    --cat-4: 330 81% 70%;
+    --cat-5: 43 96% 56%;
+    --cat-6: 158 64% 52%;
+    --cat-7: 25 95% 61%;
+    --cat-8: 234 89% 74%;
+    --cat-9: 350 89% 60%;            /* #F43F5E rose */
+    --cat-10: 291 93% 71%;           /* #E879F9 fuchsia */
+    --cat-11: 83 78% 55%;
+    --cat-12: 172 66% 50%;           /* #2DD4BF teal */
   }
 
-  /* Surface palettes — settings swaps the whole canvas tone, meaning stays the same */
-  html.dark[data-palette='midnight'] {
-    --background: 222 40% 8%;
-    --foreground: 216 40% 93%;
-    --card: 222 32% 11%;
-    --card-foreground: 216 40% 93%;
-    --popover: 221 30% 13%;
-    --popover-foreground: 216 40% 93%;
-    --surface: 221 28% 12%;
-    --surface-strong: 220 24% 18%;
-    --secondary: 221 26% 14%;
-    --secondary-foreground: 216 40% 93%;
-    --muted: 220 24% 14%;
-    --muted-foreground: 217 18% 70%;
-    --accent: 220 26% 15%;
-    --accent-foreground: 216 40% 95%;
-    --border: 220 22% 20%;
-    --border-strong: 219 20% 28%;
-    --input: 219 22% 23%;
-    --grid-line: 220 20% 14%;
+  /* Surface palettes — settings swaps the whole canvas tone, meaning stays the same.
+     Every palette keeps the OLED rule: black canvas, near-black surfaces, 1px hairlines. */
+  html.dark[data-palette='graphite'] {
+    --background: 0 0% 1.5%;
+    --card: 0 0% 6%;                 /* #0F0F0F */
+    --popover: 0 0% 7.5%;
+    --surface: 0 0% 4.5%;
+    --surface-strong: 0 0% 10%;
+    --secondary: 0 0% 9%;
+    --muted: 0 0% 8%;
+    --accent: 0 0% 12%;
+    --border: 240 4% 16%;
+    --border-strong: 240 4% 23%;
+    --input: 240 4% 20%;
+    --grid-line: 240 4% 16%;
   }
 
-  html:not(.dark)[data-palette='midnight'] {
-    --background: 220 40% 96%;
-    --foreground: 222 40% 12%;
+  html:not(.dark)[data-palette='graphite'] {
+    --background: 220 12% 95%;
     --card: 0 0% 100%;
-    --card-foreground: 222 40% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 40% 12%;
-    --surface: 220 36% 97%;
-    --surface-strong: 219 34% 93%;
-    --secondary: 220 32% 95%;
-    --secondary-foreground: 222 40% 12%;
-    --muted: 220 30% 95%;
-    --muted-foreground: 220 14% 40%;
-    --accent: 220 34% 94%;
-    --accent-foreground: 222 40% 14%;
-    --border: 219 30% 89%;
-    --border-strong: 219 28% 80%;
-    --input: 219 30% 86%;
-    --grid-line: 219 30% 88%;
+    --surface: 220 12% 94%;
+    --surface-strong: 220 10% 89%;
+    --secondary: 220 10% 92%;
+    --muted: 220 10% 92%;
+    --accent: 220 12% 91%;
+    --border: 220 10% 86%;
+    --border-strong: 220 10% 76%;
+    --input: 220 10% 84%;
+    --grid-line: 220 10% 88%;
   }
 
-  html.dark[data-palette='plum'] {
-    --background: 270 30% 10%;
-    --foreground: 270 30% 94%;
-    --card: 270 26% 12%;
-    --card-foreground: 270 30% 94%;
-    --popover: 269 25% 14%;
-    --popover-foreground: 270 30% 94%;
-    --surface: 269 23% 13%;
-    --surface-strong: 268 20% 19%;
-    --secondary: 268 20% 14%;
-    --secondary-foreground: 270 30% 94%;
-    --muted: 268 20% 15%;
-    --muted-foreground: 268 15% 72%;
-    --accent: 268 22% 16%;
-    --accent-foreground: 270 30% 95%;
-    --border: 268 18% 22%;
-    --border-strong: 267 16% 30%;
-    --input: 267 18% 24%;
-    --grid-line: 268 18% 15%;
+  html.dark[data-palette='navy'] {
+    --background: 220 60% 2%;        /* black with a blue cast */
+    --card: 220 32% 5.5%;            /* #0A0E15 */
+    --popover: 220 30% 7%;
+    --surface: 220 34% 4%;
+    --surface-strong: 220 26% 9%;
+    --secondary: 220 26% 8%;
+    --muted: 220 26% 7%;
+    --accent: 220 26% 11%;
+    --border: 220 16% 14%;
+    --border-strong: 220 14% 20%;
+    --input: 220 14% 17%;
+    --grid-line: 220 16% 14%;
   }
 
-  html:not(.dark)[data-palette='plum'] {
-    --background: 270 30% 96%;
-    --foreground: 270 35% 12%;
+  html:not(.dark)[data-palette='navy'] {
+    --background: 220 30% 96%;
     --card: 0 0% 100%;
-    --card-foreground: 270 35% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 270 35% 12%;
-    --surface: 270 26% 97%;
-    --surface-strong: 269 24% 93%;
-    --secondary: 270 24% 95%;
-    --secondary-foreground: 270 35% 12%;
-    --muted: 269 24% 95%;
-    --muted-foreground: 268 12% 40%;
-    --accent: 269 26% 94%;
-    --accent-foreground: 270 35% 16%;
-    --border: 268 22% 90%;
-    --border-strong: 268 20% 81%;
-    --input: 268 20% 87%;
-    --grid-line: 268 22% 89%;
+    --surface: 220 28% 95%;
+    --surface-strong: 220 24% 90%;
+    --secondary: 220 24% 93%;
+    --muted: 220 24% 93%;
+    --accent: 220 26% 92%;
+    --border: 220 20% 87%;
+    --border-strong: 220 18% 78%;
+    --input: 220 18% 85%;
+    --grid-line: 220 20% 89%;
   }
 
-  html.dark[data-palette='sand'] {
-    --background: 28 18% 9%;
-    --foreground: 36 25% 92%;
-    --card: 28 16% 12%;
-    --card-foreground: 36 25% 92%;
-    --popover: 27 15% 14%;
-    --popover-foreground: 36 25% 92%;
-    --surface: 27 14% 13%;
-    --surface-strong: 26 12% 18%;
-    --secondary: 26 14% 14%;
-    --secondary-foreground: 36 25% 92%;
-    --muted: 26 14% 14%;
-    --muted-foreground: 32 12% 70%;
-    --accent: 26 16% 15%;
-    --accent-foreground: 36 25% 94%;
-    --border: 26 12% 20%;
-    --border-strong: 25 12% 28%;
-    --input: 25 12% 23%;
-    --grid-line: 26 12% 14%;
+  html.dark[data-palette='violet'] {
+    --background: 262 60% 2%;        /* black with a violet cast */
+    --card: 260 24% 5.5%;            /* #0C0A12 */
+    --popover: 260 22% 7%;
+    --surface: 262 28% 4%;
+    --surface-strong: 260 18% 9%;
+    --secondary: 260 18% 8%;
+    --muted: 260 18% 7%;
+    --accent: 260 18% 11%;
+    --border: 260 10% 14%;
+    --border-strong: 260 9% 20%;
+    --input: 260 9% 17%;
+    --grid-line: 260 10% 14%;
   }
 
-  html:not(.dark)[data-palette='sand'] {
-    --background: 36 30% 95%;
-    --foreground: 28 25% 12%;
+  html:not(.dark)[data-palette='violet'] {
+    --background: 268 26% 96%;
     --card: 0 0% 100%;
-    --card-foreground: 28 25% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 28 25% 12%;
-    --surface: 36 24% 96%;
-    --surface-strong: 35 22% 92%;
-    --secondary: 36 24% 94%;
-    --secondary-foreground: 28 25% 12%;
-    --muted: 35 22% 94%;
-    --muted-foreground: 32 10% 40%;
-    --accent: 35 24% 93%;
-    --accent-foreground: 28 25% 16%;
-    --border: 34 20% 88%;
-    --border-strong: 34 18% 79%;
-    --input: 34 18% 85%;
-    --grid-line: 34 20% 87%;
+    --surface: 268 24% 95%;
+    --surface-strong: 268 20% 90%;
+    --secondary: 268 20% 93%;
+    --muted: 268 20% 93%;
+    --accent: 268 22% 92%;
+    --border: 268 16% 88%;
+    --border-strong: 268 14% 78%;
+    --input: 268 14% 85%;
+    --grid-line: 268 16% 89%;
   }
 
   /* Palette tiles in settings preview the canvas each choice paints */
@@ -306,89 +280,106 @@
     border: 1px solid hsl(var(--border));
   }
 
-  .palette-preview[data-palette='emerald'] { background: hsl(161 28% 12%); }
-  .palette-preview[data-palette='midnight'] { background: hsl(222 32% 11%); }
-  .palette-preview[data-palette='plum'] { background: hsl(270 26% 12%); }
-  .palette-preview[data-palette='sand'] { background: hsl(28 16% 12%); }
+  .palette-preview[data-palette='void'] { background: hsl(0 0% 3%); }
+  .palette-preview[data-palette='graphite'] { background: hsl(0 0% 7%); }
+  .palette-preview[data-palette='navy'] { background: hsl(220 32% 6%); }
+  .palette-preview[data-palette='violet'] { background: hsl(260 24% 6%); }
 
-  /* D1.5 accent themes — one attribute on <html>, one token swap, saved per browser.
-     The default accent is the amber signal; these four re-point --primary and --ring. */
-  [data-accent='jade'] {
-    --primary: 156 72% 55%;
-    --primary-foreground: 158 100% 8%;
-    --primary-soft: 158 45% 12%;
-    --primary-strong: 152 80% 80%;
-    --ring: 156 72% 55%;
+  /* Accent themes — one attribute on <html>, one token swap, saved per browser.
+     The default is the blueprint blue; these four re-point --primary, --ring and the two
+     feature gradients so every page keeps a single accent. */
+  [data-accent='violet'] {
+    --primary: 258 88% 66%;
+    --primary-foreground: 258 100% 7%;
+    --primary-soft: 258 50% 13%;
+    --primary-strong: 255 95% 84%;
+    --primary-solid: 258 70% 46%;
+    --ring: 258 88% 66%;
+    --feature-blue-from: 258 88% 62%;
+    --feature-blue-to: 258 72% 48%;
   }
 
-  [data-accent='coral'] {
-    --primary: 8 100% 72%;
-    --primary-foreground: 8 100% 10%;
-    --primary-soft: 8 55% 14%;
-    --primary-strong: 10 100% 84%;
-    --ring: 8 100% 72%;
+  [data-accent='cyan'] {
+    --primary: 188 86% 53%;
+    --primary-foreground: 190 100% 6%;
+    --primary-soft: 190 60% 10%;
+    --primary-strong: 187 90% 76%;
+    --primary-solid: 190 76% 32%;
+    --ring: 188 86% 53%;
+    --feature-blue-from: 191 84% 44%;
+    --feature-blue-to: 193 80% 32%;
   }
 
-  [data-accent='orchid'] {
-    --primary: 283 85% 78%;
-    --primary-foreground: 285 100% 9%;
-    --primary-soft: 283 45% 15%;
-    --primary-strong: 285 95% 88%;
-    --ring: 283 85% 78%;
+  [data-accent='emerald'] {
+    --primary: 158 64% 52%;
+    --primary-foreground: 160 100% 5%;
+    --primary-soft: 160 45% 10%;
+    --primary-strong: 156 70% 76%;
+    --primary-solid: 160 72% 27%;
+    --ring: 158 64% 52%;
+    --feature-blue-from: 160 66% 40%;
+    --feature-blue-to: 162 72% 27%;
   }
 
-  [data-accent='sky'] {
-    --primary: 199 95% 70%;
-    --primary-foreground: 200 100% 9%;
-    --primary-soft: 199 55% 13%;
-    --primary-strong: 200 100% 84%;
-    --ring: 199 95% 70%;
+  [data-accent='rose'] {
+    --primary: 351 94% 71%;
+    --primary-foreground: 350 100% 7%;
+    --primary-soft: 350 48% 13%;
+    --primary-strong: 351 100% 85%;
+    --primary-solid: 349 70% 44%;
+    --ring: 351 94% 71%;
+    --feature-blue-from: 348 80% 54%;
+    --feature-blue-to: 342 76% 40%;
   }
 
-  html:not(.dark)[data-accent='jade'] {
-    --primary: 158 78% 26%;
+  html:not(.dark)[data-accent='violet'] {
+    --primary: 258 62% 46%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 152 60% 92%;
-    --primary-strong: 160 85% 18%;
-    --ring: 158 78% 26%;
+    --primary-soft: 258 90% 95%;
+    --primary-strong: 258 70% 34%;
+    --primary-solid: 258 66% 42%;
+    --ring: 258 62% 46%;
   }
 
-  html:not(.dark)[data-accent='coral'] {
-    --primary: 8 80% 46%;
+  html:not(.dark)[data-accent='cyan'] {
+    --primary: 190 84% 30%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 8 90% 94%;
-    --primary-strong: 8 75% 34%;
-    --ring: 8 80% 46%;
+    --primary-soft: 188 90% 94%;
+    --primary-strong: 192 90% 22%;
+    --primary-solid: 192 86% 26%;
+    --ring: 190 84% 30%;
   }
 
-  html:not(.dark)[data-accent='orchid'] {
-    --primary: 281 60% 44%;
+  html:not(.dark)[data-accent='emerald'] {
+    --primary: 160 78% 25%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 282 85% 94%;
-    --primary-strong: 282 65% 32%;
-    --ring: 281 60% 44%;
+    --primary-soft: 158 70% 93%;
+    --primary-strong: 162 85% 17%;
+    --primary-solid: 162 80% 22%;
+    --ring: 160 78% 25%;
   }
 
-  html:not(.dark)[data-accent='sky'] {
-    --primary: 201 82% 38%;
+  html:not(.dark)[data-accent='rose'] {
+    --primary: 348 74% 42%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 199 90% 93%;
-    --primary-strong: 202 85% 26%;
-    --ring: 201 82% 38%;
+    --primary-soft: 350 90% 94%;
+    --primary-strong: 346 78% 30%;
+    --primary-solid: 348 76% 38%;
+    --ring: 348 74% 42%;
   }
 
   /* Accent swatches in the picker preview the exact colour each choice produces */
-  .accent-swatch[data-swatch='amber'] { background: hsl(34 100% 66%); }
-  .accent-swatch[data-swatch='jade'] { background: hsl(156 72% 55%); }
-  .accent-swatch[data-swatch='coral'] { background: hsl(8 100% 72%); }
-  .accent-swatch[data-swatch='orchid'] { background: hsl(283 85% 78%); }
-  .accent-swatch[data-swatch='sky'] { background: hsl(199 95% 70%); }
+  .accent-swatch[data-swatch='azure'] { background: hsl(208 88% 52%); }
+  .accent-swatch[data-swatch='violet'] { background: hsl(258 88% 66%); }
+  .accent-swatch[data-swatch='cyan'] { background: hsl(188 86% 53%); }
+  .accent-swatch[data-swatch='emerald'] { background: hsl(158 64% 52%); }
+  .accent-swatch[data-swatch='rose'] { background: hsl(351 94% 71%); }
 
-  html:not(.dark) .accent-swatch[data-swatch='amber'] { background: hsl(34 100% 48%); }
-  html:not(.dark) .accent-swatch[data-swatch='jade'] { background: hsl(158 78% 26%); }
-  html:not(.dark) .accent-swatch[data-swatch='coral'] { background: hsl(8 80% 46%); }
-  html:not(.dark) .accent-swatch[data-swatch='orchid'] { background: hsl(281 60% 44%); }
-  html:not(.dark) .accent-swatch[data-swatch='sky'] { background: hsl(201 82% 38%); }
+  html:not(.dark) .accent-swatch[data-swatch='azure'] { background: hsl(208 85% 43%); }
+  html:not(.dark) .accent-swatch[data-swatch='violet'] { background: hsl(258 62% 46%); }
+  html:not(.dark) .accent-swatch[data-swatch='cyan'] { background: hsl(190 84% 30%); }
+  html:not(.dark) .accent-swatch[data-swatch='emerald'] { background: hsl(160 78% 25%); }
+  html:not(.dark) .accent-swatch[data-swatch='rose'] { background: hsl(348 74% 42%); }
 
   * {
     @apply border-border;
@@ -406,24 +397,19 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-    font-feature-settings: 'cv05' 1, 'ss03' 1;
+    font-family: 'Lexend Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-optical-sizing: auto;
     text-rendering: optimizeLegibility;
-    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.14) 0%, transparent 62%),
-      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--expense) / 0.07) 0%, transparent 55%),
-      radial-gradient(ellipse 60% 40% at 50% 120%, hsl(var(--investments) / 0.08) 0%, transparent 60%);
-    background-attachment: fixed;
   }
 
+  /* OLED stays true black: no tinted wash behind the content */
   .dark body {
-    background-image: radial-gradient(ellipse 70% 42% at 88% -8%, hsl(var(--primary) / 0.16) 0%, transparent 62%),
-      radial-gradient(ellipse 55% 35% at 0% 100%, hsl(var(--expense) / 0.07) 0%, transparent 55%),
-      radial-gradient(ellipse 60% 40% at 50% 120%, hsl(var(--investments) / 0.1) 0%, transparent 60%);
+    background-image: none;
   }
 
   ::selection {
-    background: hsl(var(--primary) / 0.22);
-    color: hsl(var(--primary-strong));
+    background: hsl(var(--primary) / 0.28);
+    color: hsl(var(--foreground));
   }
 
   :focus-visible {
@@ -442,8 +428,8 @@
   h3,
   h4 {
     @apply text-balance;
-    letter-spacing: -0.025em;
-    font-weight: 600;
+    letter-spacing: -0.03em;
+    font-weight: 700;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -463,27 +449,103 @@
 }
 
 @layer components {
-  /* The study light: an amber halo behind the net-worth figure, jade answering from below */
+  /* The net-worth plate: a blue halo rising from the top-right corner of a card */
   .glow-balance {
     background:
-      radial-gradient(ellipse 60% 100% at 82% 0%, hsl(var(--primary) / 0.22) 0%, transparent 62%),
-      radial-gradient(ellipse 50% 80% at 0% 100%, hsl(var(--income) / 0.1) 0%, transparent 68%),
+      radial-gradient(ellipse 70% 110% at 88% -10%, hsl(var(--primary) / 0.2) 0%, transparent 62%),
+      radial-gradient(ellipse 50% 80% at 0% 110%, hsl(var(--feature-violet-to) / 0.16) 0%, transparent 68%),
       hsl(var(--card));
   }
 
   .glow-banner {
-    background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--investments) / 0.12) 100%);
+    background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--card)) 100%);
   }
 
   .pill-glow {
-    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.3), 0 6px 18px -10px hsl(var(--primary) / 0.65);
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.35), 0 8px 22px -12px hsl(var(--primary) / 0.8);
+  }
+
+  /* Feature surfaces: the two diagonal gradients, one outlined black card */
+  .surface-gradient-blue {
+    background-image: linear-gradient(135deg, hsl(var(--feature-blue-from)) 0%, hsl(var(--feature-blue-to)) 100%);
+    color: #fff;
+  }
+
+  .surface-gradient-violet {
+    background-image: linear-gradient(135deg, hsl(var(--feature-violet-from)) 0%, hsl(var(--feature-violet-to)) 100%);
+    color: #fff;
+  }
+
+  .feature-card {
+    @apply relative isolate overflow-hidden rounded-[24px];
+  }
+
+  .feature-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 1px 0 0 hsl(0 0% 100% / 0.14);
+  }
+
+  /* Uppercase badge pill that sits on top of a gradient or a black card */
+  .badge-pill {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] leading-none;
+  }
+
+  .badge-pill-on-gradient {
+    background: hsl(0 0% 100% / 0.16);
+    color: #fff;
+  }
+
+  .badge-pill-on-card {
+    background: hsl(var(--primary) / 0.12);
+    color: hsl(var(--primary-strong));
+    box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.25);
+  }
+
+  /* White pill action — the primary call inside a feature card */
+  .btn-white-pill {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold leading-none text-primary-solid transition-transform duration-200 ease-out;
+    box-shadow: 0 1px 0 0 hsl(0 0% 100% / 0.6) inset, 0 10px 24px -14px hsl(0 0% 0% / 0.7);
+  }
+
+  .btn-white-pill:hover {
+    transform: translateY(-1px);
+    background: hsl(0 0% 96%);
+  }
+
+  .btn-white-pill:active {
+    transform: translateY(0) scale(0.99);
+  }
+
+  /* Rounded-square icon button in the header */
+  .icon-square {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-border text-muted-foreground transition-colors duration-150;
+    background: hsl(var(--surface-header));
+  }
+
+  .icon-square:hover {
+    background: hsl(0 0% 13%);
+    color: hsl(var(--foreground));
+  }
+
+  html:not(.dark) .icon-square {
+    background: hsl(0 0% 100%);
+    border-color: hsl(var(--border));
+  }
+
+  html:not(.dark) .icon-square:hover {
+    background: hsl(220 20% 96%);
+    color: hsl(var(--foreground));
   }
 
   /* Micro-label for eyebrows, column heads and metadata: quiet, letterspaced sans */
   .eyebrow {
     font-size: 0.6875rem;
     line-height: 1.45;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
     font-weight: 600;
     color: hsl(var(--muted-foreground));
@@ -521,14 +583,14 @@
   }
 
   .hairline-top {
-    box-shadow: inset 0 1px 0 0 hsl(var(--foreground) / 0.04);
+    box-shadow: inset 0 1px 0 0 hsl(var(--foreground) / 0.05);
   }
 
   /* Code surface stays dark in both themes, like a terminal */
   .code-block {
-    background-color: hsl(163 32% 8%);
-    border: 1px solid hsl(150 60% 88% / 0.08);
-    color: hsl(148 35% 88%);
+    background-color: hsl(0 0% 2%);
+    border: 1px solid hsl(0 0% 100% / 0.08);
+    color: hsl(214 25% 86%);
     border-radius: var(--radius-panel);
     font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
@@ -557,14 +619,14 @@
   .stat-hero {
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.045em;
-    font-weight: 600;
+    font-weight: 700;
     line-height: 0.95;
   }
 
   .stat-value {
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.03em;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   /* Compass gauge track */
@@ -621,7 +683,7 @@
   }
 
   .gradient-text {
-    background: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--chart-2)) 100%);
+    background: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--feature-violet-from)) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -630,7 +692,7 @@
   .border-gradient {
     position: relative;
     background: linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box,
-      linear-gradient(135deg, hsl(var(--primary)), hsl(var(--chart-8))) border-box;
+      linear-gradient(135deg, hsl(var(--primary)), hsl(var(--feature-violet-from))) border-box;
     border: 1px solid transparent;
   }
 }

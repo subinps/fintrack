@@ -17,7 +17,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
     }
 
     try {
-        const verified = jwt.verify(token, process.env.JWT_SECRET!) as {
+        const verified = jwt.verify(token, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as {
             id: string;
             email: string;
             type?: string;

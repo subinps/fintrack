@@ -252,7 +252,7 @@ function CreateKeyDialog({
                 <span
                   className={cn(
                     'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
-                    canWrite ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
+                    canWrite ? 'border-primary-solid bg-primary-solid text-primary-foreground' : 'border-border'
                   )}
                 >
                   {canWrite ? <Check className="h-3.5 w-3.5" /> : null}

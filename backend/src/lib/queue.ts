@@ -7,6 +7,7 @@ export const QUEUES = {
     recurring: 'recurring-runs',
     budget: 'budget-checks',
     automation: 'automation-sweep',
+    email: 'email-delivery',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

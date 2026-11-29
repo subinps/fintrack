@@ -45,13 +45,14 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
             return res.status(404).json({ error: 'Account not found' });
         }
 
-        // Fetch all splits ordered by date
+        // Fetch all splits ordered by date. Only the amount and the date are used,
+        // so the join stops at those two columns instead of the whole transaction.
         const splits = await prisma.transactionSplit.findMany({
             where: {
                 accountId: parseInt(accountId),
                 transaction: { status: 'COMPLETED' }
             },
-            include: { transaction: true },
+            select: { amount: true, transaction: { select: { date: true } } },
             orderBy: { transaction: { date: 'asc' } }
         });
 

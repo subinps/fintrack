@@ -31,7 +31,7 @@ export function PageHeader({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {rangeControl}
-        <Button size="sm" onClick={onNewTransaction} className="gap-1.5">
+        <Button size="sm" variant="cta" onClick={onNewTransaction} className="gap-1.5">
           New transaction
           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>

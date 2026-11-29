@@ -3,8 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import multer from 'multer';
-import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
+import { sheetToRows } from '../services/statements';
 import {
     approveTransaction,
     assertOwnedAccounts,
@@ -16,7 +16,7 @@ import {
     voidTransaction,
 } from '../services/ledger';
 import { serializeTransaction, serializeTransactions } from '../lib/serialize';
-import { sanitizeTags } from '../lib/validation';
+import { sanitizeTags, writeLimiter } from '../lib/validation';
 
 // File upload config with size limit (5MB max)
 const upload = multer({
@@ -25,6 +25,13 @@ const upload = multer({
 });
 
 const router = express.Router();
+
+// Ledger writes are the endpoints a script or a retry loop abuses; every
+// non-GET on this router shares one 300-per-15-minutes bucket per IP.
+router.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    return writeLimiter(req, res, next);
+});
 
 const sendLedgerError = (res: express.Response, error: unknown, fallbackMessage: string) => {
     if (error instanceof LedgerError) {
@@ -66,26 +73,35 @@ const decodeCursor = (raw: unknown): { date: Date; id: number } | null => {
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const page = parseInt(req.query.page as string) || 1;
-        const limitParam = req.query.limit;
-        const limit = limitParam ? parseInt(limitParam as string) : 50;
+        const MAX_PAGE = 200; // ?limit is a page size; anything larger is a bug or an attack
+        const MAX_UNPAGED = 500; // how much history `limit=-1` may pull for the client-side filters
+        const rawLimit = req.query.limit !== undefined ? Number.parseInt(req.query.limit as string) : 50;
+        if (req.query.limit !== undefined && !Number.isFinite(rawLimit)) {
+            throw new LedgerError(400, 'INVALID_LIMIT', 'limit must be a number');
+        }
+        const unbounded = rawLimit === -1;
+        const limit = unbounded ? -1 : Math.min(Math.max(rawLimit, 1), MAX_PAGE);
 
-        const take = limit === -1 ? undefined : limit;
+        const take = unbounded ? MAX_UNPAGED : limit;
         const cursor = decodeCursor(req.query.cursor);
-        const skip = cursor || !take ? undefined : (page - 1) * take;
+        const skip = cursor || unbounded ? undefined : (page - 1) * take;
 
         const status = parseStatusFilter(req.query.status);
         const tagFilter = typeof req.query.tag === 'string' ? req.query.tag.trim().toLowerCase() : '';
-        const where: Prisma.TransactionWhereInput = {
+        const baseWhere: Prisma.TransactionWhereInput = {
             userId: req.user?.id,
             status,
             ...(tagFilter ? { tags: { has: tagFilter } } : {}),
         };
-        if (cursor) {
-            where.OR = [
-                { date: { lt: cursor.date } },
-                { date: cursor.date, id: { lt: cursor.id } },
-            ];
-        }
+        const where: Prisma.TransactionWhereInput = cursor
+            ? {
+                ...baseWhere,
+                OR: [
+                    { date: { lt: cursor.date } },
+                    { date: cursor.date, id: { lt: cursor.id } },
+                ],
+            }
+            : baseWhere;
 
         const [transactions, total] = await Promise.all([
             prisma.transaction.findMany({
@@ -93,7 +109,10 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                 include: {
                     splits: {
                         include: {
-                            account: true
+                            // The client only reads name and type from a split's account;
+                            // sending every column (loans, prices, paise fields) four times
+                            // per row was the bulk of this response.
+                            account: { select: { id: true, name: true, type: true, subType: true, symbol: true } }
                         }
                     }
                 },
@@ -101,7 +120,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                 take,
                 skip,
             }),
-            cursor ? Promise.resolve(0) : prisma.transaction.count({ where: { userId: req.user?.id, status } })
+            cursor ? Promise.resolve(0) : prisma.transaction.count({ where: baseWhere })
         ]);
 
         res.json({
@@ -110,8 +129,9 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                 total,
                 page,
                 limit,
-                totalPages: take ? Math.ceil(total / take) : 1,
-                nextCursor: take && transactions.length === take ? encodeCursor(transactions[transactions.length - 1]) : null,
+                totalPages: unbounded ? 1 : Math.ceil(total / take),
+                nextCursor: !unbounded && transactions.length === take ? encodeCursor(transactions[transactions.length - 1]) : null,
+                truncated: unbounded && total > transactions.length,
             }
         });
     } catch (error) {
@@ -119,23 +139,20 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// Distinct tags used by this user, most used first — powers the filter chips
+// Distinct tags used by this user, most used first — powers the filter chips.
+// Counting happens in Postgres; the earlier version pulled 5,000 tag arrays into
+// Node and folded them in a Map on every filter-chip render.
 router.get('/tags', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const rows = await prisma.transaction.findMany({
-            where: { userId: req.user?.id, deletedAt: null },
-            select: { tags: true },
-            take: 5000,
-        });
-        const counts = new Map<string, number>();
-        for (const row of rows) {
-            for (const tag of row.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-        }
-        const tags = [...counts.entries()]
-            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-            .slice(0, 40)
-            .map(([name, count]) => ({ name, count }));
-        res.json({ data: tags });
+        const rows = await prisma.$queryRaw<Array<{ name: string; count: bigint }>>`
+            SELECT tag AS name, COUNT(*) AS count
+            FROM "Transaction" t, unnest(t.tags) AS tag
+            WHERE t."userId" = ${req.user?.id} AND t."deletedAt" IS NULL
+            GROUP BY tag
+            ORDER BY count DESC, tag ASC
+            LIMIT 40
+        `;
+        res.json({ data: rows.map((row) => ({ name: row.name, count: Number(row.count) })) });
     } catch (error) {
         sendLedgerError(res, error, 'Server error');
     }
@@ -425,22 +442,36 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             return res.status(403).json({ error: 'Access denied. Account not found or does not belong to you.' });
         }
 
-        const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-
-        // Find the correct sheet
-        let sheetName = 'Template';
-        if (!workbook.Sheets[sheetName]) {
-            // If 'Template' doesn't exist, find the first sheet that is NOT 'Data'
-            sheetName = workbook.SheetNames.find(name => name !== 'Data') || workbook.SheetNames[0];
+        if (req.file.mimetype === 'application/vnd.ms-excel') {
+            return res.status(400).json({ error: 'Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.' });
         }
 
-        const sheet = workbook.Sheets[sheetName];
+        const workbook = new ExcelJS.Workbook();
+        // exceljs declares its own Buffer shape; Node's Buffer is structurally different
+        // only in the ArrayBufferLike generic, so narrow it at the boundary.
+        await workbook.xlsx.load(req.file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+
+        // Find the correct sheet
+        let sheet = workbook.getWorksheet('Template');
+        if (!sheet) {
+            // If 'Template' doesn't exist, take the first sheet that is NOT 'Data'
+            sheet = workbook.worksheets.find((candidate) => candidate.name !== 'Data') ?? workbook.worksheets[0];
+        }
+
         if (!sheet) {
             return res.status(400).json({ error: 'No valid sheet found in Excel file' });
         }
 
-        const data = XLSX.utils.sheet_to_json(sheet);
-        console.log(`Importing from sheet: ${sheetName}, found ${data.length} rows`);
+        const tableRows = sheetToRows(sheet).filter((cells) => cells.some((cell) => (cell ?? '').trim() !== ''));
+        const [headerRow = [], ...bodyRows] = tableRows;
+        const headers = headerRow.map((cell) => cell.trim());
+        const data = bodyRows.map((cells) => {
+            const record: Record<string, string> = {};
+            headers.forEach((header, index) => {
+                if (header) record[header] = cells[index] ?? '';
+            });
+            return record;
+        });
 
         const results = await prisma.$transaction(async (tx) => {
             const importedTransactions = [];
@@ -463,8 +494,11 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
 
                 // Handle Excel serial date or string date
                 let date: Date;
-                if (typeof dateStr === 'number') {
-                    date = new Date(Math.round((dateStr - 25569) * 86400 * 1000));
+                const numericDate = typeof dateStr === 'number'
+                    ? dateStr
+                    : (/^\d{4,6}$/.test(String(dateStr).trim()) ? Number(dateStr) : null);
+                if (numericDate !== null) {
+                    date = new Date(Math.round((numericDate - 25569) * 86400 * 1000));
                 } else {
                     date = new Date(dateStr);
                 }

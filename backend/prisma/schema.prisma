@@ -300,6 +300,7 @@ model Transaction {
 
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
   @@index([userId, deletedAt])
+  @@index([tags], type: Gin)
 }
 
 enum TransactionStatus {
@@ -443,7 +444,6 @@ model RecurringOccurrence {
   postedAt      DateTime?
 
   @@unique([ruleId, dueDate])
-  @@index([ruleId, dueDate])
   @@index([status, dueDate])
 }
 

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactions, useAddTransaction, useGetAccounts, useAddAccount, useEditTransaction, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags } from '../hooks/useQueries';
+import { useGetTransactionPage, useAddTransaction, useGetAccounts, useAddAccount, useEditTransaction, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags } from '../hooks/useQueries';
 import { Plus, Download, ArrowRight, Trash2, PlusCircle, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -227,9 +227,13 @@ export function TransactionsTab({
   } = useGetTransactionsInfinite(50, { enabled: !isFiltered });
 
   const {
-    data: allTransactions,
+    data: allTransactionsPage,
     isLoading: allLoading
-  } = useGetTransactions({ limit: -1 }, { enabled: isFiltered });
+  } = useGetTransactionPage({ limit: -1 }, { enabled: isFiltered });
+  const allTransactions = allTransactionsPage?.data;
+  // The server caps the unfiltered-by-date window; say so rather than showing a
+  // silently short list.
+  const filterWindowTruncated = isFiltered && allTransactionsPage?.pagination?.truncated === true;
 
   const transactionsLoading = isFiltered ? allLoading : infiniteLoading;
 
@@ -751,10 +755,10 @@ export function TransactionsTab({
                   variant="outline"
                   role="combobox"
                   aria-expanded={tagPickerOpen}
-                  aria-label="Filter by tag"
+                  aria-label="Tags"
                   className="justify-between font-normal"
                 >
-                  <span className="truncate">{filterTag === 'all' ? 'Filter by tag' : `#${filterTag}`}</span>
+                  <span className="truncate">{filterTag === 'all' ? 'Tags' : `#${filterTag}`}</span>
                   <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
               </PopoverTrigger>
@@ -912,6 +916,12 @@ export function TransactionsTab({
             </div>
           </div>
         ))}
+
+        {filterWindowTruncated && (
+          <p className="px-4 pb-2 text-xs text-muted-foreground">
+            Showing your 500 most recent matching transactions. Set a start date to search further back.
+          </p>
+        )}
 
         {filteredTransactions.length === 0 && !transactionsLoading && (
           <div className="text-center py-20 text-muted-foreground">

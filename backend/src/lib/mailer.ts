@@ -1,9 +1,11 @@
 import nodemailer from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import { logger } from './logger';
 
-let transporter: nodemailer.Transporter | null = null;
+// nodemailer v10 exports its types instead of declaring a global namespace.
+let transporter: Transporter | null = null;
 
-const getTransporter = (): nodemailer.Transporter | null => {
+const getTransporter = (): Transporter | null => {
     if (!process.env.SMTP_HOST) return null;
     if (!transporter) {
         transporter = nodemailer.createTransport({

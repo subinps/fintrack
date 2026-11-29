@@ -3,26 +3,35 @@ export const CUSTOM_ACCENT_STORAGE_KEY = 'fintrack.accent.custom';
 export const PALETTE_STORAGE_KEY = 'fintrack.palette';
 
 export const ACCENTS = [
-  { id: 'amber', label: 'Amber (default)' },
-  { id: 'jade', label: 'Jade' },
-  { id: 'coral', label: 'Coral' },
-  { id: 'orchid', label: 'Orchid' },
-  { id: 'sky', label: 'Sky' },
+  { id: 'azure', label: 'Azure (default)' },
+  { id: 'violet', label: 'Violet' },
+  { id: 'cyan', label: 'Cyan' },
+  { id: 'emerald', label: 'Emerald' },
+  { id: 'rose', label: 'Rose' },
 ] as const;
 
 export type PresetAccentId = (typeof ACCENTS)[number]['id'];
 export type AccentId = PresetAccentId | 'custom';
 
 export const PALETTES = [
-  { id: 'emerald', label: 'Emerald', hint: 'Deep green, the house theme' },
-  { id: 'midnight', label: 'Midnight', hint: 'Cool blue-black ledger' },
-  { id: 'plum', label: 'Plum', hint: 'Violet evening' },
-  { id: 'sand', label: 'Sand', hint: 'Warm paper' },
+  { id: 'void', label: 'Void', hint: 'True black, the house theme' },
+  { id: 'graphite', label: 'Graphite', hint: 'Black canvas, lighter cards' },
+  { id: 'navy', label: 'Navy', hint: 'Black with a blue cast' },
+  { id: 'violet', label: 'Violet', hint: 'Black with a violet cast' },
 ] as const;
 
 export type PaletteId = (typeof PALETTES)[number]['id'];
 
-const CUSTOM_ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-soft', '--primary-strong', '--ring'];
+const CUSTOM_ACCENT_VARS = [
+  '--primary',
+  '--primary-foreground',
+  '--primary-soft',
+  '--primary-strong',
+  '--primary-solid',
+  '--ring',
+  '--feature-blue-from',
+  '--feature-blue-to',
+];
 
 export function isAccentId(value: string | null): value is AccentId {
   return value === 'custom' || ACCENTS.some((accent) => accent.id === value);
@@ -35,26 +44,26 @@ export function isPaletteId(value: string | null): value is PaletteId {
 export function readStoredAccent(): AccentId {
   try {
     const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
-    return isAccentId(stored) ? stored : 'amber';
+    return isAccentId(stored) ? stored : 'azure';
   } catch {
-    return 'amber';
+    return 'azure';
   }
 }
 
 export function readStoredCustomHex(): string {
   try {
-    return localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) ?? '#FFB454';
+    return localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) ?? '#1A8CF0';
   } catch {
-    return '#FFB454';
+    return '#1A8CF0';
   }
 }
 
 export function readStoredPalette(): PaletteId {
   try {
     const stored = localStorage.getItem(PALETTE_STORAGE_KEY);
-    return isPaletteId(stored) ? stored : 'emerald';
+    return isPaletteId(stored) ? stored : 'void';
   } catch {
-    return 'emerald';
+    return 'void';
   }
 }
 
@@ -114,12 +123,23 @@ function contrastRatio(a: number, b: number) {
 
 /** Move lightness until the accent clears 4.5:1 against the theme's card surface. */
 function accessibleLightness(h: number, s: number, l: number, isDark: boolean) {
-  const surface = isDark ? relativeLuminance([0.09, 0.16, 0.13]) : 1;
+  const surface = isDark ? 0.003 : 1;
   let candidate = clamp(l, isDark ? 48 : 24, isDark ? 88 : 58);
   for (let step = 0; step < 64; step += 1) {
     const lum = relativeLuminance(hslToRgb(h, s, candidate));
     if (contrastRatio(lum, surface) >= 4.5) break;
     candidate = clamp(candidate + (isDark ? 1 : -1), isDark ? 20 : 14, 92);
+  }
+  return candidate;
+}
+
+/** Filled CTAs carry a white label, so their fill must clear 4.5:1 against white. */
+function solidLightness(h: number, s: number, l: number) {
+  let candidate = clamp(l, 8, 54);
+  for (let step = 0; step < 64; step += 1) {
+    const lum = relativeLuminance(hslToRgb(h, s, candidate));
+    if (contrastRatio(lum, 1) >= 4.5) break;
+    candidate = clamp(candidate - 1, 6, 60);
   }
   return candidate;
 }
@@ -143,7 +163,7 @@ export function applyAccent(id: AccentId, customHex?: string, darkOverride?: boo
     const hex = customHex ?? readStoredCustomHex();
     const hsl = hexToHsl(hex);
     if (!hsl) {
-      applyAccent('amber');
+      applyAccent('azure');
       return;
     }
     const lightness = accessibleLightness(hsl.h, hsl.s, hsl.l, isDark);
@@ -151,25 +171,29 @@ export function applyAccent(id: AccentId, customHex?: string, darkOverride?: boo
     const onLight = contrastRatio(primaryLum, 1) >= contrastRatio(primaryLum, 0.01);
     const h = hsl.h.toFixed(0);
     const s = hsl.s.toFixed(0);
+    const solid = solidLightness(hsl.h, hsl.s, hsl.l);
     root.dataset.accent = 'custom';
     root.style.setProperty('--primary', `${h} ${s}% ${lightness.toFixed(0)}%`);
     root.style.setProperty('--ring', `${h} ${s}% ${lightness.toFixed(0)}%`);
     root.style.setProperty('--primary-foreground', onLight ? '0 0% 100%' : `${h} 100% 8%`);
     root.style.setProperty('--primary-soft', isDark ? `${h} 45% 14%` : `${h} 85% 94%`);
     root.style.setProperty('--primary-strong', isDark ? `${h} 100% 84%` : `${h} 65% 30%`);
+    root.style.setProperty('--primary-solid', `${h} ${s}% ${solid.toFixed(0)}%`);
+    root.style.setProperty('--feature-blue-from', `${h} ${s}% ${isDark ? 50 : 42}%`);
+    root.style.setProperty('--feature-blue-to', `${h} ${s}% ${isDark ? 41 : 32}%`);
     persist(ACCENT_STORAGE_KEY, 'custom');
     persist(CUSTOM_ACCENT_STORAGE_KEY, `#${hex.replace('#', '').toUpperCase()}`);
     return;
   }
 
-  if (id !== 'amber') root.dataset.accent = id;
+  if (id !== 'azure') root.dataset.accent = id;
   persist(ACCENT_STORAGE_KEY, id);
 }
 
-/** Applies one surface palette; emerald is the default and needs no attribute. */
+/** Applies one surface palette; void is the default true-black canvas and needs no attribute. */
 export function applyPalette(id: PaletteId) {
   const root = document.documentElement;
-  if (id === 'emerald') delete root.dataset.palette;
+  if (id === 'void') delete root.dataset.palette;
   else root.dataset.palette = id;
   persist(PALETTE_STORAGE_KEY, id);
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Plus, ReceiptText, Wallet } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Compass, Landmark, ReceiptText, Target, Wallet } from 'lucide-react';
+import { FeatureCard } from '@/components/system/FeatureCard';
 import { useGetAccounts, useGetNetWorthHistory, useGetTransactions, type NetWorthSnapshot } from '../hooks/useQueries';
 import { useCachedMarketData } from '../hooks/useMarketData';
 import { useAuth } from '../context/AuthContext';
@@ -49,7 +49,7 @@ function RangeControl({ value, onChange }: { value: Range; onChange: (range: Ran
           className={cn(
             'mono rounded-full px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.1em] transition-colors',
             value === range
-              ? 'bg-primary text-primary-foreground'
+              ? 'bg-primary-solid text-primary-foreground'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           )}
           title={RANGE_LABEL[range]}
@@ -206,39 +206,59 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
   }
 
   if (accounts.length === 0) {
+    const firstName = user?.name?.split(' ')[0];
     return (
       <div className="space-y-5">
         <PageHeader
           rangeControl={<RangeControl value={range} onChange={setRange} />}
           onNewTransaction={() => onNavigate?.('transactions')}
         />
-        <section className="panel relative overflow-hidden p-6 sm:p-10">
-          <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
-          <div className="relative max-w-xl">
-            <span className="flex h-11 w-11 items-center justify-center rounded-panel border border-primary/30 bg-primary-soft">
-              <Wallet className="h-5 w-5 text-primary" aria-hidden="true" />
+        <section className="space-y-8 pt-2">
+          <div className="max-w-xl">
+            <span className="badge-pill badge-pill-on-card">
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              First run
             </span>
-            <h2 className="mt-5 text-[22px] font-semibold tracking-[-0.03em] text-foreground">
-              Start the compass with one account
-            </h2>
-            <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-              Add the bank account you actually use. Net worth, cash flow and every signal on this page
-              are computed from that ledger — nothing leaves your server.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <Button onClick={() => onNavigate?.('accounts')} className="gap-1.5">
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add a bank account
-              </Button>
-              <Button variant="outline" onClick={() => onNavigate?.('transactions')} className="gap-1.5">
-                <ReceiptText className="h-4 w-4" aria-hidden="true" />
-                Log a transaction
-              </Button>
-            </div>
-            <p className="mono mt-6 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-              Signed in as {user?.email ?? 'your account'}
+            <h2 className="mt-4 text-display-sm">Welcome back{firstName ? `, ${firstName}` : ''}!</h2>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              Add one account and this page starts measuring itself: net worth, cash flow and every
+              signal are computed from that ledger. Nothing leaves your server.
             </p>
           </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <FeatureCard
+              tone="blue"
+              icon={Wallet}
+              watermark={Landmark}
+              label="Step one"
+              title="Add your bank account"
+              body="The account you actually spend from. Everything else on the compass is derived from it."
+              action={{ label: 'Add an account', onClick: () => onNavigate?.('accounts') }}
+            />
+            <FeatureCard
+              tone="outline"
+              icon={ReceiptText}
+              watermark={ReceiptText}
+              label="Daily habit"
+              title="Log your first transaction"
+              body="Two lines, a date and a category. The ledger takes care of the double entry."
+              action={{ label: 'Open the ledger', onClick: () => onNavigate?.('transactions') }}
+            />
+            <FeatureCard
+              tone="violet"
+              icon={Target}
+              watermark={Target}
+              label="Then guardrails"
+              title="Set a monthly budget"
+              body="Give each category a limit and let the overview tell you when it is close to the line."
+              action={{ label: 'Set a budget', onClick: () => onNavigate?.('budgets') }}
+            />
+          </div>
+
+          <p className="mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            Signed in as {user?.email ?? 'your account'}
+          </p>
         </section>
       </div>
     );

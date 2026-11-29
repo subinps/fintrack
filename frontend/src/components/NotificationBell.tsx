@@ -27,11 +27,11 @@ export function NotificationBell() {
           variant="ghost"
           size="icon"
           aria-label={unread > 0 ? `${unread} unread notifications` : 'Notifications'}
-          className="relative"
+          className="icon-square relative"
         >
           <Bell className="h-[18px] w-[18px]" />
           {unread > 0 && (
-            <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-semibold leading-none text-primary-foreground">
+            <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-solid px-1 font-mono text-[9px] font-semibold leading-none text-primary-foreground">
               {unread > 9 ? '9+' : unread}
             </span>
           )}

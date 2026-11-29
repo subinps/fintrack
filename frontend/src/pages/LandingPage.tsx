@@ -1,9 +1,10 @@
 import { useNavigate, Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { FeatureCard, type FeatureTone } from '@/components/system/FeatureCard';
 
 import {
   ArrowRight, ArrowUpRight, Github, BarChart3, RefreshCcw, ShieldCheck,
-  Code2, Database, Lock, LineChart, Wallet, ReceiptText, CreditCard, Layers
+  Code2, Database, Lock, LineChart, Wallet, ReceiptText, CreditCard, Layers, Sparkles
 } from 'lucide-react';
 import { Footer } from '@/components/Footer';
 
@@ -16,34 +17,41 @@ const marqueeFacts = [
   'DARK & LIGHT',
 ];
 
-const features = [
+const features: {
+  tone: FeatureTone;
+  label: string;
+  title: string;
+  body: string;
+  action: string;
+  icon: typeof Layers;
+  watermark: typeof Layers;
+}[] = [
   {
-    index: '01',
+    tone: 'blue',
+    label: 'One glance',
     title: 'Net worth on one line',
     body: 'Assets at market value minus what you owe, tracked against book value so unrealised gains are never a guess.',
+    action: 'Open the overview',
     icon: Layers,
-    metric: 'Assets − liabilities',
+    watermark: Wallet,
   },
   {
-    index: '02',
+    tone: 'outline',
+    label: 'Ledger',
     title: 'Cash flow without spreadsheets',
-    body: 'Income and expenses categorised from the chart of accounts, with monthly totals and a category split.',
+    body: 'Income and expenses categorised from the chart of accounts, with monthly totals and a category split that reconciles.',
+    action: 'See the ledger',
     icon: ReceiptText,
-    metric: 'Monthly in / out',
+    watermark: ReceiptText,
   },
   {
-    index: '03',
+    tone: 'violet',
+    label: 'Market priced',
     title: 'Investments priced, not typed',
     body: 'Stocks, mutual funds and crypto hold units and a symbol; prices arrive on demand and are cached for the session.',
+    action: 'View holdings',
     icon: LineChart,
-    metric: 'Units × price',
-  },
-  {
-    index: '04',
-    title: 'Debt you can see shrinking',
-    body: 'Loans and payables sit next to your assets, so the number you watch is the one that actually matters.',
-    icon: CreditCard,
-    metric: 'Outstanding balance',
+    watermark: CreditCard,
   },
 ];
 
@@ -125,13 +133,13 @@ export function LandingPage() {
     <div className="min-h-screen bg-background text-foreground">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-primary-solid focus:px-4 focus:py-2 focus:text-sm focus:text-primary-foreground"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur-md">
-        <div className="container flex h-14 items-center justify-between gap-4">
+      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md">
+        <div className="container flex h-16 items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2.5">
             <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
               <BarChart3 className="h-4 w-4 text-primary" />
@@ -168,12 +176,12 @@ export function LandingPage() {
                 GitHub
               </a>
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleLoginClick}>
-              Sign in
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/login">Sign in</Link>
             </Button>
-            <Button size="sm" onClick={handleLoginClick}>
+            <Button size="sm" variant="cta" onClick={handleLoginClick}>
               Get started
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} />
             </Button>
           </div>
         </div>
@@ -185,10 +193,10 @@ export function LandingPage() {
           <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-80" aria-hidden="true" />
           <div className="container relative grid gap-12 pb-16 pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:gap-16 lg:pb-24 lg:pt-20">
             <div className="rise-in">
-              <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+              <span className="badge-pill badge-pill-on-card">
                 <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
                 Open source · self-hosted
-              </p>
+              </span>
               <h1 className="mt-6 text-display text-foreground">
                 Every signal,<br />
                 <span className="text-primary">one grid.</span>
@@ -240,45 +248,40 @@ export function LandingPage() {
           </div>
         </div>
 
-        {/* Features — hairline rows, not identical cards */}
+        {/* Features — the reference's three-card rhythm: blue gradient, outlined black, violet */}
         <section id="features" className="scroll-mt-16 border-b border-border py-16 lg:py-24">
           <div className="container">
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:gap-16">
-              <div>
-                <p className="eyebrow">The instrument panel</p>
-                <h2 className="mt-4 text-display-sm">Built for people who keep their own books.</h2>
-                <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
-                  Four views cover a personal balance sheet without the ceremony of accounting
+            <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-xl">
+                <span className="badge-pill badge-pill-on-card">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  The instrument panel
+                </span>
+                <h2 className="mt-5 text-display-sm">Built for people who keep their own books.</h2>
+                <p className="mt-4 max-w-md text-sm leading-relaxed text-muted-foreground">
+                  Three views cover a personal balance sheet without the ceremony of accounting
                   software. Every figure is derived, never re-entered.
                 </p>
-                <Button variant="outline" className="mt-6" onClick={handleLoginClick}>
-                  Open the dashboard
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
               </div>
+              <Button variant="outline" onClick={handleLoginClick}>
+                Open the dashboard
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
 
-              <ol className="divide-y divide-border border-y border-border">
-                {features.map((feature) => {
-                  const Icon = feature.icon;
-                  return (
-                    <li key={feature.index} className="group grid grid-cols-[auto_minmax(0,1fr)] gap-4 py-5 transition-colors hover:bg-surface/60 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-start sm:gap-5">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-control border border-border bg-card">
-                        <Icon className="h-4 w-4 text-primary" />
-                      </span>
-                      <div>
-                        <div className="flex items-baseline gap-2.5">
-                          <span className="font-mono text-[10px] tracking-[0.12em] text-muted-foreground">{feature.index}</span>
-                          <h3 className="text-[15px] font-semibold tracking-[-0.01em]">{feature.title}</h3>
-                        </div>
-                        <p className="mt-1.5 max-w-lg text-[13px] leading-relaxed text-muted-foreground">{feature.body}</p>
-                      </div>
-                      <span className="col-start-2 mt-1 inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:col-start-3 sm:mt-1">
-                        {feature.metric}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
+            <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {features.map((feature) => (
+                <FeatureCard
+                  key={feature.title}
+                  tone={feature.tone}
+                  icon={feature.icon}
+                  watermark={feature.watermark}
+                  label={feature.label}
+                  title={feature.title}
+                  body={feature.body}
+                  action={{ label: feature.action, onClick: handleLoginClick }}
+                />
+              ))}
             </div>
           </div>
         </section>

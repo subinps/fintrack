@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs } from '@/components/ui/tabs';
 import {
   ArrowLeftRight,
+  ArrowRight,
   BadgeCheck,
   BadgeIndianRupee,
   BarChart3,
@@ -15,7 +16,6 @@ import {
   LogOut,
   Repeat,
   Menu,
-  Plus,
   ReceiptText,
   Search,
   Sparkles,
@@ -281,7 +281,7 @@ export function Dashboard() {
             <div className="flex h-14 items-center gap-3 px-4 sm:px-6 lg:px-8">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
+                  <Button variant="ghost" size="icon" className="icon-square lg:hidden" aria-label="Open navigation">
                     <Menu className="h-5 w-5" />
                     <span className="sr-only">Open navigation</span>
                   </Button>
@@ -330,7 +330,7 @@ export function Dashboard() {
                   type="button"
                   onClick={() => setPaletteOpen(true)}
                   aria-label="Search pages and actions"
-                  className="group hidden h-9 items-center gap-2 rounded-full border border-border bg-card pl-3 pr-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:flex sm:w-52"
+                  className="group hidden h-11 items-center gap-2 rounded-full border border-border bg-[hsl(var(--surface-header))] pl-3.5 pr-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:flex sm:w-52"
                 >
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="truncate">Search workspace</span>
@@ -341,7 +341,7 @@ export function Dashboard() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="sm:hidden"
+                  className="icon-square sm:hidden"
                   aria-label="Search"
                   onClick={() => setPaletteOpen(true)}
                 >
@@ -349,14 +349,15 @@ export function Dashboard() {
                 </Button>
                 <Button
                   size="sm"
+                  variant="cta"
                   className="hidden gap-1.5 md:inline-flex"
                   onClick={() => {
                     setPendingTransaction(true);
                     setActiveTab('transactions');
                   }}
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   New transaction
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
                 </Button>
                 <div className="hidden sm:block lg:hidden">
                   <ThemeToggle />

@@ -1,7 +1,8 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BarChart3, Github } from 'lucide-react';
 
 export function Footer() {
+    const navigate = useNavigate();
     return (
         <footer className="bg-background">
             <div className="container py-12">
@@ -33,7 +34,7 @@ export function Footer() {
                         <ul className="space-y-2.5 text-[13px] text-muted-foreground">
                             <li><a href="/#features" className="transition-colors hover:text-foreground">Features</a></li>
                             <li><Link to="/api-docs" className="transition-colors hover:text-foreground">API docs</Link></li>
-                            <li><Link to="/login" className="transition-colors hover:text-foreground">Sign in</Link></li>
+                            <li><button type="button" onClick={() => navigate('/login')} className="transition-colors hover:text-foreground">Sign in</button></li>
                         </ul>
                     </div>
 
