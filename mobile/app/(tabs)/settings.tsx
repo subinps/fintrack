@@ -8,6 +8,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
+import { logError } from '../../src/lib/logError';
 import {
   Button,
   Card,
@@ -28,7 +29,7 @@ import { space } from '../../src/design-system/tokens';
 import { useGetUser, useChangePassword, useResetData, useDeleteUser } from '../../src/hooks/useQueries';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
-import api from '../../src/lib/api';
+import api, { clearTokens } from '../../src/lib/api';
 import type { ThemeMode } from '../../src/design-system/ThemeProvider';
 
 const REMINDER_TITLE = 'Time to track your finances! 💰';
@@ -160,7 +161,7 @@ function SettingsScreenContent() {
         snackbar.show({ message: 'Biometric lock enabled' });
       }
     } catch (error) {
-      console.error(error);
+      logError('settings', error);
       snackbar.show({ message: 'Could not update the biometric lock', tone: 'expense' });
     }
   };
@@ -177,7 +178,7 @@ function SettingsScreenContent() {
       setShowProfileSheet(false);
       snackbar.show({ message: 'Profile updated' });
     } catch (error) {
-      console.error(error);
+      logError('settings', error);
       setProfileError('We could not save that. Check your connection and try again.');
     } finally {
       setSavingProfile(false);
@@ -235,7 +236,11 @@ function SettingsScreenContent() {
         onPress: async () => {
           try {
             await deleteUser.mutateAsync();
-            await SecureStore.deleteItemAsync('token');
+            // Wipe everything the session left behind, not just one key: the
+            // refresh token, the cached profile and the biometric preference.
+            await clearTokens();
+            await SecureStore.deleteItemAsync('user');
+            await SecureStore.deleteItemAsync('biometric_enabled');
             router.replace('/auth/login');
           } catch (error) {
             snackbar.show({ message: 'Could not delete the account', tone: 'expense' });
@@ -250,17 +255,25 @@ function SettingsScreenContent() {
     try {
       const response = await api.get('/user/export');
       const filename = `fintrack_backup_${new Date().toISOString().split('T')[0]}.json`;
-      const fileUri = `${FileSystem.documentDirectory}${filename}`;
+      // The backup holds every transaction: keep it in the cache directory and
+      // remove it once the share sheet closes instead of leaving it on disk.
+      const directory = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+      if (!directory) throw new Error('No writable directory for the export');
+      const fileUri = `${directory}${filename}`;
       await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(response.data, null, 2), {
         encoding: FileSystem.EncodingType.UTF8,
       });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(fileUri);
-      } else {
-        snackbar.show({ message: 'Sharing is not available on this device', tone: 'expense' });
+      try {
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(fileUri);
+        } else {
+          snackbar.show({ message: 'Sharing is not available on this device', tone: 'expense' });
+        }
+      } finally {
+        await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
       }
     } catch (error) {
-      console.error(error);
+      logError('settings', error);
       snackbar.show({ message: 'Export failed', tone: 'expense' });
     } finally {
       setBusy(null);
@@ -297,7 +310,7 @@ function SettingsScreenContent() {
                 await refetchUser();
                 snackbar.show({ message: 'Backup imported' });
               } catch (error) {
-                console.error(error);
+                logError('settings', error);
                 snackbar.show({ message: 'Import failed', tone: 'expense' });
               } finally {
                 setBusy(null);
@@ -307,7 +320,7 @@ function SettingsScreenContent() {
         ],
       );
     } catch (error) {
-      console.error(error);
+      logError('settings', error);
       snackbar.show({ message: 'Could not open the file picker', tone: 'expense' });
     }
   };

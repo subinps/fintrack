@@ -66,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (error) {
-        console.error('Failed to load token:', error);
+        console.error('Failed to load token:', error instanceof Error ? error.message : 'unknown');
       } finally {
         setIsLoading(false);
       }
