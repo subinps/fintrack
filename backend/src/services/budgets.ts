@@ -149,11 +149,14 @@ interface TemplateLine {
     amountPaise: string;
 }
 
-/** Pending recurring bills that fall in the rest of the period and hit this item's account. */
-async function upcomingCommitments(userId: string, accountId: number | null, window: PeriodWindow, now: Date): Promise<bigint> {
-    if (!accountId) return 0n;
+/**
+ * Pending recurring bills in the rest of the period, totalled per account.
+ * One query per budget instead of one per item (see BE-B3).
+ */
+async function upcomingByAccount(userId: string, window: PeriodWindow, now: Date): Promise<Map<number, bigint>> {
+    const totals = new Map<number, bigint>();
     const from = now.getTime() > window.start.getTime() ? startOfUtcDay(now) : window.start;
-    if (from.getTime() >= window.end.getTime()) return 0n;
+    if (from.getTime() >= window.end.getTime()) return totals;
 
     const occurrences = await prisma.recurringOccurrence.findMany({
         where: {
@@ -164,16 +167,32 @@ async function upcomingCommitments(userId: string, accountId: number | null, win
         include: { rule: { select: { template: true } } },
     });
 
-    let total = 0n;
     for (const occurrence of occurrences) {
         const template = occurrence.rule.template as unknown as { lines?: TemplateLine[] } | null;
         for (const line of template?.lines ?? []) {
-            if (Number(line.accountId) !== accountId) continue;
+            const accountId = Number(line.accountId);
             const amount = BigInt(line.amountPaise);
-            if (amount < 0n) total += -amount;
+            if (amount >= 0n) continue;
+            totals.set(accountId, (totals.get(accountId) ?? 0n) - amount);
         }
     }
-    return total;
+    return totals;
+}
+
+/** Run async work over a list with a fixed number of workers in flight. */
+async function mapWithConcurrency<T, R>(values: T[], limit: number, fn: (value: T) => Promise<R>): Promise<R[]> {
+    const results = new Array<R>(values.length);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+        while (cursor < values.length) {
+            const index = cursor;
+            cursor += 1;
+            results[index] = await fn(values[index]);
+        }
+    };
+    const workers = Array.from({ length: Math.max(1, Math.min(limit, values.length)) }, worker);
+    await Promise.all(workers);
+    return results;
 }
 
 export interface ItemStatus {
@@ -236,8 +255,7 @@ export async function computeBudgetStatus(
 ): Promise<BudgetStatus> {
     const window = windowContaining(budget.period as BudgetPeriod, now, budget);
     const type = budget.type as BudgetType;
-    const income = await incomeInWindow(userId, window);
-    const index = accounts ?? (await accountIndex(userId));
+    const [income, index] = await Promise.all([incomeInWindow(userId, window), accounts ?? accountIndex(userId)]);
 
     const totalDays = Math.max(1, daysBetween(window.start, window.end));
     const elapsedDays = Math.min(totalDays, Math.max(0, daysBetween(window.start, now)));
@@ -246,21 +264,42 @@ export async function computeBudgetStatus(
 
     const priorWindows = previousWindows(budget.period as BudgetPeriod, budget.startDate > now ? budget.startDate : now, budget);
 
+    // BE-B3: every (account, tag, window) pair is fetched once, concurrently, instead of one
+    // sequential aggregate per item (and per prior window when rollover is on).
+    const plan = budget.items.filter((item, index) => budget.items.findIndex((other) => other.id === item.id) === index);
+    const spendTargets = new Map<string, { accountId: number | null; accountType: string | null; tag: string | null; window: PeriodWindow }>();
+    const windowsFor = (rolloverOn: boolean): PeriodWindow[] => (rolloverOn ? [window, ...priorWindows] : [window]);
+    for (const item of plan) {
+        const accountType = item.accountId ? index.get(item.accountId)?.type ?? null : null;
+        for (const target of windowsFor(budget.rollover)) {
+            const key = `${item.accountId ?? 'expense'}|${item.tag ?? ''}|${target.start.getTime()}|${target.end.getTime()}`;
+            if (!spendTargets.has(key)) spendTargets.set(key, { accountId: item.accountId, accountType, tag: item.tag, window: target });
+        }
+    }
+    const spendEntries = [...spendTargets.entries()];
+    const spendValues = await mapWithConcurrency(spendEntries, 6, ([, target]) =>
+        spendInWindow(target.accountId, target.accountType, target.tag, target.window)
+    );
+    const spendByKey = new Map(spendEntries.map(([key], index) => [key, spendValues[index]]));
+    const spentFor = (item: BudgetItem, target: PeriodWindow): bigint =>
+        spendByKey.get(`${item.accountId ?? 'expense'}|${item.tag ?? ''}|${target.start.getTime()}|${target.end.getTime()}`) ?? 0n;
+    const upcomingTotals = await upcomingByAccount(userId, window, now);
+
     const seen = new Set<string>();
     const items: ItemStatus[] = [];
 
-    for (const item of budget.items) {
+    for (const item of plan) {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
 
         const info = item.accountId ? index.get(item.accountId) : undefined;
         const base = baseLimit(item, type, income);
-        const spent = await spendInWindow(item.accountId, info?.type ?? null, item.tag, window);
+        const spent = spentFor(item, window);
 
         let rollover = 0n;
         if (budget.rollover) {
             for (const prior of priorWindows) {
-                const priorSpent = await spendInWindow(item.accountId, info?.type ?? null, item.tag, prior);
+                const priorSpent = spentFor(item, prior);
                 const remaining = base - priorSpent;
                 rollover = rollover + remaining < 0n ? 0n : rollover + remaining;
                 if (budget.rolloverCapPaise != null && rollover > budget.rolloverCapPaise) rollover = budget.rolloverCapPaise;
@@ -271,7 +310,7 @@ export async function computeBudgetStatus(
         const remaining = limit - spent;
         const percentUsed = limit > 0n ? Number((spent * 10_000n) / limit) / 100 : spent > 0n ? 100 : 0;
         const projected = elapsedDays > 0 ? (spent * BigInt(totalDays)) / BigInt(elapsedDays) : spent;
-        const upcoming = await upcomingCommitments(userId, item.accountId, window, now);
+        const upcoming = item.accountId ? upcomingTotals.get(item.accountId) ?? 0n : 0n;
 
         items.push({
             id: item.id,
