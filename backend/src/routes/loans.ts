@@ -36,7 +36,7 @@ router.get('/:accountId/schedule', authenticateToken, async (req: AuthRequest, r
         if (!account) return res.status(404).json({ error: 'Loan not found.' });
 
         const splits = await prisma.transactionSplit.findMany({
-            where: { accountId, transaction: { userId: req.user!.id, status: { not: 'VOIDED' } } },
+            where: { accountId, transaction: { userId: req.user!.id, status: { not: 'VOIDED' }, deletedAt: null } },
             select: { amount: true },
         });
         const balance = splits.reduce((sum, split) => sum + split.amount, 0n);

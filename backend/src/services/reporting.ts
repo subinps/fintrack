@@ -21,7 +21,7 @@ const loadSplits = async (userId: string, from?: Date, to?: Date): Promise<RawSp
         where: {
             transaction: {
                 userId,
-                status: { not: 'VOIDED' },
+                status: { not: 'VOIDED' }, deletedAt: null,
                 ...(from || to
                     ? {
                           date: {
@@ -269,11 +269,11 @@ export async function cashFlow(userId: string, from: Date, to: Date): Promise<Ca
 
     const [before, during] = await Promise.all([
         prisma.transactionSplit.findMany({
-            where: { accountId: { in: cashIds }, transaction: { userId, status: { not: 'VOIDED' }, date: { lt: from } } },
+            where: { accountId: { in: cashIds }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { lt: from } } },
             select: { amount: true },
         }),
         prisma.transaction.findMany({
-            where: { userId, status: { not: 'VOIDED' }, date: { gte: from, lte: to } },
+            where: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { gte: from, lte: to } },
             select: {
                 id: true,
                 description: true,

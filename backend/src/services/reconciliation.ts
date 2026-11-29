@@ -39,7 +39,7 @@ export async function listLines(
         accountId,
         transaction: {
             userId,
-            status: { not: 'VOIDED' },
+            status: { not: 'VOIDED' }, deletedAt: null,
             ...(options.from || options.to
                 ? {
                       date: {
@@ -88,7 +88,7 @@ export interface ReconSummary {
 export async function summarise(userId: string, accountId: number): Promise<ReconSummary> {
     const account = await assertOwned(userId, accountId);
     const splits = await prisma.transactionSplit.findMany({
-        where: { accountId, transaction: { userId, status: { not: 'VOIDED' } } },
+        where: { accountId, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
         select: { amount: true, reconciledAt: true },
     });
     let ledger = 0n;

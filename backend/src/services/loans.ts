@@ -113,7 +113,7 @@ export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
         orderBy: { name: 'asc' },
     });
     const splits = await prisma.transactionSplit.findMany({
-        where: { account: { userId, type: 'LIABILITY' }, transaction: { userId, status: { not: 'VOIDED' } } },
+        where: { account: { userId, type: 'LIABILITY' }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
         select: { accountId: true, amount: true },
     });
 
@@ -171,7 +171,7 @@ export async function cardSummaries(userId: string): Promise<CardSummary[]> {
     });
     if (accounts.length === 0) return [];
     const splits = await prisma.transactionSplit.findMany({
-        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' } } },
+        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
         select: { accountId: true, amount: true },
     });
 

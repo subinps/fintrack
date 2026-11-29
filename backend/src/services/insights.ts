@@ -29,7 +29,7 @@ const monthBounds = (offset = 0) => {
 
 const sumByType = async (userId: string, type: 'INCOME' | 'EXPENSE', from: Date, to: Date): Promise<bigint> => {
     const splits = await prisma.transactionSplit.findMany({
-        where: { account: { userId, type }, transaction: { userId, status: { not: 'VOIDED' }, date: { gte: from, lte: to } } },
+        where: { account: { userId, type }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { gte: from, lte: to } } },
         select: { amount: true },
     });
     const total = splits.reduce((sum, split) => sum + split.amount, 0n);
@@ -91,7 +91,7 @@ export async function insights(userId: string): Promise<{ insights: Insight[]; g
     if (expenseThree > 0n) {
         const burn = expenseThree / 3n;
         const cashSplits = await prisma.transactionSplit.findMany({
-            where: { accountId: { in: cashIds }, transaction: { userId, status: { not: 'VOIDED' } } },
+            where: { accountId: { in: cashIds }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
             select: { amount: true },
         });
         const cash = cashSplits.reduce((sum, split) => sum + split.amount, 0n);
@@ -126,7 +126,7 @@ export async function insights(userId: string): Promise<{ insights: Insight[]; g
             where: {
                 account: { userId, type: 'EXPENSE' },
                 accountId: { in: budget.items.map((item) => item.accountId).filter((id): id is number => typeof id === 'number') },
-                transaction: { userId, status: { not: 'VOIDED' }, date: { gte: current.from, lte: current.to } },
+                transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { gte: current.from, lte: current.to } },
             },
             select: { amount: true },
         });
@@ -164,7 +164,7 @@ export async function search(userId: string, query: string): Promise<SearchResul
         prisma.transaction.findMany({
             where: {
                 userId,
-                status: { not: 'VOIDED' },
+                status: { not: 'VOIDED' }, deletedAt: null,
                 OR: [
                     { description: { contains: term, mode: 'insensitive' } },
                     { tags: { has: term.toLowerCase() } },
@@ -185,7 +185,7 @@ export async function search(userId: string, query: string): Promise<SearchResul
 
     const balanceRows = await prisma.transactionSplit.groupBy({
         by: ['accountId'],
-        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' } } },
+        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
         _sum: { amount: true },
     });
     const balances = new Map(balanceRows.map((row) => [row.accountId, row._sum.amount ?? 0n]));
@@ -222,7 +222,7 @@ export async function digest(userId: string) {
         sumByType(userId, 'EXPENSE', prevFrom, prevTo),
         prisma.transactionSplit.groupBy({
             by: ['accountId'],
-            where: { account: { userId, type: 'EXPENSE' }, transaction: { userId, status: { not: 'VOIDED' }, date: { gte: from, lte: to } } },
+            where: { account: { userId, type: 'EXPENSE' }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null, date: { gte: from, lte: to } } },
             _sum: { amount: true },
             orderBy: { _sum: { amount: 'desc' } },
             take: 5,

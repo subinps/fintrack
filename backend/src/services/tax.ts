@@ -119,7 +119,7 @@ export async function taxSummary(userId: string): Promise<TaxSummary> {
     if (investments.length > 0) {
         const ids = investments.map((account) => account.id);
         const legs = await prisma.transactionSplit.findMany({
-            where: { accountId: { in: ids }, transaction: { userId, status: { not: 'VOIDED' } } },
+            where: { accountId: { in: ids }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
             select: { accountId: true, amount: true, units: true },
         });
         for (const account of investments) {

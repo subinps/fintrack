@@ -94,7 +94,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
     }
 
     const legs = await prisma.transactionSplit.findMany({
-        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' } } },
+        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: { not: 'VOIDED' }, deletedAt: null } },
         include: { transaction: { select: { date: true } } },
         orderBy: { transaction: { date: 'asc' } },
     });
