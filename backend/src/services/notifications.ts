@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { sendMail } from '../lib/mailer';
+import { escapeHtml } from '../lib/email';
 
 export interface NotifyInput {
     userId: string;
@@ -28,7 +29,7 @@ export async function createNotification(input: NotifyInput) {
     if (input.email) {
         const user = await prisma.user.findUnique({ where: { id: input.userId }, select: { email: true } });
         if (user?.email) {
-            await sendMail(user.email, input.title, `<p>${input.body}</p>`);
+            await sendMail(user.email, input.title, `<p>${escapeHtml(input.body)}</p>`);
         }
     }
 

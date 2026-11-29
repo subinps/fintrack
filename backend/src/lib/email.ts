@@ -1,5 +1,18 @@
+export const escapeHtml = (value: string): string =>
+    value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
 export const getHtmlEmail = (title: string, message: string, buttonText?: string, buttonUrl?: string) => {
     const year = new Date().getFullYear();
+    const safeTitle = escapeHtml(title);
+    const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+    const safeButtonText = buttonText ? escapeHtml(buttonText) : '';
+    const safeButtonUrl =
+        buttonUrl && /^https?:\/\//i.test(buttonUrl) ? buttonUrl.replace(/"/g, '&quot;') : '';
 
     return `
 <!DOCTYPE html>
@@ -7,7 +20,7 @@ export const getHtmlEmail = (title: string, message: string, buttonText?: string
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${title}</title>
+    <title>${safeTitle}</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -96,13 +109,13 @@ export const getHtmlEmail = (title: string, message: string, buttonText?: string
             <div class="logo">FinTrack</div>
         </div>
         <div class="content">
-            <h1 class="title">${title}</h1>
+            <h1 class="title">${safeTitle}</h1>
             <div class="message">
-                ${message}
+                ${safeMessage}
             </div>
-            ${buttonText && buttonUrl ? `
+            ${buttonText && buttonUrl && safeButtonUrl ? `
             <div class="button-container">
-                <a href="${buttonUrl}" class="button">${buttonText}</a>
+                <a href="${safeButtonUrl}" class="button">${safeButtonText}</a>
             </div>
             ` : ''}
             <div class="message" style="font-size: 14px; color: #6b7280; margin-top: 32px;">
