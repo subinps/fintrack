@@ -49,12 +49,26 @@ export function transactionTotal(input: Ledgerish | Ledgerish[]): bigint {
 
 const FALLBACK_DATE = '—';
 
+// Same reason as money.ts: one cached formatter per locale and option set.
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function cachedDateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = dateFormats.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    if (dateFormats.size >= 32) dateFormats.clear();
+    dateFormats.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatDate(value: string | Date | null | undefined, locale = 'en-IN'): string {
   if (!value) return FALLBACK_DATE;
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return FALLBACK_DATE;
   try {
-    return new Intl.DateTimeFormat(locale, { day: '2-digit', month: 'short' }).format(date);
+    return cachedDateFormat(locale, { day: '2-digit', month: 'short' }).format(date);
   } catch {
     return `${date.getDate()}/${date.getMonth() + 1}`;
   }
@@ -65,7 +79,7 @@ export function formatDateLong(value: string | Date | null | undefined, locale =
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return FALLBACK_DATE;
   try {
-    return new Intl.DateTimeFormat(locale, {
+    return cachedDateFormat(locale, {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -80,7 +94,7 @@ export function formatMonth(value: string | Date | null | undefined, locale = 'e
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return FALLBACK_DATE;
   try {
-    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(date);
+    return cachedDateFormat(locale, { month: 'long', year: 'numeric' }).format(date);
   } catch {
     return `${date.getMonth() + 1}/${date.getFullYear()}`;
   }

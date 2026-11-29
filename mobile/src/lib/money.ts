@@ -22,9 +22,24 @@ export function minorDigits(currency: string): number {
   return MINOR_DIGITS[currency.toUpperCase()] ?? 2;
 }
 
+// Intl constructors are not free, and a ledger row calls these once per render.
+// One cached formatter per (locale, options) keeps scrolling off the GC's back.
+const numberFormats = new Map<string, Intl.NumberFormat>();
+
+function cachedNumberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = numberFormats.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options);
+    if (numberFormats.size >= 64) numberFormats.clear();
+    numberFormats.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function currencySymbol(currency = 'INR', locale = 'en-IN'): string {
   try {
-    const parts = new Intl.NumberFormat(locale, {
+    const parts = cachedNumberFormat(locale, {
       style: 'currency',
       currency,
       currencyDisplay: 'narrowSymbol',
@@ -134,7 +149,7 @@ export const PRIVATE_AMOUNT = '••••';
 
 function groupInteger(digits: string, locale: string): string {
   try {
-    return new Intl.NumberFormat(locale, { useGrouping: true }).format(BigInt(digits));
+    return cachedNumberFormat(locale, { useGrouping: true }).format(BigInt(digits));
   } catch {
     return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
@@ -163,7 +178,7 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
   if (compact) {
     const major = Number(abs) / 100;
     try {
-      const formatter = new Intl.NumberFormat(locale, {
+      const formatter = cachedNumberFormat(locale, {
         notation: 'compact',
         maximumFractionDigits: 1,
         style: bare ? 'decimal' : 'currency',
@@ -185,7 +200,7 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
 
   // Symbol placement from Intl, exact digits from our own BigInt division.
   try {
-    const parts = new Intl.NumberFormat(locale, {
+    const parts = cachedNumberFormat(locale, {
       style: 'currency',
       currency,
       currencyDisplay: 'narrowSymbol',
@@ -205,7 +220,7 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
 export function formatPercent(value: number | null, locale = 'en-IN', digits = 1): string {
   if (value === null || !Number.isFinite(value)) return '—';
   try {
-    return new Intl.NumberFormat(locale, {
+    return cachedNumberFormat(locale, {
       style: 'percent',
       maximumFractionDigits: digits,
       minimumFractionDigits: 0,
