@@ -1,6 +1,7 @@
 import { useState, useEffect, Suspense, lazy, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { ErrorBoundary } from '../components/system/ErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { Tabs } from '@/components/ui/tabs';
 import {
@@ -550,6 +551,7 @@ export function Dashboard() {
                 transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               >
                 <Suspense fallback={<TabLoading />}>
+                  <ErrorBoundary key={activeTab}>
                   {activeTab === 'overview' && <OverviewTab onNavigate={(tab) => { if (tab === 'transactions') { setEntryReturnTab('overview'); setPendingTransaction(true); } setActiveTab(tab); }} />}
                   {activeTab === 'investments' && <InvestmentsTab />}
                   {activeTab === 'accounts' && <BankAccountsTab initialType={pendingAccountType} />}
@@ -568,6 +570,7 @@ export function Dashboard() {
                   {activeTab === 'connect-ai' && <ConnectAiTab />}
                   {activeTab === 'income-expense' && <IncomeExpenseTab />}
                   {activeTab === 'profile' && <ProfileTab />}
+                  </ErrorBoundary>
                 </Suspense>
               </motion.div>
             </div>
