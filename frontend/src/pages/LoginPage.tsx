@@ -295,6 +295,12 @@ export function LoginPage() {
                             {' '}and{' '}
                             <Link to="/privacy" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">privacy policy</Link>.
                         </p>
+
+                        <p className="mt-4 text-center text-[12px]">
+                            <Link to="/welcome" className="text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
+                                What FinTrack does
+                            </Link>
+                        </p>
                     </motion.div>
                 </div>
             </main>

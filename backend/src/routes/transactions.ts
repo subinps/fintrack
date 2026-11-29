@@ -158,6 +158,41 @@ router.get('/tags', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
+// Days that already have postings, for the date picker's dot markers.
+// One grouped SQL query per visible month (the picker asks for a 6-week window).
+router.get('/dates', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const parse = (value: unknown) => {
+            if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+            const date = new Date(`${value}T00:00:00.000Z`);
+            return Number.isNaN(date.getTime()) ? null : date;
+        };
+        const now = new Date();
+        const defaultFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+        const defaultTo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 1));
+        const from = parse(req.query.from) ?? defaultFrom;
+        const to = parse(req.query.to) ?? defaultTo;
+        const spanDays = (to.getTime() - from.getTime()) / 86_400_000;
+        if (spanDays <= 0 || spanDays > 366) {
+            return res.status(400).json({ error: 'from and to must span between 1 and 366 days', code: 'INVALID_RANGE' });
+        }
+
+        const rows = await prisma.$queryRaw<Array<{ day: string; count: bigint }>>`
+            SELECT to_char(t.date, 'YYYY-MM-DD') AS day, COUNT(*) AS count
+            FROM "Transaction" t
+            WHERE t."userId" = ${req.user?.id}
+              AND t."deletedAt" IS NULL
+              AND t.date >= ${from}
+              AND t.date < ${to}
+            GROUP BY 1
+            ORDER BY 1
+        `;
+        res.json({ data: rows.map((row) => ({ date: row.day, count: Number(row.count) })) });
+    } catch (error) {
+        sendLedgerError(res, error, 'Server error');
+    }
+});
+
 // Get single transaction
 router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {

@@ -1,185 +1,46 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactionPage, useAddTransaction, useGetAccounts, useAddAccount, useEditTransaction, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags } from '../hooks/useQueries';
-import { Plus, Download, ArrowRight, Trash2, PlusCircle, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical } from 'lucide-react';
+import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags } from '../hooks/useQueries';
+import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { Check, ChevronsUpDown, FileInput, Hash } from 'lucide-react';
 import { ImportTransactionDialog } from './ImportTransactionDialog';
-import { TagEditor } from './TagEditor';
+import { TransactionDialog } from './TransactionDialog';
+import { TransactionDetailDrawer } from './TransactionDetailDrawer';
 import { PageGuide } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 import { useCreateRuleFromTransaction } from '../hooks/useRecurring';
 import { format, isToday, isYesterday } from 'date-fns';
 
-const DEFAULT_CATEGORIES = {
-  'ASSET': ['Cash', 'Bank', 'Wallet', 'Receivable', 'Investment', 'Property'],
-  'LIABILITY': ['Credit Card', 'Loan', 'Mortgage', 'Payable'],
-  'INCOME': ['Salary', 'Freelance', 'Dividend', 'Interest', 'Rental', 'Refund', 'Gift'],
-  'EXPENSE': ['Food', 'Groceries', 'Rent', 'Utilities', 'Transportation', 'Entertainment', 'Health', 'Shopping', 'Travel', 'Education', 'Insurance', 'Tax', 'Donation'],
-  'EQUITY': ['Opening Balance', 'Capital'],
-};
-
-function CreateAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { data: accounts } = useGetAccounts();
-  const addAccount = useAddAccount();
-  const [name, setName] = useState('');
-  const [type, setType] = useState('EXPENSE');
-  const [subType, setSubType] = useState('');
-  const [subTypeOpen, setSubTypeOpen] = useState(false);
-  const [searchValue, setSearchValue] = useState("");
-
-  const existingSubTypes = Array.from(new Set([
-    ...(DEFAULT_CATEGORIES[type as keyof typeof DEFAULT_CATEGORIES] || []),
-    ...(accounts
-      ?.filter(a => a.type === type)
-      .map(a => a.subType)
-      .filter(Boolean) as string[] || [])
-  ]));
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name) return;
-    try {
-      await addAccount.mutateAsync({ name, type, subType: subType || 'category' });
-      toast.success('Account created');
-      setName('');
-      setSubType('');
-      onOpenChange(false);
-    } catch (error) {
-      toast.error('Failed to create account');
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[425px] rounded-2xl">
-        <DialogHeader>
-          <DialogTitle>Create New Account</DialogTitle>
-          <DialogDescription>Add a new category or account</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label>Name</Label>
-            <Input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Groceries, Salary" className="rounded-xl" />
-          </div>
-          <div className="space-y-2">
-            <Label>Type</Label>
-            <Select value={type} onValueChange={setType}>
-              <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
-              <SelectContent className="rounded-xl">
-                <SelectItem value="EXPENSE">Expense</SelectItem>
-                <SelectItem value="INCOME">Income</SelectItem>
-                <SelectItem value="ASSET">Asset</SelectItem>
-                <SelectItem value="LIABILITY">Liability</SelectItem>
-                <SelectItem value="EQUITY">Equity</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2 flex flex-col">
-            <Label>Sub Type / Category</Label>
-            <Popover open={subTypeOpen} onOpenChange={setSubTypeOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={subTypeOpen}
-                  className="w-full justify-between rounded-xl"
-                >
-                  {subType || "Select or create sub-type..."}
-                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[400px] p-0 rounded-xl">
-                <Command className="rounded-xl">
-                  <CommandInput
-                    placeholder="Search sub-type..."
-                    value={searchValue}
-                    onValueChange={setSearchValue}
-                  />
-                  <CommandList>
-                    <CommandEmpty>
-                      <div className="p-2">
-                        <p className="text-sm text-muted-foreground mb-2">No sub-type found.</p>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full rounded-lg"
-                          onClick={() => {
-                            setSubType(searchValue);
-                            setSubTypeOpen(false);
-                          }}
-                        >
-                          Create "{searchValue}"
-                        </Button>
-                      </div>
-                    </CommandEmpty>
-                    <CommandGroup heading="Existing Sub-Types">
-                      {existingSubTypes.map((existing) => (
-                        <CommandItem
-                          key={existing}
-                          value={existing}
-                          onSelect={() => {
-                            setSubType(existing);
-                            setSubTypeOpen(false);
-                          }}
-                        >
-                          <Check
-                            className={cn(
-                              "mr-2 h-4 w-4",
-                              subType === existing ? "opacity-100" : "opacity-0"
-                            )}
-                          />
-                          {existing}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
-          <DialogFooter>
-            <Button type="submit" disabled={addAccount.isPending} className="rounded-xl">Create</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function TransactionsTab({
   initialFilterAccountId,
   initialAddOpen,
   onInitialAddConsumed,
+  onAddDismissed,
 }: {
   initialFilterAccountId?: string;
   initialAddOpen?: boolean;
   onInitialAddConsumed?: () => void;
+  onAddDismissed?: () => void;
 }) {
   const { data: accounts } = useGetAccounts();
-  const addTransaction = useAddTransaction();
-  const editTransaction = useEditTransaction();
   const deleteTransaction = useDeleteTransaction();
   const restoreTransaction = useRestoreTransaction();
-  const addAccount = useAddAccount();
 
   const [open, setOpen] = useState(false);
-  const [createAccountOpen, setCreateAccountOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const entrySavedRef = useRef(false);
 
   // Filters
   const [filterAccountId, setFilterAccountId] = useState<string>(initialFilterAccountId || 'all');
@@ -192,10 +53,7 @@ export function TransactionsTab({
   const [filterTag, setFilterTag] = useState<string>('all');
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [tagSearch, setTagSearch] = useState('');
-  const [tagInput, setTagInput] = useState('');
   const { data: availableTags } = useTransactionTags();
-  const tagList = useMemo(() => tagInput.split(',').map((tag) => tag.trim()).filter(Boolean), [tagInput]);
-  const tagSuggestions = useMemo(() => (availableTags ?? []).map((tag) => tag.name), [availableTags]);
   const typedTag = tagSearch.trim();
   const visibleTags = useMemo(
     () => (availableTags ?? []).filter((tag) => !typedTag || tag.name.toLowerCase().includes(typedTag.toLowerCase())),
@@ -310,21 +168,11 @@ export function TransactionsTab({
     return groups;
   }, [filteredTransactions]);
 
-  // ... (Rest of the component logic: isInvestmentAccount, handleExport, forms, handlers)
-  // I need to copy all the helper functions and state from previous version
-
-  const isInvestmentAccount = (accountId: string) => {
-    if (!accountId || !accounts) return false;
-    const account = accounts.find(a => a.id.toString() === accountId);
-    return account?.type === 'ASSET' && ['mutual-fund', 'stock', 'crypto', 'investment', 'gold', 'bond', 'etf'].includes(account.subType?.toLowerCase() || '');
-  };
-
   const handleExport = () => {
     if (!filteredTransactions || filteredTransactions.length === 0) {
       toast.error('No transactions to export');
       return;
     }
-    // ... (Export logic same as before)
     const csvContent = [
       ['Date', 'Description', 'Amount', 'Type', 'Splits'].join(','),
       ...filteredTransactions.map((t: Transaction) => {
@@ -364,232 +212,26 @@ export function TransactionsTab({
     }
   };
 
-  // Simple Mode State
-  const [simpleForm, setSimpleForm] = useState({
-    amount: '',
-    fromAccountId: '', // Credit
-    toAccountId: '',   // Debit
-    description: '',
-    date: new Date().toISOString().split('T')[0],
-    units: '', // For Investment Accounts
-  });
-
-  // Advanced Mode State
-  const [advancedSplits, setAdvancedSplits] = useState<{ accountId: string; debit: string; credit: string; units: string }[]>([
-    { accountId: '', debit: '', credit: '', units: '' },
-    { accountId: '', debit: '', credit: '', units: '' },
-  ]);
-  const [advancedForm, setAdvancedForm] = useState({
-    description: '',
-    date: new Date().toISOString().split('T')[0],
-  });
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      let splits: { accountId: number; amount: number; units?: number }[] = [];
-      let description = '';
-      let date = new Date();
-
-      if (mode === 'simple') {
-        if (!simpleForm.amount || !simpleForm.fromAccountId || !simpleForm.toAccountId) {
-          toast.error('Please fill in all fields');
-          return;
-        }
-        const amount = Math.round(parseFloat(simpleForm.amount) * 100);
-        if (isNaN(amount) || amount <= 0) {
-          toast.error('Invalid amount');
-          return;
-        }
-
-        const fromAccount = accounts?.find(a => a.id.toString() === simpleForm.fromAccountId);
-        const fromIsInvestment = isInvestmentAccount(simpleForm.fromAccountId);
-        const toIsInvestment = isInvestmentAccount(simpleForm.toAccountId);
-        const unitsValue = simpleForm.units ? Math.abs(parseFloat(simpleForm.units)) : undefined;
-
-        if (fromIsInvestment && unitsValue) {
-          const avgPrice = fromAccount?.averageBuyPrice;
-          if (avgPrice !== undefined && avgPrice !== null) {
-            const costBasis = Math.round(unitsValue * avgPrice);
-            const saleAmount = amount;
-            const realizedGain = saleAmount - costBasis;
-
-            splits.push({
-              accountId: parseInt(simpleForm.toAccountId),
-              amount: saleAmount,
-              units: toIsInvestment && unitsValue ? unitsValue : undefined
-            });
-
-            splits.push({
-              accountId: parseInt(simpleForm.fromAccountId),
-              amount: -costBasis,
-              units: -unitsValue
-            });
-
-            if (realizedGain !== 0) {
-              let rglAccount = accounts?.find(a => a.name === 'Realized Gain/Loss');
-              if (!rglAccount) {
-                try {
-                  rglAccount = await addAccount.mutateAsync({
-                    name: 'Realized Gain/Loss',
-                    type: realizedGain > 0 ? 'INCOME' : 'EXPENSE',
-                    subType: 'Investment'
-                  });
-                } catch (err) {
-                  console.error("Failed to create RGL account", err);
-                  toast.error("Failed to create Realized Gain/Loss account");
-                  return;
-                }
-              }
-
-              if (rglAccount) {
-                splits.push({
-                  accountId: rglAccount.id,
-                  amount: -realizedGain
-                });
-              }
-            }
-          } else {
-            splits.push({
-              accountId: parseInt(simpleForm.fromAccountId),
-              amount: -amount,
-              units: fromIsInvestment && unitsValue ? -unitsValue : undefined
-            });
-
-            splits.push({
-              accountId: parseInt(simpleForm.toAccountId),
-              amount: amount,
-              units: toIsInvestment && unitsValue ? unitsValue : undefined
-            });
-          }
-        } else {
-          splits.push({
-            accountId: parseInt(simpleForm.fromAccountId),
-            amount: -amount,
-            units: fromIsInvestment && unitsValue ? -unitsValue : undefined
-          });
-
-          splits.push({
-            accountId: parseInt(simpleForm.toAccountId),
-            amount: amount,
-            units: toIsInvestment && unitsValue ? unitsValue : undefined
-          });
-        }
-
-        description = simpleForm.description;
-        date = new Date(simpleForm.date);
-      } else {
-        let totalDebit = 0;
-        let totalCredit = 0;
-
-        splits = advancedSplits
-          .filter(s => s.accountId && (s.debit || s.credit || s.units))
-          .map(s => {
-            const debit = s.debit ? Math.round(parseFloat(s.debit) * 100) : 0;
-            const credit = s.credit ? Math.round(parseFloat(s.credit) * 100) : 0;
-            const amount = debit - credit;
-
-            let units = s.units ? parseFloat(s.units) : undefined;
-
-            if (units !== undefined && isInvestmentAccount(s.accountId)) {
-              if (amount !== 0) {
-                units = Math.sign(amount) * Math.abs(units);
-              }
-            }
-
-            totalDebit += debit;
-            totalCredit += credit;
-
-            return {
-              accountId: parseInt(s.accountId),
-              amount: amount,
-              units: units
-            };
-          });
-
-        if (splits.length < 2) {
-          toast.error('Transaction must have at least 2 splits');
-          return;
-        }
-
-        if (totalDebit !== totalCredit) {
-          toast.error(`Debits (${totalDebit / 100}) must equal Credits (${totalCredit / 100})`);
-          return;
-        }
-
-        description = advancedForm.description;
-        date = new Date(advancedForm.date);
-      }
-
-      if (editingId) {
-        await editTransaction.mutateAsync({
-          id: editingId,
-          description,
-          date,
-          splits,
-          tags: tagList,
-        });
-        toast.success('Transaction updated successfully');
-      } else {
-        await addTransaction.mutateAsync({
-          description,
-          date,
-          splits,
-          tags: tagList,
-        });
-        toast.success('Transaction added successfully');
-      }
-
-      setOpen(false);
-      resetForms();
-    } catch (error) {
-      toast.error(editingId ? 'Failed to update transaction' : 'Failed to add transaction');
-    }
-  };
-
-  const resetForms = () => {
-    setEditingId(null);
-    setSimpleForm({
-      amount: '',
-      fromAccountId: '',
-      toAccountId: '',
-      description: '',
-      date: new Date().toISOString().split('T')[0],
-      units: '',
-    });
-    setAdvancedSplits([
-      { accountId: '', debit: '', credit: '', units: '' },
-      { accountId: '', debit: '', credit: '', units: '' },
-    ]);
-    setAdvancedForm({
-      description: '',
-      date: new Date().toISOString().split('T')[0],
-    });
-    setTagInput('');
-    setMode('simple');
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [duplicateOf, setDuplicateOf] = useState<Transaction | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const txParam = searchParams.get('tx');
+  const detailId = txParam && /^\d+$/.test(txParam) ? Number(txParam) : null;
+  const setDetailId = (id: number | null) => {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (id == null) next.delete('tx');
+        else next.set('tx', String(id));
+        return next;
+      },
+      { replace: true }
+    );
   };
 
   const handleEdit = (transaction: Transaction) => {
-    setEditingId(transaction.id);
-    setMode('advanced');
-    setTagInput((transaction.tags ?? []).join(', '));
-    setAdvancedForm({
-      description: transaction.description,
-      date: new Date(transaction.date).toISOString().split('T')[0],
-    });
-
-    const splits = transaction.splits.map(s => ({
-      accountId: s.accountId.toString(),
-      debit: Number(s.amount) > 0 ? (Number(s.amount) / 100).toString() : '',
-      credit: Number(s.amount) < 0 ? (Math.abs(Number(s.amount)) / 100).toString() : '',
-      units: s.units ? s.units.toString() : '',
-    }));
-
-    while (splits.length < 2) {
-      splits.push({ accountId: '', debit: '', credit: '', units: '' });
-    }
-
-    setAdvancedSplits(splits);
+    setDuplicateOf(null);
+    setEditingTransaction(transaction);
     setOpen(true);
   };
 
@@ -618,10 +260,14 @@ export function TransactionsTab({
   };
 
   const handleDialogClose = (isOpen: boolean) => {
-    setOpen(isOpen);
     if (!isOpen) {
-      resetForms();
+      const wasNewEntry = !editingTransaction && !duplicateOf;
+      setEditingTransaction(null);
+      setDuplicateOf(null);
+      if (wasNewEntry && !entrySavedRef.current) onAddDismissed?.();
+      entrySavedRef.current = false;
     }
+    setOpen(isOpen);
   };
 
   const [recurringTx, setRecurringTx] = useState<Transaction | null>(null);
@@ -654,28 +300,6 @@ export function TransactionsTab({
     }
   };
 
-  const addSplit = () => {
-    setAdvancedSplits([...advancedSplits, { accountId: '', debit: '', credit: '', units: '' }]);
-  };
-
-  const removeSplit = (index: number) => {
-    if (advancedSplits.length > 2) {
-      const newSplits = [...advancedSplits];
-      newSplits.splice(index, 1);
-      setAdvancedSplits(newSplits);
-    }
-  };
-
-  const updateSplit = (index: number, field: 'accountId' | 'debit' | 'credit' | 'units', value: string) => {
-    const newSplits = [...advancedSplits];
-    newSplits[index] = { ...newSplits[index], [field]: value };
-
-    if (field === 'debit' && value) newSplits[index].credit = '';
-    if (field === 'credit' && value) newSplits[index].debit = '';
-
-    setAdvancedSplits(newSplits);
-  };
-
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
@@ -696,8 +320,6 @@ export function TransactionsTab({
       </div>
     );
   }
-
-  const showSimpleUnitsInput = isInvestmentAccount(simpleForm.fromAccountId) || isInvestmentAccount(simpleForm.toAccountId);
 
   return (
     <div className="space-y-6">
@@ -789,7 +411,9 @@ export function TransactionsTab({
                     >
                       <Check className={cn('h-4 w-4 shrink-0', filterTag === tag.name ? 'opacity-100' : 'opacity-0')} />
                       <span className="truncate">#{tag.name}</span>
-                      <span className="ml-auto pl-2 text-xs tabular-nums text-muted-foreground">{tag.count}</span>
+                      <span className="ml-auto pl-2 text-xs tabular-nums text-muted-foreground">
+                        {' '}{tag.count}
+                      </span>
                     </button>
                   ))}
                   {typedTag && !(availableTags ?? []).some((tag) => tag.name.toLowerCase() === typedTag.toLowerCase()) && (
@@ -855,7 +479,12 @@ export function TransactionsTab({
 
                 return (
                   <div key={t.id} className="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface">
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setDetailId(t.id)}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                      aria-label={`Open ${t.description || 'entry'} in the detail panel`}
+                    >
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-border bg-surface">
                         {hasIncome ? <Plus className="h-4 w-4 text-success" /> : hasExpense ? <ArrowRight className="h-4 w-4 text-destructive" /> : <ChevronsUpDown className="h-4 w-4 text-primary" />}
                       </div>
@@ -875,7 +504,7 @@ export function TransactionsTab({
                           {t.splits.length > 2 && <span className="self-center font-mono text-[10px]">+{t.splits.length - 2}</span>}
                         </div>
                       </div>
-                    </div>
+                    </button>
                     <div className="flex shrink-0 items-center gap-2">
                       <div className={`tabular text-[14px] font-semibold ${typeColor}`}>
                         {formatCurrency(totalAmount)}
@@ -919,7 +548,7 @@ export function TransactionsTab({
 
         {filterWindowTruncated && (
           <p className="px-4 pb-2 text-xs text-muted-foreground">
-            Showing your 500 most recent matching transactions. Set a start date to search further back.
+            Filters search your 500 most recent entries. Set a start date to search further back.
           </p>
         )}
 
@@ -963,240 +592,49 @@ export function TransactionsTab({
         )}
       </div>
 
-      <Dialog open={open} onOpenChange={handleDialogClose}>
-        <DialogTrigger asChild>
-          <Button
-            className="fixed bottom-6 right-4 z-50 h-12 w-12 rounded-full p-0 shadow-lifted md:hidden"
-            aria-label="New transaction"
-          >
-            <Plus className="h-5 w-5" />
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{editingId ? 'Edit transaction' : 'Add transaction'}</DialogTitle>
-            <DialogDescription>
-              {editingId ? 'Update transaction details' : 'Record a new transaction against your accounts'}
-            </DialogDescription>
-          </DialogHeader>
+      <Button
+        className="fixed bottom-6 right-4 z-50 h-12 w-12 rounded-full p-0 shadow-lifted md:hidden"
+        aria-label="New transaction"
+        onClick={() => setOpen(true)}
+      >
+        <Plus className="h-5 w-5" />
+      </Button>
 
-          <Tabs defaultValue="simple" className="w-full" value={mode} onValueChange={(v) => setMode(v as 'simple' | 'advanced')}>
-            <TabsList className="mt-2 grid w-full grid-cols-2">
-              <TabsTrigger value="simple" className="text-xs">Simple transfer</TabsTrigger>
-              <TabsTrigger value="advanced" className="text-xs">Advanced (splits)</TabsTrigger>
-            </TabsList>
+      <TransactionDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) handleDialogClose(false);
+        }}
+        onSuccess={() => {
+          entrySavedRef.current = true;
+        }}
+        transaction={editingTransaction}
+        duplicateOf={duplicateOf}
+      />
 
-            <form onSubmit={handleSubmit}>
-              <TabsContent value="simple" className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label>Date</Label>
-                  <Input
-                    type="date"
-                    value={simpleForm.date}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSimpleForm({ ...simpleForm, date: e.target.value })}
-                    className="rounded-xl"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Amount (₹)</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={simpleForm.amount}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSimpleForm({ ...simpleForm, amount: e.target.value })}
-                    className="rounded-xl text-lg font-bold"
-                  />
-                </div>
+      <TransactionDetailDrawer
+        transactionId={detailId}
+        onClose={() => setDetailId(null)}
+        onEdit={(entry) => {
+          setDetailId(null);
+          handleEdit(entry);
+        }}
+        onDuplicate={(entry) => {
+          setDetailId(null);
+          setEditingTransaction(null);
+          setDuplicateOf(entry);
+          setOpen(true);
+        }}
+        onDelete={(entry) => {
+          setDetailId(null);
+          handleDelete(entry.id);
+        }}
+        ids={filteredTransactions.map((entry) => entry.id)}
+        onNavigate={(id) => setDetailId(id)}
+      />
 
-                <div className="grid grid-cols-2 gap-4 items-end">
-                  <div className="space-y-2">
-                    <Label>From (Credit)</Label>
-                    <div className="flex gap-2">
-                      <Select value={simpleForm.fromAccountId} onValueChange={(v: string) => setSimpleForm({ ...simpleForm, fromAccountId: v })}>
-                        <SelectTrigger className="rounded-xl">
-                          <SelectValue placeholder="Pick account" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl">
-                          {accounts?.map((acc: any) => (
-                            <SelectItem key={acc.id} value={acc.id.toString()}>
-                              {acc.name} ({acc.type})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button type="button" variant="outline" size="icon" onClick={() => setCreateAccountOpen(true)} className="rounded-xl">
-                        <Plus className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex justify-center pb-3">
-                    <ArrowRight className="h-6 w-6 text-muted-foreground" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>To (Debit)</Label>
-                    <div className="flex gap-2">
-                      <Select value={simpleForm.toAccountId} onValueChange={(v: string) => setSimpleForm({ ...simpleForm, toAccountId: v })}>
-                        <SelectTrigger className="rounded-xl">
-                          <SelectValue placeholder="Pick account" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl">
-                          {accounts?.map((acc: any) => (
-                            <SelectItem key={acc.id} value={acc.id.toString()}>
-                              {acc.name} ({acc.type})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button type="button" variant="outline" size="icon" onClick={() => setCreateAccountOpen(true)} className="rounded-xl">
-                        <Plus className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
 
-                {showSimpleUnitsInput && (
-                  <div className="space-y-2 rounded-control border border-primary/20 bg-primary-soft p-4">
-                    <Label className="text-primary">Investment units (bought or sold)</Label>
-                    <Input
-                      type="number"
-                      step="0.0001"
-                      placeholder="0.00"
-                      value={simpleForm.units}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSimpleForm({ ...simpleForm, units: e.target.value })}
-                      className="rounded-xl"
-                    />
-                  </div>
-                )}
 
-                <div className="space-y-2">
-                  <Label>Description</Label>
-                  <Input
-                    placeholder="What is this for?"
-                    value={simpleForm.description}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSimpleForm({ ...simpleForm, description: e.target.value })}
-                    className="rounded-xl"
-                  />
-                </div>
-
-                <TagEditor
-                  id="transaction-tags-simple"
-                  tags={tagList}
-                  onChange={(tags) => setTagInput(tags.join(', '))}
-                  suggestions={tagSuggestions}
-                />
-              </TabsContent>
-
-              <TabsContent value="advanced" className="space-y-4 py-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>Date</Label>
-                    <Input
-                      type="date"
-                      value={advancedForm.date}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAdvancedForm({ ...advancedForm, date: e.target.value })}
-                      className="rounded-xl"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Description</Label>
-                    <Input
-                      placeholder="Transaction description"
-                      value={advancedForm.description}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setAdvancedForm({ ...advancedForm, description: e.target.value })}
-                      className="rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                <TagEditor
-                  id="transaction-tags-advanced"
-                  tags={tagList}
-                  onChange={(tags) => setTagInput(tags.join(', '))}
-                  suggestions={tagSuggestions}
-                />
-
-                <div className="space-y-2">
-                  <Label>Splits</Label>
-                  <div className="space-y-2">
-                    {advancedSplits.map((split, index) => (
-                      <div key={index} className="flex gap-2 items-end">
-                        <div className="flex-1 flex gap-2">
-                          <Select value={split.accountId} onValueChange={(v: string) => updateSplit(index, 'accountId', v)}>
-                            <SelectTrigger className="rounded-xl">
-                              <SelectValue placeholder="Account" />
-                            </SelectTrigger>
-                            <SelectContent className="rounded-xl">
-                              {accounts?.map((acc: any) => (
-                                <SelectItem key={acc.id} value={acc.id.toString()}>
-                                  {acc.name} ({acc.type})
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Button type="button" variant="outline" size="icon" onClick={() => setCreateAccountOpen(true)} className="rounded-xl">
-                            <Plus className="h-4 w-4" />
-                          </Button>
-                        </div>
-
-                        {isInvestmentAccount(split.accountId) && (
-                          <div className="w-24">
-                            <Input
-                              placeholder="Units"
-                              type="number"
-                              step="0.0001"
-                              value={split.units}
-                              onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateSplit(index, 'units', e.target.value)}
-                              className="rounded-xl"
-                            />
-                          </div>
-                        )}
-
-                        <div className="w-24">
-                          <Input
-                            placeholder="Debit"
-                            type="number"
-                            value={split.debit}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateSplit(index, 'debit', e.target.value)}
-                            className="rounded-xl"
-                          />
-                        </div>
-                        <div className="w-24">
-                          <Input
-                            placeholder="Credit"
-                            type="number"
-                            value={split.credit}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateSplit(index, 'credit', e.target.value)}
-                            className="rounded-xl"
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => removeSplit(index)}
-                          className="rounded-xl hover:bg-destructive/10 text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                  <Button type="button" variant="outline" onClick={addSplit} className="w-full rounded-xl border-dashed">
-                    <PlusCircle className="mr-2 h-4 w-4" /> Add Split
-                  </Button>
-                </div>
-              </TabsContent>
-
-              <DialogFooter>
-                <Button type="submit" className="rounded-xl w-full md:w-auto">
-                  {editingId ? 'Update Transaction' : 'Create Transaction'}
-                </Button>
-              </DialogFooter>
-            </form>
-          </Tabs>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={Boolean(recurringTx)} onOpenChange={(isOpen) => !isOpen && setRecurringTx(null)}>
         <DialogContent className="max-w-md">
@@ -1253,7 +691,6 @@ export function TransactionsTab({
         </DialogContent>
       </Dialog>
 
-      <CreateAccountDialog open={createAccountOpen} onOpenChange={setCreateAccountOpen} />
       <ImportTransactionDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );

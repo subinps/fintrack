@@ -541,6 +541,20 @@
     color: hsl(var(--foreground));
   }
 
+  /* A button that stands in for an <input> in the transaction form */
+  .field-trigger {
+    @apply flex h-10 w-full items-center gap-2 rounded-control border border-input bg-card px-3 text-left text-sm text-foreground;
+    @apply transition-[border-color,box-shadow] duration-150 hover:border-border-strong;
+    @apply focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25;
+  }
+
+  /* Oversized money field: the biggest thing in the sheet after the title */
+  .money-field {
+    @apply w-full border-0 bg-transparent p-0 font-mono tabular-nums text-foreground outline-none placeholder:text-muted-foreground/50;
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+  }
+
   /* Micro-label for eyebrows, column heads and metadata: quiet, letterspaced sans */
   .eyebrow {
     font-size: 0.6875rem;
@@ -712,5 +726,71 @@
   }
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
+  }
+
+  /* A dot under a calendar day that already has entries */
+  .has-entries {
+    position: relative;
+  }
+  .has-entries::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+  }
+  .has-entries-dot::after {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-left: 2px;
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+  }
+}
+
+/* Printing a report prints only the selected statement, on white. */
+@media print {
+  aside,
+  header,
+  nav,
+  [role="tablist"],
+  .print-hide {
+    display: none !important;
+  }
+  main,
+  main > div,
+  [data-report-root] {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+  body {
+    background: #fff !important;
+    color: #0f172a !important;
+  }
+  .rounded-control,
+  .rounded-panel,
+  [class*="rounded"] {
+    border-radius: 0 !important;
+  }
+  [class*="bg-card"],
+  [class*="bg-muted"],
+  [class*="bg-popover"] {
+    background: #fff !important;
+  }
+  [class*="text-"],
+  [class*="font-mono"] {
+    color: #0f172a !important;
+  }
+  .text-success,
+  .text-warning {
+    color: #0f172a !important;
   }
 }

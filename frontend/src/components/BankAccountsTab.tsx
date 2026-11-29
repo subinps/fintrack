@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,7 +18,7 @@ import { LedgerViewDialog } from './LedgerViewDialog';
 import { PageGuide } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 
-export function BankAccountsTab() {
+export function BankAccountsTab({ initialType }: { initialType?: string | null } = {}) {
   const { data: accounts, isLoading } = useGetBankAccounts();
   const addAccount = useAddAccount();
   const editAccount = useEditAccount();
@@ -31,7 +31,11 @@ export function BankAccountsTab() {
     subType: 'savings',
     openingBalance: '',
   });
-  const [selectedType, setSelectedType] = useState<string | null>(null);
+  const [selectedType, setSelectedType] = useState<string | null>(initialType ?? null);
+
+  useEffect(() => {
+    if (initialType) setSelectedType(initialType);
+  }, [initialType]);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
   const [historyAccount, setHistoryAccount] = useState<{ id: number; name: string } | null>(null);
 

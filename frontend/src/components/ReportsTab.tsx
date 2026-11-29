@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +8,7 @@ import { ArrowDownRight, ArrowUpRight, Download, FileText, Printer, Scale } from
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import api from '../lib/api';
-import { useBalanceSheet, useCashFlow, useProfitAndLoss, useTrialBalance, type PnlLine } from '../hooks/useFinance';
+import { useBalanceSheet, useCashFlow, useProfitAndLoss, useTrialBalance, type PnlLine, type StatementGroup } from '../hooks/useFinance';
 import { PageGuide } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 
@@ -38,13 +38,34 @@ const presets = () => {
   ];
 };
 
-export function ReportsTab() {
+const saveBlob = (data: BlobPart, filename: string, type: string) => {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+const prettyDate = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+};
+
+export function ReportsTab({ initialReport }: { initialReport?: { id: string; at: number } | null } = {}) {
   const rangePresets = useMemo(presets, []);
   const [preset, setPreset] = useState('month');
   const [from, setFrom] = useState(rangePresets[0].from);
   const [to, setTo] = useState(rangePresets[0].to);
   const [compare, setCompare] = useState(true);
-  const [tab, setTab] = useState('pnl');
+  const [tab, setTab] = useState(initialReport?.id ?? 'pnl');
+
+  useEffect(() => {
+    if (initialReport?.id) setTab(initialReport.id);
+  }, [initialReport]);
 
   const choose = (id: string) => {
     const chosen = rangePresets.find((item) => item.id === id);
@@ -54,15 +75,16 @@ export function ReportsTab() {
     setTo(chosen.to);
   };
 
-  const exportCsv = async (rows: (string | number)[][], name: string) => {
+  const exportRows = async (rows: (string | number)[][], name: string, format: 'csv' | 'xlsx' = 'csv') => {
     try {
+      if (format === 'xlsx') {
+        const response = await api.post('/reports/export-xlsx', { rows }, { responseType: 'blob' });
+        saveBlob(response.data, `${name}-${to}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        toast.success('Excel workbook downloaded.');
+        return;
+      }
       const response = await api.post('/reports/export-csv', { rows }, { responseType: 'blob' });
-      const url = URL.createObjectURL(new Blob([response.data], { type: 'text/csv' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${name}-${to}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      saveBlob(response.data, `${name}-${to}.csv`, 'text/csv');
       toast.success('CSV downloaded.');
     } catch {
       toast.error('Could not export that report.');
@@ -77,7 +99,7 @@ export function ReportsTab() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Reports</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Four statements built from your ledger the moment you load them. Pick a period, compare it with the one before, and export anything as CSV.
+              Four statements built from your ledger the moment you load them. Pick a period, compare it with the one before, and export anything as Excel or CSV.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -132,16 +154,16 @@ export function ReportsTab() {
         </TabsList>
 
         <TabsContent value="pnl" className="mt-4">
-          <PnlPanel from={from} to={to} compare={compare} setCompare={setCompare} onExport={exportCsv} />
+          <PnlPanel from={from} to={to} compare={compare} setCompare={setCompare} onExport={exportRows} />
         </TabsContent>
         <TabsContent value="balance" className="mt-4">
-          <BalancePanel asOf={to} onExport={exportCsv} />
+          <BalancePanel asOf={to} onExport={exportRows} />
         </TabsContent>
         <TabsContent value="cash" className="mt-4">
-          <CashPanel from={from} to={to} onExport={exportCsv} />
+          <CashPanel from={from} to={to} onExport={exportRows} />
         </TabsContent>
         <TabsContent value="trial" className="mt-4">
-          <TrialPanel asOf={to} onExport={exportCsv} />
+          <TrialPanel asOf={to} onExport={exportRows} />
         </TabsContent>
       </Tabs>
     </div>
@@ -160,7 +182,8 @@ function SectionHeader({ title, description, action }: { title: string; descript
   );
 }
 
-function LineTable({ title, lines, total, totalLabel, tone }: { title: string; lines: PnlLine[]; total: string; totalLabel: string; tone: 'income' | 'expense' | 'neutral' }) {
+function LineTable({ title, lines, groups, total, totalLabel, tone }: { title: string; lines: PnlLine[]; groups?: StatementGroup[]; total: string; totalLabel: string; tone: 'income' | 'expense' | 'neutral' }) {
+  const blocks = groups && groups.length > 1 ? groups : null;
   return (
     <div>
       <p className="eyebrow mb-2">{title}</p>
@@ -169,18 +192,41 @@ function LineTable({ title, lines, total, totalLabel, tone }: { title: string; l
           Nothing posted in this period.
         </p>
       ) : (
-        <ul className="divide-y divide-border rounded-control border border-border">
-          {lines.map((line) => (
-            <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2">
-              <span className="min-w-0 truncate text-sm text-foreground">{line.name}</span>
-              <span className={cn('shrink-0 whitespace-nowrap font-mono text-sm tabular-nums', tone === 'income' ? 'text-success' : 'text-foreground')}>
-                {signed(line.amount)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-hidden rounded-control border border-border">
+          {blocks
+            ? blocks.map((group) => (
+                <div key={group.key} className="border-b border-border last:border-b-0">
+                  <div className="flex items-center justify-between gap-3 bg-muted/40 px-3 py-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{group.label}</span>
+                    <span className={cn('shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground', tone === 'income' && 'text-success/80')}>{signed(group.total)}</span>
+                  </div>
+                  <ul className="divide-y divide-border">
+                    {group.lines.map((line) => (
+                      <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2">
+                        <span className="min-w-0 truncate text-sm text-foreground">{line.name}</span>
+                        <span className={cn('shrink-0 whitespace-nowrap font-mono text-sm tabular-nums', tone === 'income' ? 'text-success' : 'text-foreground')}>
+                          {signed(line.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            : (
+                <ul className="divide-y divide-border">
+                  {lines.map((line) => (
+                    <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0 truncate text-sm text-foreground">{line.name}</span>
+                      <span className={cn('shrink-0 whitespace-nowrap font-mono text-sm tabular-nums', tone === 'income' ? 'text-success' : 'text-foreground')}>
+                        {signed(line.amount)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+        </div>
       )}
-      <div className="mt-2 flex items-center justify-between border-t border-border-strong pt-2 text-sm font-semibold">
+      <div className="mt-2 flex items-center justify-between rounded-control border border-border-strong bg-muted/40 px-3 py-2 text-sm font-semibold">
         <span className="text-muted-foreground">{totalLabel}</span>
         <span className={cn('font-mono tabular-nums', tone === 'income' ? 'text-success' : 'text-foreground')}>{signed(total)}</span>
       </div>
@@ -188,7 +234,7 @@ function LineTable({ title, lines, total, totalLabel, tone }: { title: string; l
   );
 }
 
-function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; to: string; compare: boolean; setCompare: (value: boolean) => void; onExport: (rows: (string | number)[][], name: string) => void }) {
+function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; to: string; compare: boolean; setCompare: (value: boolean) => void; onExport: (rows: (string | number)[][], name: string, format?: 'csv' | 'xlsx') => void }) {
   const { data, isLoading, isError, refetch } = useProfitAndLoss(from, to, compare);
 
   if (isLoading) return <Skeleton className="h-96 w-full rounded-panel" />;
@@ -216,7 +262,7 @@ function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; t
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-report-root="">
       <div className="grid gap-3 sm:grid-cols-3">
         <SummaryTile label="Income" value={money(data.totalIncome)} tone="positive" delta={data.prior ? Number(data.totalIncome) - Number(data.prior.totalIncome) : null} />
         <SummaryTile label="Expenses" value={money(data.totalExpenses)} delta={data.prior ? Number(data.totalExpenses) - Number(data.prior.totalExpenses) : null} invert />
@@ -225,25 +271,35 @@ function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; t
 
       <Card>
         <CardHeader className="pb-4">
-          <SectionHeader
-            title={`Profit and loss · ${data.from} → ${data.to}`}
-            description={data.prior ? 'Compared with the previous period of equal length.' : 'Income less expenses, straight from your ledger.'}
-            action={
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} className="h-3.5 w-3.5 rounded border-border accent-[hsl(var(--primary))]" />
-                  Compare
-                </label>
-                <Button variant="outline" size="sm" onClick={() => onExport(rows, 'profit-and-loss')}>
-                  <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
-                </Button>
-              </div>
-            }
-          />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="eyebrow">Profit and loss</p>
+              <h2 className="mt-1 flex flex-wrap items-baseline gap-x-2 font-mono text-base font-semibold tabular-nums text-foreground">
+                <span>{prettyDate(data.from)}</span>
+                <span className="text-muted-foreground">→</span>
+                <span>{prettyDate(data.to)}</span>
+              </h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {data.prior ? 'Compared with the previous period of equal length.' : 'Income less expenses, straight from your ledger.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 print-hide">
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} className="h-3.5 w-3.5 rounded border-border accent-[hsl(var(--primary))]" />
+                Compare
+              </label>
+              <Button variant="outline" size="sm" onClick={() => onExport(rows, 'profit-and-loss', 'xlsx')} title="Formatted .xlsx workbook">
+                <Download className="mr-1.5 h-3.5 w-3.5" /> Excel
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => onExport(rows, 'profit-and-loss')}>
+                CSV
+              </Button>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-2">
-          <LineTable title="Income by account" lines={data.income} total={data.totalIncome} totalLabel="Total income" tone="income" />
-          <LineTable title="Expenses by account" lines={data.expenses} total={data.totalExpenses} totalLabel="Total expenses" tone="expense" />
+          <LineTable title="Income by account" lines={data.income} groups={data.incomeGroups} total={data.totalIncome} totalLabel="Total income" tone="income" />
+          <LineTable title="Expenses by account" lines={data.expenses} groups={data.expenseGroups} total={data.totalExpenses} totalLabel="Total expenses" tone="expense" />
         </CardContent>
       </Card>
     </div>
@@ -272,7 +328,7 @@ function SummaryTile({ label, value, tone = 'neutral', delta, hint, invert }: { 
   );
 }
 
-function BalancePanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string | number)[][], name: string) => void }) {
+function BalancePanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string | number)[][], name: string, format?: 'csv' | 'xlsx') => void }) {
   const { data, isLoading, isError, refetch } = useBalanceSheet(asOf);
   if (isLoading) return <Skeleton className="h-96 w-full rounded-panel" />;
   if (isError || !data) {
@@ -289,32 +345,40 @@ function BalancePanel({ asOf, onExport }: { asOf: string; onExport: (rows: (stri
     ['Total assets', data.totalAssets],
     ['Total liabilities and equity', data.totalLiabilitiesAndEquity],
   ];
+  if (!data) {
+    return null;
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-report-root="">
       <Card>
-        <CardHeader className="pb-2">
-          <SectionHeader
-            title={`Balance sheet · ${data.asOf}`}
-            description="What you own, what you owe, and what is left for you."
-            action={
-              <div className="flex items-center gap-2">
-                <Badge variant={data.balanced ? 'secondary' : 'destructive'} className="text-[10px]">
-                  {data.balanced ? 'balanced' : 'out of balance'}
-                </Badge>
-                <Button variant="outline" size="sm" onClick={() => onExport(rows, 'balance-sheet')}>
-                  <Download className="mr-1.5 h-3.5 w-3.5" /> CSV
-                </Button>
-              </div>
-            }
-          />
+        <CardHeader className="pb-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="eyebrow">Balance sheet</p>
+              <h2 className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground">As at {prettyDate(data.asOf)}</h2>
+              <p className="mt-1 text-xs text-muted-foreground">What you own, what you owe, and what is left for you.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 print-hide">
+              <Badge variant={data.balanced ? 'secondary' : 'destructive'} className="text-[10px]">
+                {data.balanced ? 'balanced' : 'out of balance'}
+              </Badge>
+              <Button variant="outline" size="sm" onClick={() => onExport(rows, 'balance-sheet', 'xlsx')} title="Formatted .xlsx workbook">
+                <Download className="mr-1.5 h-3.5 w-3.5" /> Excel
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => onExport(rows, 'balance-sheet')}>
+                CSV
+              </Button>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-2">
           <div className="space-y-4">
-            <LineList title="Assets" lines={data.assets} total={data.totalAssets} totalLabel="Total assets" />
+            <LineList title="Assets" lines={data.assets} groups={data.assetGroups} total={data.totalAssets} totalLabel="Total assets" />
           </div>
           <div className="space-y-4">
-            <LineList title="Liabilities" lines={data.liabilities} total={data.totalLiabilities} totalLabel="Total liabilities" />
-            <LineList title="Equity" lines={data.equity} total={data.totalEquity} extra={{ label: 'Retained earnings', value: data.retainedEarnings }} total2={data.totalLiabilitiesAndEquity} />
+            <LineList title="Liabilities" lines={data.liabilities} groups={data.liabilityGroups} total={data.totalLiabilities} totalLabel="Total liabilities" />
+            <LineList title="Equity" lines={data.equity} groups={data.equityGroups} total={data.totalEquity} extra={{ label: 'Retained earnings', value: data.retainedEarnings }} total2={data.totalLiabilitiesAndEquity} />
           </div>
         </CardContent>
       </Card>
@@ -322,26 +386,48 @@ function BalancePanel({ asOf, onExport }: { asOf: string; onExport: (rows: (stri
   );
 }
 
-function LineList({ title, lines, total, totalLabel, extra, total2 }: { title: string; lines: PnlLine[]; total: string; totalLabel?: string; extra?: { label: string; value: string }; total2?: string }) {
+function LineList({ title, lines, groups, total, totalLabel, extra, total2 }: { title: string; lines: PnlLine[]; groups?: StatementGroup[]; total: string; totalLabel?: string; extra?: { label: string; value: string }; total2?: string }) {
+  const blocks = groups && groups.length > 1 ? groups : null;
   return (
     <div>
       <p className="eyebrow mb-2">{title}</p>
-      <ul className="divide-y divide-border rounded-control border border-border">
-        {lines.length === 0 && <li className="px-3 py-4 text-xs text-muted-foreground">Nothing here yet.</li>}
-        {lines.map((line) => (
-          <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-            <span className="min-w-0 truncate text-foreground">{line.name}</span>
-            <span className="shrink-0 whitespace-nowrap font-mono tabular-nums text-foreground">{signed(line.amount)}</span>
-          </li>
-        ))}
+      <div className="overflow-hidden rounded-control border border-border">
+        {lines.length === 0 && <p className="px-3 py-4 text-xs text-muted-foreground">Nothing here yet.</p>}
+        {blocks
+          ? blocks.map((group) => (
+              <div key={group.key} className="border-b border-border last:border-b-0">
+                <div className="flex items-center justify-between gap-3 bg-muted/40 px-3 py-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{group.label}</span>
+                  <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">{signed(group.total)}</span>
+                </div>
+                <ul className="divide-y divide-border">
+                  {group.lines.map((line) => (
+                    <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate text-foreground">{line.name}</span>
+                      <span className="shrink-0 whitespace-nowrap font-mono tabular-nums text-foreground">{signed(line.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          : (
+              <ul className="divide-y divide-border">
+                {lines.map((line) => (
+                  <li key={line.accountId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-foreground">{line.name}</span>
+                    <span className="shrink-0 whitespace-nowrap font-mono tabular-nums text-foreground">{signed(line.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
         {extra && (
-          <li className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-sm">
             <span className="min-w-0 truncate text-muted-foreground">{extra.label}</span>
             <span className="shrink-0 whitespace-nowrap font-mono tabular-nums text-foreground">{signed(extra.value)}</span>
-          </li>
+          </div>
         )}
-      </ul>
-      <div className="mt-2 flex items-center justify-between gap-3 border-t border-border-strong pt-2 text-sm font-semibold">
+      </div>
+      <div className="mt-2 flex items-center justify-between rounded-control border border-border-strong bg-muted/40 gap-3 px-3 py-2 text-sm font-semibold">
         <span className="min-w-0 truncate text-muted-foreground">{total2 ? 'Total liabilities & equity' : totalLabel ?? 'Total'}</span>
         <span className="shrink-0 whitespace-nowrap font-mono tabular-nums text-foreground">{money(total2 ?? total)}</span>
       </div>
@@ -349,7 +435,7 @@ function LineList({ title, lines, total, totalLabel, extra, total2 }: { title: s
   );
 }
 
-function CashPanel({ from, to, onExport }: { from: string; to: string; onExport: (rows: (string | number)[][], name: string) => void }) {
+function CashPanel({ from, to, onExport }: { from: string; to: string; onExport: (rows: (string | number)[][], name: string, format?: 'csv' | 'xlsx') => void }) {
   const { data, isLoading, isError, refetch } = useCashFlow(from, to);
   if (isLoading) return <Skeleton className="h-96 w-full rounded-panel" />;
   if (isError || !data) {
@@ -365,7 +451,7 @@ function CashPanel({ from, to, onExport }: { from: string; to: string; onExport:
     ['Closing balance', data.closing],
   ];
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-report-root="">
       <div className="grid gap-3 sm:grid-cols-3">
         <SummaryTile label="Opening cash" value={money(data.opening)} />
         <SummaryTile label="Net change" value={signed(data.net)} tone={Number(data.net) >= 0 ? 'positive' : 'warning'} />
@@ -376,7 +462,12 @@ function CashPanel({ from, to, onExport }: { from: string; to: string; onExport:
           <SectionHeader
             title={`Cash flow · ${data.from} → ${data.to}`}
             description="Only accounts holding liquid cash. Investments count as investing, borrowings as financing."
-            action={<Button variant="outline" size="sm" onClick={() => onExport(rows, 'cash-flow')}><Download className="mr-1.5 h-3.5 w-3.5" /> CSV</Button>}
+            action={
+              <div className="flex items-center gap-2 print-hide">
+                <Button variant="outline" size="sm" onClick={() => onExport(rows, 'cash-flow', 'xlsx')} title="Formatted .xlsx workbook"><Download className="mr-1.5 h-3.5 w-3.5" /> Excel</Button>
+                <Button variant="ghost" size="sm" onClick={() => onExport(rows, 'cash-flow')}>CSV</Button>
+              </div>
+            }
           />
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-3">
@@ -413,7 +504,7 @@ function CashSection({ title, section }: { title: string; section: { inflow: str
   );
 }
 
-function TrialPanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string | number)[][], name: string) => void }) {
+function TrialPanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string | number)[][], name: string, format?: 'csv' | 'xlsx') => void }) {
   const { data, isLoading, isError, refetch } = useTrialBalance(asOf);
   if (isLoading) return <Skeleton className="h-96 w-full rounded-panel" />;
   if (isError || !data) {
@@ -421,7 +512,7 @@ function TrialPanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string
   }
   const rows: (string | number)[][] = [['Account', 'Type', 'Debit', 'Credit'], ...data.rows.map((row) => [row.name, row.type, Number(row.debit), Number(row.credit)]), ['Total', '', Number(data.totalDebit), Number(data.totalCredit)]];
   return (
-    <Card>
+    <Card data-report-root="">
       <CardHeader className="pb-2">
         <SectionHeader
           title={`Trial balance · ${data.asOf}`}
@@ -431,7 +522,8 @@ function TrialPanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string
               <Badge variant={data.balanced ? 'secondary' : 'destructive'} className="gap-1 text-[10px]">
                 <Scale className="h-3 w-3" /> {data.balanced ? 'in balance' : 'does not balance'}
               </Badge>
-              <Button variant="outline" size="sm" onClick={() => onExport(rows, 'trial-balance')}><Download className="mr-1.5 h-3.5 w-3.5" /> CSV</Button>
+              <Button variant="outline" size="sm" onClick={() => onExport(rows, 'trial-balance', 'xlsx')} title="Formatted .xlsx workbook"><Download className="mr-1.5 h-3.5 w-3.5" /> Excel</Button>
+              <Button variant="ghost" size="sm" onClick={() => onExport(rows, 'trial-balance')}>CSV</Button>
             </div>
           }
         />

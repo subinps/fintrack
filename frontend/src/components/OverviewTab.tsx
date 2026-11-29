@@ -64,11 +64,6 @@ function RangeControl({ value, onChange }: { value: Range; onChange: (range: Ran
 function OverviewSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Loading overview">
-      <div className="space-y-3">
-        <SkeletonBlock className="h-3 w-32" />
-        <SkeletonBlock className="h-9 w-96 max-w-full" />
-        <SkeletonBlock className="h-4 w-[28rem] max-w-full" />
-      </div>
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="panel h-[19rem] p-6 lg:col-span-8">
           <SkeletonBlock className="h-3 w-28" />
@@ -199,7 +194,21 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
     if (historyQuery.isError) void historyQuery.refetch();
   };
 
-  if (loading) return <OverviewSkeleton />;
+  const header = (
+    <PageHeader
+      rangeControl={<RangeControl value={range} onChange={setRange} />}
+      onNewTransaction={() => onNavigate?.('transactions')}
+    />
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-5">
+        {header}
+        <OverviewSkeleton />
+      </div>
+    );
+  }
 
   if (failed) {
     return <ErrorState title="The overview could not load" onRetry={retry} />;

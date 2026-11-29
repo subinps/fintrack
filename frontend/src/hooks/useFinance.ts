@@ -63,13 +63,17 @@ export type ImportRule = {
   account: { id: number; name: string; type: string };
 };
 
-export type PnlLine = { accountId: number; name: string; type: string; amount: string };
+export type PnlLine = { accountId: number; name: string; type: string; subType?: string | null; amount: string };
+
+export type StatementGroup = { key: string; label: string; total: string; lines: PnlLine[] };
 
 export type ProfitAndLoss = {
   from: string;
   to: string;
   income: PnlLine[];
   expenses: PnlLine[];
+  incomeGroups?: StatementGroup[];
+  expenseGroups?: StatementGroup[];
   totalIncome: string;
   totalExpenses: string;
   netProfit: string;
@@ -82,6 +86,9 @@ export type BalanceSheet = {
   assets: PnlLine[];
   liabilities: PnlLine[];
   equity: PnlLine[];
+  assetGroups?: StatementGroup[];
+  liabilityGroups?: StatementGroup[];
+  equityGroups?: StatementGroup[];
   totalAssets: string;
   totalLiabilities: string;
   totalEquity: string;
@@ -253,6 +260,28 @@ export const useUndoRecon = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['recon-lines'] });
       queryClient.invalidateQueries({ queryKey: ['recon-summary'] });
+    },
+  });
+};
+
+export const useImportAccounts = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { file: File }) => {
+      const form = new FormData();
+      form.append('file', input.file);
+      return (
+        await api.post<{ created: number; skipped: string[]; errors: { row: number; message: string }[]; total: number; source: string }>(
+          '/import/accounts',
+          form,
+        )
+      ).data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 };

@@ -1,4 +1,5 @@
-import { useState, Suspense, lazy } from 'react';
+import { useState, useEffect, Suspense, lazy, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Tabs } from '@/components/ui/tabs';
@@ -30,6 +31,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NotificationBell } from '../components/NotificationBell';
 import { CommandPalette } from '../components/CommandPalette';
+import { ShortcutSheet } from '../components/system/ShortcutSheet';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -102,6 +104,37 @@ const navigation = [
 
 const navItems = navigation.flatMap((group) => group.items);
 
+/** `g` then this letter jumps straight to the tab, from anywhere in the app. */
+const jumpKeys: Record<string, string> = {
+  o: 'overview',
+  e: 'income-expense',
+  b: 'budgets',
+  i: 'investments',
+  a: 'accounts',
+  v: 'insights',
+  t: 'transactions',
+  k: 'reconcile',
+  c: 'recurring',
+  m: 'automations',
+  h: 'chart-of-accounts',
+  x: 'trash',
+  d: 'debts',
+  s: 'shared',
+  r: 'reports',
+  y: 'tax',
+  w: 'connect-ai',
+  p: 'profile',
+};
+
+const keyByTab = Object.fromEntries(Object.entries(jumpKeys).map(([key, id]) => [id, key]));
+
+const paletteSections = navItems.map((item) => ({
+  id: item.id,
+  label: item.label,
+  hint: item.hint,
+  key: keyByTab[item.id],
+}));
+
 function Brand() {
   return (
     <div className="flex shrink-0 items-center gap-2.5">
@@ -169,9 +202,17 @@ export function Dashboard() {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [pendingTransaction, setPendingTransaction] = useState(false);
+  const [entryReturnTab, setEntryReturnTab] = useState<string | null>(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const [pendingReport, setPendingReport] = useState<{ id: string; at: number } | null>(null);
+  const [pendingAccountType, setPendingAccountType] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const reduceMotion = useReducedMotion();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const jumpRef = useRef<{ until: number } | null>(null);
 
   const activeItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
   const initials = (user?.name || user?.email || 'FT')
@@ -190,6 +231,124 @@ export function Dashboard() {
     setActiveTab(id);
     setMobileNavOpen(false);
   };
+
+  const openNewTransaction = () => {
+    setPendingTransaction(true);
+    setEntryReturnTab(activeTab === 'transactions' ? null : activeTab);
+    setActiveTab('transactions');
+    setMobileNavOpen(false);
+  };
+
+  const handleEntryDismissed = () => {
+    if (entryReturnTab && entryReturnTab !== 'transactions') setActiveTab(entryReturnTab);
+    setEntryReturnTab(null);
+  };
+
+  const openTransactionById = (id: number) => {
+    setActiveTab('transactions');
+    setMobileNavOpen(false);
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('tx', String(id));
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const openReport = (report: string) => {
+    setPendingReport({ id: report, at: Date.now() });
+    setActiveTab('reports');
+    setMobileNavOpen(false);
+  };
+
+  const openAccount = (subType: string) => {
+    setPendingAccountType(subType);
+    setActiveTab('accounts');
+    setMobileNavOpen(false);
+  };
+
+  const openPalette = () => {
+    setShortcutsOpen(false);
+    setPaletteOpen(true);
+  };
+
+  useEffect(() => {
+    if (searchParams.get('tx')) setActiveTab('transactions');
+  }, [searchParams]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const command = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (command && key === 'k') {
+        event.preventDefault();
+        setShortcutsOpen(false);
+        setPaletteOpen((previous) => !previous);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      const modalOpen = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') != null;
+      if (typing || modalOpen) return;
+      if (command && event.key === 'Enter') {
+        event.preventDefault();
+        setPendingTransaction(true);
+        setEntryReturnTab(activeTabRef.current === 'transactions' ? null : activeTabRef.current);
+        setActiveTab('transactions');
+        return;
+      }
+      if (event.altKey) {
+        const tabs: Record<string, string> = { e: 'income-expense', i: 'investments', t: 'transactions', s: 'shared' };
+        const tab = tabs[key];
+        if (tab) {
+          event.preventDefault();
+          setActiveTab(tab);
+          setMobileNavOpen(false);
+        }
+        return;
+      }
+      if (command || event.shiftKey) return;
+      const jumping = jumpRef.current !== null && Date.now() <= jumpRef.current.until;
+      if (jumping) {
+        jumpRef.current = null;
+        const tab = jumpKeys[key];
+        if (tab) {
+          event.preventDefault();
+          setActiveTab(tab);
+          setMobileNavOpen(false);
+          return;
+        }
+      }
+      if (key === 'g') {
+        event.preventDefault();
+        jumpRef.current = { until: Date.now() + 1600 };
+        return;
+      }
+      if (event.key === '/' || event.key === 'k') {
+        event.preventDefault();
+        setShortcutsOpen(false);
+        setPaletteOpen(true);
+        return;
+      }
+      if (event.key === '?') {
+        event.preventDefault();
+        setShortcutsOpen((previous) => !previous);
+        return;
+      }
+      if (key === 'n' || key === 'c') {
+        event.preventDefault();
+        const from = activeTabRef.current;
+        setEntryReturnTab(from === 'transactions' ? null : from);
+        setPendingTransaction(true);
+        setActiveTab('transactions');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const TabLoading = () => (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
@@ -293,16 +452,18 @@ export function Dashboard() {
                       <div className="mb-5 flex items-center px-1">
                         <Brand />
                       </div>
-                      {sidebar(true)}
-                      <div className="mt-auto space-y-3 border-t border-border pt-4">
-                        <div className="flex items-center gap-2 px-1">
-                          <ThemeToggle />
-                          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setLogoutOpen(true)}>
-                            <LogOut className="h-4 w-4" />
-                            Sign out
-                          </Button>
+                      <aside aria-label="Primary" className="flex min-h-0 flex-1 flex-col">
+                        {sidebar(true)}
+                        <div className="mt-auto space-y-3 border-t border-border pt-4">
+                          <div className="flex items-center gap-2 px-1">
+                            <ThemeToggle />
+                            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setLogoutOpen(true)}>
+                              <LogOut className="h-4 w-4" />
+                              Sign out
+                            </Button>
+                          </div>
                         </div>
-                      </div>
+                      </aside>
                     </>
                   ) : null}
                 </SheetContent>
@@ -328,7 +489,7 @@ export function Dashboard() {
                 <NotificationBell />
                 <button
                   type="button"
-                  onClick={() => setPaletteOpen(true)}
+                  onClick={openPalette}
                   aria-label="Search pages and actions"
                   className="group hidden h-11 items-center gap-2 rounded-full border border-border bg-[hsl(var(--surface-header))] pl-3.5 pr-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:flex sm:w-52"
                 >
@@ -343,7 +504,7 @@ export function Dashboard() {
                   size="icon"
                   className="icon-square sm:hidden"
                   aria-label="Search"
-                  onClick={() => setPaletteOpen(true)}
+                  onClick={openPalette}
                 >
                   <Search className="h-[18px] w-[18px]" />
                 </Button>
@@ -351,10 +512,7 @@ export function Dashboard() {
                   size="sm"
                   variant="cta"
                   className="hidden gap-1.5 md:inline-flex"
-                  onClick={() => {
-                    setPendingTransaction(true);
-                    setActiveTab('transactions');
-                  }}
+                  onClick={openNewTransaction}
                 >
                   New transaction
                   <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
@@ -392,18 +550,18 @@ export function Dashboard() {
                 transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               >
                 <Suspense fallback={<TabLoading />}>
-                  {activeTab === 'overview' && <OverviewTab onNavigate={(tab) => { if (tab === 'transactions') setPendingTransaction(true); setActiveTab(tab); }} />}
+                  {activeTab === 'overview' && <OverviewTab onNavigate={(tab) => { if (tab === 'transactions') { setEntryReturnTab('overview'); setPendingTransaction(true); } setActiveTab(tab); }} />}
                   {activeTab === 'investments' && <InvestmentsTab />}
-                  {activeTab === 'accounts' && <BankAccountsTab />}
+                  {activeTab === 'accounts' && <BankAccountsTab initialType={pendingAccountType} />}
                   {activeTab === 'chart-of-accounts' && <ChartOfAccountsTab />}
                   {activeTab === 'trash' && <TrashTab />}
                   {activeTab === 'debts' && <DebtsTab />}
                   {activeTab === 'shared' && <SplitsTab />}
-                  {activeTab === 'transactions' && <TransactionsTab initialAddOpen={pendingTransaction} onInitialAddConsumed={() => setPendingTransaction(false)} />}
+                  {activeTab === 'transactions' && <TransactionsTab initialAddOpen={pendingTransaction} onInitialAddConsumed={() => setPendingTransaction(false)} onAddDismissed={handleEntryDismissed} />}
                   {activeTab === 'recurring' && <RecurringTab />}
                   {activeTab === 'automations' && <AutomationsTab />}
                   {activeTab === 'reconcile' && <ReconcileTab />}
-                  {activeTab === 'reports' && <ReportsTab />}
+                  {activeTab === 'reports' && <ReportsTab initialReport={pendingReport} />}
                   {activeTab === 'tax' && <TaxTab />}
                   {activeTab === 'insights' && <InsightsTab onNavigate={(tab) => setActiveTab(tab)} />}
                   {activeTab === 'budgets' && <BudgetsTab />}
@@ -420,9 +578,19 @@ export function Dashboard() {
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
                 FinTrack · Self-hosted ledger
               </span>
-              <span className="whitespace-nowrap font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
-                Data stays on your server
-              </span>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-sm font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Keyboard shortcuts
+                  <kbd className="rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none">?</kbd>
+                </button>
+                <span className="whitespace-nowrap font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
+                  Data stays on your server
+                </span>
+              </div>
             </div>
           </footer>
         </div>
@@ -431,12 +599,16 @@ export function Dashboard() {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
+        sections={paletteSections}
         onNavigate={handleNavigate}
-        onNewTransaction={() => {
-          setPendingTransaction(true);
-          setActiveTab('transactions');
-        }}
+        onNewTransaction={openNewTransaction}
+        onOpenReport={openReport}
+        onOpenAccount={openAccount}
+        onOpenTransaction={openTransactionById}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
+
+      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>

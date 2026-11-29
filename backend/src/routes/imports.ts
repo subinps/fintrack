@@ -8,6 +8,7 @@ import { assertOwnedAccounts, LedgerError, postTransaction } from '../services/l
 import { matchRules, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { strictLimiter } from '../lib/validation';
+import { accountsTemplate } from '../services/report-files';
 
 const router = express.Router();
 
@@ -40,6 +41,155 @@ const OWNED_ACCOUNT = async (userId: string, accountId: number) => {
     if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
     return account;
 };
+
+router.get('/template.xlsx', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const buffer = await accountsTemplate(req.user!.id);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', 'attachment; filename="fintrack-account-template.xlsx"');
+        res.send(buffer);
+    } catch (error) {
+        console.error('[import] template', error);
+        res.status(500).json({ error: 'Could not build the import template.' });
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Chart of accounts import
+// ---------------------------------------------------------------------------
+
+const TYPE_WORDS: Record<string, string> = {
+    asset: 'ASSET',
+    assets: 'ASSET',
+    bank: 'ASSET',
+    cash: 'ASSET',
+    receivable: 'ASSET',
+    receivables: 'ASSET',
+    investment: 'ASSET',
+    investments: 'ASSET',
+    liability: 'LIABILITY',
+    liabilities: 'LIABILITY',
+    card: 'LIABILITY',
+    'credit card': 'LIABILITY',
+    payable: 'LIABILITY',
+    payables: 'LIABILITY',
+    loan: 'LIABILITY',
+    loans: 'LIABILITY',
+    income: 'INCOME',
+    revenue: 'INCOME',
+    expense: 'EXPENSE',
+    expenses: 'EXPENSE',
+    equity: 'EQUITY',
+    capital: 'EQUITY',
+};
+
+const ACCOUNT_HEADERS = {
+    name: ['name', 'account', 'accountname', 'account title', 'accounttitle', 'head'],
+    type: ['type', 'group', 'accounttype', 'account type', 'head', 'headofaccount', 'category'],
+    subType: ['subtype', 'sub type', 'subcategory', 'sub group', 'subgroup', 'group name'],
+    openingBalance: ['openingbalance', 'opening balance', 'balance', 'opening', 'opbal'],
+};
+
+const normaliseHeader = (value: string) => String(value ?? '').toLowerCase().replace(/[\s_.\-]+/g, ' ').trim().replace(/\s/g, '');
+
+const pickColumn = (headers: string[], candidates: string[]) => {
+    const normalised = headers.map(normaliseHeader);
+    for (const candidate of candidates) {
+        const index = normalised.indexOf(normaliseHeader(candidate));
+        if (index >= 0) return index;
+    }
+    return -1;
+};
+
+const parseOpening = (value: string): bigint | null => {
+    const raw = String(value ?? '').trim();
+    if (!raw) return 0n;
+    const negative = /^\(.*\)$/.test(raw) || raw.startsWith('-');
+    const digits = raw.replace(/[^0-9.]/g, '');
+    if (!digits || digits === '.') return null;
+    const paise = BigInt(Math.round(Number.parseFloat(digits) * 100));
+    return negative ? -paise : paise;
+};
+
+router.post('/accounts', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
+    try {
+        if (!req.file) throw new LedgerError(400, 'FILE_REQUIRED', 'Choose a file to import.');
+        const userId = req.user!.id;
+        const reading = await readFile({ buffer: req.file.buffer, originalname: req.file.originalname });
+        if (!reading.rows.length) throw new LedgerError(400, 'EMPTY_FILE', 'That file has no rows under its header.');
+
+        const nameAt = pickColumn(reading.headers, ACCOUNT_HEADERS.name);
+        const typeAt = pickColumn(reading.headers, ACCOUNT_HEADERS.type);
+        if (nameAt < 0) throw new LedgerError(400, 'NAME_COLUMN_REQUIRED', 'Add a column called "Name" or "Account" to the file.');
+
+        const subTypeAt = pickColumn(reading.headers, ACCOUNT_HEADERS.subType);
+        const openingAt = pickColumn(reading.headers, ACCOUNT_HEADERS.openingBalance);
+        const existing = await prisma.account.findMany({ where: { userId }, select: { name: true, type: true } });
+        const seen = new Set(existing.map((account) => `${account.name.toLowerCase()}|${account.type}`));
+
+        const skipped: string[] = [];
+        const errors: { row: number; message: string }[] = [];
+        let created = 0;
+        const max = Math.min(reading.rows.length, 2000);
+
+        for (let index = 0; index < max; index += 1) {
+            const row = reading.rows[index];
+            const name = String(row[nameAt] ?? '').trim();
+            if (!name) {
+                if (row.some((cell) => String(cell ?? '').trim())) errors.push({ row: index + 2, message: 'Missing account name.' });
+                continue;
+            }
+            if (name.length > 80) {
+                errors.push({ row: index + 2, message: `"${name.slice(0, 30)}…" is longer than 80 characters.` });
+                continue;
+            }
+            const rawType = String(row[typeAt] ?? '').toLowerCase().trim();
+            const type = TYPE_WORDS[rawType] ?? (['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'].includes(rawType.toUpperCase()) ? rawType.toUpperCase() : '');
+            if (!type) {
+                errors.push({ row: index + 2, message: rawType ? `"${rawType}" is not an account group. Use Asset, Liability, Income, Expense or Equity.` : 'Missing account group.' });
+                continue;
+            }
+            if (seen.has(`${name.toLowerCase()}|${type}`)) {
+                skipped.push(name);
+                continue;
+            }
+            const opening = openingAt >= 0 ? parseOpening(String(row[openingAt] ?? '')) : 0n;
+            if (opening === null) {
+                errors.push({ row: index + 2, message: `"${row[openingAt]}" is not a number for the opening balance.` });
+                continue;
+            }
+            const subType = subTypeAt >= 0 ? String(row[subTypeAt] ?? '').trim().slice(0, 60) || null : null;
+
+            const account = await prisma.account.create({ data: { name, type, subType, userId } });
+            if (subType && (type === 'INCOME' || type === 'EXPENSE')) {
+                const category = await prisma.category.findFirst({ where: { userId, type, name: subType } });
+                if (!category) await prisma.category.create({ data: { userId, type, name: subType } });
+            }
+            if (opening !== 0n) {
+                let equityAccount = await prisma.account.findFirst({ where: { userId, name: 'Opening Balance Equity', type: 'EQUITY' } });
+                if (!equityAccount) {
+                    equityAccount = await prisma.account.create({ data: { name: 'Opening Balance Equity', type: 'EQUITY', userId } });
+                }
+                const sign = type === 'ASSET' || type === 'EXPENSE' ? 1n : -1n;
+                await postTransaction({
+                    userId,
+                    description: 'Opening Balance',
+                    date: new Date(),
+                    lines: [
+                        { accountId: account.id, amount: sign * opening },
+                        { accountId: equityAccount.id, amount: -sign * opening },
+                    ],
+                });
+            }
+            seen.add(`${name.toLowerCase()}|${type}`);
+            created += 1;
+        }
+
+        res.json({ source: reading.source, created, skipped, errors: errors.slice(0, 50), total: max });
+    } catch (error) {
+        send(res, error, 'Could not import that file.');
+    }
+});
 
 // ---------------------------------------------------------------------------
 // File preview
