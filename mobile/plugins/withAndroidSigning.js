@@ -46,7 +46,14 @@ function addSigning(buildGradle) {
     const pattern = /release\s*\{[^}]*signingConfig\s+signingConfigs\.debug/s;
 
     if (pattern.test(buildGradle)) {
-        return buildGradle.replace('signingConfig signingConfigs.debug', customSigning);
+        // Replace INSIDE the release block only: a bare .replace() hits the debug
+        // block first, which left release builds signed with the debug key.
+        return buildGradle.replace(pattern, (releaseBlock) =>
+            releaseBlock.replace(
+                'signingConfig signingConfigs.debug',
+                customSigning
+            )
+        );
     }
 
     return buildGradle;
