@@ -35,20 +35,11 @@ export class AmbiguousAccountError extends Error {
     }
 }
 
-/**
- * Resolves an account by human name: exact (case-insensitive), then prefix, then substring.
- * Never guesses between several equally good matches - callers get the candidates instead.
- */
-export async function resolveAccount(
-    userId: string,
-    query: string,
-    options: { type?: string | string[]; subType?: string } = {}
-): Promise<ResolveResult> {
-    const trimmed = query.trim();
-    if (!trimmed) return { kind: 'missing', query, candidates: [] };
+type ResolveOptions = { type?: string | string[]; subType?: string };
 
+async function loadAccounts(userId: string, options: ResolveOptions): Promise<AccountSummary[]> {
     const types = options.type ? (Array.isArray(options.type) ? options.type : [options.type]) : undefined;
-    const accounts = await prisma.account.findMany({
+    return prisma.account.findMany({
         where: {
             userId,
             ...(types ? { type: { in: types } } : {}),
@@ -57,6 +48,23 @@ export async function resolveAccount(
         select: { id: true, name: true, type: true, subType: true },
         orderBy: { name: 'asc' },
     });
+}
+
+/**
+ * Resolves an account by human name: exact (case-insensitive), then prefix, then substring.
+ * Never guesses between several equally good matches - callers get the candidates instead.
+ */
+export async function resolveAccount(
+    userId: string,
+    query: string,
+    options: ResolveOptions = {}
+): Promise<ResolveResult> {
+    return matchAccount(await loadAccounts(userId, options), query);
+}
+
+function matchAccount(accounts: AccountSummary[], query: string): ResolveResult {
+    const trimmed = query.trim();
+    if (!trimmed) return { kind: 'missing', query, candidates: [] };
 
     const lower = trimmed.toLowerCase();
     const tiers = [
@@ -105,6 +113,36 @@ export async function resolveAccountOrThrow(
     (error as Error & { statusCode?: number; code?: string }).statusCode = 404;
     (error as Error & { statusCode?: number; code?: string }).code = 'ACCOUNT_NOT_FOUND';
     throw error;
+}
+
+/**
+ * Resolves many selectors against one account fetch. Automation runs and imports
+ * quote dozens of names in a single script; resolving them one by one re-reads the
+ * whole account table per selector.
+ */
+export async function resolveAccountsOrThrow(
+    userId: string,
+    queries: string[],
+    options: ResolveOptions = {}
+): Promise<Map<string, AccountSummary>> {
+    const accounts = await loadAccounts(userId, options);
+    const resolved = new Map<string, AccountSummary>();
+    for (const query of queries) {
+        const result = matchAccount(accounts, query);
+        if (result.kind === 'found') {
+            resolved.set(query, result.account);
+            continue;
+        }
+        if (result.kind === 'ambiguous') throw new AmbiguousAccountError(query, result.candidates);
+        const suggestions = result.candidates.length
+            ? ` Did you mean ${result.candidates.map((candidate) => candidate.name).join(' or ')}?`
+            : '';
+        const error = new Error(`No account matches "${query}".${suggestions}`);
+        (error as Error & { statusCode?: number; code?: string }).statusCode = 404;
+        (error as Error & { statusCode?: number; code?: string }).code = 'ACCOUNT_NOT_FOUND';
+        throw error;
+    }
+    return resolved;
 }
 
 /** Dice coefficient over bigrams; cheap and good enough for "did you mean". */

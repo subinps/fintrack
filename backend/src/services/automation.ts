@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { onLedgerEvent, type LedgerEventType } from '../lib/events';
 import { postTransaction, type TransactionStatusValue } from './ledger';
-import { resolveAccountOrThrow } from './account-resolver';
+import { resolveAccountsOrThrow } from './account-resolver';
 import { budgetOverview } from './budgets';
 
 export const MAX_POSTS_PER_RUN = 100;
@@ -317,13 +317,15 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
 
     const transactionIds: number[] = [];
     if (!failure && !dryRun) {
-        for (const [index, entry] of pending.entries()) {
-            try {
-                const lineInputs = [] as { accountId: number; amount: bigint }[];
-                for (const line of entry.lines) {
-                    const account = await resolveAccountOrThrow(options.userId, line.account);
-                    lineInputs.push({ accountId: account.id, amount: line.amountPaise });
-                }
+        try {
+            const selectors = [...new Set(pending.flatMap((entry) => entry.lines.map((line) => line.account)))];
+            const accounts = await resolveAccountsOrThrow(options.userId, selectors);
+            for (const [index, entry] of pending.entries()) {
+                const lineInputs = entry.lines.map((line) => {
+                    const account = accounts.get(line.account);
+                    if (!account) throw new Error(`No account matches "${line.account}".`);
+                    return { accountId: account.id, amount: line.amountPaise };
+                });
                 const created = await postTransaction({
                     userId: options.userId,
                     description: entry.description,
@@ -336,10 +338,9 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                     actor: 'AUTOMATION',
                 });
                 transactionIds.push(created.id);
-            } catch (error) {
-                failure = error instanceof Error ? error.message : String(error);
-                break;
             }
+        } catch (error) {
+            failure = error instanceof Error ? error.message : String(error);
         }
     }
 
