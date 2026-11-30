@@ -65,7 +65,6 @@ export function ScreenList<T>({
         title={title}
         right={right}
         side={side}
-        maxWidth={maxWidth}
         pinnedStyle={pinnedStyle}
         ruleStyle={ruleStyle}
       />

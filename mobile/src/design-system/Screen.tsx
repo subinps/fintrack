@@ -85,14 +85,12 @@ export function ScreenBar({
   title,
   right,
   side,
-  maxWidth,
   pinnedStyle,
   ruleStyle,
 }: {
   title: string;
   right?: React.ReactNode;
   side: number;
-  maxWidth?: number;
   pinnedStyle: StyleProp<ViewStyle>;
   ruleStyle: StyleProp<ViewStyle>;
 }) {
@@ -103,33 +101,31 @@ export function ScreenBar({
   const canGoBack = !TAB_ROOTS.includes(pathname) && router.canGoBack();
   return (
     <View style={styles.bar}>
-      <View style={[styles.barRow, { maxWidth }]}>
-        {canGoBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.back()}
-            hitSlop={12}
-            android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
-            style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Ionicons name="arrow-back" size={24} color={colors.foreground} />
-          </Pressable>
-        ) : null}
-        <Animated.Text
-          numberOfLines={1}
-          accessibilityElementsHidden
-          style={[
-            styles.pinnedTitle,
-            { color: colors.foreground, left: canGoBack ? side + 40 : side },
-            pinnedStyle,
-          ]}
+      {canGoBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={() => router.back()}
+          hitSlop={12}
+          android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
+          style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
         >
-          {title}
-        </Animated.Text>
-        <View style={[styles.actions, { right: space.sm }]}>{right}</View>
-        <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
-      </View>
+          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+        </Pressable>
+      ) : null}
+      <Animated.Text
+        numberOfLines={1}
+        accessibilityElementsHidden
+        style={[
+          styles.pinnedTitle,
+          { color: colors.foreground, left: canGoBack ? side + 40 : side },
+          pinnedStyle,
+        ]}
+      >
+        {title}
+      </Animated.Text>
+      <View style={[styles.actions, { right: space.sm }]}>{right}</View>
+      <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
     </View>
   );
 }
@@ -200,7 +196,6 @@ export function Screen({
         title={title}
         right={right}
         side={side}
-        maxWidth={maxWidth}
         pinnedStyle={pinnedStyle}
         ruleStyle={ruleStyle}
       />
@@ -255,7 +250,6 @@ export function Screen({
 
 const styles = StyleSheet.create({
   bar: { height: BAR, justifyContent: 'center' },
-  barRow: { flex: 1, width: '100%', alignSelf: 'center' },
   back: {
     position: 'absolute',
     left: space.xs,
