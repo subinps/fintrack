@@ -90,9 +90,9 @@ export function ChartLine({
     strokeDashoffset: (geometry?.length ?? 0) * (1 - progress.value),
   }));
 
-  if (data.length === 0) {
+  if (data.length < 2) {
     return (
-      <View style={[{ height, alignItems: 'center', justifyContent: 'center' }, style as ViewStyle]}>
+      <View style={[{ height: Math.min(height, 88), alignItems: 'center', justifyContent: 'center' }, style as ViewStyle]}>
         <Text variant="caption" tone="muted">
           {emptyLabel}
         </Text>

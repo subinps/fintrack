@@ -1,5 +1,4 @@
 import React, { useCallback, useMemo } from 'react';
-import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Card,
@@ -8,7 +7,7 @@ import {
   Fab,
   ListItem,
   Money,
-  Screen,
+  ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
@@ -36,6 +35,10 @@ function groupLabel(subType?: string) {
   return key.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+type Row =
+  | { kind: 'section'; key: string; label: string; total: Paise }
+  | { kind: 'account'; key: string; account: Account; divider: boolean };
+
 function AccountsScreenContent() {
   const router = useRouter();
   const { colors } = useTheme();
@@ -56,6 +59,17 @@ function AccountsScreenContent() {
       }));
   }, [accounts]);
 
+  const rows = useMemo<Row[]>(() => {
+    const next: Row[] = [];
+    groups.forEach((group) => {
+      next.push({ kind: 'section', key: `s-${group.label}`, label: group.label, total: group.total });
+      group.rows.forEach((account, index) =>
+        next.push({ kind: 'account', key: String(account.id), account, divider: index < group.rows.length - 1 }),
+      );
+    });
+    return next;
+  }, [groups]);
+
   const liquidity = useMemo<Paise>(() => sumPaise(groups.map((group) => group.total)), [groups]);
 
   const onRefresh = useCallback(() => {
@@ -63,7 +77,7 @@ function AccountsScreenContent() {
   }, [refetch]);
 
   return (
-    <Screen
+    <ScreenList
       title="Accounts"
       eyebrow="Liquidity"
       refreshing={isRefetching}
@@ -75,53 +89,56 @@ function AccountsScreenContent() {
           </Text>
           <Money value={liquidity} size="display" animate />
           <Text variant="caption" tone="muted">
-            {accounts?.length ?? 0} accounts across {groups.length} {groups.length === 1 ? 'group' : 'groups'}
+            {accounts?.length ?? 0} {(accounts?.length ?? 0) === 1 ? 'account' : 'accounts'} across {groups.length}{' '}
+            {groups.length === 1 ? 'group' : 'groups'}
           </Text>
         </Card>
       }
-    >
-      {error ? (
-        <ErrorState message="We could not load your accounts." onRetry={onRefresh} />
-      ) : isLoading ? (
-        <SkeletonList rows={5} />
-      ) : (accounts?.length ?? 0) === 0 ? (
-        <EmptyState
-          icon="wallet-outline"
-          title="No accounts yet"
-          body="Add a bank account, card or cash pot and your balances start here."
-          actionLabel="Add an account"
-          onAction={() => router.push('/add-account')}
-        />
-      ) : (
-        groups.map((group) => (
-          <View key={group.label} style={{ gap: space.sm }}>
+      data={error || isLoading ? [] : rows}
+      estimatedItemSize={64}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => row.kind}
+      empty={
+        error ? (
+          <ErrorState message="We could not load your accounts." onRetry={onRefresh} />
+        ) : isLoading ? (
+          <SkeletonList rows={5} />
+        ) : (
+          <EmptyState
+            icon="wallet-outline"
+            title="No accounts yet"
+            body="Add a bank account, card or cash pot and your balances start here."
+            actionLabel="Add an account"
+            onAction={() => router.push('/add-account')}
+          />
+        )
+      }
+      footer={<Fab label="Add account" onPress={() => router.push('/add-account')} style={{ alignSelf: 'flex-start' }} />}
+      renderItem={(row) => {
+        if (row.kind === 'section') {
+          return (
             <SectionHeader
-              title={group.label}
-              action={<Money value={group.total} size="caption" tone={group.total < 0n ? 'expense' : 'muted'} />}
+              title={row.label}
+              action={<Money value={row.total} size="caption" tone={row.total < 0n ? 'expense' : 'muted'} />}
             />
-            <Card padding={0}>
-              {group.rows.map((account, index) => {
-                const balance = minor(account.balance);
-                return (
-                  <ListItem
-                    key={account.id}
-                    title={account.name}
-                    subtitle={account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()}
-                    icon={account.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline'}
-                    iconTone={account.type === 'LIABILITY' ? colors.expense : colors.income}
-                    trailing={<Money value={balance} size="body" tone={balance < 0n ? 'expense' : 'muted'} />}
-                    chevron
-                    divider={index < group.rows.length - 1}
-                    onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
-                  />
-                );
-              })}
-            </Card>
-          </View>
-        ))
-      )}
-      <Fab label="Add account" onPress={() => router.push('/add-account')} style={{ alignSelf: 'flex-start' }} />
-    </Screen>
+          );
+        }
+        const account = row.account;
+        const balance = minor(account.balance);
+        return (
+          <ListItem
+            title={account.name}
+            subtitle={account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()}
+            icon={account.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline'}
+            iconTone={account.type === 'LIABILITY' ? colors.expense : colors.income}
+            trailing={<Money value={balance} size="body" tone={balance < 0n ? 'expense' : 'muted'} />}
+            chevron
+            divider={row.divider}
+            onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
+          />
+        );
+      }}
+    />
   );
 }
 

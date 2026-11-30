@@ -85,6 +85,7 @@ export function deltaColor(colors: Colors, value: number | bigint): string {
 const styles = StyleSheet.create({
   card: {
     borderRadius: radius.md,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   accent: {

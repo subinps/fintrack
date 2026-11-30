@@ -88,7 +88,7 @@ export function ListItem({
           </Text>
         ) : null}
         {meta ? (
-          <Text variant="caption" tone="subtle" numberOfLines={1}>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
             {meta}
           </Text>
         ) : null}
@@ -128,6 +128,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: radius.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -77,7 +77,7 @@ export default function AddAccountScreen() {
   const [type, setType] = useState<string>(
     initialType && TYPES.includes(initialType as (typeof TYPES)[number]) ? initialType : 'ASSET',
   );
-  const [subType, setSubType] = useState('');
+  const [subType, setSubType] = useState(() => (DEFAULT_CATEGORIES.ASSET ?? [])[0] ?? 'Savings');
   const [showCategories, setShowCategories] = useState(false);
   const [customCategory, setCustomCategory] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -142,7 +142,7 @@ export default function AddAccountScreen() {
               selected={entry === type}
               onPress={() => {
                 setType(entry);
-                setSubType('');
+                setSubType((DEFAULT_CATEGORIES[entry] ?? [])[0] ?? '');
               }}
             />
           ))}

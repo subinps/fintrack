@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { View } from 'react-native';
 import {
   Button,
@@ -6,7 +6,7 @@ import {
   EmptyState,
   ListItem,
   Money,
-  Screen,
+  ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
@@ -16,8 +16,7 @@ import {
 import { space } from '../src/design-system/tokens';
 import { useGetTrash, useRestoreTransaction, useBulkTransactionAction, type Transaction } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
-import { transactionTotal } from '../src/lib/format';
-import { formatDate } from '../src/lib/format';
+import { formatDate, transactionTotal } from '../src/lib/format';
 
 export default function TrashScreen() {
   const { colors, locale } = useTheme();
@@ -56,12 +55,10 @@ export default function TrashScreen() {
     ]);
   };
 
-  const voidedTotal = useMemo(() => rows.length, [rows]);
-
   return (
-    <Screen
+    <ScreenList
       title="Trash"
-      eyebrow={voidedTotal === 0 ? 'Empty' : `${voidedTotal} voided`}
+      eyebrow={rows.length === 0 ? 'Empty' : `${rows.length} voided`}
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={
@@ -69,54 +66,60 @@ export default function TrashScreen() {
           <Button label="Restore all" variant="ghost" size="sm" icon="refresh" onPress={restoreAll} />
         ) : undefined
       }
-    >
-      {isLoading ? (
-        <SkeletonList rows={4} />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon="sparkles-outline"
-          title="Nothing in the trash"
-          body="Deleted transactions pause here first, so a mistake costs a tap rather than a balance."
-        />
-      ) : (
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title="Voided transactions" hint="Restoring rewrites the ledger entry" />
-          <Card padding={0}>
-            {rows.map((row, index) => {
-              const amount = transactionTotal(row);
-              const accounts = row.splits
-                .map((split) => split.account?.name)
-                .filter(Boolean)
-                .join(' · ');
-              return (
-                <ListItem
-                  key={row.id}
-                  title={row.description}
-                  subtitle={`${formatDate(row.date, locale)}${accounts ? ` · ${accounts}` : ''}`}
-                  icon="trash-outline"
-                  iconTone={colors.expense}
-                  trailing={
-                    <View style={{ alignItems: 'flex-end', gap: space.xs }}>
-                      <Money value={amount} size="body" />
-                      <Button
-                        label="Restore"
-                        variant="tonal"
-                        size="sm"
-                        accent={colors.income}
-                        onPress={() => void restoreOne(row.id)}
-                      />
-                    </View>
-                  }
-                  divider={index < rows.length - 1}
-                />
-              );
-            })}
-          </Card>
+      data={isLoading ? [] : rows}
+      estimatedItemSize={76}
+      keyExtractor={(row) => String(row.id)}
+      header={
+        rows.length > 0 ? <SectionHeader title="Voided transactions" hint="Restoring rewrites the ledger entry" /> : null
+      }
+      empty={
+        isLoading ? (
+          <SkeletonList rows={4} />
+        ) : (
+          <EmptyState
+            icon="sparkles-outline"
+            title="Nothing in the trash"
+            body="Deleted transactions pause here first, so a mistake costs a tap rather than a balance."
+          />
+        )
+      }
+      footer={
+        rows.length > 0 ? (
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
             Restored entries keep their original date and category.
           </Text>
-        </View>
-      )}
-    </Screen>
+        ) : null
+      }
+      renderItem={(row, index) => {
+        const amount = transactionTotal(row);
+        const accounts = row.splits
+          .map((split) => split.account?.name)
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <Card padding={0}>
+            <ListItem
+              title={row.description}
+              subtitle={`${formatDate(row.date, locale)}${accounts ? ` · ${accounts}` : ''}`}
+              icon="trash-outline"
+              iconTone={colors.expense}
+              trailing={
+                <View style={{ alignItems: 'flex-end', gap: space.xs }}>
+                  <Money value={amount} size="body" />
+                  <Button
+                    label="Restore"
+                    variant="tonal"
+                    size="sm"
+                    accent={colors.income}
+                    onPress={() => void restoreOne(row.id)}
+                  />
+                </View>
+              }
+              divider={index < rows.length - 1}
+            />
+          </Card>
+        );
+      }}
+    />
   );
 }

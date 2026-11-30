@@ -11,6 +11,7 @@ import {
   ListItem,
   Money,
   Screen,
+  ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
@@ -134,7 +135,7 @@ export default function InvestmentsScreen() {
   if (selectedType) {
     const group = groups.find((entry) => entry.key === selectedType);
     return (
-      <Screen
+      <ScreenList
         title={typeLabel(selectedType)}
         eyebrow="Holdings"
         right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
@@ -153,9 +154,12 @@ export default function InvestmentsScreen() {
             </Card>
           ) : undefined
         }
-      >
-        <Card padding={0}>{rows.map((row, index) => renderRow(row, index, rows.length))}</Card>
-      </Screen>
+        data={rows}
+        estimatedItemSize={68}
+        keyExtractor={(row) => String(row.id)}
+        empty={<SkeletonList rows={4} />}
+        renderItem={(row, index) => renderRow(row, index, rows.length)}
+      />
     );
   }
 

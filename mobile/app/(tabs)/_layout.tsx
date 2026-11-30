@@ -92,8 +92,8 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         },
       ]}
     >
-      {visibleTabs(state.routes)
-        .map((route) => {
+      <View style={styles.items}>
+        {visibleTabs(state.routes).map((route) => {
           const index = state.routes.findIndex((candidate) => candidate.key === route.key);
           const focused = state.index === index;
           return (
@@ -109,6 +109,7 @@ function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             />
           );
         })}
+      </View>
     </View>
   );
 }
@@ -146,8 +147,14 @@ const styles = StyleSheet.create({
   },
   tabLabel: { fontSize: 11, lineHeight: 14, marginTop: 2 },
   bar: {
-    flexDirection: 'row',
     paddingTop: space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+  },
+  items: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
 });

@@ -38,9 +38,9 @@ export const Chip = React.memo(function Chip({
 }: ChipProps) {
   const { colors } = useTheme();
 
-  const bg = selected ? tone ?? colors.primarySoft : 'transparent';
-  const border = selected ? tone ?? colors.primary : colors.border;
-  const fg = selected ? toneText ?? (tone ? '#FFFFFF' : colors.primaryStrong) : colors.mutedForeground;
+  const bg = selected ? tone ?? colors.primarySoft : colors.surfaceStrong;
+  const border = selected ? tone ?? colors.primary : colors.borderStrong;
+  const fg = selected ? toneText ?? (tone ? '#FFFFFF' : colors.primaryStrong) : colors.foreground;
   const check = selected && !icon;
 
   return (
@@ -90,6 +90,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.xs + 2,
     borderRadius: radius.sm,
+    borderCurve: 'continuous',
     borderWidth: 1,
     overflow: 'hidden',
   },
