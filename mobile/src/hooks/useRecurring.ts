@@ -61,7 +61,7 @@ export interface RecurringSuggestion {
   occurrences: number;
   averageIntervalDays: number;
   confidence: number;
-  sampleDates: string[];
+  recentDates: string[];
 }
 
 export type RulePayload = {

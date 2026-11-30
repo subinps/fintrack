@@ -338,7 +338,7 @@ export function EntryScreen({ mode, transactionId, initialTab, initialKind }: En
   const loading = accountsQuery.isLoading || (mode === 'edit' && loaded.isLoading);
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+    <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AppBar
         title={mode === 'edit' ? 'Edit transaction' : 'New transaction'}
         onBack={() => router.back()}

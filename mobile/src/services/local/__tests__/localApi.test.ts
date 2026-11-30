@@ -1,0 +1,315 @@
+import { handleRequest } from '../router';
+import { useTestBackend } from '../store';
+import { seedLocalData } from '../extra';
+
+const call = (method: string, url: string, data?: unknown) => handleRequest(method, url, data);
+function ok<T>(response: { status: number; data: unknown }): T {
+    if (response.status !== 200) throw new Error(`Expected 200, got ${response.status}: ${JSON.stringify(response.data)}`);
+    return response.data as T;
+}
+
+async function bootstrap() {
+    useTestBackend();
+    await seedLocalData();
+    const food = ok<{ id: number }>(await call('post', '/accounts', { name: 'Food', type: 'EXPENSE', subType: 'Food' }));
+    const salary = ok<{ id: number }>(await call('post', '/accounts', { name: 'Salary', type: 'INCOME', subType: 'Salary' }));
+    const bank = ok<{ id: number }>(await call('post', '/accounts', { name: 'HDFC Savings', type: 'ASSET', subType: 'Savings', openingBalance: '500000' }));
+    return { food, salary, bank };
+}
+
+describe('local API: accounts and transactions', () => {
+    it('posts an opening balance and keeps the ledger balanced', async () => {
+        const { bank } = await bootstrap();
+        const accounts = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(accounts.find((row) => row.id === bank.id)!.balance).toBe('500000');
+        const trial = ok<{ balanced: boolean; totalDebit: string }>(await call('get', '/reports/trial-balance?asOf=2030-01-01'));
+        expect(trial.balanced).toBe(true);
+        expect(Number(trial.totalDebit)).toBeGreaterThan(0);
+    });
+
+    it('records an expense, voids it and restores it', async () => {
+        const { food, bank } = await bootstrap();
+        const created = ok<{ id: number }>(
+            await call('post', '/transactions', {
+                description: 'Coffee',
+                date: '2026-11-02',
+                splits: [
+                    { accountId: food.id, amount: '25000' },
+                    { accountId: bank.id, amount: '-25000' },
+                ],
+            }),
+        );
+        const afterSpend = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(afterSpend.find((row) => row.id === bank.id)!.balance).toBe('475000');
+
+        ok(await call('delete', `/transactions/${created.id}`));
+        const afterVoid = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(afterVoid.find((row) => row.id === bank.id)!.balance).toBe('500000');
+
+        const trash = ok<{ data: { id: number }[] }>(await call('get', '/transactions?status=VOIDED'));
+        expect(trash.data.map((row) => row.id)).toContain(created.id);
+
+        ok(await call('post', `/transactions/${created.id}/restore`));
+        const afterRestore = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(afterRestore.find((row) => row.id === bank.id)!.balance).toBe('475000');
+    });
+
+    it('rejects an unbalanced transaction and lets a draft be approved', async () => {
+        const { food, bank } = await bootstrap();
+        const unbalanced = await call('post', '/transactions', {
+            description: 'Broken',
+            date: '2026-11-02',
+            splits: [
+                { accountId: food.id, amount: '1000' },
+                { accountId: bank.id, amount: '-2000' },
+            ],
+        });
+        expect(unbalanced.status).toBe(400);
+        expect((unbalanced.data as { error: string }).error).toMatch(/not balanced/i);
+
+        const draft = ok<{ id: number; status: string }>(
+            await call('post', '/transactions', {
+                description: 'Pending bill',
+                date: '2026-11-02',
+                status: 'DRAFT',
+                splits: [
+                    { accountId: food.id, amount: '1000' },
+                    { accountId: bank.id, amount: '-1000' },
+                ],
+            }),
+        );
+        expect(draft.status).toBe('DRAFT');
+        const approved = ok<{ status: string }>(await call('put', `/transactions/${draft.id}/approve`, {}));
+        expect(approved.status).toBe('COMPLETED');
+    });
+
+    it('filters by tag and pages with a cursor', async () => {
+        const { food, bank } = await bootstrap();
+        for (let index = 0; index < 3; index += 1) {
+            ok(
+                await call('post', '/transactions', {
+                    description: `Chai ${index}`,
+                    date: `2026-11-0${index + 1}`,
+                    tags: index === 0 ? ['morning'] : [],
+                    splits: [
+                        { accountId: food.id, amount: '1000' },
+                        { accountId: bank.id, amount: '-1000' },
+                    ],
+                }),
+            );
+        }
+        const tagged = ok<{ data: { tags: string[] }[] }>(await call('get', '/transactions?tag=morning'));
+        expect(tagged.data).toHaveLength(1);
+        expect(tagged.data[0].tags).toEqual(['morning']);
+
+        const first = ok<{ data: { id: number }[]; pagination: { nextCursor: string } }>(await call('get', '/transactions?limit=2'));
+        expect(first.data).toHaveLength(2);
+        const second = ok<{ data: { id: number }[] }>(await call('get', `/transactions?limit=2&cursor=${first.pagination.nextCursor}`));
+        expect(second.data.length).toBeGreaterThan(0);
+        expect(second.data.map((row) => row.id)).not.toContain(first.data[0].id);
+    });
+});
+
+describe('local API: budgets, goals and recurring', () => {
+    it('tracks a budget against real spending', async () => {
+        const { food, bank } = await bootstrap();
+        ok(
+            await call('post', '/transactions', {
+                description: 'Dinner',
+                date: new Date().toISOString(),
+                splits: [
+                    { accountId: food.id, amount: '25000' },
+                    { accountId: bank.id, amount: '-25000' },
+                ],
+            }),
+        );
+        ok(await call('post', '/budgets', { name: 'Monthly', period: 'MONTHLY', type: 'FIXED', items: [{ name: 'Food', accountId: food.id, amountPaise: '50000' }] }));
+        const budgets = ok<{ data: { id: string; totalSpentPaise: string; totalLimitPaise: string; items: { id: string; spentPaise: string; percentUsed: number }[] }[] }>(await call('get', '/budgets'));
+        expect(budgets.data[0].totalLimitPaise).toBe('50000');
+        expect(budgets.data[0].totalSpentPaise).toBe('25000');
+        expect(budgets.data[0].items[0].percentUsed).toBe(50);
+        const edited = ok<{ data: { totalLimitPaise: string; items: { amountPaise: string }[] } }>(
+            await call('patch', `/budgets/${budgets.data[0].id}/items/${budgets.data[0].items[0].id}`, { amountPaise: '80000' }),
+        );
+        expect(edited.data.totalLimitPaise).toBe('80000');
+        expect(edited.data.items[0].amountPaise).toBe('80000');
+    });
+
+    it('saves towards a goal and reports progress', async () => {
+        await bootstrap();
+        const savings = ok<{ id: number }>(await call('post', '/accounts', { name: 'Laptop fund', type: 'ASSET', subType: 'Savings', openingBalance: '0' }));
+        const goal = ok<{ data: { id: string } }>(await call('post', '/goals', { name: 'Laptop', targetAmountPaise: '100000', linkedAccountId: savings.id }));
+        const contributed = ok<{ data: { savedPaise: string; percentComplete: number } }>(await call('post', `/goals/${goal.data.id}/contribute`, { amountPaise: '40000' }));
+        expect(contributed.data.savedPaise).toBe('40000');
+        expect(contributed.data.percentComplete).toBe(40);
+        const goals = ok<{ data: { percentComplete: number }[] }>(await call('get', '/goals'));
+        expect(goals.data[0].percentComplete).toBe(40);
+        const edited = ok<{ data: { name: string; targetAmount: string } }>(await call('patch', `/goals/${goal.data.id}`, { name: 'New laptop', targetAmountPaise: '200000' }));
+        expect(edited.data.name).toBe('New laptop');
+        expect(edited.data.targetAmount).toBe('200000');
+    });
+
+    it('materialises due recurring rules and forecasts the balance', async () => {
+        const { food, bank } = await bootstrap();
+        const twoMonthsAgo = new Date();
+        twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 2);
+        twoMonthsAgo.setDate(1);
+        ok(
+            await call('post', '/recurring', {
+                name: 'Rent',
+                rrule: 'FREQ=MONTHLY;BYMONTHDAY=1',
+                startDate: twoMonthsAgo.toISOString().slice(0, 10),
+                mode: 'AUTO_POST',
+                template: {
+                    description: 'Rent',
+                    lines: [
+                        { accountId: bank.id, amountPaise: '-100000' },
+                        { accountId: food.id, amountPaise: '100000' },
+                    ],
+                },
+            }),
+        );
+        const rules = ok<{ data: { runCount: number; isActive: boolean }[] }>(await call('get', '/recurring'));
+        expect(rules.data[0].runCount).toBeGreaterThanOrEqual(2);
+        const forecast = ok<{ date: string; balance: number }[]>(await call('get', '/recurring/forecast?days=30'));
+        expect(forecast).toHaveLength(31);
+    });
+});
+
+describe('local API: reports and tax', () => {
+    it('computes profit and loss and a balance sheet from the ledger', async () => {
+        const { salary, food, bank } = await bootstrap();
+        ok(
+            await call('post', '/transactions', {
+                description: 'November salary',
+                date: '2026-11-01',
+                splits: [
+                    { accountId: bank.id, amount: '1000000' },
+                    { accountId: salary.id, amount: '-1000000' },
+                ],
+            }),
+        );
+        ok(
+            await call('post', '/transactions', {
+                description: 'Groceries',
+                date: '2026-11-03',
+                splits: [
+                    { accountId: food.id, amount: '150000' },
+                    { accountId: bank.id, amount: '-150000' },
+                ],
+            }),
+        );
+        const pnl = ok<{ totalIncome: string; totalExpenses: string; netProfit: string }>(await call('get', '/reports/pnl?from=2026-11-01&to=2026-11-30'));
+        expect(pnl.totalIncome).toBe('10000.00');
+        expect(pnl.totalExpenses).toBe('1500.00');
+        expect(pnl.netProfit).toBe('8500.00');
+
+        const sheet = ok<{ totalAssets: string; balanced: boolean }>(await call('get', '/reports/balance-sheet?asOf=2026-11-30'));
+        expect(sheet.totalAssets).toBe('13500.00');
+        expect(sheet.balanced).toBe(true);
+    });
+
+    it('estimates tax from income in the fiscal year', async () => {
+        const { salary, bank } = await bootstrap();
+        const year = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+        ok(
+            await call('post', '/transactions', {
+                description: 'Salary',
+                date: `${year}-06-01`,
+                splits: [
+                    { accountId: bank.id, amount: '150000000' },
+                    { accountId: salary.id, amount: '-150000000' },
+                ],
+            }),
+        );
+        const tax = ok<{ totalIncome: string; estimatedTax: string; fiscalYear: { from: string } }>(await call('get', '/tax/summary'));
+        expect(Number(tax.totalIncome)).toBeGreaterThan(0);
+        expect(Number(tax.estimatedTax)).toBeGreaterThan(0);
+        expect(tax.fiscalYear.from).toMatch(/^20\d\d-04-01$/);
+    });
+});
+
+describe('local API: split groups', () => {
+    it('splits an expense evenly and nets balances', async () => {
+        await bootstrap();
+        const group = ok<{ id: string; members: { id: string; isMe: boolean }[] }>(await call('post', '/splits/groups', { name: 'Goa trip', members: [{ name: 'Ravi' }] }));
+        const me = group.members.find((member) => member.isMe)!;
+        const ravi = group.members.find((member) => !member.isMe)!;
+        const detail = ok<{ members: { id: string; netPaise: string }[]; transfers: unknown[] }>(
+            await call('post', `/splits/groups/${group.id}/expenses`, {
+                description: 'Cab',
+                amountPaise: '100000',
+                paidById: me.id,
+                memberIds: [me.id, ravi.id],
+            }),
+        );
+        expect(detail.members.find((member) => member.id === me.id)!.netPaise).toBe('50000');
+        expect(detail.members.find((member) => member.id === ravi.id)!.netPaise).toBe('-50000');
+        expect(detail.transfers).toHaveLength(1);
+
+        const settled = ok<{ transfers: unknown[] }>(await call('post', `/splits/groups/${group.id}/settlements`, { fromId: ravi.id, toId: me.id, amountPaise: '50000' }));
+        expect(settled.transfers).toHaveLength(0);
+    });
+});
+
+describe('local API: import and backup', () => {
+    it('previews a CSV statement and imports it without duplicates', async () => {
+        const { bank } = await bootstrap();
+        const csv = 'Date,Description,Amount\n2026-11-05,Swiggy order,-450.00\n2026-11-06,Salary credit,25000.00\n';
+        const preview = ok<{ rows: { amount: string }[]; summary: { count: number } }>(
+            await call('post', '/import/preview', { accountId: bank.id, file: { content: csv, filename: 'statement.csv' } }),
+        );
+        expect(preview.summary.count).toBe(2);
+        expect(preview.rows[0].amount).toBe('-450.00');
+
+        const committed = ok<{ imported: number; skipped: number }>(
+            await call('post', '/import/commit', {
+                accountId: bank.id,
+                rows: [
+                    { date: '2026-11-05', description: 'Swiggy order', amount: '-450.00' },
+                    { date: '2026-11-06', description: 'Salary credit', amount: '25000.00' },
+                ],
+            }),
+        );
+        expect(committed.imported).toBe(2);
+
+        const again = ok<{ skipped: number; imported: number }>(
+            await call('post', '/import/commit', {
+                accountId: bank.id,
+                rows: [{ date: '2026-11-05', description: 'Swiggy order', amount: '-450.00' }],
+            }),
+        );
+        expect(again.skipped).toBe(1);
+        expect(again.imported).toBe(0);
+    });
+
+    it('round-trips an export through import', async () => {
+        const { food, bank } = await bootstrap();
+        ok(
+            await call('post', '/transactions', {
+                description: 'Snack',
+                date: '2026-11-04',
+                splits: [
+                    { accountId: food.id, amount: '2000' },
+                    { accountId: bank.id, amount: '-2000' },
+                ],
+            }),
+        );
+        const exported = ok<{ data: { accounts: unknown[]; transactions: unknown[] } }>(await call('get', '/user/export'));
+        expect(exported.data.accounts.length).toBeGreaterThan(0);
+        expect(exported.data.transactions.length).toBeGreaterThan(0);
+        const restored = await call('post', '/user/import', exported);
+        expect(restored.status).toBe(200);
+        const invalid = await call('post', '/user/import', { data: { accounts: [{ id: 1 }] } });
+        expect(invalid.status).toBe(400);
+    });
+});
+
+describe('local API: server-only surfaces', () => {
+    it('explains that MCP needs a server instead of failing silently', async () => {
+        await bootstrap();
+        const response = await call('get', '/mcp/setup');
+        expect(response.status).toBe(501);
+        expect((response.data as { error: string }).error).toMatch(/needs a FinTrack server/i);
+    });
+});

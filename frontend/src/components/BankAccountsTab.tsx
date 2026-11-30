@@ -15,8 +15,7 @@ import { AccountBalanceHistoryDialog } from './AccountBalanceHistoryDialog';
 import { History } from 'lucide-react';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 
 export function BankAccountsTab({ initialType }: { initialType?: string | null } = {}) {
   const { data: accounts, isLoading } = useGetBankAccounts();
@@ -150,7 +149,10 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow mb-2.5">Liquidity</p>
-          <h1 className="text-display-sm">Bank &amp; cash</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-display-sm">Bank &amp; cash</h1>
+            <PageHelpButton pageKey="accounts" label="Bank &amp; cash" className="mt-1" />
+          </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Every liquid account, balance and card, in one place.</p>
         </div>
         <Dialog open={open} onOpenChange={handleDialogClose}>
@@ -227,8 +229,6 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
           </DialogContent>
         </Dialog>
       </div>
-
-      <PageGuide {...PAGE_HELP.accounts} />
 
       <Card className="glass-card border-0">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
 import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessionExpiredHandler } from '../lib/api';
-import { initDb } from '../services/localDb';
+import { readLocalProfile, startLocalSession } from '../services/local/session';
 
 // Define the shape of the AuthContext
 interface AuthContextType {
@@ -40,17 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const mode = await SecureStore.getItemAsync('app_mode');
         if (mode === 'local') {
-          // Initialize DB
-          try {
-            initDb();
-          } catch (e) {
-            console.error("DB Init failed", e);
-          }
-
-          // Load name from DB
-          const { getFirst } = require('../services/localDb');
-          const nameSetting = await getFirst("SELECT value FROM settings WHERE key = 'user_name'");
-          const name = nameSetting ? nameSetting.value : 'Local User';
+          const { name } = await readLocalProfile();
 
           setUser({ id: 'local', name, email: 'local@device' });
           setToken('local-token');
@@ -128,15 +118,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const enterLocalMode = async (name: string) => {
-    try {
-      initDb();
-      // Save name to settings
-      const { runRun } = require('../services/localDb');
-      await runRun("INSERT OR REPLACE INTO settings (key, value) VALUES ('user_name', ?)", [name]);
-    } catch (e) {
-      console.error("DB Init failed", e);
-    }
-    const localUser = { id: 'local', name: name || 'Local User', email: 'local@device' };
+    const displayName = await startLocalSession(name).catch((error) => {
+      console.error('Local store init failed', error instanceof Error ? error.message : 'unknown');
+      return name || 'Local User';
+    });
+    const localUser = { id: 'local', name: displayName, email: 'local@device' };
     setUser(localUser);
     setToken('local-token');
     await SecureStore.setItemAsync('app_mode', 'local');

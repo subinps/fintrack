@@ -49,11 +49,7 @@ export function TextField({
 
   return (
     <View style={[{ gap: space.xs }, containerStyle]}>
-      {label ? (
-        <Text variant="caption" tone="muted">
-          {label}
-        </Text>
-      ) : null}
+      <View style={styles.stack}>
       <View
         style={[
           styles.field,
@@ -72,7 +68,9 @@ export function TextField({
           </Text>
         ) : null}
         <TextInput
+          {...rest}
           accessibilityLabel={rest.accessibilityLabel ?? label}
+          aria-label={label}
           placeholderTextColor={colors.mutedForeground}
           selectionColor={colors.primary}
           onFocus={(event) => {
@@ -93,7 +91,6 @@ export function TextField({
               paddingVertical: amount ? space.md : 0,
             },
           ]}
-          {...rest}
         />
         {trailing}
         {suffix ? (
@@ -101,6 +98,12 @@ export function TextField({
             {suffix}
           </Text>
         ) : null}
+      </View>
+      {label ? (
+        <Text variant="caption" tone="muted">
+          {label}
+        </Text>
+      ) : null}
       </View>
       {error ? (
         <Text variant="caption" tone="expense">
@@ -116,6 +119,10 @@ export function TextField({
 }
 
 const styles = StyleSheet.create({
+  stack: {
+    flexDirection: 'column-reverse',
+    gap: space.xs,
+  },
   field: {
     flexDirection: 'row',
     alignItems: 'center',

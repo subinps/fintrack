@@ -55,6 +55,7 @@ export type Shortcut =
   | { type: 'toggle-search' }
   | { type: 'open-search' }
   | { type: 'toggle-shortcuts' }
+  | { type: 'page-help' }
   | { type: 'new-transaction' }
   | { type: 'jump'; tab: string }
   | { type: 'arm-jump' };
@@ -68,8 +69,10 @@ export function resolveShortcut(input: ShortcutContext): Shortcut {
 
   // The two toggles also close themselves, so they are read before the overlay guards.
   if (command && key === 'k' && !input.otherDialog) return { type: 'toggle-search' };
+  // The shortcut sheet moved to ⌘/ so `?` can explain the page you are standing on.
+  if (command && input.key === '/' && !input.otherDialog) return { type: 'toggle-shortcuts' };
   // `?` is Shift+/ on most layouts, so it has to be read before the Shift guard below.
-  if (input.key === '?' && !input.typing && !input.otherDialog) return { type: 'toggle-shortcuts' };
+  if (input.key === '?' && !input.typing && !input.otherDialog) return { type: 'page-help' };
 
   if (input.typing || input.ownOverlay || input.otherDialog) return NONE;
   if (command && input.key === 'Enter') return { type: 'new-transaction' };

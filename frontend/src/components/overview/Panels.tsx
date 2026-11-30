@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { InfoButton } from '@/components/system/PageGuide';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -80,9 +81,18 @@ export function SignalsCard({
         title="What needs a look"
         description="Computed from this month's ledger, ranked by urgency."
         action={
-          <span className="mono rounded-full border border-border bg-surface px-2 py-1 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-            {urgent} open
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="mono rounded-full border border-border bg-surface px-2 py-1 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+              {urgent} open
+            </span>
+            <InfoButton
+              id="signals"
+              label="Signals"
+              summary="Each signal is a rule over this month's ledger. Nothing is inferred beyond posted transactions, budgets and recurring rules."
+              steps={['Rent, bills and SIPs due soon come from recurring rules.', 'Overspending compares this month with the median of the last three.', 'A due item clears when a matching payment is linked to it.']}
+              shortcut="?"
+            />
+          </div>
         }
       />
       {signals.length === 0 ? (

@@ -34,6 +34,8 @@ import { NotificationBell } from '../components/NotificationBell';
 import { CommandPalette } from '../components/CommandPalette';
 import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
+import { openPageHelp } from '../components/system/PageGuide';
+import { PAGE_HELP } from '../lib/page-help';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -300,6 +302,11 @@ export function Dashboard() {
           setPaletteOpen(false);
           setShortcutsOpen((previous) => !previous);
           break;
+        case 'page-help': {
+          const helpKey = activeTabRef.current as keyof typeof PAGE_HELP;
+          if (helpKey in PAGE_HELP) openPageHelp(helpKey);
+          break;
+        }
         case 'new-transaction': {
           const from = activeTabRef.current;
           setEntryReturnTab(from === 'transactions' ? null : from);

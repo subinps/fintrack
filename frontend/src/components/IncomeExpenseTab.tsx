@@ -8,8 +8,7 @@ import { InteractiveBarChart } from './charts/InteractiveBarChart';
 import { InteractivePieChart } from './charts/InteractivePieChart';
 import { format } from 'date-fns';
 import { TransactionDialog } from './TransactionDialog';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 
 
 type ViewLevel = 'monthly' | 'category' | 'transactions';
@@ -157,7 +156,16 @@ export function IncomeExpenseTab() {
 
     return (
         <div className="space-y-6">
-            {viewLevel === 'monthly' && <PageGuide {...PAGE_HELP['income-expense']} />}
+            {viewLevel === 'monthly' && (
+                <header className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <p className="eyebrow mb-2">Cash flow</p>
+                        <h1 className="mt-3 text-headline text-balance text-foreground">Income &amp; expenses</h1>
+                        <p className="mt-1.5 text-sm text-muted-foreground">What came in, what went out, and which category moved the most.</p>
+                    </div>
+                    <PageHelpButton pageKey="income-expense" label="Income & expenses" className="mt-1" />
+                </header>
+            )}
 
             {/* Summary Cards - Only show on top level */}
             {viewLevel === 'monthly' && (

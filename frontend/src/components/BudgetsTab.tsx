@@ -20,8 +20,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -1038,6 +1037,7 @@ export function BudgetsTab() {
         description="Limits per category with live progress from the ledger. Unspent money carries forward, every bill already scheduled is reserved, and goals fill from real balances."
         action={
           <div className="flex items-center gap-2">
+            <PageHelpButton pageKey="budgets" label="Budgets" />
             <Button variant="outline" size="sm" onClick={() => setTemplatesOpen(true)}>
               <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               Templates
@@ -1049,8 +1049,6 @@ export function BudgetsTab() {
           </div>
         }
       />
-
-      <PageGuide {...PAGE_HELP.budgets} />
 
       {budgets.length > 0 && (
         <section className="panel px-4 py-4 sm:px-5" aria-label="This month across all budgets">

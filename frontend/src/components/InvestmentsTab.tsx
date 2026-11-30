@@ -14,8 +14,7 @@ import { useRefreshAllPrices, useCachedMarketData } from '../hooks/useMarketData
 import type { Account } from '../hooks/useQueries';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 import { PortfolioPanel } from './PortfolioPanel';
 
 export function InvestmentsTab() {
@@ -231,7 +230,10 @@ export function InvestmentsTab() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow mb-2.5">Portfolio</p>
-          <h1 className="text-display-sm">Investments</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-display-sm">Investments</h1>
+            <PageHelpButton pageKey="investments" label="Investments" className="mt-1" />
+          </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Holdings priced from market data, valued against book cost.</p>
         </div>
         <div className="flex gap-2">
@@ -346,8 +348,6 @@ export function InvestmentsTab() {
           </Dialog>
         </div>
       </div>
-
-      <PageGuide {...PAGE_HELP.investments} />
 
       <Card className="glass-card border-0">
         <CardHeader>

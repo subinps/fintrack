@@ -4,6 +4,7 @@
  */
 export type PageHelp = {
   title: string;
+  summary?: string;
   steps: string[];
   tip?: string;
 };

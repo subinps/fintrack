@@ -19,8 +19,7 @@ import { ScrollArea } from './ui/scroll-area';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { IconBadge, type BadgeTone } from '@/components/system/IconBadge';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 import { formatINR } from '@/lib/finance';
 import type { LucideIcon } from 'lucide-react';
 import api from '../lib/api';
@@ -484,6 +483,7 @@ export function ChartOfAccountsTab() {
                 <div>
                     <p className="eyebrow mb-2.5">Structure</p>
                     <h1 className="text-display-sm">Chart of accounts</h1>
+                    <PageHelpButton pageKey="chart-of-accounts" label="Chart of accounts" className="mt-1" />
                     <p className="mt-1.5 text-sm text-muted-foreground">Every account, category and ledger in one tree.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -670,8 +670,6 @@ export function ChartOfAccountsTab() {
                     </Dialog>
                 </div>
             </div>
-
-            <PageGuide {...PAGE_HELP['chart-of-accounts']} />
 
             <div className="relative">
                 <Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" />

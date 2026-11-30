@@ -134,7 +134,12 @@ export function Screen({
         <AnimatedScroll
           onScroll={handler}
           scrollEventThrottle={16}
-          contentContainerStyle={{ paddingBottom: Platform.OS === 'web' ? 128 : 120 }}
+          contentContainerStyle={{
+            paddingBottom: (Platform.OS === 'web' ? 128 : 120) + insets.bottom,
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}
           refreshControl={
             onRefresh ? (
@@ -155,7 +160,16 @@ export function Screen({
           </View>
         </AnimatedScroll>
       ) : (
-        <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
+        <View
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth,
+            alignSelf: 'center',
+            paddingHorizontal: side,
+            paddingBottom: insets.bottom,
+          }}
+        >
           {header}
           <View style={[{ flex: 1, gap: space.md }, contentStyle]}>{children}</View>
         </View>

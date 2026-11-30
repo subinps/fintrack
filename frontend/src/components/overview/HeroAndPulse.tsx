@@ -153,6 +153,7 @@ export function HealthCompass({ health }: { health: HealthScore }) {
         eyebrow="Compass"
         title="Financial health"
         description="A weighted read on savings, debt and cash buffer."
+        action={<InfoButton id="compass" label="Financial health" summary="Score = 40% savings rate + 30% debt-to-asset + 30% months of cash, on a 0–100 band. It moves with your ledger, not a credit bureau." steps={['Savings rate: (income − spend) ÷ income over the last six months.', 'Debt load: liabilities ÷ (assets + liabilities), lower is better.', 'Cash buffer: months of spending covered by liquid accounts.']} shortcut="?" />}
       />
       <div className="mt-2 flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row lg:flex-col xl:flex-row">
         <CompassGauge score={health.score} band={health.band} />

@@ -55,12 +55,24 @@ registerBudgetAlertHandlers();
 registerAutomationEventHandlers();
 
 // Strict Env Validation
-const requiredEnv = ['JWT_SECRET', 'DATABASE_URL', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'];
+const requiredEnv = ['JWT_SECRET', 'DATABASE_URL'];
 const missingEnv = requiredEnv.filter(env => !process.env[env]);
 
 if (missingEnv.length > 0) {
     logger.error(`CRITICAL: Missing required environment variables: ${missingEnv.join(', ')}`);
     process.exit(1);
+}
+
+// Email is optional outside production: a local or single-device install runs
+// without an SMTP relay, and the mailer degrades to no-op sends.
+const smtpEnv = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'];
+const missingSmtp = smtpEnv.filter(env => !process.env[env]);
+if (missingSmtp.length > 0) {
+    if (process.env.NODE_ENV === 'production') {
+        logger.error(`CRITICAL: Missing required environment variables: ${missingSmtp.join(', ')}`);
+        process.exit(1);
+    }
+    logger.warn(`SMTP is not configured (${missingSmtp.join(', ')}): verification and reset emails will not be sent.`);
 }
 
 // A short or placeholder signing key can be brute-forced offline from any token

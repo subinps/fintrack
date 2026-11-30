@@ -39,6 +39,7 @@
     "expo-sharing": "~13.0.0",
     "expo-sqlite": "~15.1.4",
     "expo-status-bar": "~2.0.0",
+    "expo-system-ui": "~4.0.9",
     "expo-updates": "~0.27.4",
     "expo-web-browser": "~14.0.2",
     "nativewind": "^4.0.1",

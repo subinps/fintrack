@@ -112,7 +112,7 @@ export function Sheet({
           />
         </Pressable>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboard}
           pointerEvents="box-none"
         >

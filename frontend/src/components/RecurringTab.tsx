@@ -59,8 +59,7 @@ import {
   type RulePayload,
 } from '../hooks/useRecurring';
 import { toast } from 'sonner';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 
 const WEEKDAYS = [
   { value: 'MO', label: 'Monday' },
@@ -885,19 +884,20 @@ export function RecurringTab() {
           title="Recurring money"
           description="Rent, salary, subscriptions and savings transfers on a schedule you set once."
         />
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setSeed(null);
-            setEditorOpen(true);
-          }}
-        >
-          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          New rule
-        </Button>
+        <div className="flex items-center gap-2">
+          <PageHelpButton pageKey="recurring" label="Recurring money" />
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setSeed(null);
+              setEditorOpen(true);
+            }}
+          >
+            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            New rule
+          </Button>
+        </div>
       </div>
-
-      <PageGuide {...PAGE_HELP.recurring} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>

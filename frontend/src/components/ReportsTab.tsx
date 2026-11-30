@@ -9,8 +9,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import api from '../lib/api';
 import { useBalanceSheet, useCashFlow, useProfitAndLoss, useTrialBalance, type PnlLine, type StatementGroup } from '../hooks/useFinance';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { PageHelpButton } from '@/components/system/PageGuide';
 
 const money = (value: string | number | null | undefined) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
@@ -97,7 +96,10 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
         <p className="eyebrow">Statements</p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Reports</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Reports</h1>
+              <PageHelpButton pageKey="reports" label="Reports" className="mt-1" />
+            </div>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Four statements built from your ledger the moment you load them. Pick a period, compare it with the one before, and export anything as Excel or CSV.
             </p>
@@ -142,8 +144,6 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
           </div>
         </div>
       </header>
-
-      <PageGuide {...PAGE_HELP.reports} />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto sm:overflow-visible">
