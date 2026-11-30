@@ -60,12 +60,12 @@ export function Button({
   const palette = {
     filled: { bg: accent ?? colors.primarySolid, fg: '#FFFFFF', border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
     tonal: {
-      bg: accent ?? colors.primarySoft,
+      bg: accent ?? `${colors.primary}26`,
       fg: accent ? '#FFFFFF' : colors.primaryStrong,
-      border: 'transparent',
+      border: accent ? 'transparent' : `${colors.primary}59`,
       ripple: colors.primary,
     },
-    outline: { bg: 'transparent', fg: colors.foreground, border: colors.borderStrong, ripple: colors.borderStrong },
+    outline: { bg: 'transparent', fg: colors.foreground, border: colors.foreground, ripple: colors.borderStrong },
     ghost: { bg: 'transparent', fg: colors.foreground, border: 'transparent', ripple: colors.borderStrong },
     danger: { bg: colors.expense, fg: colors.onExpense, border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
   }[variant];

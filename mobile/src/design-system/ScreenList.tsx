@@ -1,0 +1,122 @@
+import React from 'react';
+import { Platform, RefreshControl, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { FlashList } from '@shopify/flash-list';
+import { useTheme } from './ThemeProvider';
+import { ScreenBar, ScreenHeader, useScreenChrome, type ScreenProps } from './Screen';
+import { space } from './tokens';
+
+// FlashList owns its own scroll view; wrapping it lets the collapsing bar track the same offset.
+const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as unknown as React.ComponentType<
+  Record<string, unknown>
+>;
+
+export interface ScreenListProps<T>
+  extends Omit<ScreenProps, 'children' | 'scroll' | 'scrollProps' | 'contentStyle'> {
+  data: readonly T[];
+  renderItem: (item: T, index: number) => React.ReactElement | null;
+  keyExtractor: (item: T, index: number) => string;
+  /** Average row height in dp; 64 matches a two-line list row. */
+  estimatedItemSize?: number;
+  /** Cards and summaries above the rows; they scroll away with the list like any native list. */
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+  empty?: React.ReactNode;
+  extraData?: unknown;
+  getItemType?: (item: T) => string | undefined;
+  itemGap?: number;
+  onEndReached?: () => void;
+}
+
+/**
+ * Native list shell: the same collapsed app bar and gutters as {@link Screen}, but rows render in a
+ * recycled FlashList so a thousand-entry ledger scrolls on the UI thread instead of mounting every
+ * row at once. Long screens use this; short settings pages can stay on Screen.
+ */
+export function ScreenList<T>({
+  title,
+  eyebrow,
+  subtitle,
+  right,
+  headerExtra,
+  gutter,
+  data,
+  renderItem,
+  keyExtractor,
+  estimatedItemSize = 64,
+  header,
+  footer,
+  empty,
+  extraData,
+  getItemType,
+  itemGap,
+  onEndReached,
+  refreshing,
+  onRefresh,
+}: ScreenListProps<T>) {
+  const { colors, insets, wide, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+
+  const maxWidth = wide ? 760 : undefined;
+  const side = gutter ?? (wide ? space.xxl : space.lg);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+      <ScreenBar
+        title={title}
+        right={right}
+        side={side}
+        pinnedStyle={pinnedStyle}
+        ruleStyle={ruleStyle}
+      />
+      <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center' }}>
+        <AnimatedFlashList
+          data={data as unknown[]}
+          renderItem={({ item, index }: { item: T; index: number }) => renderItem(item, index)}
+          keyExtractor={(item: T, index: number) => keyExtractor(item, index)}
+          estimatedItemSize={estimatedItemSize}
+          extraData={extraData}
+          getItemType={getItemType ? (item: T) => getItemType(item) : undefined}
+          onScroll={handler}
+          scrollEventThrottle={16}
+          onEndReached={onEndReached}
+          onEndReachedThreshold={0.5}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          contentContainerStyle={{
+            paddingHorizontal: side,
+            paddingBottom: (Platform.OS === 'web' ? 128 : 120) + insets.bottom,
+          }}
+          ItemSeparatorComponent={
+            itemGap ? () => <View style={{ height: itemGap }} /> : undefined
+          }
+          ListHeaderComponent={
+            <View>
+              <ScreenHeader
+                title={title}
+                eyebrow={eyebrow}
+                subtitle={subtitle}
+                headerExtra={headerExtra}
+                largeStyle={largeStyle}
+              />
+              {header ? <View style={{ gap: space.md }}>{header}</View> : null}
+            </View>
+          }
+          ListFooterComponent={footer ? <View style={{ paddingTop: space.md }}>{footer}</View> : null}
+          ListEmptyComponent={empty as React.ReactElement | null}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={!!refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+                progressBackgroundColor={colors.card}
+              />
+            ) : undefined
+          }
+        />
+      </View>
+    </View>
+  );
+}
