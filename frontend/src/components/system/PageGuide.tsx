@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, HelpCircle, Lightbulb } from 'lucide-react';
+import { ChevronDown, HelpCircle, Info, Lightbulb } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
@@ -88,6 +88,77 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
       <PopoverContent align="start" className="w-64 p-3 text-[12.5px] leading-relaxed text-foreground/90">
         <p className="eyebrow mb-1.5">{label}</p>
         {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The small "i" that sits beside a page or card title: what it shows, how the number
+ * is worked out, and the key that opens the same help without reaching for the mouse.
+ */
+export function InfoButton({
+  label,
+  summary,
+  steps,
+  tip,
+  shortcut,
+  className,
+  align = 'start',
+}: {
+  label: string;
+  summary?: ReactNode;
+  steps?: string[];
+  tip?: string;
+  shortcut?: string;
+  className?: string;
+  align?: 'start' | 'center' | 'end';
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`About ${label}`}
+          className={cn(
+            'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-card/70 text-muted-foreground transition-colors duration-feedback hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            className,
+          )}
+        >
+          <Info className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only">{`About ${label}`}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align={align}
+        className="w-[min(22rem,calc(100vw-2rem))] p-3.5 text-[12.5px] leading-relaxed text-foreground/90"
+      >
+        <p className="eyebrow mb-1.5">{label}</p>
+        {summary ? <p>{summary}</p> : null}
+        {steps && steps.length > 0 ? (
+          <ol className="mt-2.5 space-y-1.5">
+            {steps.map((step, index) => (
+              <li key={step} className="flex gap-2">
+                <span
+                  className="tabular mt-0.5 flex h-4 min-w-4 items-center justify-center rounded bg-surface-strong px-1 text-[10px] font-semibold text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  {index + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {tip ? <p className="mt-2.5 border-t border-border pt-2.5 text-muted-foreground">{tip}</p> : null}
+        {shortcut ? (
+          <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <kbd className="mono rounded border border-border bg-surface-strong px-1.5 py-0.5 text-[10px] text-foreground">
+              {shortcut}
+            </kbd>
+            opens this help anywhere in the app
+          </p>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

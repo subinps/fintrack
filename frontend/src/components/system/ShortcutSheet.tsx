@@ -1,4 +1,4 @@
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ResizableDialog } from '@/components/system/ResizableDialog';
 import type { PaletteSection } from '@/components/CommandPalette';
 
 type Item = { keys: string[]; label: string };
@@ -82,37 +82,36 @@ export function ShortcutSheet({
   const jumps = sections.filter((section) => section.key);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-shortcut-sheet="" className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>
-            Every key that works without the mouse. On Windows and Linux, Ctrl takes the place of ⌘.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-5 sm:grid-cols-2">
-          {jumps.length ? (
-            <section className="space-y-1.5 sm:col-span-2">
-              <h3 className="eyebrow text-muted-foreground">Go to a page (G, then the key)</h3>
-              <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-                {jumps.map((section) => (
-                  <Row key={section.id} item={{ keys: ['G', section.key!.toUpperCase()], label: section.label }} />
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {GROUPS.map((group) => (
-            <section key={group.title} className="space-y-1.5">
-              <h3 className="eyebrow text-muted-foreground">{group.title}</h3>
-              <ul className="space-y-1.5">
-                {group.items.map((item) => (
-                  <Row key={`${item.keys.join('+')}-${item.label}`} item={item} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ResizableDialog
+      id="shortcut-sheet"
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Keyboard shortcuts"
+      description="Every key that works without the mouse. On Windows and Linux, Ctrl takes the place of ⌘."
+      defaultWidth={620}
+    >
+      <div className="grid gap-5 sm:grid-cols-2">
+        {jumps.length ? (
+          <section className="space-y-1.5 sm:col-span-2">
+            <h3 className="eyebrow text-muted-foreground">Go to a page (G, then the key)</h3>
+            <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              {jumps.map((section) => (
+                <Row key={section.id} item={{ keys: ['G', section.key!.toUpperCase()], label: section.label }} />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {GROUPS.map((group) => (
+          <section key={group.title} className="space-y-1.5">
+            <h3 className="eyebrow text-muted-foreground">{group.title}</h3>
+            <ul className="space-y-1.5">
+              {group.items.map((item) => (
+                <Row key={`${item.keys.join('+')}-${item.label}`} item={item} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </ResizableDialog>
   );
 }

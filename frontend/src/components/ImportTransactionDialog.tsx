@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ResizableDialog } from '@/components/system/ResizableDialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -64,16 +64,35 @@ export function ImportTransactionDialog({ open, onOpenChange }: ImportTransactio
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[500px]">
-                <DialogHeader>
-                    <DialogTitle>Import Transactions</DialogTitle>
-                    <DialogDescription>
-                        Import transactions from an Excel file. Download the template to see the required format.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <div className="space-y-6 py-4">
+        <ResizableDialog
+            id="import-transactions"
+            open={open}
+            onOpenChange={onOpenChange}
+            title="Import Transactions"
+            description="Import transactions from an Excel file. Download the template to see the required format."
+            defaultWidth={520}
+            footer={
+                <>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>
+                        Cancel
+                    </Button>
+                    <Button
+                        onClick={handleImport}
+                        disabled={!accountId || !file || importTransactions.isPending}
+                    >
+                        {importTransactions.isPending ? (
+                            <>Importing...</>
+                        ) : (
+                            <>
+                                <Upload className="mr-2 h-4 w-4" />
+                                Import Transactions
+                            </>
+                        )}
+                    </Button>
+                </>
+            }
+        >
+                <div className="space-y-6 py-2">
                     <div className="space-y-2">
                         <Label>1. Download Template</Label>
                         <div className="text-sm text-muted-foreground mb-2">
@@ -130,26 +149,6 @@ export function ImportTransactionDialog({ open, onOpenChange }: ImportTransactio
                         </AlertDescription>
                     </Alert>
                 </div>
-
-                <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
-                        Cancel
-                    </Button>
-                    <Button
-                        onClick={handleImport}
-                        disabled={!accountId || !file || importTransactions.isPending}
-                    >
-                        {importTransactions.isPending ? (
-                            <>Importing...</>
-                        ) : (
-                            <>
-                                <Upload className="mr-2 h-4 w-4" />
-                                Import Transactions
-                            </>
-                        )}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+        </ResizableDialog>
     );
 }

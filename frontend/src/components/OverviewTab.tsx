@@ -21,8 +21,6 @@ import { cn } from '@/lib/utils';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
 import { BudgetPulseCard } from './overview/BudgetPulseCard';
 import { HealthCompass, NetWorthHero, PageHeader, PulseGrid } from './overview/HeroAndPulse';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
 import { CashflowChartCard, NetWorthTrendCard, SpendingDonutCard } from './overview/Charts';
 import { AccountsCard, ActivityCard, RecurringCard, SignalsCard } from './overview/Panels';
 
@@ -279,8 +277,6 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         rangeControl={<RangeControl value={range} onChange={setRange} />}
         onNewTransaction={() => onNavigate?.('transactions')}
       />
-
-      <PageGuide {...PAGE_HELP.overview} />
 
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-8">

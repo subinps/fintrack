@@ -6,6 +6,8 @@ import { formatINR } from '@/lib/finance';
 import type { CashflowPoint, HealthScore } from '@/lib/finance';
 import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline, ToneDot } from './primitives';
 import { Money } from '@/components/system/Money';
+import { InfoButton } from '@/components/system/PageGuide';
+import { PAGE_HELP } from '@/lib/page-help';
 
 export function PageHeader({
   rangeControl,
@@ -20,6 +22,13 @@ export function PageHeader({
         <p className="eyebrow flex items-center gap-2">
           <ToneDot tone="positive" />
           Net worth · this month
+          <InfoButton
+            label="Overview"
+            summary="Your net worth, this month's cash flow and the signals that need a look — all read straight from the double-entry ledger."
+            steps={PAGE_HELP.overview.steps}
+            tip={PAGE_HELP.overview.tip}
+            shortcut="?"
+          />
         </p>
         <h1 className="mt-3 text-headline text-balance text-foreground">
           Your money, in one calm, honest view.

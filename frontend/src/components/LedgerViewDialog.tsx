@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { ResizableDialog } from '@/components/system/ResizableDialog';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -247,18 +247,16 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col">
-                <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        Ledger View: {accountName}
-                    </DialogTitle>
-                    <DialogDescription>
-                        Detailed transaction history and running balance.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <div className="flex flex-col sm:flex-row gap-4 py-4 items-center justify-between">
+        <ResizableDialog
+            id="ledger-view"
+            open={open}
+            onOpenChange={onOpenChange}
+            title={`Ledger View: ${accountName}`}
+            description="Detailed transaction history and running balance."
+            defaultWidth={1100}
+            bodyClassName="p-4"
+        >
+                <div className="flex flex-col sm:flex-row gap-4 pb-4 items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Popover>
                             <PopoverTrigger asChild>
@@ -310,7 +308,7 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                     </div>
                 </div>
 
-                <div className="border rounded-md flex-1 overflow-hidden">
+                <div className="border rounded-md overflow-hidden h-[min(56vh,520px)]">
                     <div className="h-full overflow-auto">
                         <Table>
                             <TableHeader className="sticky top-0 bg-card z-10">
@@ -403,15 +401,15 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                     </div>
                 </div>
 
-                <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen}>
-                    <DialogContent className="sm:max-w-[425px]">
-                        <DialogHeader>
-                            <DialogTitle>Export Ledger</DialogTitle>
-                            <DialogDescription>
-                                Choose which transactions you want to export to Excel.
-                            </DialogDescription>
-                        </DialogHeader>
-                        <div className="grid gap-4 py-4">
+                <ResizableDialog
+                    id="ledger-export"
+                    open={exportDialogOpen}
+                    onOpenChange={setExportDialogOpen}
+                    title="Export Ledger"
+                    description="Choose which transactions you want to export to Excel."
+                    defaultWidth={440}
+                >
+                        <div className="grid gap-4 py-2">
                             <Button onClick={() => handleExport('current')} className="w-full justify-start" variant="outline">
                                 <Filter className="mr-2 h-4 w-4" />
                                 Export Current View (Filtered)
@@ -421,8 +419,7 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                                 Export All History
                             </Button>
                         </div>
-                    </DialogContent>
-                </Dialog>
+                </ResizableDialog>
 
                 <TransactionDialog
                     open={transactionDialogOpen}
@@ -433,7 +430,6 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                         refetch();
                     }}
                 />
-            </DialogContent>
-        </Dialog>
+        </ResizableDialog>
     );
 }

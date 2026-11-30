@@ -266,9 +266,9 @@ export function Dashboard() {
       // Our two overlays toggle themselves shut; any other dialog swallows every shortcut.
       const otherDialog =
         document.querySelector(
-          '[role="dialog"][data-state="open"]:not([data-shortcut-sheet]):not([data-command-palette]), [role="alertdialog"][data-state="open"]'
+          '[role="dialog"][data-state="open"]:not([data-dialog-id="shortcut-sheet"]):not([data-dialog-id="command-palette"]), [role="alertdialog"][data-state="open"]'
         ) != null;
-      const ownOverlay = document.querySelector('[data-shortcut-sheet][data-state="open"], [data-command-palette][data-state="open"]') != null;
+      const ownOverlay = document.querySelector('[data-dialog-id="shortcut-sheet"][data-state="open"], [data-dialog-id="command-palette"][data-state="open"]') != null;
 
       const action = resolveShortcut({
         key: event.key,
