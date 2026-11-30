@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
@@ -182,7 +182,7 @@ function ActivityScreenContent() {
 
       {filtersOpen ? (
         <View style={styles.filterPanel}>
-          <View style={styles.chipRow}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {KIND_OPTIONS.map((option) => (
               <Chip
                 key={option.value}
@@ -192,8 +192,8 @@ function ActivityScreenContent() {
                 onPress={() => setKind(option.value)}
               />
             ))}
-          </View>
-          <View style={styles.chipRow}>
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {PERIOD_OPTIONS.map((option) => (
               <Chip
                 key={option.value}
@@ -206,8 +206,8 @@ function ActivityScreenContent() {
             {accountId ? (
               <Chip label="Clear account" icon="close" compact onPress={() => setAccountId(null)} />
             ) : null}
-          </View>
-          <View style={styles.chipRow}>
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {(accounts.data ?? []).slice(0, 8).map((account) => (
               <Chip
                 key={account.id}
@@ -217,7 +217,7 @@ function ActivityScreenContent() {
                 onPress={() => setAccountId(accountId === account.id ? null : account.id)}
               />
             ))}
-          </View>
+          </ScrollView>
         </View>
       ) : null}
 
@@ -430,7 +430,7 @@ function Stat({
 
 const styles = StyleSheet.create({
   filterPanel: { gap: space.sm, paddingBottom: space.xs },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs + 2 },
+  chipRow: { flexDirection: 'row', gap: space.xs + 2, paddingRight: space.md },
   summary: {
     flexDirection: 'row',
     alignItems: 'center',

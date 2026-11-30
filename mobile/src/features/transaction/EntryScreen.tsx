@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,7 +94,7 @@ const isInvestment = isInvestmentAccount;
 export function EntryScreen({ mode, transactionId, initialTab, initialKind }: EntryScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, mode: themeMode } = useTheme();
 
   const accountsQuery = useGetAccounts();
   const addAccount = useAddAccount();
@@ -135,6 +136,19 @@ export function EntryScreen({ mode, transactionId, initialTab, initialKind }: En
   const [attempted, setAttempted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [seeded, setSeeded] = useState(mode === 'create');
+
+  // The platform date picker works on a Date; the ledger stores YYYY-MM-DD in local time.
+  const dateValue = useMemo(() => {
+    const parsed = new Date(`${date}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  }, [date]);
+
+  const onDatePicked = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setDateOpen(false);
+    if (event.type === 'dismissed' || !selected) return;
+    const pad = (value: number) => String(value).padStart(2, '0');
+    setDate(`${selected.getFullYear()}-${pad(selected.getMonth() + 1)}-${pad(selected.getDate())}`);
+  };
 
   // Default the funding side to the first bank/wallet account, like the web form pre-selects.
   useEffect(() => {
@@ -656,38 +670,31 @@ export function EntryScreen({ mode, transactionId, initialTab, initialKind }: En
       />
 
       <Dialog
-        visible={dateOpen}
+        visible={dateOpen && Platform.OS !== 'android'}
         title="Entry date"
         message="Pick the day this transaction happened."
         icon="calendar-outline"
         onClose={() => setDateOpen(false)}
         actions={[{ label: 'Done', onPress: () => setDateOpen(false), variant: 'filled' }]}
       >
-        <ScrollView style={styles.dateList}>
-          {Array.from({ length: 21 }, (_, index) => {
-            const value = new Date(Date.now() - index * 86_400_000).toISOString().slice(0, 10);
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityLabel={formatDate(value, locale)}
-                onPress={() => {
-                  setDate(value);
-                  setDateOpen(false);
-                }}
-                style={[styles.dateItem, { borderColor: date === value ? colors.primary : 'transparent' }]}
-              >
-                <Text variant="body" color={date === value ? colors.primary : colors.foreground}>
-                  {formatDate(value, locale)}
-                </Text>
-                <Text variant="caption" tone="muted">
-                  {value}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <DateTimePicker
+          value={dateValue}
+          mode="date"
+          display={Platform.OS === 'ios' ? 'inline' : 'default'}
+          themeVariant={themeMode === 'light' ? 'light' : 'dark'}
+          onChange={onDatePicked}
+          accentColor={colors.primary}
+        />
       </Dialog>
+
+      {dateOpen && Platform.OS === 'android' ? (
+        <DateTimePicker
+          value={dateValue}
+          mode="date"
+          display="default"
+          onChange={onDatePicked}
+        />
+      ) : null}
 
       <Dialog
         visible={deleteOpen}
@@ -889,16 +896,6 @@ const styles = StyleSheet.create({
   },
   cellValue: { fontFamily: fontFamily.mono, fontSize: 16 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.xs },
-  dateList: { maxHeight: 320 },
-  dateItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-  },
   accountList: { maxHeight: 320 },
   accountGroup: { gap: 6, marginTop: space.sm },
   accountItem: {

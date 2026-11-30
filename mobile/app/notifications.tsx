@@ -1,19 +1,17 @@
 import React, { useMemo } from 'react';
-import { View } from 'react-native';
 import {
   Button,
   Card,
   Chip,
   EmptyState,
   ListItem,
-  Screen,
+  ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
 import { useGetNotifications, useMarkNotificationsRead, type AppNotification } from '../src/hooks/useQueries';
 
 const ICONS: Record<string, { icon: string; key: string }> = {
@@ -38,6 +36,10 @@ function relativeTime(iso: string) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
+type Row =
+  | { kind: 'section'; key: string; title: string; hint?: string; count?: number }
+  | { kind: 'item'; key: string; item: AppNotification; divider: boolean };
+
 export default function NotificationsScreen() {
   const { colors } = useTheme();
   const snackbar = useSnackbar();
@@ -47,30 +49,31 @@ export default function NotificationsScreen() {
   const items: AppNotification[] = data?.items ?? [];
   const unread = data?.unread ?? 0;
 
-  const unreadRows = useMemo(() => items.filter((item) => !item.readAt), [items]);
-  const readRows = useMemo(() => items.filter((item) => item.readAt), [items]);
-
-  const renderRow = (item: AppNotification, index: number, count: number) => {
-    const group = groupOf(item.type);
-    const isUnread = !item.readAt;
-    return (
-      <ListItem
-        key={item.id}
-        title={item.title}
-        subtitle={item.body}
-        icon={group.icon as never}
-        iconTone={isUnread ? colors.primary : colors.mutedForeground}
-        meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
-        divider={index < count - 1}
-        onPress={() => {
-          if (isUnread) void markRead.mutateAsync();
-        }}
-      />
-    );
-  };
+  const rows = useMemo<Row[]>(() => {
+    const unreadRows = items.filter((item) => !item.readAt);
+    const readRows = items.filter((item) => item.readAt);
+    const next: Row[] = [];
+    if (unreadRows.length > 0) {
+      next.push({ kind: 'section', key: 'section-new', title: 'New', hint: 'Tap to mark read', count: unreadRows.length });
+      unreadRows.forEach((item, index) =>
+        next.push({ kind: 'item', key: `u-${item.id}`, item, divider: index < unreadRows.length - 1 }),
+      );
+    }
+    if (readRows.length > 0) {
+      next.push({
+        kind: 'section',
+        key: 'section-earlier',
+        title: unreadRows.length > 0 ? 'Earlier' : 'All notifications',
+      });
+      readRows.forEach((item, index) =>
+        next.push({ kind: 'item', key: `r-${item.id}`, item, divider: index < readRows.length - 1 }),
+      );
+    }
+    return next;
+  }, [items]);
 
   return (
-    <Screen
+    <ScreenList
       title="Activity"
       eyebrow={unread > 0 ? `${unread} unread` : 'All caught up'}
       refreshing={isRefetching}
@@ -89,39 +92,61 @@ export default function NotificationsScreen() {
           />
         ) : undefined
       }
-    >
-      {isLoading ? (
-        <SkeletonList rows={5} />
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon="notifications-outline"
-          title="Nothing yet"
-          body="Net worth snapshots, price moves and ledger alerts land here as they happen."
-        />
-      ) : (
-        <>
-          {unreadRows.length > 0 ? (
-            <View style={{ gap: space.sm }}>
-              <SectionHeader
-                title="New"
-                hint="Tap to mark read"
-                action={<Chip label={`${unreadRows.length} new`} tone={colors.primarySoft} toneText={colors.primary} />}
-              />
-              <Card padding={0}>{unreadRows.map((item, index) => renderRow(item, index, unreadRows.length))}</Card>
-            </View>
-          ) : null}
-          {readRows.length > 0 ? (
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title={unreadRows.length > 0 ? 'Earlier' : 'All notifications'} />
-              <Card padding={0}>{readRows.map((item, index) => renderRow(item, index, readRows.length))}</Card>
-            </View>
-          ) : (
-            <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-              You are up to date.
-            </Text>
-          )}
-        </>
-      )}
-    </Screen>
+      data={isLoading ? [] : rows}
+      estimatedItemSize={72}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => row.kind}
+      empty={
+        isLoading ? (
+          <SkeletonList rows={5} />
+        ) : (
+          <EmptyState
+            icon="notifications-outline"
+            title="Nothing yet"
+            body="Net worth snapshots, price moves and ledger alerts land here as they happen."
+          />
+        )
+      }
+      footer={
+        !isLoading && items.length > 0 && items.every((item) => item.readAt) ? (
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            You are up to date.
+          </Text>
+        ) : null
+      }
+      renderItem={(row) => {
+        if (row.kind === 'section') {
+          return (
+            <SectionHeader
+              title={row.title}
+              hint={row.hint}
+              action={
+                row.count ? (
+                  <Chip label={`${row.count} new`} tone={colors.primarySoft} toneText={colors.primary} />
+                ) : undefined
+              }
+            />
+          );
+        }
+        const { item, divider } = row;
+        const group = groupOf(item.type);
+        const isUnread = !item.readAt;
+        return (
+          <Card padding={0}>
+            <ListItem
+              title={item.title}
+              subtitle={item.body}
+              icon={group.icon as never}
+              iconTone={isUnread ? colors.primary : colors.mutedForeground}
+              meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
+              divider={divider}
+              onPress={() => {
+                if (isUnread) void markRead.mutateAsync();
+              }}
+            />
+          </Card>
+        );
+      }}
+    />
   );
 }

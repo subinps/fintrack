@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Platform,
+  Pressable,
   RefreshControl,
   ScrollViewProps,
   StyleProp,
@@ -10,6 +11,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter, usePathname } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -43,26 +46,14 @@ export interface ScreenProps {
 }
 
 const BAR = 64;
+const TAB_ROOTS = ['/', '/transactions', '/plan', '/investments', '/settings'];
 
 /**
- * Every screen sits on this shell: a Material top app bar (64dp) whose title starts large in the
- * content and collapses into the bar, phone gutters of 16dp, a tablet max width, pull-to-refresh
- * and a top safe area. Android convention rather than an iOS large-title header.
+ * Shared collapsing-header math: the title starts large in the content and folds into the 64dp app
+ * bar as the content scrolls. Both the scrolling shell and the virtualised list shell use it so
+ * they behave the same in the hand.
  */
-export function Screen({
-  title,
-  eyebrow,
-  subtitle,
-  right,
-  children,
-  scroll = true,
-  refreshing = false,
-  onRefresh,
-  contentStyle,
-  headerExtra,
-  scrollProps,
-  gutter,
-}: ScreenProps) {
+export function useScreenChrome() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -80,9 +71,6 @@ export function Screen({
     opacity: interpolate(y.value, [0, 48], [1, 0], Extrapolation.CLAMP),
     transform: [{ translateY: interpolate(y.value, [0, 48], [0, -10], Extrapolation.CLAMP) }],
   }));
-  const barStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(y.value, [12, 40], [0, 1], Extrapolation.CLAMP),
-  }));
   const pinnedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(y.value, [32, 56], [0, 1], Extrapolation.CLAMP),
   }));
@@ -90,10 +78,69 @@ export function Screen({
     opacity: interpolate(y.value, [0, 8], [0, 1], Extrapolation.CLAMP),
   }));
 
-  const maxWidth = wide ? 760 : undefined;
-  const side = gutter ?? (wide ? space.xxl : space.lg);
+  return { colors, insets, wide, handler, largeStyle, pinnedStyle, ruleStyle };
+}
 
-  const header = (
+export function ScreenBar({
+  title,
+  right,
+  side,
+  pinnedStyle,
+  ruleStyle,
+}: {
+  title: string;
+  right?: React.ReactNode;
+  side: number;
+  pinnedStyle: StyleProp<ViewStyle>;
+  ruleStyle: StyleProp<ViewStyle>;
+}) {
+  const { colors } = useTheme();
+  const router = useRouter();
+  // Only pushed screens get a back arrow; tab roots keep the plain Material bar.
+  const pathname = usePathname();
+  const canGoBack = !TAB_ROOTS.includes(pathname) && router.canGoBack();
+  return (
+    <View style={styles.bar}>
+      {canGoBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={() => router.back()}
+          hitSlop={12}
+          android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
+          style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+        </Pressable>
+      ) : null}
+      <Animated.Text
+        numberOfLines={1}
+        accessibilityElementsHidden
+        style={[
+          styles.pinnedTitle,
+          { color: colors.foreground, left: canGoBack ? side + 40 : side },
+          pinnedStyle,
+        ]}
+      >
+        {title}
+      </Animated.Text>
+      <View style={[styles.actions, { right: space.sm }]}>{right}</View>
+      <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
+    </View>
+  );
+}
+
+export function ScreenHeader({
+  title,
+  eyebrow,
+  subtitle,
+  headerExtra,
+  largeStyle,
+}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra'> & {
+  largeStyle: StyleProp<ViewStyle>;
+}) {
+  const { colors } = useTheme();
+  return (
     <View style={styles.largeHeader}>
       {eyebrow ? (
         <Text variant="eyebrow" tone="muted" style={styles.eyebrow}>
@@ -115,27 +162,50 @@ export function Screen({
       {headerExtra}
     </View>
   );
+}
+
+/**
+ * Every screen sits on this shell: a Material top app bar (64dp) whose title starts large in the
+ * content and collapses into the bar, phone gutters of 16dp, a tablet max width, pull-to-refresh
+ * and a top safe area. Android convention rather than an iOS large-title header.
+ */
+export function Screen({
+  title,
+  eyebrow,
+  subtitle,
+  right,
+  children,
+  scroll = true,
+  refreshing = false,
+  onRefresh,
+  contentStyle,
+  headerExtra,
+  scrollProps,
+  gutter,
+}: ScreenProps) {
+  const { colors, insets, wide, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+
+  const maxWidth = wide ? 760 : undefined;
+  const side = gutter ?? (wide ? space.xxl : space.lg);
+
+  const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-      <View style={styles.bar}>
-        <Animated.Text
-          numberOfLines={1}
-          accessibilityElementsHidden
-          style={[styles.pinnedTitle, { color: colors.foreground, left: side }, pinnedStyle]}
-        >
-          {title}
-        </Animated.Text>
-        <View style={[styles.actions, { right: space.sm }]}>{right}</View>
-        <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
-      </View>
+      <ScreenBar
+        title={title}
+        right={right}
+        side={side}
+        pinnedStyle={pinnedStyle}
+        ruleStyle={ruleStyle}
+      />
 
       {scroll ? (
         <AnimatedScroll
           onScroll={handler}
           scrollEventThrottle={16}
           contentContainerStyle={{
-            paddingBottom: (Platform.OS === 'web' ? 128 : 120) + insets.bottom,
+            paddingBottom: (Platform.OS === 'web' ? 144 : 136) + insets.bottom,
           }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -155,7 +225,7 @@ export function Screen({
           {...scrollProps}
         >
           <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
-            {header}
+            <ScreenHeader {...chrome} />
             <View style={[{ gap: space.md }, contentStyle]}>{children}</View>
           </View>
         </AnimatedScroll>
@@ -170,7 +240,7 @@ export function Screen({
             paddingBottom: insets.bottom,
           }}
         >
-          {header}
+          <ScreenHeader {...chrome} />
           <View style={[{ flex: 1, gap: space.md }, contentStyle]}>{children}</View>
         </View>
       )}
@@ -180,6 +250,15 @@ export function Screen({
 
 const styles = StyleSheet.create({
   bar: { height: BAR, justifyContent: 'center' },
+  back: {
+    position: 'absolute',
+    left: space.xs,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pinnedTitle: {
     position: 'absolute',
     right: 140,

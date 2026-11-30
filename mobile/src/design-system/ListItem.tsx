@@ -88,7 +88,7 @@ export function ListItem({
           </Text>
         ) : null}
         {meta ? (
-          <Text variant="caption" tone="subtle" numberOfLines={1}>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
             {meta}
           </Text>
         ) : null}

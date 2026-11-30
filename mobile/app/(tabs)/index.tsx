@@ -288,7 +288,9 @@ function HomeScreenContent() {
         <View style={{ marginTop: space.xs }}>
           <Text variant="caption" tone="muted">
             {digest.data
-              ? `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent — ${formatPercent(digest.data.changePercent)} versus last month.`
+              ? digest.data.changePercent === null
+                ? `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent this month.`
+                : `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent — ${formatPercent(digest.data.changePercent)} versus last month.`
               : trend === null
                 ? 'Six months of cash flow. No prior month to compare.'
                 : `Six months of cash flow. Spending ${formatPercent(trend)} vs last month.`}
@@ -546,9 +548,9 @@ function QuickAction({
       ]}
     >
       <View style={[styles.quickIcon, { backgroundColor: `${tone}22` }]}>
-        <Ionicons name={icon} size={18} color={tone} />
+        <Ionicons name={icon} size={20} color={tone} />
       </View>
-      <Text variant="label" numberOfLines={1}>
+      <Text variant="caption" numberOfLines={1} style={{ fontWeight: '600' }}>
         {label}
       </Text>
     </Pressable>
@@ -571,13 +573,15 @@ const styles = StyleSheet.create({
   quickRow: { flexDirection: 'row', gap: space.sm },
   quickCard: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: space.sm,
+    justifyContent: 'center',
+    gap: 6,
     borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space.sm + 2,
-    minHeight: 52,
+    paddingHorizontal: space.xs,
+    paddingVertical: space.sm,
+    minHeight: 76,
   },
   quickIcon: {
     width: 30,

@@ -177,6 +177,18 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
 
   if (compact) {
     const major = Number(abs) / 100;
+    const symbol = bare ? '' : currencySymbol(currency, locale);
+    if (currency === 'INR') {
+      // Indian short scale: 1.2L, 3.4Cr. Hermes' Intl compact gives "₹1,000.0", so do the maths here.
+      const trim = (value: number) => {
+        const rounded = Math.round(value * 10) / 10;
+        return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+      };
+      if (major >= 1e7) return `${sign}${symbol}${trim(major / 1e7)}Cr`;
+      if (major >= 1e5) return `${sign}${symbol}${trim(major / 1e5)}L`;
+      if (major >= 1e3) return `${sign}${symbol}${trim(major / 1e3)}K`;
+      return `${sign}${symbol}${Math.round(major)}`;
+    }
     try {
       const formatter = cachedNumberFormat(locale, {
         notation: 'compact',
