@@ -15,7 +15,9 @@ function signedAccountTotal(data: Db, accountId: number, range?: { from: Date; t
         if (split.accountId !== accountId) return total;
         const transaction = txById.get(split.transactionId);
         if (!transaction || transaction.status === 'VOIDED') return total;
-        if (range) {
+        // An opening balance is the account's starting position, not a movement on the day it was
+        // typed in, so it belongs to every report window that ends after the account existed.
+        if (range && transaction.source !== 'opening') {
             const time = new Date(transaction.date).getTime();
             if (time < range.from.getTime() || time > range.to.getTime()) return total;
         }
