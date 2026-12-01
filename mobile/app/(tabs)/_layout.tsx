@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { Text, useTheme } from '../../src/design-system';
+import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { visibleTabs } from '../../src/lib/tabs';
@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabLabel: { fontSize: 11, lineHeight: 14, marginTop: 2 },
+  tabLabel: { fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), marginTop: 2 },
   bar: {
     paddingTop: space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -85,7 +85,7 @@ export function Button({
         styles.base,
         {
           minHeight: Math.max(hit.min, heights[size]),
-          height: heights[size],
+          paddingVertical: space.sm,
           backgroundColor: palette.bg,
           borderColor: palette.border,
           borderWidth: variant === 'outline' ? 1 : 0,

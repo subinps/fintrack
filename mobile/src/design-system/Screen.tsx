@@ -103,7 +103,7 @@ export function ScreenBar({
   const canGoBack = !TAB_ROOTS.includes(pathname) && router.canGoBack();
   return (
     <View style={styles.bar}>
-      <View style={[styles.barRow, { maxWidth }]}>
+      <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
         {canGoBack ? (
           <Pressable
             accessibilityRole="button"
@@ -119,15 +119,11 @@ export function ScreenBar({
         <Animated.Text
           numberOfLines={1}
           accessibilityElementsHidden
-          style={[
-            styles.pinnedTitle,
-            { color: colors.foreground, left: canGoBack ? side + 40 : side },
-            pinnedStyle,
-          ]}
+          style={[styles.pinnedTitle, { color: colors.foreground }, pinnedStyle]}
         >
           {title}
         </Animated.Text>
-        <View style={[styles.actions, { right: space.sm }]}>{right}</View>
+        <View style={styles.actions}>{right}</View>
         <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
       </View>
     </View>
@@ -188,6 +184,7 @@ export function Screen({
   gutter,
 }: ScreenProps) {
   const { colors, insets, wide, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const { contentContainerStyle: scrollContentStyle, ...scrollRest } = scrollProps ?? {};
 
   const maxWidth = wide ? 760 : undefined;
   const side = gutter ?? (wide ? space.xxl : space.lg);
@@ -209,9 +206,7 @@ export function Screen({
         <AnimatedScroll
           onScroll={handler}
           scrollEventThrottle={16}
-          contentContainerStyle={{
-            paddingBottom: (Platform.OS === 'web' ? 144 : 136) + insets.bottom,
-          }}
+          contentContainerStyle={[{ paddingBottom: insets.bottom + space.xxl }, scrollContentStyle]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
@@ -227,7 +222,7 @@ export function Screen({
               />
             ) : undefined
           }
-          {...scrollProps}
+          {...scrollRest}
         >
           <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
             <ScreenHeader {...chrome} />
@@ -242,7 +237,6 @@ export function Screen({
             maxWidth,
             alignSelf: 'center',
             paddingHorizontal: side,
-            paddingBottom: insets.bottom,
           }}
         >
           <ScreenHeader {...chrome} />
@@ -255,29 +249,36 @@ export function Screen({
 
 const styles = StyleSheet.create({
   bar: { height: BAR, justifyContent: 'center' },
-  barRow: { flex: 1, width: '100%', alignSelf: 'center' },
+  barRow: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   back: {
-    position: 'absolute',
-    left: space.xs,
     width: 44,
     height: 44,
+    marginLeft: -space.sm,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pinnedTitle: {
-    position: 'absolute',
-    right: 140,
+    flex: 1,
+    minWidth: 0,
+    marginLeft: space.xs,
     fontSize: 20,
     lineHeight: 26,
     letterSpacing: -0.2,
     fontFamily: fontFamily.semibold,
   },
   actions: {
-    position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
+    marginLeft: space.sm,
+    flexShrink: 0,
   },
   rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
   largeHeader: { paddingTop: space.xs, paddingBottom: space.sm, overflow: 'hidden' },

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, fontScaleFactor } from './Text';
 import { figures, fontFamily, radius, space, typeScale } from './tokens';
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
@@ -69,6 +69,7 @@ export function TextField({
         ) : null}
         <TextInput
           {...rest}
+          allowFontScaling={false}
           accessibilityLabel={rest.accessibilityLabel ?? label}
           aria-label={label}
           placeholderTextColor={colors.mutedForeground}
@@ -86,7 +87,8 @@ export function TextField({
             {
               color: error ? colors.expense : colors.foreground,
               fontFamily: amount ? figures.h2.family : fontFamily.regular,
-              fontSize: amount ? figures.h2.size : typeScale.body.size,
+              fontSize: (amount ? figures.h2.size : typeScale.body.size) * fontScaleFactor(),
+              lineHeight: (amount ? figures.h2.lineHeight : typeScale.body.lineHeight) * fontScaleFactor(),
               letterSpacing: amount ? figures.h2.tracking : 0,
               paddingVertical: amount ? space.md : 0,
             },

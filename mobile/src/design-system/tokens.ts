@@ -263,6 +263,10 @@ export const space = {
   giant: 56,
 } as const;
 
+/** Modal scrim. Kept outside `Palette` because it is theme-independent and the web token
+ *  parity test only knows about palette keys. */
+export const scrim = 'rgba(0, 0, 0, 1)';
+
 export const radius = {
   xs: 8,
   sm: 12,

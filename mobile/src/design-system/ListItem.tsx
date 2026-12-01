@@ -78,7 +78,7 @@ export function ListItem({
                 { backgroundColor: badgeTone ? `${badgeTone}22` : colors.surfaceStrong },
               ]}
             >
-              <Text variant="caption" color={badgeTone ?? colors.mutedForeground} style={{ fontSize: 10 }}>
+              <Text variant="caption" color={badgeTone ?? colors.mutedForeground} style={{ fontSize: 10, lineHeight: 13 }}>
                 {badge}
               </Text>
             </View>

@@ -21,7 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { motion, radius, space } from './tokens';
+import { motion, radius, scrim, space } from './tokens';
 
 export interface SheetProps {
   visible: boolean;
@@ -134,7 +134,7 @@ export function Sheet({
           style={StyleSheet.absoluteFill}
         >
           <Animated.View
-            style={[StyleSheet.absoluteFill, { backgroundColor: '#000000' }, scrimStyle]}
+            style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, scrimStyle]}
           />
         </Pressable>
         <KeyboardAvoidingView

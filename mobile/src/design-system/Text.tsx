@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ColorValue,
+  PixelRatio,
   StyleProp,
   Text as RNText,
   TextProps,
@@ -70,6 +71,26 @@ export function useTextColor(tone: Tone = 'default'): string {
   }
 }
 
+/**
+ * React Native scales `fontSize` by the Android font scale but stops at `maxFontSizeMultiplier`,
+ * while `lineHeight` keeps the uncapped factor. At 200% that leaves 44dp line boxes around 24dp
+ * glyphs, so every row and button gains phantom height. Scaling both metrics here instead keeps
+ * the type proportional at every system setting.
+ */
+function scaledMetrics(
+  scale: { size: number; lineHeight: number },
+  multiplier: number,
+  allow: boolean,
+): { fontSize: number; lineHeight: number } {
+  const factor = allow ? fontScaleFactor(multiplier) : 1;
+  return { fontSize: scale.size * factor, lineHeight: scale.lineHeight * factor };
+}
+
+/** The same clamp `Text` applies, so inputs and labels grow together. */
+export function fontScaleFactor(maxFontSizeMultiplier = 1.6): number {
+  return Math.min(Math.max(PixelRatio.getFontScale(), 1), maxFontSizeMultiplier);
+}
+
 export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
   {
     variant = 'body',
@@ -81,22 +102,24 @@ export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
     color,
     style,
     maxFontSizeMultiplier = 1.6,
+    allowFontScaling = true,
     ...rest
   },
   ref,
 ) {
   const colorValue = useTextColor(tone);
   const scale = tabular || monoSize ? figures[(monoSize ?? (variant as keyof typeof figures)) as keyof typeof figures] ?? figures.body : typeScale[variant];
+  const metrics = scaledMetrics(scale, maxFontSizeMultiplier ?? 1.6, allowFontScaling ?? true);
 
   return (
     <RNText
       ref={ref}
-      maxFontSizeMultiplier={maxFontSizeMultiplier}
+      allowFontScaling={false}
       style={[
         {
           fontFamily: scale.family,
-          fontSize: scale.size,
-          lineHeight: scale.lineHeight,
+          fontSize: metrics.fontSize,
+          lineHeight: metrics.lineHeight,
           letterSpacing: scale.tracking,
           color: color ?? colorValue,
           fontWeight: weight,
