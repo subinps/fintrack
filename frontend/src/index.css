@@ -1,0 +1,796 @@
+@import '@fontsource-variable/lexend';
+@import '@fontsource-variable/jetbrains-mono';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * OLED Void — the single source of truth for colour, type, radius, shadow and motion.
+ * True black (#000) canvas, #0A0A0A–#111 surfaces, 1px #1F1F23 hairlines, one blueprint
+ * blue signal (#1A8CF0) and two diagonal gradient feature surfaces (blue and violet) that
+ * carry the primary actions as white pill buttons. Lexend throughout, white bold headings,
+ * slate body. Dark is the product's native theme; light is the same system on paper.
+ * No component may introduce its own hex value — add a token here instead.
+ */
+@layer base {
+  :root {
+    /* ── Light: paper, the same blue signal ── */
+    --background: 220 24% 97%;       /* #F5F7FA */
+    --foreground: 222 47% 8%;        /* #0B0F19 ink */
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 8%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 8%;
+    --surface: 220 22% 96%;
+    --surface-strong: 220 18% 92%;
+
+    --primary: 208 85% 43%;          /* #1170CC — 4.9:1 under a white label */
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 208 100% 95%;    /* blue wash */
+    --primary-strong: 208 90% 30%;   /* deep blue on the wash */
+    --primary-solid: 208 76% 43%;    /* #1170CC filled CTA */
+
+    --secondary: 220 18% 94%;
+    --secondary-foreground: 222 47% 10%;
+    --muted: 220 18% 94%;
+    --muted-foreground: 217 14% 38%; /* #535D6C — 5.9:1 on paper */
+    --accent: 220 22% 93%;
+    --accent-foreground: 222 47% 12%;
+
+    /* Meaning, vividly told */
+    --income: 158 74% 27%;           /* #12734A */
+    --income-foreground: 0 0% 100%;
+    --expense: 351 74% 44%;          /* #C41E38 */
+    --expense-foreground: 0 0% 100%;
+    --assets: 207 80% 38%;           /* #126BB0 */
+    --liabilities: 35 92% 32%;       /* #9C5F06 */
+    --equity: 258 60% 46%;           /* #5B2FB8 */
+    --investments: 188 90% 26%;      /* #066F80 */
+    --savings: 83 65% 30%;           /* #5C7F1B */
+    --info: 199 85% 32%;             /* #0C6B96 */
+    --warning: 35 92% 32%;
+    --warning-foreground: 0 0% 100%;
+    --destructive: var(--expense);
+    --destructive-foreground: 0 0% 100%;
+    --success: var(--income);
+    --success-foreground: 0 0% 100%;
+
+    --border: 220 16% 89%;           /* #E0E4EA hairline */
+    --border-strong: 220 14% 79%;
+    --input: 220 14% 86%;
+    --ring: 208 85% 43%;
+    --surface-header: 0 0% 100%;
+
+    --radius: 1.5rem;                /* 24px — the card radius */
+    --radius-control: 0.75rem;       /* 12px */
+    --radius-panel: 1.5rem;
+
+    --grid-line: 220 16% 90%;
+    --shadow-panel: 0 1px 2px 0 hsl(222 47% 11% / 0.05), 0 12px 28px -22px hsl(222 47% 11% / 0.22);
+    --shadow-lifted: 0 2px 4px -2px hsl(222 47% 11% / 0.1), 0 30px 60px -30px hsl(222 47% 11% / 0.3);
+
+    /* Feature surfaces — the two gradients from the reference, plus their ink */
+    --feature-blue-from: 208 82% 50%;   /* #1580E8 */
+    --feature-blue-to: 208 76% 43%;     /* #1170CC */
+    --feature-violet-from: 247 90% 60%; /* #4F3DF5 */
+    --feature-violet-to: 275 87% 45%;   /* #8A0FD9 */
+    --feature-violet-ink: 275 88% 36%;  /* violet label on a white pill, 8:1 */
+
+    /* Charts and the account/category palette share one hand-tuned ramp */
+    --chart-1: 208 85% 43%;
+    --chart-2: 188 90% 30%;
+    --chart-3: 258 60% 46%;
+    --chart-4: 351 74% 44%;
+    --chart-5: 35 92% 32%;
+    --chart-6: 158 74% 27%;
+    --chart-7: 25 90% 42%;
+    --chart-8: 234 60% 48%;
+
+    --cat-1: 208 85% 43%;
+    --cat-2: 258 60% 46%;
+    --cat-3: 188 90% 30%;
+    --cat-4: 351 74% 44%;
+    --cat-5: 35 92% 32%;
+    --cat-6: 158 74% 27%;
+    --cat-7: 25 90% 42%;
+    --cat-8: 234 60% 48%;
+    --cat-9: 340 70% 40%;
+    --cat-10: 291 60% 40%;
+    --cat-11: 83 65% 30%;
+    --cat-12: 172 66% 30%;
+
+    /* Motion: feedback 120, layout 200, scene 320 */
+    --dur-feedback: 120ms;
+    --dur-layout: 200ms;
+    --dur-scene: 320ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+
+  .dark {
+    /* ── OLED Void: true black, one blueprint blue ── */
+    --background: 0 0% 0%;           /* #000 the void */
+    --foreground: 0 0% 100%;         /* #FFF headings */
+    --card: 0 0% 4%;                 /* #0A0A0A card surface */
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 5%;              /* #0D0D0D elevated */
+    --popover-foreground: 0 0% 100%;
+    --surface: 0 0% 3%;              /* #080808 recessed fill */
+    --surface-strong: 0 0% 7%;       /* #121212 */
+
+    --primary: 208 88% 52%;          /* #1A8CF0 the signal */
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 210 62% 10%;     /* #0A1A2A lit wash */
+    --primary-strong: 207 89% 73%;   /* #7CC0F7 on the wash */
+    --primary-solid: 208 76% 43%;    /* #1170CC — 4.9:1 under a white label */
+
+    --secondary: 0 0% 7%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 6%;
+    --muted-foreground: 215 20% 65%; /* #94A3B8 — 7.6:1 on card */
+    --accent: 0 0% 9%;               /* #171717 hover fill */
+    --accent-foreground: 0 0% 100%;
+
+    --income: 158 64% 52%;           /* #34D399 */
+    --income-foreground: 160 100% 6%;
+    --expense: 351 94% 71%;          /* #FB7185 */
+    --expense-foreground: 350 100% 8%;
+    --assets: 198 93% 60%;           /* #38BDF8 */
+    --liabilities: 43 96% 56%;       /* #FBBF24 */
+    --equity: 255 92% 76%;           /* #A78BFA */
+    --investments: 188 86% 53%;      /* #22D3EE */
+    --savings: 83 78% 55%;           /* #A3E635 */
+    --info: 198 93% 60%;
+    --warning: 43 96% 56%;
+    --warning-foreground: 43 100% 8%;
+    --destructive: var(--expense);
+    --destructive-foreground: 350 100% 8%;
+    --success: var(--income);
+    --success-foreground: 160 100% 6%;
+
+    --border: 240 6% 13%;            /* #1F1F23 the hairline */
+    --border-strong: 240 6% 19%;     /* #2E2E33 */
+    --input: 240 5% 16%;             /* #26262A */
+    --ring: 208 88% 52%;
+    --surface-header: 0 0% 10%;      /* #1A1A1A header icon buttons */
+
+    --grid-line: 240 6% 13%;
+    --shadow-panel: 0 1px 2px 0 hsl(0 0% 0% / 0.6), 0 18px 40px -30px hsl(0 0% 0% / 0.9);
+    --shadow-lifted: 0 2px 6px -2px hsl(0 0% 0% / 0.7), 0 40px 80px -40px hsl(0 0% 0% / 1);
+
+    --chart-1: 208 88% 52%;          /* #1A8CF0 blue */
+    --chart-2: 188 86% 53%;          /* #22D3EE cyan */
+    --chart-3: 255 92% 76%;          /* #A78BFA lavender */
+    --chart-4: 330 81% 70%;          /* #F472B6 pink */
+    --chart-5: 43 96% 56%;           /* #FBBF24 amber */
+    --chart-6: 158 64% 52%;          /* #34D399 emerald */
+    --chart-7: 25 95% 61%;           /* #FB923C orange */
+    --chart-8: 234 89% 74%;          /* #818CF8 indigo */
+
+    --cat-1: 208 88% 52%;
+    --cat-2: 258 88% 66%;            /* #8B5CF6 violet */
+    --cat-3: 188 86% 53%;
+    --cat-4: 330 81% 70%;
+    --cat-5: 43 96% 56%;
+    --cat-6: 158 64% 52%;
+    --cat-7: 25 95% 61%;
+    --cat-8: 234 89% 74%;
+    --cat-9: 350 89% 60%;            /* #F43F5E rose */
+    --cat-10: 291 93% 71%;           /* #E879F9 fuchsia */
+    --cat-11: 83 78% 55%;
+    --cat-12: 172 66% 50%;           /* #2DD4BF teal */
+  }
+
+  /* Surface palettes — settings swaps the whole canvas tone, meaning stays the same.
+     Every palette keeps the OLED rule: black canvas, near-black surfaces, 1px hairlines. */
+  html.dark[data-palette='graphite'] {
+    --background: 0 0% 1.5%;
+    --card: 0 0% 6%;                 /* #0F0F0F */
+    --popover: 0 0% 7.5%;
+    --surface: 0 0% 4.5%;
+    --surface-strong: 0 0% 10%;
+    --secondary: 0 0% 9%;
+    --muted: 0 0% 8%;
+    --accent: 0 0% 12%;
+    --border: 240 4% 16%;
+    --border-strong: 240 4% 23%;
+    --input: 240 4% 20%;
+    --grid-line: 240 4% 16%;
+  }
+
+  html:not(.dark)[data-palette='graphite'] {
+    --background: 220 12% 95%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --surface: 220 12% 94%;
+    --surface-strong: 220 10% 89%;
+    --secondary: 220 10% 92%;
+    --muted: 220 10% 92%;
+    --accent: 220 12% 91%;
+    --border: 220 10% 86%;
+    --border-strong: 220 10% 76%;
+    --input: 220 10% 84%;
+    --grid-line: 220 10% 88%;
+  }
+
+  html.dark[data-palette='navy'] {
+    --background: 220 60% 2%;        /* black with a blue cast */
+    --card: 220 32% 5.5%;            /* #0A0E15 */
+    --popover: 220 30% 7%;
+    --surface: 220 34% 4%;
+    --surface-strong: 220 26% 9%;
+    --secondary: 220 26% 8%;
+    --muted: 220 26% 7%;
+    --accent: 220 26% 11%;
+    --border: 220 16% 14%;
+    --border-strong: 220 14% 20%;
+    --input: 220 14% 17%;
+    --grid-line: 220 16% 14%;
+  }
+
+  html:not(.dark)[data-palette='navy'] {
+    --background: 220 30% 96%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --surface: 220 28% 95%;
+    --surface-strong: 220 24% 90%;
+    --secondary: 220 24% 93%;
+    --muted: 220 24% 93%;
+    --accent: 220 26% 92%;
+    --border: 220 20% 87%;
+    --border-strong: 220 18% 78%;
+    --input: 220 18% 85%;
+    --grid-line: 220 20% 89%;
+  }
+
+  html.dark[data-palette='violet'] {
+    --background: 262 60% 2%;        /* black with a violet cast */
+    --card: 260 24% 5.5%;            /* #0C0A12 */
+    --popover: 260 22% 7%;
+    --surface: 262 28% 4%;
+    --surface-strong: 260 18% 9%;
+    --secondary: 260 18% 8%;
+    --muted: 260 18% 7%;
+    --accent: 260 18% 11%;
+    --border: 260 10% 14%;
+    --border-strong: 260 9% 20%;
+    --input: 260 9% 17%;
+    --grid-line: 260 10% 14%;
+  }
+
+  html:not(.dark)[data-palette='violet'] {
+    --background: 268 26% 96%;
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --surface: 268 24% 95%;
+    --surface-strong: 268 20% 90%;
+    --secondary: 268 20% 93%;
+    --muted: 268 20% 93%;
+    --accent: 268 22% 92%;
+    --border: 268 16% 88%;
+    --border-strong: 268 14% 78%;
+    --input: 268 14% 85%;
+    --grid-line: 268 16% 89%;
+  }
+
+  /* Palette tiles in settings preview the canvas each choice paints */
+  .palette-preview {
+    border: 1px solid hsl(var(--border));
+  }
+
+  .palette-preview[data-palette='void'] { background: hsl(0 0% 3%); }
+  .palette-preview[data-palette='graphite'] { background: hsl(0 0% 7%); }
+  .palette-preview[data-palette='navy'] { background: hsl(220 32% 6%); }
+  .palette-preview[data-palette='violet'] { background: hsl(260 24% 6%); }
+
+  /* Accent themes — one attribute on <html>, one token swap, saved per browser.
+     The default is the blueprint blue; these four re-point --primary, --ring and the two
+     feature gradients so every page keeps a single accent. */
+  [data-accent='violet'] {
+    --primary: 258 88% 66%;
+    --primary-foreground: 258 100% 7%;
+    --primary-soft: 258 50% 13%;
+    --primary-strong: 255 95% 84%;
+    --primary-solid: 258 70% 46%;
+    --ring: 258 88% 66%;
+    --feature-blue-from: 258 88% 62%;
+    --feature-blue-to: 258 72% 48%;
+  }
+
+  [data-accent='cyan'] {
+    --primary: 188 86% 53%;
+    --primary-foreground: 190 100% 6%;
+    --primary-soft: 190 60% 10%;
+    --primary-strong: 187 90% 76%;
+    --primary-solid: 190 76% 32%;
+    --ring: 188 86% 53%;
+    --feature-blue-from: 191 84% 44%;
+    --feature-blue-to: 193 80% 32%;
+  }
+
+  [data-accent='emerald'] {
+    --primary: 158 64% 52%;
+    --primary-foreground: 160 100% 5%;
+    --primary-soft: 160 45% 10%;
+    --primary-strong: 156 70% 76%;
+    --primary-solid: 160 72% 27%;
+    --ring: 158 64% 52%;
+    --feature-blue-from: 160 66% 40%;
+    --feature-blue-to: 162 72% 27%;
+  }
+
+  [data-accent='rose'] {
+    --primary: 351 94% 71%;
+    --primary-foreground: 350 100% 7%;
+    --primary-soft: 350 48% 13%;
+    --primary-strong: 351 100% 85%;
+    --primary-solid: 349 70% 44%;
+    --ring: 351 94% 71%;
+    --feature-blue-from: 348 80% 54%;
+    --feature-blue-to: 342 76% 40%;
+  }
+
+  html:not(.dark)[data-accent='violet'] {
+    --primary: 258 62% 46%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 258 90% 95%;
+    --primary-strong: 258 70% 34%;
+    --primary-solid: 258 66% 42%;
+    --ring: 258 62% 46%;
+  }
+
+  html:not(.dark)[data-accent='cyan'] {
+    --primary: 190 84% 30%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 188 90% 94%;
+    --primary-strong: 192 90% 22%;
+    --primary-solid: 192 86% 26%;
+    --ring: 190 84% 30%;
+  }
+
+  html:not(.dark)[data-accent='emerald'] {
+    --primary: 160 78% 25%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 158 70% 93%;
+    --primary-strong: 162 85% 17%;
+    --primary-solid: 162 80% 22%;
+    --ring: 160 78% 25%;
+  }
+
+  html:not(.dark)[data-accent='rose'] {
+    --primary: 348 74% 42%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 350 90% 94%;
+    --primary-strong: 346 78% 30%;
+    --primary-solid: 348 76% 38%;
+    --ring: 348 74% 42%;
+  }
+
+  /* Accent swatches in the picker preview the exact colour each choice produces */
+  .accent-swatch[data-swatch='azure'] { background: hsl(208 88% 52%); }
+  .accent-swatch[data-swatch='violet'] { background: hsl(258 88% 66%); }
+  .accent-swatch[data-swatch='cyan'] { background: hsl(188 86% 53%); }
+  .accent-swatch[data-swatch='emerald'] { background: hsl(158 64% 52%); }
+  .accent-swatch[data-swatch='rose'] { background: hsl(351 94% 71%); }
+
+  html:not(.dark) .accent-swatch[data-swatch='azure'] { background: hsl(208 85% 43%); }
+  html:not(.dark) .accent-swatch[data-swatch='violet'] { background: hsl(258 62% 46%); }
+  html:not(.dark) .accent-swatch[data-swatch='cyan'] { background: hsl(190 84% 30%); }
+  html:not(.dark) .accent-swatch[data-swatch='emerald'] { background: hsl(160 78% 25%); }
+  html:not(.dark) .accent-swatch[data-swatch='rose'] { background: hsl(348 74% 42%); }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Lexend Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* OLED stays true black: no tinted wash behind the content */
+  .dark body {
+    background-image: none;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.28);
+    color: hsl(var(--foreground));
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  /* Numerals line up in every table and stat */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-balance;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* The net-worth plate: a blue halo rising from the top-right corner of a card */
+  .glow-balance {
+    background:
+      radial-gradient(ellipse 70% 110% at 88% -10%, hsl(var(--primary) / 0.2) 0%, transparent 62%),
+      radial-gradient(ellipse 50% 80% at 0% 110%, hsl(var(--feature-violet-to) / 0.16) 0%, transparent 68%),
+      hsl(var(--card));
+  }
+
+  .glow-banner {
+    background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--card)) 100%);
+  }
+
+  .pill-glow {
+    box-shadow: 0 0 0 1px hsl(var(--primary) / 0.35), 0 8px 22px -12px hsl(var(--primary) / 0.8);
+  }
+
+  /* Feature surfaces: the two diagonal gradients, one outlined black card */
+  .surface-gradient-blue {
+    background-image: linear-gradient(135deg, hsl(var(--feature-blue-from)) 0%, hsl(var(--feature-blue-to)) 100%);
+    color: #fff;
+  }
+
+  .surface-gradient-violet {
+    background-image: linear-gradient(135deg, hsl(var(--feature-violet-from)) 0%, hsl(var(--feature-violet-to)) 100%);
+    color: #fff;
+  }
+
+  .feature-card {
+    @apply relative isolate overflow-hidden rounded-[24px];
+  }
+
+  .feature-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 1px 0 0 hsl(0 0% 100% / 0.14);
+  }
+
+  /* Uppercase badge pill that sits on top of a gradient or a black card */
+  .badge-pill {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em] leading-none;
+  }
+
+  .badge-pill-on-gradient {
+    background: hsl(0 0% 100% / 0.16);
+    color: #fff;
+  }
+
+  .badge-pill-on-card {
+    background: hsl(var(--primary) / 0.12);
+    color: hsl(var(--primary-strong));
+    box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.25);
+  }
+
+  /* White pill action — the primary call inside a feature card */
+  .btn-white-pill {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold leading-none text-primary-solid transition-transform duration-200 ease-out;
+    box-shadow: 0 1px 0 0 hsl(0 0% 100% / 0.6) inset, 0 10px 24px -14px hsl(0 0% 0% / 0.7);
+  }
+
+  .btn-white-pill:hover {
+    transform: translateY(-1px);
+    background: hsl(0 0% 96%);
+  }
+
+  .btn-white-pill:active {
+    transform: translateY(0) scale(0.99);
+  }
+
+  /* Rounded-square icon button in the header */
+  .icon-square {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-border text-muted-foreground transition-colors duration-150;
+    background: hsl(var(--surface-header));
+  }
+
+  .icon-square:hover {
+    background: hsl(0 0% 13%);
+    color: hsl(var(--foreground));
+  }
+
+  html:not(.dark) .icon-square {
+    background: hsl(0 0% 100%);
+    border-color: hsl(var(--border));
+  }
+
+  html:not(.dark) .icon-square:hover {
+    background: hsl(220 20% 96%);
+    color: hsl(var(--foreground));
+  }
+
+  /* A button that stands in for an <input> in the transaction form */
+  .field-trigger {
+    @apply flex h-10 w-full items-center gap-2 rounded-control border border-input bg-card px-3 text-left text-sm text-foreground;
+    @apply transition-[border-color,box-shadow] duration-150 hover:border-border-strong;
+    @apply focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25;
+  }
+
+  /* Oversized money field: the biggest thing in the sheet after the title */
+  .money-field {
+    @apply w-full border-0 bg-transparent p-0 font-mono tabular-nums text-foreground outline-none placeholder:text-muted-foreground/50;
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+  }
+
+  /* Micro-label for eyebrows, column heads and metadata: quiet, letterspaced sans */
+  .eyebrow {
+    font-size: 0.6875rem;
+    line-height: 1.45;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .mono {
+    font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  /* Hairline panel: the workhorse surface of the system */
+  .panel {
+    @apply rounded-panel border border-border bg-card;
+    box-shadow: var(--shadow-panel);
+  }
+
+  .panel-flat {
+    @apply rounded-panel border border-border bg-card;
+  }
+
+  /* Elevated panel for modals, dropdowns */
+  .panel-elevated {
+    @apply rounded-panel border border-border bg-card;
+    box-shadow: var(--shadow-lifted);
+  }
+
+  /* Faint engineering grid, used behind hero and empty states */
+  .grid-backdrop {
+    background-image:
+      linear-gradient(to right, hsl(var(--grid-line) / 0.55) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--grid-line) / 0.55) 1px, transparent 1px);
+    background-size: 44px 44px;
+    background-position: center top;
+    -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 0%, #000 20%, transparent 78%);
+    mask-image: radial-gradient(ellipse 85% 75% at 50% 0%, #000 20%, transparent 78%);
+  }
+
+  .hairline-top {
+    box-shadow: inset 0 1px 0 0 hsl(var(--foreground) / 0.05);
+  }
+
+  /* Code surface stays dark in both themes, like a terminal */
+  .code-block {
+    background-color: hsl(0 0% 2%);
+    border: 1px solid hsl(0 0% 100% / 0.08);
+    color: hsl(214 25% 86%);
+    border-radius: var(--radius-panel);
+    font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  .glass-card {
+    @apply rounded-panel border border-border bg-card;
+    box-shadow: var(--shadow-panel);
+  }
+
+  .glass-panel {
+    @apply rounded-panel border border-border bg-surface;
+  }
+
+  /* A calm indicator: ring + core, no endless pulse */
+  .signal-dot {
+    @apply inline-block h-2 w-2 rounded-full bg-current;
+    box-shadow: 0 0 0 3px hsl(var(--current, var(--primary)) / 0.16);
+  }
+
+  .status-dot {
+    @apply inline-block h-1.5 w-1.5 rounded-full bg-current;
+    box-shadow: 0 0 0 3px hsl(var(--current, var(--success)) / 0.16);
+  }
+
+  /* Hero figure: tight tracking, tabular numerals, optical weight */
+  .stat-hero {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.045em;
+    font-weight: 700;
+    line-height: 0.95;
+  }
+
+  .stat-value {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+
+  /* Compass gauge track */
+  .compass-track {
+    stroke: hsl(var(--border));
+  }
+
+  /* ── Entrance animations (calm, purposeful) ── */
+  .rise-in {
+    animation: rise-in 0.4s var(--ease-out) both;
+  }
+
+  .stagger > * {
+    animation: rise-in 0.4s var(--ease-out) both;
+  }
+
+  .stagger > *:nth-child(1) { animation-delay: 0.02s; }
+  .stagger > *:nth-child(2) { animation-delay: 0.06s; }
+  .stagger > *:nth-child(3) { animation-delay: 0.1s; }
+  .stagger > *:nth-child(4) { animation-delay: 0.14s; }
+  .stagger > *:nth-child(5) { animation-delay: 0.18s; }
+  .stagger > *:nth-child(6) { animation-delay: 0.22s; }
+
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--muted)) 0%,
+      hsl(var(--surface-strong)) 50%,
+      hsl(var(--muted)) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.4s var(--ease-in-out) infinite;
+  }
+
+  .pressable {
+    transition: transform 0.12s var(--ease-out), box-shadow 0.18s var(--ease-out);
+  }
+  .pressable:active:not(:disabled) {
+    transform: translateY(1px) scale(0.995);
+  }
+
+  /* Card hover lift */
+  .card-hover {
+    transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
+  }
+  .card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lifted);
+    border-color: hsl(var(--border-strong));
+  }
+
+  .input-focus {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  .gradient-text {
+    background: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--feature-violet-from)) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .border-gradient {
+    position: relative;
+    background: linear-gradient(hsl(var(--card)), hsl(var(--card))) padding-box,
+      linear-gradient(135deg, hsl(var(--primary)), hsl(var(--feature-violet-from))) border-box;
+    border: 1px solid transparent;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .tracking-tightest {
+    letter-spacing: -0.035em;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* A dot under a calendar day that already has entries */
+  .has-entries {
+    position: relative;
+  }
+  .has-entries::after {
+    content: '';
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+  }
+  .has-entries-dot::after {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin-left: 2px;
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+  }
+}
+
+/* Printing a report prints only the selected statement, on white. */
+@media print {
+  aside,
+  header,
+  nav,
+  [role="tablist"],
+  .print-hide {
+    display: none !important;
+  }
+  main,
+  main > div,
+  [data-report-root] {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+  body {
+    background: #fff !important;
+    color: #0f172a !important;
+  }
+  .rounded-control,
+  .rounded-panel,
+  [class*="rounded"] {
+    border-radius: 0 !important;
+  }
+  [class*="bg-card"],
+  [class*="bg-muted"],
+  [class*="bg-popover"] {
+    background: #fff !important;
+  }
+  [class*="text-"],
+  [class*="font-mono"] {
+    color: #0f172a !important;
+  }
+  .text-success,
+  .text-warning {
+    color: #0f172a !important;
+  }
+}

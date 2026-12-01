@@ -1,0 +1,120 @@
+import { useState, useEffect, useRef } from 'react';
+import { View, AppState, AppStateStatus } from 'react-native';
+import { useRouter } from 'expo-router';
+import * as LocalAuthentication from 'expo-local-authentication';
+import * as SecureStore from '../lib/secureStore';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, Text, useTheme } from '../design-system';
+import { useAuth } from '../context/AuthContext';
+
+export default function BiometricLock({ children }: { children: React.ReactNode }) {
+    const { colors } = useTheme();
+    const { signOut } = useAuth();
+    const router = useRouter();
+    const [isLocked, setIsLocked] = useState(false);
+    const [isEnabled, setIsEnabled] = useState(false);
+    const [authError, setAuthError] = useState<string | null>(null);
+    const appState = useRef(AppState.currentState);
+    const insets = useSafeAreaInsets();
+
+    useEffect(() => {
+        checkBiometricStatus();
+
+        const subscription = AppState.addEventListener('change', handleAppStateChange);
+
+        return () => {
+            subscription.remove();
+        };
+    }, []);
+
+    const checkBiometricStatus = async () => {
+        const enabled = await SecureStore.getItemAsync('biometric_enabled');
+        setIsEnabled(enabled === 'true');
+    };
+
+    const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+        if (
+            appState.current.match(/inactive|background/) &&
+            nextAppState === 'active'
+        ) {
+            // App coming to foreground
+            const enabled = await SecureStore.getItemAsync('biometric_enabled');
+            if (enabled === 'true') {
+                setIsLocked(true);
+                authenticate();
+            }
+        }
+        appState.current = nextAppState;
+    };
+
+    const authenticate = async () => {
+        try {
+            setAuthError(null);
+            const hasHardware = await LocalAuthentication.hasHardwareAsync();
+            const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+
+            if (!hasHardware || !isEnrolled) {
+                // Fail closed: an enabled app lock must never open because biometrics
+                // became unavailable. Sign-out is the escape hatch.
+                setAuthError('Biometrics are unavailable on this device. Sign out and sign in with your password.');
+                return;
+            }
+
+            const result = await LocalAuthentication.authenticateAsync({
+                promptMessage: 'Unlock FinTrack',
+                fallbackLabel: 'Use Passcode',
+                disableDeviceFallback: false,
+            });
+
+            if (result.success) {
+                setIsLocked(false);
+                setAuthError(null);
+            } else {
+                setAuthError('Unlock cancelled.');
+            }
+        } catch (error) {
+            setAuthError('Unlock failed. Try again.');
+        }
+    };
+
+    const handleSignOut = async () => {
+        await signOut();
+        router.replace('/auth/login');
+    };
+
+    if (isLocked) {
+        return (
+            <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+                <View style={{ alignItems: 'center', gap: 12 }}>
+                    <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name="lock-closed" size={40} color={colors.primaryStrong} />
+                    </View>
+                    <Text variant="h2">FinTrack is locked</Text>
+                    <Text variant="body" tone="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
+                        Unlock to get back to your ledger. Balances stay hidden until you do.
+                    </Text>
+                    {authError ? (
+                        <Text variant="caption" tone="muted" style={{ textAlign: 'center', marginBottom: 8 }}>
+                            {authError}
+                        </Text>
+                    ) : null}
+                    <Button
+                        label="Unlock"
+                        icon="finger-print"
+                        size="lg"
+                        onPress={authenticate}
+                    />
+                    <Button
+                        label="Sign out"
+                        variant="ghost"
+                        size="md"
+                        onPress={handleSignOut}
+                    />
+                </View>
+            </View>
+        );
+    }
+
+    return <>{children}</>;
+}

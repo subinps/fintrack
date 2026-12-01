@@ -1,0 +1,647 @@
+import {
+    AccountDoc,
+    AccountType,
+    Db,
+    SplitDoc,
+    TransactionDoc,
+    money,
+    mutate,
+    nextId,
+    paise,
+    load,
+} from './store';
+
+export class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
+    }
+}
+
+const TYPE_VALUES: AccountType[] = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'];
+
+export function defaultCategories(): { name: string; type: AccountType }[] {
+    const names: Record<AccountType, string[]> = {
+        ASSET: ['Savings', 'Current', 'Wallet', 'Cash', 'Stock', 'Mutual Fund', 'Crypto', 'ETF', 'Bond', 'Other Investment', 'Receivable', 'Property', 'Vehicle', 'Gold', 'Other Asset'],
+        LIABILITY: ['Credit Card', 'Loan', 'Mortgage', 'Payable', 'Overdraft', 'Other Liability'],
+        INCOME: ['Salary', 'Freelance', 'Business', 'Dividend', 'Interest', 'Rental', 'Refund', 'Gift', 'Bonus', 'Grant', 'Other Income'],
+        EXPENSE: ['Food', 'Groceries', 'Rent', 'Utilities', 'Transportation', 'Entertainment', 'Health', 'Shopping', 'Travel', 'Education', 'Insurance', 'Tax', 'Donation', 'Subscriptions', 'Personal Care', 'Home', 'Kids', 'Pets', 'Other Expense'],
+        EQUITY: ['Opening Balance', 'Capital', 'Retained Earnings'],
+    };
+    return (Object.keys(names) as AccountType[]).flatMap((type) => names[type].map((name) => ({ name, type })));
+}
+
+export function accountBalance(data: Db, accountId: number): number {
+    const voided = new Set(data.transactions.filter((transaction) => transaction.status === 'VOIDED').map((transaction) => transaction.id));
+    return data.splits
+        .filter((split) => split.accountId === accountId && !voided.has(split.transactionId))
+        .reduce((total, split) => total + split.amount, 0);
+}
+
+export function serializeAccount(data: Db, account: AccountDoc) {
+    return {
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        subType: account.subType ?? null,
+        currency: account.currency,
+        isArchived: account.isArchived,
+        balance: paise(accountBalance(data, account.id)),
+        interestRate: account.interestRate ?? null,
+        dueDate: account.dueDate ?? null,
+        symbol: account.symbol ?? null,
+        units: account.units ?? null,
+        averageBuyPrice: account.averageBuyPrice ?? null,
+        lastMarketPrice: account.lastMarketPrice ?? null,
+        lastMarketUpdate: account.lastMarketUpdate ?? null,
+        creditLimit: account.creditLimit ?? null,
+        minimumDue: account.minimumDue ?? null,
+        notes: account.notes ?? null,
+        createdAt: account.createdAt,
+    };
+}
+
+export function serializeSplit(data: Db, split: SplitDoc) {
+    const account = data.accounts.find((row) => row.id === split.accountId);
+    return {
+        id: split.id,
+        amount: paise(split.amount),
+        accountId: split.accountId,
+        units: split.units ?? null,
+        account: account ? serializeAccount(data, account) : undefined,
+    };
+}
+
+export function serializeTransaction(data: Db, transaction: TransactionDoc) {
+    return {
+        id: transaction.id,
+        date: transaction.date,
+        description: transaction.description,
+        notes: transaction.notes ?? null,
+        status: transaction.status,
+        tags: transaction.tags ?? [],
+        splits: data.splits.filter((split) => split.transactionId === transaction.id).map((split) => serializeSplit(data, split)),
+        createdAt: transaction.createdAt,
+        updatedAt: transaction.updatedAt,
+    };
+}
+
+export async function listAccounts() {
+    const data = await load();
+    return data.accounts
+        .filter((account) => !account.isArchived)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((account) => serializeAccount(data, account));
+}
+
+export async function getAccount(id: number) {
+    const data = await load();
+    const account = data.accounts.find((row) => row.id === id);
+    if (!account) throw new ApiError(404, 'Account not found');
+    return serializeAccount(data, account);
+}
+
+function ensureType(value: unknown): AccountType {
+    const type = String(value ?? '').toUpperCase() as AccountType;
+    if (!TYPE_VALUES.includes(type)) throw new ApiError(400, 'Invalid account type');
+    return type;
+}
+
+function nameOf(value: unknown): string {
+    const name = String(value ?? '').trim();
+    if (!name) throw new ApiError(400, 'Account name is required');
+    if (name.length > 120) throw new ApiError(400, 'Account name is too long');
+    return name;
+}
+
+function findSystemAccount(data: Db, name: string, type: AccountType): AccountDoc {
+    const existing = data.accounts.find((account) => account.type === type && account.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    const account: AccountDoc = {
+        id: nextId(data, 'account'),
+        name,
+        type,
+        subType: type === 'EQUITY' ? 'Opening Balance' : null,
+        currency: 'INR',
+        isArchived: false,
+        createdAt: new Date().toISOString(),
+    };
+    data.accounts.push(account);
+    return account;
+}
+
+function postTransaction(
+    data: Db,
+    input: { description: string; date: string; status?: 'COMPLETED' | 'DRAFT'; tags?: string[]; source?: string },
+    lines: { accountId: number; amount: number; units?: number | null }[],
+) {
+    if (lines.length < 2) throw new ApiError(400, 'A transaction needs at least two lines');
+    const total = lines.reduce((sum, line) => sum + money(line.amount), 0);
+    if (total !== 0) throw new ApiError(400, 'Transaction is not balanced');
+    for (const line of lines) {
+        if (!data.accounts.some((account) => account.id === line.accountId)) {
+            throw new ApiError(400, 'Transaction line refers to an unknown account');
+        }
+    }
+    const now = new Date().toISOString();
+    const transaction: TransactionDoc = {
+        id: nextId(data, 'transaction'),
+        date: new Date(input.date).toISOString(),
+        description: String(input.description ?? '').trim() || 'Transaction',
+        status: input.status ?? 'COMPLETED',
+        tags: (input.tags ?? []).map((tag) => String(tag).trim()).filter(Boolean),
+        source: input.source ?? 'manual',
+        createdAt: now,
+        updatedAt: now,
+    };
+    data.transactions.push(transaction);
+    for (const line of lines) {
+        data.splits.push({
+            id: nextId(data, 'split'),
+            transactionId: transaction.id,
+            accountId: line.accountId,
+            amount: money(line.amount),
+            units: line.units ?? null,
+        });
+    }
+    data.history.push({ id: nextId(data, 'history'), transactionId: transaction.id, action: 'created', snapshot: null, createdAt: now });
+    return transaction;
+}
+
+export async function createAccount(body: Record<string, unknown>) {
+    const name = nameOf(body.name);
+    const type = ensureType(body.type);
+    return mutate((data) => {
+        const opening = money(body.openingBalance as string | number | undefined);
+        const account: AccountDoc = {
+            id: nextId(data, 'account'),
+            name,
+            type,
+            subType: body.subType ? String(body.subType) : null,
+            currency: String(body.currency ?? 'INR'),
+            isArchived: false,
+            interestRate: body.interestRate === undefined ? null : Number(body.interestRate),
+            dueDate: body.dueDate ? String(body.dueDate) : null,
+            symbol: body.symbol ? String(body.symbol) : null,
+            units: body.units === undefined || body.units === null || body.units === '' ? null : Number(body.units),
+            averageBuyPrice: body.averageBuyPrice === undefined || body.averageBuyPrice === '' ? null : Number(body.averageBuyPrice),
+            creditLimit: body.creditLimit === undefined || body.creditLimit === '' ? null : money(body.creditLimit as string),
+            minimumDue: body.minimumDue === undefined || body.minimumDue === '' ? null : money(body.minimumDue as string),
+            notes: body.notes ? String(body.notes) : null,
+            createdAt: new Date().toISOString(),
+        };
+        data.accounts.push(account);
+
+        if (opening !== 0) {
+            if (type === 'ASSET' || type === 'EXPENSE') {
+                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                postTransaction(
+                    data,
+                    { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
+                    [
+                        { accountId: account.id, amount: opening },
+                        { accountId: equity.id, amount: -opening },
+                    ],
+                );
+            } else if (type === 'LIABILITY') {
+                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                postTransaction(
+                    data,
+                    { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
+                    [
+                        { accountId: account.id, amount: -Math.abs(opening) },
+                        { accountId: equity.id, amount: Math.abs(opening) },
+                    ],
+                );
+            }
+        }
+        return serializeAccount(data, account);
+    });
+}
+
+export async function updateAccount(id: number, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const account = data.accounts.find((row) => row.id === id);
+        if (!account) throw new ApiError(404, 'Account not found');
+        if (body.name !== undefined) account.name = nameOf(body.name);
+        if (body.type !== undefined) account.type = ensureType(body.type);
+        if (body.subType !== undefined) account.subType = body.subType ? String(body.subType) : null;
+        if (body.currency !== undefined) account.currency = String(body.currency);
+        if (body.isArchived !== undefined) account.isArchived = Boolean(body.isArchived);
+        if (body.interestRate !== undefined) account.interestRate = body.interestRate === '' || body.interestRate === null ? null : Number(body.interestRate);
+        if (body.dueDate !== undefined) account.dueDate = body.dueDate ? String(body.dueDate) : null;
+        if (body.symbol !== undefined) account.symbol = body.symbol ? String(body.symbol) : null;
+        if (body.units !== undefined) account.units = body.units === '' || body.units === null ? null : Number(body.units);
+        if (body.averageBuyPrice !== undefined) account.averageBuyPrice = body.averageBuyPrice === '' || body.averageBuyPrice === null ? null : Number(body.averageBuyPrice);
+        if (body.creditLimit !== undefined) account.creditLimit = body.creditLimit === '' || body.creditLimit === null ? null : money(body.creditLimit as string);
+        if (body.minimumDue !== undefined) account.minimumDue = body.minimumDue === '' || body.minimumDue === null ? null : money(body.minimumDue as string);
+        if (body.notes !== undefined) account.notes = body.notes ? String(body.notes) : null;
+        return serializeAccount(data, account);
+    });
+}
+
+export async function deleteAccount(id: number) {
+    return mutate((data) => {
+        const account = data.accounts.find((row) => row.id === id);
+        if (!account) throw new ApiError(404, 'Account not found');
+        const used = data.splits.some((split) => split.accountId === id);
+        if (used) throw new ApiError(409, 'This account has entries. Archive it instead, or delete its transactions first.');
+        data.accounts = data.accounts.filter((row) => row.id !== id);
+        data.budgets.forEach((budget) => {
+            const items = data.budgetItems.filter((item) => item.budgetId === budget.id && item.accountId === id);
+            data.budgetItems = data.budgetItems.filter((item) => !items.includes(item));
+        });
+        data.goals = data.goals.filter((goal) => goal.linkedAccountId !== id);
+        return { success: true };
+    });
+}
+
+export async function accountLedger(accountId: number, range: { startDate?: string; endDate?: string }) {
+    const data = await load();
+    const account = data.accounts.find((row) => row.id === accountId);
+    if (!account) throw new ApiError(404, 'Account not found');
+    const start = range.startDate ? new Date(range.startDate).getTime() : -Infinity;
+    const end = range.endDate ? new Date(`${range.endDate}T23:59:59.999`).getTime() : Infinity;
+
+    const rows = data.splits
+        .filter((split) => split.accountId === accountId)
+        .map((split) => {
+            const transaction = data.transactions.find((row) => row.id === split.transactionId);
+            return { split, transaction };
+        })
+        .filter((row) => row.transaction && row.transaction.status !== 'VOIDED')
+        .sort((a, b) => new Date(a.transaction!.date).getTime() - new Date(b.transaction!.date).getTime() || a.split.id - b.split.id);
+
+    let running = rows
+        .filter((row) => new Date(row.transaction!.date).getTime() < start)
+        .reduce((sum, row) => sum + row.split.amount, 0);
+
+    const isCreditNormal = account.type === 'LIABILITY' || account.type === 'INCOME' || account.type === 'EQUITY';
+    const entries = [];
+    for (const row of rows) {
+        const when = new Date(row.transaction!.date).getTime();
+        if (when < start || when > end) continue;
+        running += row.split.amount;
+        const counter = data.splits.filter((split) => split.transactionId === row.split.transactionId && split.id !== row.split.id);
+        const other = counter.length === 1 ? data.accounts.find((acc) => acc.id === counter[0].accountId) : null;
+        const positive = row.split.amount >= 0;
+        entries.push({
+            id: row.split.id,
+            transactionId: row.split.transactionId,
+            date: row.transaction!.date,
+            description: row.transaction!.description,
+            accountInvolved: other ? other.name : counter.length > 1 ? 'Split entry' : null,
+            debit: isCreditNormal ? (positive ? null : (Math.abs(row.split.amount) / 100).toFixed(2)) : positive ? (row.split.amount / 100).toFixed(2) : null,
+            credit: isCreditNormal ? (positive ? (row.split.amount / 100).toFixed(2) : null) : !positive ? (Math.abs(row.split.amount) / 100).toFixed(2) : null,
+            balance: isCreditNormal ? -(running / 100) : running / 100,
+        });
+    }
+    return entries;
+}
+
+function dayKey(date: string) {
+    return new Date(date).toISOString().slice(0, 10);
+}
+
+export async function balanceHistory(accountId: number, period: 'day' | 'month' = 'day') {
+    const data = await load();
+    const account = data.accounts.find((row) => row.id === accountId);
+    if (!account) throw new ApiError(404, 'Account not found');
+    const byDate = new Map<string, number>();
+    const sorted = data.splits
+        .filter((split) => split.accountId === accountId)
+        .map((split) => ({ split, transaction: data.transactions.find((row) => row.id === split.transactionId) }))
+        .filter((row) => row.transaction && row.transaction.status !== 'VOIDED')
+        .sort((a, b) => new Date(a.transaction!.date).getTime() - new Date(b.transaction!.date).getTime());
+
+    let running = 0;
+    for (const row of sorted) {
+        running += row.split.amount;
+        const key = period === 'month' ? dayKey(row.transaction!.date).slice(0, 7) : dayKey(row.transaction!.date);
+        byDate.set(key, running);
+    }
+    return [...byDate.entries()].map(([date, balance]) => ({ date, balance }));
+}
+
+export async function netWorthHistory() {
+    const data = await load();
+    const points = new Map<string, { assets: number; liabilities: number }>();
+    const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
+    const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+
+    const sorted = [...data.splits].sort((a, b) => {
+        const left = txById.get(a.transactionId);
+        const right = txById.get(b.transactionId);
+        return new Date(left?.date ?? 0).getTime() - new Date(right?.date ?? 0).getTime() || a.id - b.id;
+    });
+
+    let assets = 0;
+    let liabilities = 0;
+    for (const split of sorted) {
+        const transaction = txById.get(split.transactionId);
+        const account = accountById.get(split.accountId);
+        if (!transaction || !account || transaction.status === 'VOIDED') continue;
+        if (account.type === 'ASSET') assets += split.amount;
+        else if (account.type === 'LIABILITY') liabilities += -split.amount;
+        const key = dayKey(transaction.date);
+        points.set(key, { assets, liabilities });
+    }
+
+    const history = [...points.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, value]) => ({ date, netWorth: value.assets - value.liabilities, assets: value.assets, liabilities: value.liabilities }));
+
+    // Investments are held at cost in the ledger; the latest point uses their market value.
+    let marketAdjustment = 0;
+    for (const account of data.accounts) {
+        if (account.type !== 'ASSET' || account.isArchived) continue;
+        if (account.units && account.lastMarketPrice) {
+            marketAdjustment += Math.round(account.units * account.lastMarketPrice) - accountBalance(data, account.id);
+        }
+    }
+
+    if (history.length === 0) {
+        const today = dayKey(new Date().toISOString());
+        return [{ date: today, netWorth: marketAdjustment, assets: marketAdjustment, liabilities: 0 }];
+    }
+    if (marketAdjustment !== 0) {
+        const last = history[history.length - 1];
+        last.assets += marketAdjustment;
+        last.netWorth += marketAdjustment;
+    }
+    return history;
+}
+
+export function matchesStatus(transaction: TransactionDoc, status: string) {
+    if (!status || status === 'ALL') return true;
+    return transaction.status === status;
+}
+
+export async function listTransactions(params: { status?: string; limit?: number; tag?: string; cursor?: string }) {
+    const data = await load();
+    const limit = params.limit ?? 50;
+    const unbounded = limit === -1;
+    const status = params.status ?? 'COMPLETED';
+    let rows = data.transactions.filter((transaction) => matchesStatus(transaction, status));
+    if (params.tag) rows = rows.filter((transaction) => (transaction.tags ?? []).includes(params.tag as string));
+    rows = rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id - a.id);
+
+    const offset = Math.max(0, Number(params.cursor ?? 0) || 0);
+    if (unbounded) {
+        const capped = rows.slice(0, 500);
+        const items = capped.map((transaction) => serializeTransaction(data, transaction));
+        return { data: items, pagination: { total: rows.length, page: 1, limit: items.length, totalPages: 1, nextCursor: null, truncated: rows.length > 500 } };
+    }
+    const pageSize = Math.min(Math.max(limit, 1), 200);
+    const capped = rows.slice(offset, offset + pageSize);
+    const items = capped.map((transaction) => serializeTransaction(data, transaction));
+    const nextOffset = offset + capped.length;
+    return {
+        data: items,
+        pagination: {
+            total: rows.length,
+            page: Math.floor(offset / pageSize) + 1,
+            limit: pageSize,
+            totalPages: Math.max(1, Math.ceil(rows.length / pageSize)),
+            nextCursor: nextOffset < rows.length ? String(nextOffset) : null,
+            truncated: false,
+        },
+    };
+}
+
+export async function getTransaction(id: number) {
+    const data = await load();
+    const transaction = data.transactions.find((row) => row.id === id);
+    if (!transaction) throw new ApiError(404, 'Transaction not found');
+    return serializeTransaction(data, transaction);
+}
+
+interface SplitInput {
+    accountId: number;
+    amount: string | number;
+    units?: string | number | null;
+}
+
+function parseLines(splits: SplitInput[]) {
+    if (!Array.isArray(splits) || splits.length < 2) throw new ApiError(400, 'A transaction needs at least two lines');
+    return splits.map((split) => {
+        if (!split || split.accountId === undefined) throw new ApiError(400, 'Every line needs an account');
+        return {
+            accountId: Number(split.accountId),
+            amount: money(split.amount),
+            units: split.units === null || split.units === undefined || split.units === '' ? null : Number(split.units),
+        };
+    });
+}
+
+export async function createTransaction(body: Record<string, unknown>) {
+    return mutate((data) => {
+        const transaction = postTransaction(
+            data,
+            {
+                description: String(body.description ?? ''),
+                date: body.date ? String(body.date) : new Date().toISOString(),
+                status: body.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
+                tags: Array.isArray(body.tags) ? (body.tags as string[]) : [],
+                source: String(body.source ?? 'manual'),
+            },
+            parseLines((body.splits ?? []) as SplitInput[]),
+        );
+        return serializeTransaction(data, transaction);
+    });
+}
+
+export async function updateTransaction(id: number, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const transaction = data.transactions.find((row) => row.id === id);
+        if (!transaction) throw new ApiError(404, 'Transaction not found');
+        if (transaction.status === 'VOIDED') throw new ApiError(409, 'Restore this transaction before editing it');
+        if (body.description !== undefined) transaction.description = String(body.description).trim() || 'Transaction';
+        if (body.date !== undefined) transaction.date = new Date(String(body.date)).toISOString();
+        if (body.status === 'DRAFT' || body.status === 'COMPLETED') transaction.status = body.status;
+        if (Array.isArray(body.tags)) transaction.tags = (body.tags as string[]).map((tag) => String(tag).trim()).filter(Boolean);
+        if (Array.isArray(body.splits)) {
+            const lines = parseLines(body.splits as SplitInput[]);
+            data.splits = data.splits.filter((split) => split.transactionId !== id);
+            for (const line of lines) {
+                if (!data.accounts.some((account) => account.id === line.accountId)) throw new ApiError(400, 'Transaction line refers to an unknown account');
+                data.splits.push({ id: nextId(data, 'split'), transactionId: id, accountId: line.accountId, amount: line.amount, units: line.units });
+            }
+            const total = lines.reduce((sum, line) => sum + line.amount, 0);
+            if (total !== 0) throw new ApiError(400, 'Transaction is not balanced');
+        }
+        transaction.updatedAt = new Date().toISOString();
+        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'edited', snapshot: null, createdAt: transaction.updatedAt });
+        return serializeTransaction(data, transaction);
+    });
+}
+
+export async function voidTransaction(id: number) {
+    return mutate((data) => {
+        const transaction = data.transactions.find((row) => row.id === id);
+        if (!transaction) throw new ApiError(404, 'Transaction not found');
+        transaction.status = 'VOIDED';
+        transaction.voidedAt = new Date().toISOString();
+        transaction.updatedAt = transaction.voidedAt;
+        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'deleted', snapshot: null, createdAt: transaction.voidedAt });
+        data.reconciled = data.reconciled.filter((row) => !data.splits.some((split) => split.transactionId === id && split.id === row.splitId));
+        return { success: true, id, status: 'VOIDED' };
+    });
+}
+
+export async function restoreTransaction(id: number) {
+    return mutate((data) => {
+        const transaction = data.transactions.find((row) => row.id === id);
+        if (!transaction) throw new ApiError(404, 'Transaction not found');
+        transaction.status = 'COMPLETED';
+        transaction.voidedAt = null;
+        transaction.updatedAt = new Date().toISOString();
+        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'restored', snapshot: null, createdAt: transaction.updatedAt });
+        return serializeTransaction(data, transaction);
+    });
+}
+
+export async function approveTransaction(id: number) {
+    return mutate((data) => {
+        const transaction = data.transactions.find((row) => row.id === id);
+        if (!transaction) throw new ApiError(404, 'Transaction not found');
+        if (transaction.status !== 'DRAFT') throw new ApiError(409, 'Only a draft can be approved');
+        transaction.status = 'COMPLETED';
+        transaction.updatedAt = new Date().toISOString();
+        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'approved', snapshot: null, createdAt: transaction.updatedAt });
+        return serializeTransaction(data, transaction);
+    });
+}
+
+export async function bulkTransactionAction(body: Record<string, unknown>) {
+    const ids = Array.isArray(body.ids) ? (body.ids as unknown[]).map(Number).filter(Number.isFinite) : [];
+    const action = String(body.action ?? '');
+    if (ids.length === 0) throw new ApiError(400, 'Pick at least one transaction');
+    if (action !== 'void' && action !== 'restore' && action !== 'approve') throw new ApiError(400, 'Unknown bulk action');
+    return mutate((data) => {
+        let changed = 0;
+        for (const id of ids) {
+            const transaction = data.transactions.find((row) => row.id === id);
+            if (!transaction) continue;
+            if (action === 'void' && transaction.status !== 'VOIDED') {
+                transaction.status = 'VOIDED';
+                transaction.voidedAt = new Date().toISOString();
+                changed += 1;
+            } else if (action === 'restore' && transaction.status === 'VOIDED') {
+                transaction.status = 'COMPLETED';
+                transaction.voidedAt = null;
+                changed += 1;
+            } else if (action === 'approve' && transaction.status === 'DRAFT') {
+                transaction.status = 'COMPLETED';
+                changed += 1;
+            }
+            transaction.updatedAt = new Date().toISOString();
+        }
+        return { success: true, changed };
+    });
+}
+
+export async function transactionHistory(id: number) {
+    const data = await load();
+    return data.history
+        .filter((row) => row.transactionId === id)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map((row) => ({ id: row.id, action: row.action, createdAt: row.createdAt, user: null }));
+}
+
+export async function listCategories() {
+    const data = await load();
+    return data.categories.map((category) => ({ id: category.id, name: category.name, type: category.type }));
+}
+
+export async function createCategory(body: Record<string, unknown>) {
+    const name = String(body.name ?? '').trim();
+    if (!name) throw new ApiError(400, 'Category name is required');
+    const type = ensureType(body.type);
+    return mutate((data) => {
+        const duplicate = data.categories.find((category) => category.type === type && category.name.toLowerCase() === name.toLowerCase());
+        if (duplicate) throw new ApiError(409, 'That category already exists');
+        const category = { id: nextId(data, 'category'), name, type, color: null };
+        data.categories.push(category);
+        return { id: category.id, name: category.name, type: category.type };
+    });
+}
+
+export async function deleteCategory(id: number) {
+    return mutate((data) => {
+        const category = data.categories.find((row) => row.id === id);
+        if (!category) throw new ApiError(404, 'Category not found');
+        data.categories = data.categories.filter((row) => row.id !== id);
+        return { success: true };
+    });
+}
+
+export async function ensureSeedCategories() {
+    return mutate((data) => {
+        if (data.categories.length > 0) return;
+        for (const category of defaultCategories()) {
+            data.categories.push({ id: nextId(data, 'category'), name: category.name, type: category.type, color: null });
+        }
+    });
+}
+
+export async function pricesFor(symbols: string[]) {
+    const data = await load();
+    const unique = [...new Set(symbols.map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))];
+    return unique.map((symbol) => {
+        const stored = data.marketPrices.find((row) => row.symbol === symbol);
+        const account = data.accounts.find((row) => (row.symbol ?? '').toUpperCase() === symbol && row.lastMarketPrice);
+        if (stored) return { symbol, price: stored.price, lastUpdated: stored.lastUpdated, stale: false };
+        if (account?.lastMarketPrice) return { symbol, price: account.lastMarketPrice, lastUpdated: account.lastMarketUpdate ?? account.createdAt, stale: true };
+        return { symbol, price: null, lastUpdated: null, stale: true };
+    });
+}
+
+export async function postTransfer(fromAccountId: number, toAccountId: number, amount: number, description: string) {
+    return mutate((data) => {
+        if (!data.accounts.some((account) => account.id === fromAccountId) || !data.accounts.some((account) => account.id === toAccountId)) {
+            throw new ApiError(400, 'Unknown account');
+        }
+        const transaction = postTransaction(
+            data,
+            { description, date: new Date().toISOString(), source: 'transfer' },
+            [
+                { accountId: fromAccountId, amount: -Math.abs(amount) },
+                { accountId: toAccountId, amount: Math.abs(amount) },
+            ],
+        );
+        return serializeTransaction(data, transaction);
+    });
+}
+
+/** Post a balanced transaction from another module (recurring, splits, automation). */
+export function postLines(
+    data: Db,
+    input: { description: string; date: string; tags?: string[]; source?: string; status?: 'COMPLETED' | 'DRAFT' },
+    lines: { accountId: number; amount: number }[],
+) {
+    const transaction = postTransaction(data, input, lines);
+    return serializeTransaction(data, transaction);
+}
+
+export async function setManualPrice(symbol: string, price: number) {
+    return mutate((data) => {
+        const upper = symbol.trim().toUpperCase();
+        if (!upper) throw new ApiError(400, 'Symbol is required');
+        if (!Number.isFinite(price) || price <= 0) throw new ApiError(400, 'Price must be a positive number');
+        const now = new Date().toISOString();
+        const existing = data.marketPrices.find((row) => row.symbol === upper);
+        if (existing) {
+            existing.price = price;
+            existing.lastUpdated = now;
+        } else {
+            data.marketPrices.push({ symbol: upper, price, lastUpdated: now });
+        }
+        data.accounts.filter((account) => (account.symbol ?? '').toUpperCase() === upper).forEach((account) => {
+            account.lastMarketPrice = price;
+            account.lastMarketUpdate = now;
+        });
+        return { symbol: upper, price, lastUpdated: now };
+    });
+}

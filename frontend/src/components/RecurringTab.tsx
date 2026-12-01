@@ -1,0 +1,510 @@
+import { useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  ChevronRight,
+  CirclePause,
+  CirclePlay,
+  History,
+  Pencil,
+  Plus,
+  Repeat,
+  Sparkles,
+  Trash2,
+  Wand2,
+  Zap,
+} from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { InteractiveAreaChart } from '@/components/charts/InteractiveAreaChart';
+import { SectionHeading } from '@/components/overview/primitives';
+import { formatINR } from '@/lib/finance';
+import { useGetAccounts } from '../hooks/useQueries';
+import {
+  useDeleteRecurringRule,
+  useRecurringAction,
+  useRecurringForecast,
+  useRecurringOccurrences,
+  useRecurringRules,
+  useRecurringSuggestions,
+  type RecurringRule,
+  type RecurringSuggestion,
+} from '../hooks/useRecurring';
+import { toast } from 'sonner';
+import { PageHelpButton } from '@/components/system/PageGuide';
+import { RuleEditorDialog } from './recurring/RuleEditorDialog';
+import { describeRRule, formulaSummary, nextDateLabel } from './recurring/model';
+
+function StatusPill({ active }: { active: boolean }) {
+  return (
+    <Badge variant={active ? 'default' : 'secondary'} className="gap-1 font-mono text-[10px] uppercase tracking-[0.08em]">
+      <span className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-success' : 'bg-muted-foreground'}`} aria-hidden="true" />
+      {active ? 'Active' : 'Paused'}
+    </Badge>
+  );
+}
+
+function OccurrenceHistoryDialog({ ruleId, onClose }: { ruleId: string | null; onClose: () => void }) {
+  const { data, isLoading } = useRecurringOccurrences(ruleId);
+  return (
+    <Dialog open={Boolean(ruleId)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] w-[min(720px,95vw)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Run history</DialogTitle>
+          <DialogDescription>Every occurrence this rule generated, newest first.</DialogDescription>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="space-y-2">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : (data?.length ?? 0) === 0 ? (
+          <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing has run yet.</p>
+        ) : (
+          <div className="divide-y divide-border">
+            {data!.map((occurrence) => (
+              <div key={occurrence.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="mono text-[12px] text-foreground">{occurrence.dueDate}</p>
+                  {occurrence.error ? <p className="truncate text-[11px] text-destructive">{occurrence.error}</p> : null}
+                  {occurrence.note ? <p className="truncate text-[11px] text-muted-foreground">{occurrence.note}</p> : null}
+                </div>
+                <div className="flex items-center gap-3">
+                  {occurrence.amountPaise ? <span className="mono text-[12px] text-foreground">{formatINR(Number(occurrence.amountPaise))}</span> : null}
+                  <Badge
+                    variant={
+                      occurrence.status === 'POSTED'
+                        ? 'default'
+                        : occurrence.status === 'FAILED'
+                          ? 'destructive'
+                          : 'secondary'
+                    }
+                    className="font-mono text-[10px] uppercase"
+                  >
+                    {occurrence.status}
+                  </Badge>
+                  {occurrence.transactionId ? (
+                    <a
+                      href={`/?tab=transactions&tx=${occurrence.transactionId}`}
+                      className="mono text-[11px] text-primary underline-offset-2 hover:underline"
+                    >
+                      #{occurrence.transactionId}
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RecurringTab() {
+  const { data, isLoading } = useRecurringRules();
+  const { data: accounts } = useGetAccounts();
+  const { data: suggestions } = useRecurringSuggestions();
+  const [days, setDays] = useState(30);
+  const { data: forecast, isLoading: forecastLoading } = useRecurringForecast(days);
+  const action = useRecurringAction();
+  const deleteRule = useDeleteRecurringRule();
+
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<RecurringRule | null>(null);
+  const [seed, setSeed] = useState<RecurringSuggestion | null>(null);
+  const [historyRuleId, setHistoryRuleId] = useState<string | null>(null);
+
+  const rules = useMemo(() => data?.data ?? [], [data?.data]);
+  const upcoming = useMemo(() => data?.upcoming ?? {}, [data?.upcoming]);
+
+  const monthlyCommitment = useMemo(() => {
+    return rules
+      .filter((rule) => rule.isActive)
+      .reduce((sum, rule) => {
+        const total = rule.template.lines.filter((line) => Number(line.amountPaise) > 0).reduce((inner, line) => inner + Number(line.amountPaise), 0);
+        if (rule.rrule.includes('FREQ=DAILY')) return sum + total * 30;
+        if (rule.rrule.includes('FREQ=WEEKLY')) return sum + total * (rule.rrule.includes('INTERVAL=2') ? 2 : 4);
+        if (rule.rrule.includes('INTERVAL=3')) return sum + total / 3;
+        if (rule.rrule.includes('FREQ=YEARLY')) return sum + total / 12;
+        return sum + total;
+      }, 0);
+  }, [rules]);
+
+  const nextRule = useMemo(
+    () =>
+      rules
+        .filter((rule) => rule.isActive)
+        .slice()
+        .sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt))[0] ?? null,
+    [rules]
+  );
+
+  const upcomingDays = useMemo(() => {
+    const map = new Map<string, RecurringRule[]>();
+    for (const rule of rules) {
+      for (const entry of upcoming[rule.id] ?? []) {
+        map.set(entry.dueDate, [...(map.get(entry.dueDate) ?? []), rule]);
+      }
+    }
+    const start = new Date();
+    return Array.from({ length: 35 }, (_, index) => {
+      const date = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + index));
+      const key = date.toISOString().slice(0, 10);
+      return { key, date, rules: map.get(key) ?? [] };
+    });
+  }, [rules, upcoming]);
+
+  const endBalance = forecast && forecast.length > 0 ? forecast[forecast.length - 1].balance : null;
+  const chartData = (forecast ?? []).map((point) => ({ ...point }));
+
+  const runAction = async (id: string, kind: 'pause' | 'resume' | 'skip-next' | 'run-now') => {
+    try {
+      await action.mutateAsync({ id, action: kind });
+      toast.success(
+        kind === 'run-now' ? 'Rule processed' : kind === 'skip-next' ? 'Next occurrence skipped' : kind === 'pause' ? 'Rule paused' : 'Rule resumed'
+      );
+    } catch {
+      toast.error('That did not work. Try again.');
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <SectionHeading
+          eyebrow="Planning"
+          title="Recurring money"
+          description="Rent, salary, subscriptions and savings transfers on a schedule you set once."
+        />
+        <div className="flex items-center gap-2">
+          <PageHelpButton pageKey="recurring" label="Recurring money" />
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setSeed(null);
+              setEditorOpen(true);
+            }}
+          >
+            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            New rule
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card>
+          <CardContent className="p-5">
+            <p className="eyebrow">Active rules</p>
+            <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">{rules.filter((rule) => rule.isActive).length}</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">{rules.length} total</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-5">
+            <p className="eyebrow">Monthly commitment</p>
+            <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">{formatINR(monthlyCommitment, { compact: true })}</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">Normalised per month</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-5">
+            <p className="eyebrow">Next run</p>
+            <p className="mt-2 text-lg font-semibold tracking-[-0.02em] text-foreground">{nextRule ? nextRule.name : 'Nothing scheduled'}</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">{nextRule ? nextDateLabel(nextRule.nextRunAt) : 'Create a rule to get started'}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-5">
+            <p className="eyebrow">Balance in {days} days</p>
+            <p className={`mt-2 text-2xl font-semibold tracking-[-0.03em] ${endBalance !== null && endBalance < 0 ? 'text-destructive' : 'text-foreground'}`}>
+              {endBalance === null ? '—' : formatINR(Math.round(endBalance * 100), { compact: true })}
+            </p>
+            <p className="mt-1 text-[12px] text-muted-foreground">Bank and cash after scheduled money</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-[15px]">
+                <CalendarClock className="h-4 w-4 text-primary" aria-hidden="true" />
+                Cash-flow forecast
+              </CardTitle>
+              <p className="mt-1 text-[12px] text-muted-foreground">Liquid balances plus every scheduled entry.</p>
+            </div>
+            <div className="flex rounded-full border border-border p-0.5">
+              {[30, 60, 90].map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setDays(option)}
+                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                    days === option ? 'bg-primary-solid text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {option}d
+                </button>
+              ))}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {forecastLoading || chartData.length === 0 ? (
+              <Skeleton className="h-[260px] w-full" />
+            ) : (
+              <InteractiveAreaChart
+                data={chartData}
+                dataKey="balance"
+                color="hsl(var(--chart-1))"
+                height={260}
+                name="Balance"
+                formatter={(value) => formatINR(Math.round(value * 100), { compact: true })}
+              />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-[15px]">Up next</CardTitle>
+            <p className="mt-1 text-[12px] text-muted-foreground">The next five weeks.</p>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <div className="grid grid-cols-7 gap-1" role="list" aria-label="Upcoming recurring days">
+              {upcomingDays.map((day) => (
+                <div
+                  key={day.key}
+                  role="listitem"
+                  title={day.rules.length ? `${day.key}: ${day.rules.map((rule) => rule.name).join(', ')}` : day.key}
+                  className={`flex h-9 flex-col items-center justify-center rounded-md border text-[10px] ${
+                    day.rules.length
+                      ? 'border-primary/35 bg-primary-soft text-primary-strong'
+                      : 'border-border/60 bg-surface/40 text-muted-foreground'
+                  }`}
+                >
+                  <span className="mono leading-none">{day.date.getUTCDate()}</span>
+                  <span className="mt-1 leading-none" aria-hidden="true">
+                    {day.rules.length ? '•'.repeat(Math.min(day.rules.length, 3)) : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 space-y-2">
+              {upcomingDays
+                .filter((day) => day.rules.length > 0)
+                .slice(0, 4)
+                .map((day) => (
+                  <div key={`list-${day.key}`} className="flex items-start justify-between gap-2 border-t border-border/70 pt-2">
+                    <span className="mono shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">{nextDateLabel(day.key)}</span>
+                    <span className="min-w-0 truncate text-right text-[12px] text-foreground">{day.rules.map((rule) => rule.name).join(', ')}</span>
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {suggestions && suggestions.length > 0 ? (
+        <div className="space-y-3">
+          <SectionHeading eyebrow="Detected" title="Looks recurring to us" description="Repeated entries from your history. One click turns them into a rule." />
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {suggestions.map((suggestion) => (
+              <Card key={suggestion.id} className="border-dashed">
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 truncate text-[13px] font-medium text-foreground">{suggestion.description}</p>
+                    <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
+                      {Math.round(suggestion.confidence * 100)}%
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-muted-foreground">
+                    {suggestion.occurrences} times · {describeRRule(suggestion.rrule)} · {formatINR(Number(suggestion.lines.filter((line) => Number(line.amountPaise) > 0).reduce((sum, line) => sum + Number(line.amountPaise), 0)))}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setEditing(null);
+                      setSeed(suggestion);
+                      setEditorOpen(true);
+                    }}
+                  >
+                    <Wand2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Create rule
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <div>
+            <CardTitle className="text-[15px]">Rules</CardTitle>
+            <p className="mt-1 text-[12px] text-muted-foreground">Pause, skip or run any rule immediately.</p>
+          </div>
+          <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </CardHeader>
+        <CardContent className="p-0">
+          {rules.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-primary/25 bg-primary-soft">
+                <Repeat className="h-5 w-5 text-primary" aria-hidden="true" />
+              </div>
+              <p className="text-[14px] font-medium text-foreground">No recurring rules yet</p>
+              <p className="max-w-sm text-[12px] text-muted-foreground">
+                Set up rent, salary or SIPs once. Or tick anything in Transactions and choose “Make recurring”.
+              </p>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditing(null);
+                  setSeed(null);
+                  setEditorOpen(true);
+                }}
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                New rule
+              </Button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border">
+              {rules.map((rule) => {
+                const amount = rule.template.lines
+                  .filter((line) => Number(line.amountPaise) > 0)
+                  .reduce((sum, line) => sum + Number(line.amountPaise), 0);
+                return (
+                  <li key={rule.id} className="flex flex-wrap items-center gap-3 px-5 py-4 transition-colors hover:bg-surface/40">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-[13px] font-medium text-foreground">{rule.name}</p>
+                        <StatusPill active={rule.isActive} />
+                        {rule.mode === 'CONFIRM' ? (
+                          <Badge variant="outline" className="font-mono text-[10px] uppercase">Needs approval</Badge>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-[12px] text-muted-foreground">
+                        {describeRRule(rule.rrule)} · {nextDateLabel(rule.nextRunAt)}
+                        {rule.runCount > 0 ? ` · ${rule.runCount} runs` : ''}
+                      </p>
+                      {formulaSummary(rule, accounts ?? []) ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">{formulaSummary(rule, accounts ?? [])}</p>
+                      ) : null}
+                    </div>
+                    <span className="mono text-[13px] font-medium text-foreground">
+                      {rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(amount)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={rule.isActive ? `Pause ${rule.name}` : `Resume ${rule.name}`}
+                        onClick={() => runAction(rule.id, rule.isActive ? 'pause' : 'resume')}
+                      >
+                        {rule.isActive ? <CirclePause className="h-4 w-4" aria-hidden="true" /> : <CirclePlay className="h-4 w-4" aria-hidden="true" />}
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label={`Skip next ${rule.name}`} onClick={() => runAction(rule.id, 'skip-next')}>
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label={`Run ${rule.name} now`} onClick={() => runAction(rule.id, 'run-now')}>
+                        <Zap className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label={`History for ${rule.name}`} onClick={() => setHistoryRuleId(rule.id)}>
+                        <History className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit ${rule.name}`}
+                        onClick={() => {
+                          setEditing(rule);
+                          setSeed(null);
+                          setEditorOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label={`Delete ${rule.name}`}>
+                            <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete “{rule.name}”?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Past transactions stay in your ledger. Future occurrences stop immediately.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Keep rule</AlertDialogCancel>
+                            <AlertDialogAction
+                              onClick={async () => {
+                                try {
+                                  await deleteRule.mutateAsync(rule.id);
+                                  toast.success('Rule deleted');
+                                } catch {
+                                  toast.error('Could not delete the rule');
+                                }
+                              }}
+                            >
+                              Delete
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <RuleEditorDialog
+        open={editorOpen}
+        onOpenChange={(open) => {
+          setEditorOpen(open);
+          if (!open) {
+            setEditing(null);
+            setSeed(null);
+          }
+        }}
+        accounts={accounts ?? []}
+        editing={editing}
+        seed={seed}
+      />
+      <OccurrenceHistoryDialog ruleId={historyRuleId} onClose={() => setHistoryRuleId(null)} />
+    </div>
+  );
+}

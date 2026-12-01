@@ -1,0 +1,307 @@
+import { ApiError } from './ledger';
+import * as ledger from './ledger';
+import * as budgets from './budgets';
+import * as recurring from './recurring';
+import * as splits from './splits';
+import * as finance from './finance';
+import * as imports from './imports';
+import * as extra from './extra';
+import { Db, load, mutate } from './store';
+
+export interface LocalRequest {
+    method: string;
+    url: string;
+    body: unknown;
+}
+
+export interface LocalResponse {
+    status: number;
+    data: unknown;
+}
+
+interface Context {
+    query: URLSearchParams;
+    body: Record<string, unknown>;
+    params: string[];
+}
+
+type Handler = (context: Context) => unknown | Promise<unknown>;
+
+function body(text: unknown): Record<string, unknown> {
+    if (!text) return {};
+    if (typeof text === 'string') {
+        try {
+            return JSON.parse(text) as Record<string, unknown>;
+        } catch {
+            return {};
+        }
+    }
+    if (typeof text === 'object' && !(text instanceof FormData)) return text as Record<string, unknown>;
+    return {};
+}
+
+function numberParam(value: string | null, fallback?: number): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && value !== null && value !== '' ? parsed : (fallback as number);
+}
+
+const routes: { method: string; pattern: RegExp; handler: Handler }[] = [];
+const record = (method: string, pattern: string, handler: Handler) => {
+    const withGroups = pattern.replace(/\[\^\/\]\+/g, '([^/]+)');
+    routes.push({ method, pattern: new RegExp(`^${withGroups}$`), handler });
+};
+const get = (pattern: string, handler: Handler) => record('get', pattern, handler);
+const post = (pattern: string, handler: Handler) => record('post', pattern, handler);
+const put = (pattern: string, handler: Handler) => record('put', pattern, handler);
+const patch = (pattern: string, handler: Handler) => record('patch', pattern, handler);
+const del = (pattern: string, handler: Handler) => record('delete', pattern, handler);
+
+// --- profile and session ---------------------------------------------------
+get('/auth/me', () => extra.currentUser());
+get('/auth/sessions', () => [
+    {
+        id: 'local-device',
+        device: 'This device',
+        ip: 'Stored on this device',
+        lastActive: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        isCurrent: true,
+    },
+]);
+const noPassword = (): never => {
+    throw new ApiError(501, 'Passwords are managed by a FinTrack server. This device has no password to change.');
+};
+post('/auth/change-password', noPassword);
+post('/auth/forgot-password', noPassword);
+post('/auth/resend-verification', noPassword);
+const oneDevice = (): never => {
+    throw new ApiError(501, 'This device is your only session in local mode. Signing other devices out needs a FinTrack server.');
+};
+del('/auth/sessions/[^/]+', oneDevice);
+del('/auth/sessions/others', oneDevice);
+post('/auth/reset-data', () => extra.resetData());
+put('/auth/me', ({ body: input }) => extra.setLocalName(String(input.name ?? '')));
+patch('/auth/me', ({ body: input }) => extra.setLocalName(String(input.name ?? '')));
+del('/auth/delete-account', () => extra.resetData());
+post('/auth/logout', () => ({ success: true }));
+const offlineSignIn = (): never => {
+    throw new ApiError(400, 'This device is in local mode. Tap "Use offline" to open your local ledger.');
+};
+post('/auth/login', offlineSignIn);
+post('/auth/register', offlineSignIn);
+
+// --- accounts --------------------------------------------------------------
+get('/accounts', () => ledger.listAccounts());
+post('/accounts', ({ body: input }) => ledger.createAccount(input));
+get('/accounts/[^/]+/ledger', ({ params, query }) => ledger.accountLedger(Number(params[1]), { startDate: query.get('startDate') ?? undefined, endDate: query.get('endDate') ?? undefined }));
+get('/accounts/[^/]+', ({ params }) => ledger.getAccount(Number(params[1])));
+put('/accounts/[^/]+', ({ params, body: input }) => ledger.updateAccount(Number(params[1]), input));
+patch('/accounts/[^/]+', ({ params, body: input }) => ledger.updateAccount(Number(params[1]), input));
+del('/accounts/[^/]+', ({ params }) => ledger.deleteAccount(Number(params[1])));
+
+// --- categories ------------------------------------------------------------
+const categories = () => ledger.listCategories();
+get('/categories', categories);
+get('/settings/categories', categories);
+post('/categories', ({ body: input }) => ledger.createCategory(input));
+post('/settings/categories', ({ body: input }) => ledger.createCategory(input));
+del('/categories/[^/]+', ({ params }) => ledger.deleteCategory(Number(params[1])));
+del('/settings/categories/[^/]+', ({ params }) => ledger.deleteCategory(Number(params[1])));
+
+// --- transactions ----------------------------------------------------------
+get('/transactions', ({ query }) =>
+    ledger.listTransactions({
+        status: query.get('status') ?? 'COMPLETED',
+        limit: numberParam(query.get('limit'), 50),
+        tag: query.get('tag') ?? undefined,
+        cursor: query.get('cursor') ?? undefined,
+    }),
+);
+post('/transactions', ({ body: input }) => ledger.createTransaction(input));
+post('/transactions/bulk', ({ body: input }) => ledger.bulkTransactionAction(input));
+get('/transactions/[^/]+/history', ({ params }) => ledger.transactionHistory(Number(params[1])));
+put('/transactions/[^/]+/approve', ({ params }) => ledger.approveTransaction(Number(params[1])));
+post('/transactions/[^/]+/restore', ({ params }) => ledger.restoreTransaction(Number(params[1])));
+post('/transactions/[^/]+/void', ({ params }) => ledger.voidTransaction(Number(params[1])));
+get('/transactions/[^/]+', ({ params }) => ledger.getTransaction(Number(params[1])));
+put('/transactions/[^/]+', ({ params, body: input }) => ledger.updateTransaction(Number(params[1]), input));
+patch('/transactions/[^/]+', ({ params, body: input }) => ledger.updateTransaction(Number(params[1]), input));
+del('/transactions/[^/]+', ({ params }) => ledger.voidTransaction(Number(params[1])));
+
+// --- analytics -------------------------------------------------------------
+get('/analytics/net-worth-history', () => ledger.netWorthHistory());
+get('/analytics/balance-history/[^/]+', ({ params, query }) => ledger.balanceHistory(Number(params[1]), query.get('period') === 'month' ? 'month' : 'day'));
+get('/networth', () => finance.netWorthSnapshots());
+
+// --- budgets ---------------------------------------------------------------
+const budgetList = async () => ({ data: await budgets.listBudgets() });
+const templates = () => ({ data: budgets.BUDGET_TEMPLATES });
+get('/budgets/templates', templates);
+get('/budgets/summary', async () => ({ data: await budgets.budgetSummary() }));
+get('/budgets/safe-to-spend', async () => ({ data: await budgets.safeToSpend() }));
+get('/budgets/alerts', async () => ({ data: await budgets.budgetAlerts() }));
+post('/budgets/from-template', async ({ body: input }) => ({ data: await budgets.budgetFromTemplate(input) }));
+get('/budgets', budgetList);
+post('/budgets', async ({ body: input }) => ({ data: await budgets.createBudget(input) }));
+post('/budgets/[^/]+/items/copy', async ({ params, body: input }) => ({ data: await budgets.copyBudgetItems(params[1], input) }));
+post('/budgets/[^/]+/items', async ({ params, body: input }) => ({ data: await budgets.addBudgetItem(params[1], input) }));
+put('/budgets/[^/]+/items/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudgetItem(params[1], params[2], input) }));
+patch('/budgets/[^/]+/items/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudgetItem(params[1], params[2], input) }));
+del('/budgets/[^/]+/items/[^/]+', async ({ params }) => ({ data: await budgets.deleteBudgetItem(params[1], params[2]) }));
+get('/budgets/[^/]+', async ({ params }) => ({ data: await budgets.getBudget(params[1]) }));
+put('/budgets/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudget(params[1], input) }));
+patch('/budgets/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudget(params[1], input) }));
+del('/budgets/[^/]+', ({ params }) => budgets.deleteBudget(params[1]));
+
+// --- goals -----------------------------------------------------------------
+get('/goals', async () => ({ data: await budgets.listGoals() }));
+post('/goals', async ({ body: input }) => ({ data: await budgets.createGoal(input) }));
+post('/goals/[^/]+/contribute', async ({ params, body: input }) => ({ data: await budgets.contributeToGoal(params[1], input) }));
+post('/goals/[^/]+/auto-contribute', async ({ params, body: input }) => ({ data: await budgets.autoContributeToGoal(params[1], input) }));
+put('/goals/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateGoal(params[1], input) }));
+patch('/goals/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateGoal(params[1], input) }));
+del('/goals/[^/]+', ({ params }) => budgets.deleteGoal(params[1]));
+
+// --- recurring -------------------------------------------------------------
+get('/recurring/forecast', async ({ query }) => ({ data: await recurring.recurringForecast(numberParam(query.get('days'), 60)) }));
+get('/recurring/suggestions', async () => ({ data: await recurring.recurringSuggestions() }));
+post('/recurring/preview', async ({ body: input }) => ({ data: await recurring.previewRecurring(input) }));
+post('/recurring/from-transaction/[^/]+', async ({ params, body: input }) => ({ data: await recurring.ruleFromTransaction(Number(params[2]), input) }));
+get('/recurring/[^/]+/occurrences', async ({ params }) => ({ data: await recurring.recurringOccurrences(params[1]) }));
+post('/recurring/[^/]+/[^/]+', ({ params }) => recurring.recurringAction(params[1], params[2]));
+get('/recurring', () => recurring.listRecurring());
+post('/recurring', ({ body: input }) => recurring.createRecurringRule(input));
+put('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
+patch('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
+del('/recurring/[^/]+', ({ params }) => recurring.deleteRecurringRule(params[1]));
+
+// --- split groups ----------------------------------------------------------
+get('/splits/groups', () => splits.listGroups());
+post('/splits/groups', ({ body: input }) => splits.createGroup(input));
+post('/splits/groups/[^/]+/members', ({ params, body: input }) => splits.addMember(params[1], input));
+del('/splits/groups/[^/]+/members/[^/]+', ({ params }) => splits.removeMember(params[1], params[2]));
+post('/splits/groups/[^/]+/expenses/[^/]+/post', ({ params, body: input }) => splits.postShare(params[1], params[2], input));
+post('/splits/groups/[^/]+/expenses', ({ params, body: input }) => splits.addExpense(params[1], input));
+del('/splits/groups/[^/]+/expenses/[^/]+', ({ params }) => splits.deleteExpense(params[1], params[2]));
+post('/splits/groups/[^/]+/settlements', ({ params, body: input }) => splits.addSettlement(params[1], input));
+get('/splits/groups/[^/]+', ({ params }) => splits.getGroup(params[1]));
+del('/splits/groups/[^/]+', ({ params }) => splits.deleteGroup(params[1]));
+get('/splits', () => splits.listGroups());
+
+// --- reports ---------------------------------------------------------------
+get('/reports/pnl', ({ query }) => finance.profitAndLoss(query.get('from') ?? '', query.get('to') ?? '', query.get('compare') === 'true'));
+get('/reports/balance-sheet', ({ query }) => finance.balanceSheet(query.get('asOf') ?? new Date().toISOString().slice(0, 10)));
+get('/reports/cash-flow', ({ query }) => finance.cashFlow(query.get('from') ?? '', query.get('to') ?? ''));
+get('/reports/trial-balance', ({ query }) => finance.trialBalance(query.get('asOf') ?? new Date().toISOString().slice(0, 10)));
+get('/chart-of-accounts', () => extra.chartOfAccounts());
+
+// --- tax, insights, search -------------------------------------------------
+get('/tax/summary', () => finance.taxSummary());
+put('/tax/profile', ({ body: input }) => finance.updateTaxProfile(input));
+get('/tax', () => finance.taxSummary());
+get('/insights/digest', () => finance.digest());
+get('/insights/search', ({ query }) => finance.search(query.get('q') ?? ''));
+get('/insights', () => finance.insights());
+get('/search', ({ query }) => finance.search(query.get('q') ?? ''));
+
+// --- investments, loans ----------------------------------------------------
+get('/investments/analytics', () => finance.portfolioAnalytics());
+get('/loans/cards', () => finance.listCards());
+get('/loans', () => finance.listLoans());
+patch('/loans/[^/]+', ({ params, body: input }) => finance.updateLoanTerms(Number(params[1]), input));
+put('/loans/[^/]+', ({ params, body: input }) => finance.updateLoanTerms(Number(params[1]), input));
+
+// --- reconciliation --------------------------------------------------------
+get('/reconciliation/[^/]+/lines', ({ params, query }) => finance.reconcileLines(Number(params[1]), (query.get('status') as 'all' | 'cleared' | 'uncleared') ?? 'all'));
+get('/reconciliation/[^/]+/summary', ({ params }) => finance.reconcileSummary(Number(params[1])));
+post('/reconciliation/[^/]+/complete', ({ params, body: input }) => finance.completeReconcile(Number(params[1]), input));
+post('/reconciliation/[^/]+/undo', ({ params, body: input }) => finance.undoReconcile(Number(params[1]), input));
+
+// --- imports ---------------------------------------------------------------
+post('/import/preview', async ({ body: input }) => {
+    const request = body(input);
+    const form = input instanceof FormData ? input : null;
+    const accountId = form ? Number(form.get('accountId')) : Number(request.accountId);
+    const upload = form ? form.get('file') : request.file ?? request;
+    return imports.previewImport(accountId, upload);
+});
+post('/import/commit', ({ body: input }) => {
+    const request = body(input);
+    return imports.commitImport(Number(request.accountId), (request.rows ?? []) as { date: string; description: string; amount: string }[]);
+});
+get('/import/rules', () => imports.listImportRules());
+post('/import/rules', ({ body: input }) => imports.createImportRule(input));
+put('/import/rules/[^/]+', ({ params, body: input }) => imports.updateImportRule(params[1], input));
+del('/import/rules/[^/]+', ({ params }) => imports.deleteImportRule(params[1]));
+
+// --- notifications ---------------------------------------------------------
+get('/notifications', () => finance.listNotifications());
+post('/notifications/read', () => finance.markAllNotificationsRead());
+post('/notifications/[^/]+/read', ({ params }) => finance.markNotificationRead(Number(params[1])));
+del('/notifications/[^/]+', ({ params }) => finance.deleteNotification(Number(params[1])));
+
+// --- price -----------------------------------------------------------------
+get('/price/batch', ({ query }) => ledger.pricesFor((query.get('symbols') ?? '').split(',').filter(Boolean)));
+post('/price/batch', ({ body: input }) => {
+    const request = body(input);
+    return ledger.pricesFor(((request.symbols ?? []) as string[]).map(String));
+});
+get('/price/[^/]+', async ({ params }) => (await ledger.pricesFor([decodeURIComponent(params[1])]))[0]);
+post('/price/[^/]+', ({ params, body: input }) => ledger.setManualPrice(decodeURIComponent(params[1]), Number(body(input).price)));
+
+// --- data portability ------------------------------------------------------
+get('/user/export', () => extra.exportData());
+post('/user/import', async ({ body: input }) => {
+    if (input instanceof FormData) {
+        const upload = input.get('file');
+        const { text } = await imports.readUpload(upload);
+        try {
+            return extra.importData(JSON.parse(text) as Record<string, unknown>);
+        } catch (error) {
+            if (error instanceof SyntaxError) throw new ApiError(400, 'That file is not valid JSON');
+            throw error;
+        }
+    }
+    return extra.importData(body(input));
+});
+
+// --- server-only surfaces --------------------------------------------------
+get('/mcp/tokens', () => extra.serverOnly('MCP tokens'));
+get('/mcp/audit', () => extra.serverOnly('The MCP call log'));
+get('/mcp/setup', () => extra.serverOnly('MCP access'));
+post('/mcp/tokens', () => extra.serverOnly('MCP tokens'));
+del('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
+get('/connect-ai', () => extra.serverOnly('The AI assistant'));
+post('/connect-ai', () => extra.serverOnly('The AI assistant'));
+get('/automation/settings', () => extra.serverOnly('Automations'));
+put('/automation/settings', () => extra.serverOnly('Automations'));
+
+export async function handleRequest(method: string, url: string, payload: unknown): Promise<LocalResponse> {    const [path, search] = url.split('?');
+    const clean = `/${path.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '/');
+    const context: Context = { query: new URLSearchParams(search ?? ''), body: body(payload), params: [] };
+    const verb = method.toLowerCase();
+    for (const route of routes) {
+        if (route.method !== verb) continue;
+        const match = clean.match(route.pattern);
+        if (!match) continue;
+        context.params = match;
+        try {
+            const result = await route.handler(context);
+            return { status: 200, data: result };
+        } catch (error) {
+            if (error instanceof ApiError) {
+                return { status: error.status, data: { error: error.message } };
+            }
+            return { status: 500, data: { error: error instanceof Error ? error.message : 'Something went wrong' } };
+        }
+    }
+    return { status: 404, data: { error: `No local handler for ${verb.toUpperCase()} ${clean}` } };
+}
+
+export async function localDb(): Promise<Db> {
+    return load();
+}
+
+export async function withDb<T>(fn: (data: Db) => T): Promise<T> {
+    return mutate(fn);
+}

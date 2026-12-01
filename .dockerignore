@@ -1,0 +1,18 @@
+# Never bake local secrets or caches into image layers
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.mlai
+.shots
+docs
+node_modules
+**/node_modules
+backend/dist
+frontend/dist
+mobile/.expo
+mobile/android
+mobile/ios
+*.log
+FINDINGS.md
