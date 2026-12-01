@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Text, useTheme } from '../../design-system';
+import { Text, fontScaleFactor, useTheme } from '../../design-system';
 import { alpha, fontFamily, radius, space } from '../../design-system/tokens';
 import { KeypadKey } from '../../lib/journal';
 import { impactHaptic, selectionHaptic } from '../../lib/haptics';
@@ -126,17 +126,17 @@ export const AmountKeypad = React.memo(function AmountKeypad({
             ]}
           >
             {saving ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.onPrimary} />
             ) : (
               <>
                 <Ionicons
                   name="checkmark"
                   size={26}
-                  color={disabled ? colors.mutedForeground : '#FFFFFF'}
+                  color={disabled ? colors.mutedForeground : colors.onPrimary}
                 />
                 <Text
                   variant="label"
-                  color={disabled ? colors.mutedForeground : '#FFFFFF'}
+                  color={disabled ? colors.mutedForeground : colors.onPrimary}
                   style={styles.saveLabel}
                 >
                   {saveLabel}
@@ -145,7 +145,7 @@ export const AmountKeypad = React.memo(function AmountKeypad({
                   <Text
                     style={[
                       styles.saveHint,
-                      { color: disabled ? colors.mutedForeground : 'rgba(255,255,255,0.82)' },
+                      { color: disabled ? colors.mutedForeground : colors.onPrimary, opacity: 0.82 },
                     ]}
                     numberOfLines={1}
                   >
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  keyText: { fontFamily: fontFamily.mono, fontSize: 21, lineHeight: 27 },
+  keyText: { fontFamily: fontFamily.mono, fontSize: 21 * fontScaleFactor(), lineHeight: 27 * fontScaleFactor() },
   rail: { width: 78, gap: 6 },
   railKey: {
     height: KEY_HEIGHT,
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     overflow: 'hidden',
   },
-  saveLabel: { fontSize: 14 },
-  saveHint: { fontSize: 9.5, lineHeight: 12, fontFamily: fontFamily.mono },
-  currencyHint: { paddingHorizontal: space.sm, paddingTop: 4, fontSize: 10.5 },
+  saveLabel: { fontSize: 14 * fontScaleFactor(), lineHeight: 18 * fontScaleFactor() },
+  saveHint: { fontSize: 9.5 * fontScaleFactor(), lineHeight: 12 * fontScaleFactor(), fontFamily: fontFamily.mono },
+  currencyHint: { paddingHorizontal: space.sm, paddingTop: 4, fontSize: 10.5 * fontScaleFactor() },
 });

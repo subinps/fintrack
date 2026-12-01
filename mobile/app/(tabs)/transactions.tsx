@@ -15,6 +15,7 @@ import {
   SwipeableRow,
   Text,
   TextField,
+  fontScaleFactor,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
@@ -253,7 +254,7 @@ function ActivityScreenContent() {
           keyExtractor={(item) => item.key}
           estimatedItemSize={68}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: 112 }}
+          contentContainerStyle={{ paddingBottom: 96 }}
           renderItem={({ item }) => {
             if (item.type === 'header') {
               return (
@@ -438,7 +439,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   stat: { flex: 1, paddingHorizontal: space.md, gap: 2 },
-  statValue: { fontFamily: fontFamily.mono, fontSize: 15, lineHeight: 20 },
+  statValue: { fontFamily: fontFamily.mono, fontSize: 15 * fontScaleFactor(), lineHeight: 20 * fontScaleFactor() },
   divider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginVertical: 6 },
   dayHeader: {
     flexDirection: 'row',
@@ -448,7 +449,7 @@ const styles = StyleSheet.create({
     paddingBottom: space.xs,
     paddingHorizontal: space.xs,
   },
-  dayTotal: { fontFamily: fontFamily.mono, fontSize: 11.5, lineHeight: 15 },
+  dayTotal: { fontFamily: fontFamily.mono, fontSize: 11.5 * fontScaleFactor(), lineHeight: 15 * fontScaleFactor() },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -467,10 +468,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowMain: { flex: 1, gap: 1 },
-  legs: { fontFamily: fontFamily.mono, fontSize: 10.5, lineHeight: 14 },
-  rowRight: { alignItems: 'flex-end', gap: 1 },
-  amount: { fontFamily: fontFamily.mono, fontSize: 14.5, lineHeight: 19 },
-  time: { fontSize: 10.5, lineHeight: 13 },
+  legs: { fontFamily: fontFamily.mono, fontSize: 10.5 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor() },
+  rowRight: { alignItems: 'flex-end', gap: 1, flexShrink: 0 },
+  amount: { fontFamily: fontFamily.mono, fontSize: 14.5 * fontScaleFactor(), lineHeight: 19 * fontScaleFactor() },
+  time: { fontSize: 10.5 * fontScaleFactor(), lineHeight: 13 * fontScaleFactor() },
   journal: { borderTopWidth: StyleSheet.hairlineWidth, paddingBottom: space.sm },
   journalActions: {
     flexDirection: 'row',

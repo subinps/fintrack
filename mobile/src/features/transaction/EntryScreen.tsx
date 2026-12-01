@@ -15,6 +15,7 @@ import {
   SkeletonCard,
   Text,
   TextField,
+  fontScaleFactor,
   useTheme,
 } from '../../design-system';
 import { fontFamily, radius, space } from '../../design-system/tokens';
@@ -352,7 +353,12 @@ export function EntryScreen({ mode, transactionId, initialTab, initialKind }: En
   const loading = accountsQuery.isLoading || (mode === 'edit' && loaded.isLoading);
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+      ]}
+    >
       <AppBar
         title={mode === 'edit' ? 'Edit transaction' : 'New transaction'}
         onBack={() => router.back()}
@@ -848,7 +854,11 @@ function AccountPicker({
       ) : (
         <>
           <TextField placeholder="Search accounts" value={query} onChangeText={setQuery} icon="search-outline" bare />
-          <ScrollView style={styles.accountList} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.accountList}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
             {groups.map((accountType) => (
               <View key={accountType} style={styles.accountGroup}>
                 <Text variant="eyebrow" tone="muted">
@@ -913,7 +923,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  amountValue: { fontFamily: fontFamily.mono, fontSize: 32, lineHeight: 40 },
+  amountValue: { fontFamily: fontFamily.mono, fontSize: 32 * fontScaleFactor(), lineHeight: 40 * fontScaleFactor() },
   transferRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   accountColumn: { flex: 1, gap: 6 },
   unitsRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -941,7 +951,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
-  cellValue: { fontFamily: fontFamily.mono, fontSize: 16 },
+  cellValue: { fontFamily: fontFamily.mono, fontSize: 16 * fontScaleFactor(), lineHeight: 20 * fontScaleFactor() },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.xs },
   accountList: { maxHeight: 320 },
   accountGroup: { gap: 6, marginTop: space.sm },

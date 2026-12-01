@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Text, useTheme } from '../../design-system';
+import { Text, fontScaleFactor, useTheme } from '../../design-system';
 import { fontFamily, radius, space } from '../../design-system/tokens';
 import { formatPaise } from '../../lib/money';
 import type { Journal, JournalRow } from '../../lib/journal';
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   tableHead: { flexDirection: 'row', paddingHorizontal: space.md, paddingVertical: 4 },
   headSide: { width: 42 },
   headAccount: { flex: 1 },
-  headAmount: { width: 110, textAlign: 'right' },
+  headAmount: { flexShrink: 0, textAlign: 'right' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -182,10 +182,10 @@ const styles = StyleSheet.create({
     minWidth: 30,
     alignItems: 'center',
   },
-  sideText: { fontFamily: fontFamily.mono, fontSize: 11, lineHeight: 14, letterSpacing: 0.3 },
-  accountCell: { flex: 1, paddingRight: space.sm },
-  autoLabel: { fontSize: 10, lineHeight: 13 },
-  amount: { width: 110, textAlign: 'right', fontFamily: fontFamily.mono, fontSize: 14, lineHeight: 20 },
+  sideText: { fontFamily: fontFamily.mono, fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), letterSpacing: 0.3 },
+  accountCell: { flex: 1, minWidth: 0, paddingRight: space.sm },
+  autoLabel: { fontSize: 10 * fontScaleFactor(), lineHeight: 13 * fontScaleFactor() },
+  amount: { flexShrink: 0, textAlign: 'right', fontFamily: fontFamily.mono, fontSize: 14 * fontScaleFactor(), lineHeight: 20 * fontScaleFactor() },
   footer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   status: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
-  footerLabel: { fontSize: 10.5 },
+  footerLabel: { fontSize: 10.5, lineHeight: 13 },
   totals: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  totalText: { fontFamily: fontFamily.mono, fontSize: 12.5, lineHeight: 17 },
+  totalText: { fontFamily: fontFamily.mono, fontSize: 12.5 * fontScaleFactor(), lineHeight: 17 * fontScaleFactor() },
 });

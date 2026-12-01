@@ -240,13 +240,13 @@ export default function ReportsScreen() {
           </Card>
           <Card padding={0}>
             <View style={[styles.trialHead, { borderBottomColor: colors.border }]}>
-              <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+              <Text variant="caption" tone="muted" style={{ flex: 1.4 }}>
                 ACCOUNT
               </Text>
-              <Text variant="caption" tone="muted" style={{ width: 96, textAlign: 'right' }}>
+              <Text variant="caption" tone="muted" style={{ flex: 1, textAlign: 'right' }}>
                 DEBIT
               </Text>
-              <Text variant="caption" tone="muted" style={{ width: 96, textAlign: 'right' }}>
+              <Text variant="caption" tone="muted" style={{ flex: 1, textAlign: 'right' }}>
                 CREDIT
               </Text>
             </View>
@@ -264,16 +264,16 @@ export default function ReportsScreen() {
                 <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
                   {row.name}
                 </Text>
-                <Money value={decimalToMinor(row.debit)} size="body" style={{ width: 96, textAlign: 'right' }} />
-                <Money value={decimalToMinor(row.credit)} size="body" style={{ width: 96, textAlign: 'right' }} />
+                <Money value={decimalToMinor(row.debit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
+                <Money value={decimalToMinor(row.credit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
               </View>
             ))}
             <View style={[styles.trialRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong }]}>
-              <Text variant="label" style={{ flex: 1 }}>
+              <Text variant="label" style={{ flex: 1.4 }}>
                 Total
               </Text>
-              <Money value={decimalToMinor(trial.data.totalDebit)} size="body" style={{ width: 96, textAlign: 'right' }} />
-              <Money value={decimalToMinor(trial.data.totalCredit)} size="body" style={{ width: 96, textAlign: 'right' }} />
+              <Money value={decimalToMinor(trial.data.totalDebit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
+              <Money value={decimalToMinor(trial.data.totalCredit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
             </View>
           </Card>
         </View>

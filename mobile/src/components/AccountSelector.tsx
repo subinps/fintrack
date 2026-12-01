@@ -1,261 +1,232 @@
-import { View, Text, TouchableOpacity, Modal, TextInput, FlatList, ScrollView, Dimensions } from 'react-native';
-import { useState, useMemo, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Account } from '../../src/hooks/useQueries';
 import { useRouter } from 'expo-router';
+import {
+  Chip,
+  EmptyState,
+  Sheet,
+  Text,
+  TextField,
+  radius,
+  space,
+  useTheme,
+} from '../design-system';
+import type { Account } from '../hooks/useQueries';
 import * as SecureStore from '../lib/secureStore';
 
 interface AccountSelectorProps {
-    accounts: Account[] | undefined;
-    selectedAccountId: number | null;
-    onSelect: (accountId: number) => void;
-    label?: string;
-    placeholder?: string;
+  accounts: Account[] | undefined;
+  selectedAccountId: number | null;
+  onSelect: (accountId: number) => void;
+  label?: string;
+  placeholder?: string;
 }
 
-const ACCOUNT_TYPES = ['RECENT', 'ASSET', 'LIABILITY', 'INCOME', 'EXPENSE'];
+const ACCOUNT_TYPES = ['RECENT', 'ASSET', 'LIABILITY', 'INCOME', 'EXPENSE'] as const;
 const RECENT_ACCOUNTS_KEY = 'recent_accounts_ids';
+const TYPE_LABEL: Record<string, string> = { RECENT: 'Recent', ASSET: 'Assets', LIABILITY: 'Debt', INCOME: 'Income', EXPENSE: 'Spending' };
 
-export default function AccountSelector({ accounts, selectedAccountId, onSelect, label, placeholder = "Select Account" }: AccountSelectorProps) {
-    const router = useRouter();
-    const [modalVisible, setModalVisible] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [activeTab, setActiveTab] = useState<string>('RECENT');
-    const [recentAccountIds, setRecentAccountIds] = useState<number[]>([]);
+export default function AccountSelector({
+  accounts,
+  selectedAccountId,
+  onSelect,
+  label,
+  placeholder = 'Select account',
+}: AccountSelectorProps) {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<string>('RECENT');
+  const [recentIds, setRecentIds] = useState<number[]>([]);
 
-    const selectedAccount = accounts?.find(a => a.id === selectedAccountId);
+  const selected = accounts?.find((account) => account.id === selectedAccountId);
 
-    // Load recent accounts on mount
-    useEffect(() => {
-        loadRecentAccounts();
-    }, []);
-
-    const loadRecentAccounts = async () => {
-        try {
-            const jsonValue = await SecureStore.getItemAsync(RECENT_ACCOUNTS_KEY);
-            if (jsonValue != null) {
-                setRecentAccountIds(JSON.parse(jsonValue));
-            }
-        } catch (e) {
-            console.error("Failed to load recent accounts", e);
-        }
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const stored = await SecureStore.getItemAsync(RECENT_ACCOUNTS_KEY);
+        if (!cancelled && stored) setRecentIds(JSON.parse(stored) as number[]);
+      } catch {
+        if (!cancelled) setRecentIds([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
+  }, []);
 
-    const saveRecentAccount = async (id: number) => {
-        try {
-            let newRecents = [id, ...recentAccountIds.filter(rid => rid !== id)];
-            newRecents = newRecents.slice(0, 10); // Keep top 10
-            setRecentAccountIds(newRecents);
-            await SecureStore.setItemAsync(RECENT_ACCOUNTS_KEY, JSON.stringify(newRecents));
-        } catch (e) {
-            console.error("Failed to save recent account", e);
-        }
-    };
+  const remember = (id: number) => {
+    const next = [id, ...recentIds.filter((recent) => recent !== id)].slice(0, 10);
+    setRecentIds(next);
+    void SecureStore.setItemAsync(RECENT_ACCOUNTS_KEY, JSON.stringify(next)).catch(() => {});
+  };
 
-    const handleSelect = (id: number) => {
-        saveRecentAccount(id);
-        onSelect(id);
-        setModalVisible(false);
-        setSearchQuery('');
-    };
+  const visible = useMemo(() => {
+    if (!accounts) return [];
+    const needle = query.trim().toLowerCase();
+    if (needle) {
+      return accounts.filter(
+        (account) =>
+          account.name.toLowerCase().includes(needle) ||
+          account.type.toLowerCase().includes(needle) ||
+          (account.subType ?? '').toLowerCase().includes(needle),
+      );
+    }
+    if (tab === 'RECENT') {
+      return recentIds
+        .map((id) => accounts.find((account) => account.id === id))
+        .filter((account): account is Account => account !== undefined);
+    }
+    return accounts.filter((account) => account.type === tab);
+  }, [accounts, query, tab, recentIds]);
 
-    // Update active tab when opening modal if an account is selected
-    const handleOpenModal = () => {
-        if (selectedAccount) {
-            setActiveTab(selectedAccount.type);
-        } else {
-            setActiveTab('RECENT');
-        }
-        setModalVisible(true);
-    };
+  const openSheet = () => {
+    setTab(selected && (ACCOUNT_TYPES as readonly string[]).includes(selected.type) ? selected.type : 'RECENT');
+    setOpen(true);
+  };
 
-    const filteredAccounts = useMemo(() => {
-        if (!accounts) return [];
+  const choose = (id: number) => {
+    remember(id);
+    onSelect(id);
+    setOpen(false);
+    setQuery('');
+  };
 
-        let filtered = accounts;
+  return (
+    <View>
+      {label ? (
+        <Text variant="label" tone="muted" style={styles.label}>
+          {label}
+        </Text>
+      ) : null}
+      <Chip
+        field
+        label={selected ? selected.name : placeholder}
+        onPress={openSheet}
+        accessibilityLabel={selected ? `Account: ${selected.name}. Change` : placeholder}
+      />
 
-        // Filter by Tab (Type) unless searching
-        if (!searchQuery) {
-            if (activeTab === 'RECENT') {
-                // Filter accounts that are in the recent list, preserving order
-                filtered = recentAccountIds
-                    .map(id => accounts.find(a => a.id === id))
-                    .filter((a): a is Account => a !== undefined);
-            } else {
-                filtered = filtered.filter(a => a.type === activeTab);
-            }
-        } else {
-            filtered = filtered.filter(a =>
-                a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                a.type.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (a.subType && a.subType.toLowerCase().includes(searchQuery.toLowerCase()))
-            );
-        }
-
-        return filtered;
-    }, [accounts, searchQuery, activeTab, recentAccountIds]);
-
-    const groupedAccounts = useMemo(() => {
-        // If RECENT tab is active and not searching, don't group by category, just show as "Recently Used"
-        if (activeTab === 'RECENT' && !searchQuery) {
-            return { 'Recently Used': filteredAccounts };
-        }
-
-        const groups: { [key: string]: Account[] } = {};
-        filteredAccounts.forEach(acc => {
-            const category = acc.subType
-                ? acc.subType.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())
-                : (acc.type === 'ASSET' ? 'Other Assets' : 'Other Liabilities');
-
-            if (!groups[category]) groups[category] = [];
-            groups[category].push(acc);
-        });
-
-        // Sort keys alphabetically
-        return Object.keys(groups).sort().reduce((obj, key) => {
-            obj[key] = groups[key];
-            return obj;
-        }, {} as { [key: string]: Account[] });
-    }, [filteredAccounts, activeTab, searchQuery]);
-
-    const renderAccountCard = (item: Account) => (
-        <TouchableOpacity
-            key={item.id}
-            className={`w-[48%] p-3 mb-3 rounded-xl border ${selectedAccountId === item.id
-                ? 'bg-primary-500/20 border-primary-500/50'
-                : 'bg-card/30 border-white/5'
-                }`}
-            onPress={() => handleSelect(item.id)}
-        >
-            <View className="flex-row items-center gap-2 mb-2">
-                <View className={`w-8 h-8 rounded-full items-center justify-center ${item.type === 'ASSET' ? 'bg-emerald-500/10' :
-                    item.type === 'LIABILITY' ? 'bg-red-500/10' : 'bg-blue-500/10'
-                    }`}>
-                    <Ionicons
-                        name={
-                            item.type === 'ASSET' ? 'wallet-outline' :
-                                item.type === 'LIABILITY' ? 'card-outline' : 'cash-outline'
-                        }
-                        size={16}
-                        color={
-                            item.type === 'ASSET' ? '#10b981' :
-                                item.type === 'LIABILITY' ? '#ef4444' : '#3b82f6'
-                        }
-                    />
-                </View>
-                <Text className="text-gray-400 text-[10px] uppercase font-bold flex-1" numberOfLines={1}>
-                    {item.subType || item.type}
-                </Text>
-            </View>
-            <Text className={`font-bold text-sm mb-1 ${selectedAccountId === item.id ? 'text-white' : 'text-gray-200'}`} numberOfLines={2}>
-                {item.name}
-            </Text>
-            <Text className="text-gray-500 text-xs">
-                {new Intl.NumberFormat('en-IN', {
-                    style: 'currency',
-                    currency: 'INR',
-                    maximumFractionDigits: 0,
-                }).format(Number(item.balance) / 100)}
-            </Text>
-        </TouchableOpacity>
-    );
-
-    return (
-        <View>
-            {label && <Text className="text-gray-400 mb-2 ml-1">{label}</Text>}
-            <TouchableOpacity
-                className="bg-card/50 border border-white/10 rounded-xl px-4 py-4 flex-row justify-between items-center"
-                onPress={handleOpenModal}
-            >
-                <Text className={selectedAccount ? 'text-white font-medium' : 'text-gray-500'}>
-                    {selectedAccount ? selectedAccount.name : (selectedAccountId ? "Unknown Account (Tap to Select)" : placeholder)}
-                </Text>
-                <Ionicons name="chevron-down" size={20} color="#9ca3af" />
-            </TouchableOpacity>
-
-            <Modal
-                visible={modalVisible}
-                animationType="slide"
-                presentationStyle="pageSheet"
-                onRequestClose={() => setModalVisible(false)}
-            >
-                <View className="flex-1 bg-background">
-                    {/* Header */}
-                    <View className="p-4 border-b border-white/10 flex-row items-center gap-3">
-                        <TouchableOpacity onPress={() => setModalVisible(false)}>
-                            <Ionicons name="close" size={24} color="white" />
-                        </TouchableOpacity>
-                        <View className="flex-1 bg-card/50 rounded-xl flex-row items-center px-3 border border-white/10">
-                            <Ionicons name="search" size={20} color="#9ca3af" />
-                            <TextInput
-                                className="flex-1 p-3 text-white"
-                                placeholder="Search accounts..."
-                                placeholderTextColor="#6b7280"
-                                value={searchQuery}
-                                onChangeText={setSearchQuery}
-                            />
-                        </View>
-                    </View>
-
-                    {/* Type Tabs (Only show if not searching) */}
-                    {!searchQuery && (
-                        <View className="px-4 py-4">
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
-                                {ACCOUNT_TYPES.map(type => (
-                                    <TouchableOpacity
-                                        key={type}
-                                        onPress={() => setActiveTab(type)}
-                                        className={`px-6 py-3 rounded-xl border ${activeTab === type
-                                            ? 'bg-primary-600 border-primary-500'
-                                            : 'bg-card/50 border-white/10'
-                                            }`}
-                                    >
-                                        <Text className={`font-bold ${activeTab === type ? 'text-white' : 'text-gray-400'}`}>
-                                            {type === 'RECENT' ? 'Recent' : type}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-                        </View>
-                    )}
-
-                    {/* Content */}
-                    <FlatList
-                        data={Object.keys(groupedAccounts)}
-                        keyExtractor={item => item}
-                        renderItem={({ item: category }) => (
-                            <View className="mb-4 px-4">
-                                <Text className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-3 ml-1">
-                                    {category}
-                                </Text>
-                                <View className="flex-row flex-wrap justify-between">
-                                    {groupedAccounts[category].map(acc => renderAccountCard(acc))}
-                                </View>
-                            </View>
-                        )}
-                        contentContainerStyle={{ paddingBottom: 40 }}
-                        ListEmptyComponent={
-                            <View className="items-center justify-center py-20">
-                                <Text className="text-gray-500">
-                                    {activeTab === 'RECENT' ? 'No recent accounts' : 'No accounts found'}
-                                </Text>
-                                {searchQuery && (
-                                    <TouchableOpacity
-                                        className="mt-4 p-3 bg-primary-500/20 border border-primary-500/50 rounded-xl flex-row items-center"
-                                        onPress={() => {
-                                            setModalVisible(false);
-                                            router.push({ pathname: '/add-account', params: { name: searchQuery } });
-                                        }}
-                                    >
-                                        <Ionicons name="add-circle-outline" size={20} color="#3b82f6" style={{ marginRight: 8 }} />
-                                        <Text className="text-primary-400 font-bold">Create "{searchQuery}"</Text>
-                                    </TouchableOpacity>
-                                )}
-                            </View>
-                        }
-                    />
-                </View>
-            </Modal>
+      <Sheet visible={open} onClose={() => setOpen(false)} title="Choose account" height="80%">
+        <View style={styles.search}>
+          <TextField
+            icon="search"
+            placeholder="Search accounts"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
         </View>
-    );
+
+        {query.trim() ? null : (
+          <View style={styles.tabs}>
+            {ACCOUNT_TYPES.map((type) => (
+              <Chip
+                key={type}
+                compact
+                label={TYPE_LABEL[type]}
+                selected={tab === type}
+                onPress={() => setTab(type)}
+              />
+            ))}
+          </View>
+        )}
+
+        {visible.length === 0 ? (
+          <EmptyState
+            icon="wallet-outline"
+            title={query.trim() ? 'No matches' : tab === 'RECENT' ? 'No recent accounts' : `No ${TYPE_LABEL[tab].toLowerCase()} yet`}
+            body={
+              query.trim()
+                ? `Nothing matches “${query.trim()}”. Create it as a new account?`
+                : 'Accounts you pick here show up first next time.'
+            }
+            actionLabel={query.trim() ? `Create “${query.trim()}”` : undefined}
+            onAction={
+              query.trim()
+                ? () => {
+                    setOpen(false);
+                    router.push({ pathname: '/add-account', params: { name: query.trim() } });
+                  }
+                : undefined
+            }
+            compact
+          />
+        ) : (
+          visible.map((account, index) => (
+            <View key={account.id}>
+              {showsHeader(visible, index) ? (
+                <Text variant="caption" tone="muted" style={styles.group}>
+                  {groupLabel(account)}
+                </Text>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: account.id === selectedAccountId }}
+                onPress={() => choose(account.id)}
+                android_ripple={{ color: colors.surfaceStrong }}
+                style={({ pressed }) => [
+                  styles.row,
+                  { borderBottomColor: colors.border },
+                  pressed ? { backgroundColor: colors.surfaceStrong } : null,
+                ]}
+              >
+                <View style={styles.rowText}>
+                  <Text variant="body" numberOfLines={1}>
+                    {account.name}
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {account.subType ? humanise(account.subType) : humanise(account.type)}
+                  </Text>
+                </View>
+                {account.id === selectedAccountId ? (
+                  <Ionicons name="checkmark" size={20} color={colors.primaryStrong} />
+                ) : null}
+              </Pressable>
+            </View>
+          ))
+        )}
+      </Sheet>
+    </View>
+  );
 }
+
+function humanise(value: string): string {
+  return value.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function groupLabel(account: Account): string {
+  return TYPE_LABEL[account.type] ?? humanise(account.type);
+}
+
+function showsHeader(list: Account[], index: number): boolean {
+  if (index === 0) return true;
+  return groupLabel(list[index]) !== groupLabel(list[index - 1]);
+}
+
+const styles = StyleSheet.create({
+  label: { marginBottom: space.xs },
+  search: { paddingHorizontal: space.md, paddingTop: space.sm },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.sm },
+  group: {
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    paddingHorizontal: space.md,
+    paddingTop: space.md,
+    paddingBottom: space.xs,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 60,
+    marginHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.xs,
+  },
+  rowText: { flex: 1, minWidth: 0, gap: 2 },
+});
