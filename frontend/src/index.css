@@ -728,6 +728,34 @@
     display: none;
   }
 
+  /* Dialogs, sheets and drawers are rounded panels that scroll. The browser
+     paints the native scrollbar square across their right corners, so the
+     right side looks uncurved while the left stays rounded. A transparent
+     track with a slim rounded thumb lets the panel's own corner show. */
+  [role='dialog'],
+  [role='alertdialog'],
+  [data-sheet-body] {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+  }
+  [role='dialog']::-webkit-scrollbar,
+  [role='alertdialog']::-webkit-scrollbar,
+  [data-sheet-body]::-webkit-scrollbar {
+    width: 8px;
+  }
+  [role='dialog']::-webkit-scrollbar-track,
+  [role='alertdialog']::-webkit-scrollbar-track,
+  [data-sheet-body]::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  [role='dialog']::-webkit-scrollbar-thumb,
+  [role='alertdialog']::-webkit-scrollbar-thumb,
+  [data-sheet-body]::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.35);
+    border-radius: 9999px;
+  }
+
+
   /* A dot under a calendar day that already has entries */
   .has-entries {
     position: relative;
