@@ -1,0 +1,152 @@
+import React, { useMemo } from 'react';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ListItem,
+  ScreenList,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useSnackbar,
+  useTheme,
+} from '../src/design-system';
+import { useGetNotifications, useMarkNotificationsRead, type AppNotification } from '../src/hooks/useQueries';
+
+const ICONS: Record<string, { icon: string; key: string }> = {
+  NETWORTH: { icon: 'trending-up', key: 'networth' },
+  PRICE: { icon: 'pulse', key: 'price' },
+  BUDGET: { icon: 'pie-chart', key: 'budget' },
+  TRANSACTION: { icon: 'swap-horizontal', key: 'transaction' },
+  ACCOUNT: { icon: 'wallet', key: 'account' },
+};
+
+const groupOf = (type: string) => ICONS[type] ?? { icon: 'notifications-outline', key: 'other' };
+
+function relativeTime(iso: string) {
+  const diff = Date.now() - new Date(iso).getTime();
+  const minutes = Math.round(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d`;
+  return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+
+type Row =
+  | { kind: 'section'; key: string; title: string; hint?: string; count?: number }
+  | { kind: 'item'; key: string; item: AppNotification; divider: boolean };
+
+export default function NotificationsScreen() {
+  const { colors } = useTheme();
+  const snackbar = useSnackbar();
+  const { data, isLoading, refetch, isRefetching } = useGetNotifications();
+  const markRead = useMarkNotificationsRead();
+
+  const items: AppNotification[] = data?.items ?? [];
+  const unread = data?.unread ?? 0;
+
+  const rows = useMemo<Row[]>(() => {
+    const unreadRows = items.filter((item) => !item.readAt);
+    const readRows = items.filter((item) => item.readAt);
+    const next: Row[] = [];
+    if (unreadRows.length > 0) {
+      next.push({ kind: 'section', key: 'section-new', title: 'New', hint: 'Tap to mark read', count: unreadRows.length });
+      unreadRows.forEach((item, index) =>
+        next.push({ kind: 'item', key: `u-${item.id}`, item, divider: index < unreadRows.length - 1 }),
+      );
+    }
+    if (readRows.length > 0) {
+      next.push({
+        kind: 'section',
+        key: 'section-earlier',
+        title: unreadRows.length > 0 ? 'Earlier' : 'All notifications',
+      });
+      readRows.forEach((item, index) =>
+        next.push({ kind: 'item', key: `r-${item.id}`, item, divider: index < readRows.length - 1 }),
+      );
+    }
+    return next;
+  }, [items]);
+
+  return (
+    <ScreenList
+      title="Notifications"
+      eyebrow={unread > 0 ? `${unread} unread` : 'All caught up'}
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+      right={
+        unread > 0 ? (
+          <Button
+            label="Mark all read"
+            variant="ghost"
+            size="sm"
+            icon="checkmark-done"
+            onPress={() => {
+              void markRead.mutateAsync();
+              snackbar.show({ message: 'Everything marked as read' });
+            }}
+          />
+        ) : undefined
+      }
+      data={isLoading ? [] : rows}
+      estimatedItemSize={72}
+      keyExtractor={(row) => row.key}
+      getItemType={(row) => row.kind}
+      empty={
+        isLoading ? (
+          <SkeletonList rows={5} />
+        ) : (
+          <EmptyState
+            icon="notifications-outline"
+            title="Nothing yet"
+            body="Net worth snapshots, price moves and ledger alerts land here as they happen."
+          />
+        )
+      }
+      footer={
+        !isLoading && items.length > 0 && items.every((item) => item.readAt) ? (
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            You are up to date.
+          </Text>
+        ) : null
+      }
+      renderItem={(row) => {
+        if (row.kind === 'section') {
+          return (
+            <SectionHeader
+              title={row.title}
+              hint={row.hint}
+              action={
+                row.count ? (
+                  <Chip label={`${row.count} new`} tone={colors.primarySoft} toneText={colors.primary} />
+                ) : undefined
+              }
+            />
+          );
+        }
+        const { item, divider } = row;
+        const group = groupOf(item.type);
+        const isUnread = !item.readAt;
+        return (
+          <Card padding={0}>
+            <ListItem
+              title={item.title}
+              subtitle={item.body}
+              icon={group.icon as never}
+              iconTone={isUnread ? colors.primary : colors.mutedForeground}
+              meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
+              divider={divider}
+              onPress={() => {
+                if (isUnread) void markRead.mutateAsync();
+              }}
+            />
+          </Card>
+        );
+      }}
+    />
+  );
+}

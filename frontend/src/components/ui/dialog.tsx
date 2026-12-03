@@ -1,0 +1,315 @@
+"use client"
+
+import * as React from "react"
+import * as DialogPrimitive from "@radix-ui/react-dialog"
+import { X } from "lucide-react"
+
+import { cn } from "@/lib/utils"
+
+const RESIZE_MIN_W = 320
+const RESIZE_MIN_H = 220
+const RESIZE_STORE = 'fintrack.dialog.'
+
+type ResizeAxis = 'x' | 'y' | 'both'
+interface DialogSize { w: number; h: number }
+
+const clampPx = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
+
+function readDialogSize(key: string): DialogSize | null {
+  try {
+    const raw = window.localStorage.getItem(RESIZE_STORE + key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<DialogSize>
+    if (typeof parsed.w !== 'number' || typeof parsed.h !== 'number') return null
+    return { w: parsed.w, h: parsed.h }
+  } catch {
+    return null
+  }
+}
+
+function writeDialogSize(key: string, size: DialogSize | null) {
+  try {
+    if (size) window.localStorage.setItem(RESIZE_STORE + key, JSON.stringify(size))
+    else window.localStorage.removeItem(RESIZE_STORE + key)
+  } catch {
+    /* Private mode or a full quota: resizing still works, it just forgets. */
+  }
+}
+
+/**
+ * Drag-to-resize for a dialog body. Sizes are kept per `resizeKey` so a window
+ * opens at the size the user last gave it; the handles stay off on phones,
+ * where the dialog is a full-width sheet.
+ */
+function useDialogResize(resizeKey: string | undefined, enabled: boolean, element: React.RefObject<HTMLDivElement>) {
+  const [size, setSize] = React.useState<DialogSize | null>(null)
+  const sizeRef = React.useRef<DialogSize | null>(null)
+  const dragRef = React.useRef<{ axis: ResizeAxis; startX: number; startY: number; w: number; h: number } | null>(null)
+  const [wide, setWide] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches)
+
+  React.useEffect(() => {
+    const mq = window.matchMedia('(min-width: 640px)')
+    const sync = () => setWide(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  React.useEffect(() => {
+    const stored = resizeKey ? readDialogSize(resizeKey) : null
+    sizeRef.current = stored
+    setSize(stored)
+  }, [resizeKey])
+
+  const apply = (next: DialogSize | null) => {
+    sizeRef.current = next
+    setSize(next)
+  }
+  const bounds = () => ({
+    maxW: Math.round((window.innerWidth || 1280) * 0.92),
+    maxH: Math.round((window.innerHeight || 800) * 0.92),
+  })
+
+  const startDrag = (axis: ResizeAxis) => (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!enabled || !wide || event.button !== 0) return
+    const rect = element.current?.getBoundingClientRect()
+    if (!rect) return
+    event.preventDefault()
+    dragRef.current = { axis, startX: event.clientX, startY: event.clientY, w: rect.width, h: rect.height }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    apply({ w: Math.round(rect.width), h: Math.round(rect.height) })
+  }
+
+  const onDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const { maxW, maxH } = bounds()
+    apply({
+      w: Math.round(drag.axis === 'y' ? drag.w : clampPx(drag.w + (event.clientX - drag.startX), RESIZE_MIN_W, maxW)),
+      h: Math.round(drag.axis === 'x' ? drag.h : clampPx(drag.h + (event.clientY - drag.startY), RESIZE_MIN_H, maxH)),
+    })
+  }
+
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    if (resizeKey) writeDialogSize(resizeKey, sizeRef.current)
+  }
+
+  const resizeByKey = (axis: ResizeAxis) => (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!enabled || !wide) return
+    const step = event.shiftKey ? 96 : 24
+    let dw = 0
+    let dh = 0
+    if (event.key === 'ArrowLeft') dw = -step
+    else if (event.key === 'ArrowRight') dw = step
+    else if (event.key === 'ArrowUp') dh = -step
+    else if (event.key === 'ArrowDown') dh = step
+    else return
+    event.preventDefault()
+    const current = sizeRef.current ?? {
+      w: element.current?.getBoundingClientRect().width ?? RESIZE_MIN_W,
+      h: element.current?.getBoundingClientRect().height ?? RESIZE_MIN_H,
+    }
+    const { maxW, maxH } = bounds()
+    apply({
+      w: Math.round(axis === 'y' ? current.w : clampPx(current.w + dw, RESIZE_MIN_W, maxW)),
+      h: Math.round(axis === 'x' ? current.h : clampPx(current.h + dh, RESIZE_MIN_H, maxH)),
+    })
+  }
+
+  const reset = () => {
+    apply(null)
+    if (resizeKey) writeDialogSize(resizeKey, null)
+  }
+
+  return { size, wide, startDrag, onDrag, endDrag, resizeByKey, reset }
+}
+
+const Dialog = DialogPrimitive.Root
+
+const DialogTrigger = DialogPrimitive.Trigger
+
+const DialogPortal = DialogPrimitive.Portal
+
+const DialogClose = DialogPrimitive.Close
+
+const DialogOverlay = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Overlay>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Overlay
+    ref={ref}
+    className={cn(
+      "fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] dark:bg-black/70 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      className
+    )}
+    {...props}
+  />
+))
+DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
+
+const DialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    showClose?: boolean
+    container?: HTMLElement | null
+    /** Name the size is remembered under; without it a resize lasts only while the dialog is open. */
+    resizeKey?: string
+    /** Turn the drag handles off for dialogs that should not be resized. */
+    resizable?: boolean
+  }
+>(({ className, children, showClose = true, container, resizeKey, resizable = true, ...props }, ref) => {
+  const innerRef = React.useRef<HTMLDivElement | null>(null)
+  const { size, wide, startDrag, onDrag, endDrag, resizeByKey, reset } = useDialogResize(resizeKey, resizable, innerRef)
+  const setRefs = (node: HTMLDivElement | null) => {
+    innerRef.current = node
+    if (typeof ref === "function") ref(node)
+    else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node
+  }
+  const handles = resizable && wide
+  const handleClass =
+    "absolute z-10 hidden touch-none sm:block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+
+  return (
+    <DialogPortal container={container ?? undefined}>
+      <DialogOverlay />
+      <DialogPrimitive.Content
+        ref={setRefs}
+        style={
+          size
+            ? { width: `${size.w}px`, height: `${size.h}px`, maxWidth: "92vw", maxHeight: "92dvh" }
+            : undefined
+        }
+        className={cn(
+          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto border border-border bg-card p-6 shadow-lifted duration-200 max-h-[90dvh] sm:rounded-panel data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg [&>*]:min-w-0",
+          className
+        )}
+        {...props}
+      >
+        {children}
+        {showClose ? (
+          <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground opacity-80 ring-offset-background transition-colors hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none" aria-label="Close">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        ) : null}
+        {handles ? (
+          <>
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize dialog width"
+              title="Drag to resize"
+              tabIndex={0}
+              onPointerDown={startDrag("x")}
+              onPointerMove={onDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={resizeByKey("x")}
+              className={cn(handleClass, "right-0 top-0 h-full w-1.5 cursor-ew-resize")}
+            />
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize dialog height"
+              title="Drag to resize"
+              tabIndex={0}
+              onPointerDown={startDrag("y")}
+              onPointerMove={onDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={resizeByKey("y")}
+              className={cn(handleClass, "bottom-0 left-0 h-1.5 w-full cursor-ns-resize")}
+            />
+            <div
+              role="separator"
+              aria-label="Resize dialog width and height"
+              title="Drag to resize, double-click to reset"
+              tabIndex={0}
+              onPointerDown={startDrag("both")}
+              onPointerMove={onDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={resizeByKey("both")}
+              onDoubleClick={reset}
+              className={cn(handleClass, "bottom-0 right-0 h-4 w-4 cursor-nwse-resize")}
+            >
+              <span className="pointer-events-none absolute bottom-1 right-1 h-2 w-2 border-b-2 border-r-2 border-muted-foreground/60" />
+            </div>
+          </>
+        ) : null}
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  )
+})
+DialogContent.displayName = DialogPrimitive.Content.displayName
+
+const DialogHeader = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col space-y-1.5 text-center sm:text-left",
+      className
+    )}
+    {...props}
+  />
+)
+DialogHeader.displayName = "DialogHeader"
+
+const DialogFooter = ({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    className={cn(
+      "flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2",
+      className
+    )}
+    {...props}
+  />
+)
+DialogFooter.displayName = "DialogFooter"
+
+const DialogTitle = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Title>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Title
+    ref={ref}
+    className={cn(
+      "text-lg font-semibold leading-none tracking-[-0.02em]",
+      className
+    )}
+    {...props}
+  />
+))
+DialogTitle.displayName = DialogPrimitive.Title.displayName
+
+const DialogDescription = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Description>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Description
+    ref={ref}
+    className={cn("text-sm text-muted-foreground", className)}
+    {...props}
+  />
+))
+DialogDescription.displayName = DialogPrimitive.Description.displayName
+
+export {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+}

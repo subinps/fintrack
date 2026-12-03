@@ -1,0 +1,307 @@
+/**
+ * FinTrack design tokens — the only place colour, type, spacing, radius, motion and elevation
+ * are defined. The HSL triples below mirror `frontend/src/index.css` (OLED Void). `theme.test.ts`
+ * parses the web token file and fails when the two drift, so change both together.
+ *
+ * Themes: `light` and `dark` copy the web palettes 1:1. `amoled` is the same dark palette with a
+ * true-black canvas and tonal surfaces instead of card fills and hairlines.
+ */
+export type Hsl = readonly [number, number, number];
+
+const hsl = (h: number, s: number, l: number): Hsl => [h, s, l];
+
+const WEB_LIGHT = {
+  background: hsl(220, 24, 97),
+  foreground: hsl(222, 47, 8),
+  card: hsl(0, 0, 100),
+  popover: hsl(0, 0, 100),
+  surface: hsl(220, 22, 96),
+  surfaceStrong: hsl(220, 18, 92),
+  primary: hsl(208, 85, 43),
+  onPrimary: hsl(0, 0, 100),
+  primarySoft: hsl(208, 100, 95),
+  primaryStrong: hsl(208, 90, 30),
+  primarySolid: hsl(208, 76, 43),
+  secondary: hsl(220, 18, 94),
+  muted: hsl(220, 18, 94),
+  mutedForeground: hsl(217, 14, 38),
+  accent: hsl(220, 22, 93),
+  income: hsl(158, 74, 27),
+  onIncome: hsl(0, 0, 100),
+  expense: hsl(351, 74, 44),
+  onExpense: hsl(0, 0, 100),
+  assets: hsl(207, 80, 38),
+  liabilities: hsl(35, 92, 32),
+  equity: hsl(258, 60, 46),
+  investments: hsl(188, 90, 26),
+  savings: hsl(83, 65, 30),
+  info: hsl(199, 85, 32),
+  warning: hsl(35, 92, 32),
+  onWarning: hsl(0, 0, 100),
+  border: hsl(220, 16, 89),
+  borderStrong: hsl(220, 14, 79),
+  input: hsl(220, 16, 85),
+  ring: hsl(208, 85, 43),
+  headerIcon: hsl(220, 16, 92),
+} as const;
+
+const WEB_DARK = {
+  background: hsl(0, 0, 0),
+  foreground: hsl(0, 0, 100),
+  card: hsl(0, 0, 4),
+  popover: hsl(0, 0, 5),
+  surface: hsl(0, 0, 3),
+  surfaceStrong: hsl(0, 0, 7),
+  primary: hsl(208, 88, 52),
+  onPrimary: hsl(0, 0, 100),
+  primarySoft: hsl(210, 62, 10),
+  primaryStrong: hsl(207, 89, 73),
+  primarySolid: hsl(208, 76, 43),
+  secondary: hsl(0, 0, 7),
+  muted: hsl(0, 0, 6),
+  mutedForeground: hsl(215, 20, 65),
+  accent: hsl(0, 0, 9),
+  income: hsl(158, 64, 52),
+  onIncome: hsl(160, 100, 6),
+  expense: hsl(351, 94, 71),
+  onExpense: hsl(350, 100, 8),
+  assets: hsl(198, 93, 60),
+  liabilities: hsl(43, 96, 56),
+  equity: hsl(255, 92, 76),
+  investments: hsl(188, 86, 53),
+  savings: hsl(83, 78, 55),
+  info: hsl(198, 93, 60),
+  warning: hsl(43, 96, 56),
+  onWarning: hsl(43, 100, 8),
+  border: hsl(240, 6, 13),
+  borderStrong: hsl(240, 6, 19),
+  input: hsl(240, 5, 16),
+  ring: hsl(208, 88, 52),
+  headerIcon: hsl(0, 0, 10),
+} as const;
+
+/** True black, tonal elevation: surfaces are tinted with the blueprint hue instead of grey. */
+const AMOLED = {
+  ...WEB_DARK,
+  background: hsl(0, 0, 0),
+  card: hsl(210, 30, 3),
+  popover: hsl(210, 26, 5),
+  surface: hsl(210, 24, 2),
+  surfaceStrong: hsl(210, 22, 7),
+  secondary: hsl(210, 20, 6),
+  muted: hsl(210, 18, 5),
+  accent: hsl(210, 20, 9),
+  border: hsl(210, 24, 8),
+  borderStrong: hsl(210, 20, 14),
+  input: hsl(210, 22, 11),
+  headerIcon: hsl(210, 20, 8),
+} as const;
+
+export type ThemeName = 'light' | 'dark' | 'amoled';
+
+export type Palette = { readonly [K in keyof typeof WEB_DARK]: Hsl } & {
+  charts: readonly Hsl[];
+  categories: readonly Hsl[];
+};
+
+const CHART_DARK: readonly Hsl[] = [
+  hsl(208, 88, 52),
+  hsl(188, 86, 53),
+  hsl(255, 92, 76),
+  hsl(330, 81, 70),
+  hsl(43, 96, 56),
+  hsl(158, 64, 52),
+  hsl(25, 95, 61),
+  hsl(234, 89, 74),
+];
+
+const CHART_LIGHT: readonly Hsl[] = [
+  hsl(208, 85, 43),
+  hsl(188, 90, 30),
+  hsl(258, 60, 46),
+  hsl(351, 74, 44),
+  hsl(35, 92, 32),
+  hsl(158, 74, 27),
+  hsl(25, 90, 42),
+  hsl(234, 60, 48),
+];
+
+const CATEGORIES_DARK: readonly Hsl[] = [
+  hsl(208, 88, 52),
+  hsl(258, 88, 66),
+  hsl(188, 86, 53),
+  hsl(330, 81, 70),
+  hsl(43, 96, 56),
+  hsl(158, 64, 52),
+  hsl(25, 95, 61),
+  hsl(234, 89, 74),
+  hsl(350, 89, 60),
+  hsl(291, 93, 71),
+  hsl(83, 78, 55),
+  hsl(172, 66, 50),
+];
+
+const CATEGORIES_LIGHT: readonly Hsl[] = [
+  hsl(208, 85, 43),
+  hsl(258, 60, 46),
+  hsl(188, 90, 30),
+  hsl(351, 74, 44),
+  hsl(35, 92, 32),
+  hsl(158, 74, 27),
+  hsl(25, 90, 42),
+  hsl(234, 60, 48),
+  hsl(340, 70, 40),
+  hsl(291, 60, 40),
+  hsl(83, 65, 30),
+  hsl(172, 66, 30),
+];
+
+export const RAW_PALETTES: Record<ThemeName, Palette> = {
+  light: { ...WEB_LIGHT, charts: CHART_LIGHT, categories: CATEGORIES_LIGHT },
+  dark: { ...WEB_DARK, charts: CHART_DARK, categories: CATEGORIES_DARK },
+  amoled: { ...AMOLED, charts: CHART_DARK, categories: CATEGORIES_DARK },
+};
+
+function channel(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+/** HSL triple -> `#rrggbb`. React Native styles need concrete strings, not CSS variables. */
+export function hex(pair: Hsl): string {
+  const [h, s, l] = pair;
+  const sat = s / 100;
+  const light = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n: number) =>
+    light - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const to = (x: number) => channel(f(x) * 255).toString(16).padStart(2, '0');
+  return `#${to(0)}${to(8)}${to(4)}`;
+}
+
+/** `#rrggbb` + alpha -> `rgba()`. Used for scrims, chart gradients and wash fills. */
+export function alpha(color: string, opacity: number): string {
+  const value = color.replace('#', '');
+  const r = parseInt(value.slice(0, 2), 16);
+  const g = parseInt(value.slice(2, 4), 16);
+  const b = parseInt(value.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, opacity))})`;
+}
+
+export type Colors = { readonly [K in keyof Palette]: Palette[K] extends Hsl ? string : readonly string[] } & {
+  readonly name: ThemeName;
+};
+
+export function buildColors(name: ThemeName): Colors {
+  const palette = RAW_PALETTES[name];
+  const out: Record<string, unknown> = { name };
+  for (const key of Object.keys(palette) as (keyof Palette)[]) {
+    const value = palette[key] as Hsl | readonly Hsl[];
+    // A colour is a triple `[h, s, l]`; chart and category palettes are arrays of triples.
+    // Only the second shape may be mapped, so test the first element rather than the outer array.
+    out[key] = Array.isArray(value[0])
+      ? (value as readonly Hsl[]).map((triple) => hex(triple))
+      : hex(value as Hsl);
+  }
+  return out as Colors;
+}
+
+export const COLORS: Record<ThemeName, Colors> = {
+  light: buildColors('light'),
+  dark: buildColors('dark'),
+  amoled: buildColors('amoled'),
+};
+
+/** Lexend carries UI text, JetBrains Mono every figure. */
+export const fontFamily = {
+  regular: 'Lexend_400Regular',
+  medium: 'Lexend_500Medium',
+  semibold: 'Lexend_600SemiBold',
+  bold: 'Lexend_700Bold',
+  mono: 'JetBrainsMono_500Medium',
+  monoSemibold: 'JetBrainsMono_600SemiBold',
+} as const;
+
+export type TextRole = 'display' | 'h1' | 'h2' | 'h3' | 'title' | 'body' | 'label' | 'caption' | 'eyebrow';
+
+/** Five-step expressive scale. `figures` is the tabular money face. */
+export const typeScale: Record<
+  TextRole,
+  { size: number; lineHeight: number; tracking: number; family: string; weight?: '400' | '500' | '600' | '700' }
+> = {
+  display: { size: 44, lineHeight: 48, tracking: -1.6, family: fontFamily.bold },
+  h1: { size: 30, lineHeight: 34, tracking: -0.9, family: fontFamily.bold },
+  h2: { size: 23, lineHeight: 28, tracking: -0.5, family: fontFamily.semibold },
+  h3: { size: 19, lineHeight: 24, tracking: -0.2, family: fontFamily.semibold },
+  title: { size: 16, lineHeight: 22, tracking: -0.1, family: fontFamily.semibold },
+  body: { size: 15, lineHeight: 22, tracking: 0, family: fontFamily.regular },
+  label: { size: 13, lineHeight: 18, tracking: 0.1, family: fontFamily.medium },
+  caption: { size: 11.5, lineHeight: 16, tracking: 0.2, family: fontFamily.medium },
+  eyebrow: { size: 11, lineHeight: 14, tracking: 1.4, family: fontFamily.semibold },
+};
+
+export const figures = {
+  display: { size: 44, lineHeight: 48, tracking: -1.4, family: fontFamily.monoSemibold },
+  h1: { size: 28, lineHeight: 32, tracking: -0.8, family: fontFamily.monoSemibold },
+  h2: { size: 21, lineHeight: 26, tracking: -0.4, family: fontFamily.monoSemibold },
+  title: { size: 16, lineHeight: 22, tracking: -0.1, family: fontFamily.mono },
+  body: { size: 14, lineHeight: 20, tracking: 0, family: fontFamily.mono },
+  caption: { size: 11.5, lineHeight: 16, tracking: 0.1, family: fontFamily.mono },
+} as const;
+
+/** 4px base grid. */
+export const space = {
+  xxs: 2,
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 24,
+  xxxl: 32,
+  huge: 40,
+  giant: 56,
+} as const;
+
+/** Modal scrim. Kept outside `Palette` because it is theme-independent and the web token
+ *  parity test only knows about palette keys. */
+export const scrim = 'rgba(0, 0, 0, 1)';
+
+export const radius = {
+  xs: 8,
+  sm: 12,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  pill: 999,
+} as const;
+
+export const motion = {
+  quick: 120,
+  base: 220,
+  layout: 320,
+  spring: { damping: 18, stiffness: 220, mass: 0.9 },
+  softSpring: { damping: 22, stiffness: 160, mass: 1 },
+} as const;
+
+export const hit = {
+  min: 48,
+  icon: 44,
+} as const;
+
+export function elevation(name: ThemeName, level: 1 | 2): {
+  shadowColor: string;
+  shadowOpacity: number;
+  shadowRadius: number;
+  shadowOffset: { width: number; height: number };
+  elevation: number;
+} {
+  const dark = name !== 'light';
+  return {
+    shadowColor: '#000000',
+    shadowOpacity: dark ? (level === 1 ? 0.5 : 0.65) : level === 1 ? 0.08 : 0.14,
+    shadowRadius: level === 1 ? 4 : 18,
+    shadowOffset: { width: 0, height: level === 1 ? 2 : 10 },
+    elevation: dark ? (level === 1 ? 3 : 10) : level === 1 ? 2 : 8,
+  };
+}

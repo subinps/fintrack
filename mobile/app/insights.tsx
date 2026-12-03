@@ -1,0 +1,200 @@
+import React, { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ErrorState,
+  MeterRow,
+  Money,
+  Screen,
+  SectionHeader,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../src/design-system';
+import { space } from '../src/design-system/tokens';
+import { useDigest, useInsights } from '../src/hooks/useAnalytics';
+import { decimalToMinor, formatPercent, minor } from '../src/lib/money';
+
+const TONE_ICON: Record<string, { icon: keyof typeof Ionicons.glyphMap; key: 'income' | 'warning' | 'info' }> = {
+  positive: { icon: 'trending-up-outline', key: 'income' },
+  warning: { icon: 'alert-circle-outline', key: 'warning' },
+  neutral: { icon: 'information-circle-outline', key: 'info' },
+};
+
+export default function InsightsScreen() {
+  const router = useRouter();
+  const { colors, currency, locale, privacy } = useTheme();
+  const digest = useDigest();
+  const insights = useInsights();
+
+  const income = decimalToMinor(digest.data?.income, currency);
+  const expense = decimalToMinor(digest.data?.expense, currency);
+  const net = income - expense;
+  const previous = decimalToMinor(digest.data?.previousExpense, currency);
+
+  const topCategories = useMemo(() => {
+    const rows = digest.data?.topCategories ?? [];
+    const largest = Math.max(1, ...rows.map((row) => Number(decimalToMinor(row.amount, currency))));
+    return rows.slice(0, 6).map((row) => ({
+      name: row.name,
+      value: decimalToMinor(row.amount, currency),
+      ratio: Number(decimalToMinor(row.amount, currency)) / largest,
+      share: expense > 0n ? Number(decimalToMinor(row.amount, currency)) / Number(expense) : 0,
+    }));
+  }, [digest.data, currency, expense]);
+
+  const monthLabel = digest.data?.month
+    ? new Date(`${digest.data.month}-01T00:00:00`).toLocaleDateString(locale, { month: 'long', year: 'numeric' })
+    : 'This month';
+
+  const change = digest.data?.changePercent ?? null;
+
+  return (
+    <Screen
+      title="Insights"
+      eyebrow={monthLabel}
+      refreshing={digest.isRefetching || insights.isRefetching}
+      onRefresh={() => {
+        void digest.refetch();
+        void insights.refetch();
+      }}
+    >
+      {digest.error ? (
+        <ErrorState message="We could not read this month yet." onRetry={() => void digest.refetch()} />
+      ) : digest.isLoading ? (
+        <SkeletonList rows={3} />
+      ) : (
+        <>
+          <Card padding={space.xl} style={{ gap: space.lg }}>
+            <View style={styles.head}>
+              <Text variant="eyebrow" tone="muted">
+                NET THIS MONTH
+              </Text>
+              {change !== null ? (
+                <Chip
+                  label={`${change > 0 ? '+' : ''}${formatPercent(change)} spend`}
+                  icon={change > 0 ? 'arrow-up' : 'arrow-down'}
+                  tone={change > 0 ? 'expense' : 'income'}
+                  compact
+                />
+              ) : null}
+            </View>
+
+            <Money value={net} size="display" color={net >= 0n ? colors.income : colors.expense} animate />
+
+            <View style={{ flexDirection: 'row', gap: space.lg }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="caption" tone="muted">
+                  In
+                </Text>
+                <Money value={income} size="title" color={colors.income} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="caption" tone="muted">
+                  Out
+                </Text>
+                <Money value={expense} size="title" color={colors.expense} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="caption" tone="muted">
+                  Last month out
+                </Text>
+                <Money value={previous} size="title" />
+              </View>
+            </View>
+
+            <Text variant="caption" tone="muted">
+              {privacy
+                ? 'Amounts are masked while privacy mode is on.'
+                : net >= 0n
+                  ? 'You kept more than you spent this month.'
+                  : 'Spending ran ahead of income this month.'}
+            </Text>
+          </Card>
+
+          <SectionHeader title="Where it went" hint="Largest categories this month" />
+          {topCategories.length === 0 ? (
+            <EmptyState
+              icon="pie-chart-outline"
+              title="No spending recorded yet"
+              body="Add a transaction and this fills in with the categories that take the most."
+              actionLabel="Add a transaction"
+              onAction={() => router.push('/add-transaction')}
+            />
+          ) : (
+            <Card padding={space.xl} style={{ gap: space.md }}>
+              {topCategories.map((row) => (
+                <MeterRow
+                  key={row.name}
+                  label={row.name}
+                  valueLabel={`${formatPercent(row.share * 100)}`}
+                  value={row.ratio}
+                  tone={colors.primary}
+                />
+              ))}
+            </Card>
+          )}
+
+          <SectionHeader title="Worth a look" hint="Patterns from the last few months" />
+          {insights.isLoading ? (
+            <SkeletonList rows={2} />
+          ) : (insights.data?.insights.length ?? 0) === 0 ? (
+            <EmptyState
+              icon="sparkles-outline"
+              title="Nothing stands out"
+              body="Once there is a little history, habits, unusual charges and anomalies show up here."
+            />
+          ) : (
+            <View style={{ gap: space.sm }}>
+              {insights.data?.insights.map((insight) => {
+                const tone = TONE_ICON[insight.tone] ?? TONE_ICON.neutral;
+                return (
+                  <Card key={insight.id} padding={space.lg} style={styles.insight}>
+                    <View style={[styles.insightIcon, { backgroundColor: `${colors[tone.key]}1A` }]}>
+                      <Ionicons name={tone.icon} size={18} color={colors[tone.key]} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={styles.insightTitle}>
+                        <Text variant="title" style={{ flex: 1 }}>
+                          {insight.title}
+                        </Text>
+                        {insight.amount ? <Money value={decimalToMinor(insight.amount, currency)} size="body" /> : null}
+                      </View>
+                      <Text variant="caption" tone="muted">
+                        {insight.detail}
+                      </Text>
+                      {insight.action ? (
+                        <Text variant="caption" color={colors.primaryStrong} style={{ marginTop: 4 }}>
+                          {insight.action.label}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Card>
+                );
+              })}
+            </View>
+          )}
+
+          <Button
+            label="Open reports and statements"
+            variant="tonal"
+            icon="document-text-outline"
+            onPress={() => router.push('/reports')}
+          />
+        </>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  insight: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
+  insightIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  insightTitle: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+});

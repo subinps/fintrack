@@ -1,0 +1,157 @@
+import React from 'react';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from './ThemeProvider';
+import { Text } from './Text';
+import { radius, space } from './tokens';
+import { selectionHaptic } from '../lib/haptics';
+
+/**
+ * Android top app bar: 64dp, title left aligned at 20sp, actions right. Every screen and sheet uses
+ * it so navigation chrome stays in the same place the platform puts it.
+ */
+export interface AppBarProps {
+  title?: string;
+  subtitle?: string;
+  onBack?: () => void;
+  backLabel?: string;
+  actions?: React.ReactNode;
+  /** Replaces the title area entirely (used by the entry sheet's segmented control). */
+  center?: React.ReactNode;
+  border?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+export const APP_BAR_HEIGHT = 64;
+
+export function AppBar({
+  title,
+  subtitle,
+  onBack,
+  backLabel = 'Back',
+  actions,
+  center,
+  border = false,
+  style,
+}: AppBarProps) {
+  const { colors } = useTheme();
+
+  return (
+    <View
+      style={[
+        styles.bar,
+        {
+          backgroundColor: colors.background,
+          borderBottomColor: border ? colors.border : 'transparent',
+          borderBottomWidth: border ? StyleSheet.hairlineWidth : 0,
+        },
+        style,
+      ]}
+    >
+      {onBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={backLabel}
+          hitSlop={8}
+          android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
+          onPress={() => {
+            void selectionHaptic();
+            onBack();
+          }}
+          style={styles.back}
+        >
+          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+        </Pressable>
+      ) : null}
+      <View style={styles.titleBlock}>
+        {center ?? (
+          <>
+            {title ? (
+              <Text variant="h3" numberOfLines={1} style={styles.title}>
+                {title}
+              </Text>
+            ) : null}
+            {subtitle ? (
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </>
+        )}
+      </View>
+      {actions ? <View style={styles.actions}>{actions}</View> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    minHeight: APP_BAR_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: space.xs,
+    paddingRight: space.sm,
+  },
+  back: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleBlock: { flex: 1, paddingLeft: space.md, paddingRight: space.sm },
+  title: { fontSize: 20, lineHeight: 26 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  badge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { fontSize: 10, lineHeight: 12 },
+});
+
+/** 40dp round action for app bars — smaller than IconButton's tonal pill, Material spacing. */
+export function AppBarAction({
+  icon,
+  label,
+  onPress,
+  badge,
+  color,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress?: () => void;
+  badge?: number;
+  color?: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+      onPress={() => {
+        void selectionHaptic();
+        onPress?.();
+      }}
+      style={styles.action}
+    >
+      <Ionicons name={icon} size={22} color={color ?? colors.foreground} />
+      {badge && badge > 0 ? (
+        <View style={[styles.badge, { backgroundColor: colors.primarySolid }]}>
+          <Text variant="caption" color={colors.onPrimary} style={styles.badgeText}>
+            {badge > 99 ? '99+' : String(badge)}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
