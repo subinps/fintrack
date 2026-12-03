@@ -11,10 +11,13 @@ import {
     isCronExpression,
     runAutomation,
     runAutomationSweep,
+    rehearseFinScript,
     MAX_POSTS_PER_RUN,
     SCRIPT_TIMEOUT_MS,
     MEMORY_LIMIT_BYTES,
 } from '../services/automation';
+import { isFinScript, checkFinScript } from '../services/finscript';
+import { logger } from '../lib/logger';
 
 const router = Router();
 
@@ -29,6 +32,7 @@ const eventSchema = z.enum([
 ]);
 
 const scriptSchema = z.string().trim().min(1, 'A script cannot be empty').max(20_000, 'Scripts are limited to 20,000 characters');
+const MAX_SCRIPT_LENGTH = 20_000;
 const variablesSchema = z.record(z.string(), z.union([z.string().max(200), z.number()])).default({});
 const secretsSchema = z.record(z.string(), z.string().max(400)).default({});
 const triggerConfigSchema = z.record(z.string(), z.unknown()).default({});
@@ -184,19 +188,37 @@ const TEMPLATES = [
         triggerType: 'SCHEDULE',
         triggerConfig: { cron: '0 9 * * 1' },
         variables: { amountPaise: 500000 },
-        script: `const asset = accounts.filter((a) => a.type === 'ASSET');
-const liquid = asset.filter((a) => ['Bank', 'Cash', 'Savings'].includes(a.subType));
-const pool = (liquid.length > 1 ? liquid : asset).slice().sort((a, b) => b.balancePaise - a.balancePaise);
-const from = pool.find((a) => a.name === vars.from) || pool[0];
-const to = pool.find((a) => a.name === vars.to) || pool[1];
-if (!from || !to || from.name === to.name) throw new Error('Add another asset account to move money into');
-const amount = Number(vars.amountPaise || 500000);
-if (amount <= 0) throw new Error('Set vars.amountPaise to the amount to save');
-post('Weekly savings transfer', [
-  { account: from.name, amount: -amount },
-  { account: to.name, amount }
-], { date: today() });
-log('Moved ' + (amount / 100).toFixed(2) + ' from ' + from.name + ' to ' + to.name);`,
+        script: `#finScript
+// Move a fixed amount from your largest asset account to the next one.
+let liquid = []
+for a in accounts
+  if a.type == "ASSET" and (a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
+    liquid = liquid + [a.name]
+  end
+end
+if len(liquid) < 2
+  throw "Add another asset account to move money into"
+end
+
+let from = liquid[0]
+let to = liquid[1]
+if vars.from != null
+  from = vars.from
+end
+if vars.to != null
+  to = vars.to
+end
+
+let amount = number(vars.amountPaise)
+if amount <= 0
+  throw "Set vars.amountPaise to the amount to save"
+end
+
+post("Weekly savings transfer", [
+  { account: from, amount: -amount },
+  { account: to, amount: amount }
+], { date: today() })
+log("Moved " + formatINR(amount) + " from " + from + " to " + to)`,
     },
     {
         id: 'month-end-sweep',
@@ -205,23 +227,38 @@ log('Moved ' + (amount / 100).toFixed(2) + ' from ' + from.name + ' to ' + to.na
         triggerType: 'SCHEDULE',
         triggerConfig: { cron: '0 18 28 * *' },
         variables: { keepPaise: 1000000 },
-        script: `const asset = accounts.filter((a) => a.type === 'ASSET');
-const liquid = asset.filter((a) => ['Bank', 'Cash', 'Savings'].includes(a.subType));
-const pool = (liquid.length > 1 ? liquid : asset).slice().sort((a, b) => b.balancePaise - a.balancePaise);
-const from = pool.find((a) => a.name === vars.from) || pool[0];
-const to = pool.find((a) => a.name === vars.to) || pool[1];
-if (!from || !to || from.name === to.name) throw new Error('Add another asset account to sweep into');
-const keep = Number(vars.keepPaise || 1000000);
-const spare = from.balancePaise - keep;
-if (spare <= 0) {
-  log('Nothing to sweep, balance ' + from.balancePaise);
-} else {
-  post('Month-end sweep', [
-    { account: from.name, amount: -spare },
-    { account: to.name, amount: spare }
-  ], { date: today() });
-  log('Swept ' + (spare / 100).toFixed(2) + ' from ' + from.name + ' to ' + to.name);
-}`,
+        script: `#finScript
+// Sweep everything above vars.keepPaise out of your biggest asset account.
+let liquid = []
+for a in accounts
+  if a.type == "ASSET" and (a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
+    liquid = liquid + [a.name]
+  end
+end
+if len(liquid) < 2
+  throw "Add another asset account to sweep into"
+end
+
+let from = liquid[0]
+let to = liquid[1]
+if vars.from != null
+  from = vars.from
+end
+if vars.to != null
+  to = vars.to
+end
+
+let keep = number(vars.keepPaise)
+let spare = balance(from) - keep
+if spare <= 0
+  log("Nothing to sweep, balance " + text(balance(from)))
+else
+  post("Month-end sweep", [
+    { account: from, amount: -spare },
+    { account: to, amount: spare }
+  ], { date: today() })
+  log("Swept " + formatINR(spare) + " from " + from + " to " + to)
+end`,
     },
     {
         id: 'budget-watch',
@@ -230,14 +267,23 @@ if (spare <= 0) {
         triggerType: 'EVENT',
         triggerConfig: { events: ['transaction.created', 'transaction.completed'] },
         variables: { logOverPercent: 80 },
-        script: `const over = budgetOverviewFilter();
-function budgetOverviewFilter() {
-  return budgets.filter((b) => Number(b.percentUsed) >= Number(vars.logOverPercent || 80));
-}
-if (!over.length) { log('Everything is on pace'); return; }
-for (const budget of over) {
-  log(budget.name + ' is at ' + budget.percentUsed + '% (' + budget.pace + ')');
-}`,
+        script: `#finScript
+// Log every budget that has burned through vars.logOverPercent of its limit.
+let threshold = number(vars.logOverPercent)
+if threshold <= 0
+  threshold = 80
+end
+
+let found = 0
+for b in budgets
+  if b.percentUsed >= threshold
+    log(b.name + " is at " + text(b.percentUsed) + "% (" + b.pace + ")")
+    found = found + 1
+  end
+end
+if found == 0
+  log("Everything is on pace")
+end`,
     },
 ];
 
@@ -248,6 +294,41 @@ router.get('/templates', readLimiter, (_req, res) => {
             limits: { maxPosts: MAX_POSTS_PER_RUN, timeoutMs: SCRIPT_TIMEOUT_MS, memoryBytes: MEMORY_LIMIT_BYTES },
         })),
     });
+});
+
+/**
+ * Dry-run a finScript snippet against the caller's real data without posting
+ * anything. Powers the live sandbox on the finScript manual page.
+ */
+router.post('/finscript/eval', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(
+        z.object({
+            script: z.string().min(1).max(MAX_SCRIPT_LENGTH),
+        }),
+        req.body
+    );
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    if (!isFinScript(parsed.data.script)) {
+        return res.status(400).json({ error: 'Start the script with a #finScript line', code: 'NOT_FINSCRIPT' });
+    }
+    const check = checkFinScript(parsed.data.script);
+    if (!check.ok) return res.status(400).json({ error: check.error, code: 'PARSE_ERROR' });
+
+    const now = new Date();
+    try {
+        const result = await rehearseFinScript(req.user!.id, parsed.data.script, { now });
+        res.json({
+            data: {
+                logs: result.logs,
+                error: result.error,
+                planned: result.planned,
+                dryRun: true,
+            },
+        });
+    } catch (error) {
+        logger.warn({ error }, 'finscript eval failed');
+        res.status(500).json({ error: 'Could not run the script', code: 'EVAL_FAILED' });
+    }
 });
 
 router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
@@ -285,6 +366,11 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
 
     const triggerCheck = validateTrigger(parsed.data.triggerType, parsed.data.triggerConfig);
     if (!triggerCheck.ok) return badRequest(res, triggerCheck.error, 'INVALID_TRIGGER', { field: triggerCheck.field });
+
+    if (isFinScript(parsed.data.script)) {
+        const check = checkFinScript(parsed.data.script);
+        if (!check.ok) return badRequest(res, check.error, 'INVALID_SCRIPT', { field: 'script' });
+    }
 
     const secretSource = parsed.data.triggerType === 'WEBHOOK' ? crypto.randomBytes(24).toString('base64url') : null;
     const encrypted = Object.keys(parsed.data.secrets).length ? encryptSecrets(parsed.data.secrets) : null;

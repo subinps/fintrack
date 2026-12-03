@@ -104,6 +104,19 @@ export function useAutomationTemplates() {
   });
 }
 
+export interface FinScriptEvalResult {
+  logs: string[];
+  error: string | null;
+  dryRun: true;
+}
+
+export function useFinScriptEval() {
+  return useMutation({
+    mutationFn: async (script: string) =>
+      (await api.post('/automations/finscript/eval', { script })).data.data as FinScriptEvalResult,
+  });
+}
+
 export function useCreateAutomation() {
   const queryClient = useQueryClient();
   return useMutation({

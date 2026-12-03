@@ -23,11 +23,12 @@ export const PAGE_HELP = {
     title: 'How automations work',
     steps: [
       'Start from a template: it fills in the trigger and the action, and you only adjust the amounts.',
+      'Scripts are written in finScript, a small line-by-line language made for FinTrack: accounts, budgets and posting a balanced entry, with nothing else to break.',
       'A trigger answers "when should this happen" — a date, a scheduled repeat, or a new transaction that matches a filter.',
       'Rehearse runs the script against your real data and lists what it would do, without writing anything.',
       'Turn it on when the rehearsal looks right. Every run is listed under History with its result.',
     ],
-    tip: 'Pause everything at the top of the page in one tap if a run does something you did not expect.',
+    tip: 'Pause everything at the top of the page in one tap if a run does something you did not expect. The manual at /finscript documents every variable and function, with a live sandbox.',
   },
   budgets: {
     title: 'How budget plans work',

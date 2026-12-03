@@ -17,6 +17,7 @@ import { LandingPage } from './pages/LandingPage';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
+const FinScriptManualPage = lazy(() => import('./pages/FinScriptManualPage').then((m) => ({ default: m.FinScriptManualPage })));
 
 function AppContent() {
   const { user, isLoading } = useAuth();
@@ -67,6 +68,7 @@ function AppContent() {
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/welcome" element={<LandingPage />} />
         <Route path="/api-docs" element={<ApiDocsPage />} />
+        <Route path="/finscript" element={<FinScriptManualPage />} />
         <Route path="/" element={user ? <Dashboard /> : <LoginPage />} />
       </Routes>
     </Suspense>

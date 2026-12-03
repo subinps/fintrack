@@ -6,6 +6,7 @@ import { onLedgerEvent, type LedgerEventType } from '../lib/events';
 import { postTransaction, type TransactionStatusValue } from './ledger';
 import { resolveAccountsOrThrow } from './account-resolver';
 import { budgetOverview } from './budgets';
+import { isFinScript, runFinScript } from './finscript';
 
 export const MAX_POSTS_PER_RUN = 100;
 export const MAX_LOGS_PER_RUN = 200;
@@ -198,121 +199,147 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         budgetOverview(options.userId, now),
     ]);
 
+    const budgetStatuses = budgets.map((budget) => ({
+        name: budget.name,
+        period: budget.period,
+        spentPaise: Number(budget.totalSpentPaise),
+        limitPaise: Number(budget.totalLimitPaise),
+        remainingPaise: Number(budget.totalRemainingPaise),
+        percentUsed: budget.percentUsed,
+        daysLeft: budget.daysLeft,
+        pace: budget.pace,
+    }));
+
     const logs: string[] = [];
     const pending: PendingPost[] = [];
     const runKey = `${automation.id}:${now.toISOString().slice(0, 13)}`;
     let failure: string | null = null;
 
-    const runtime = (await getQuickJS()).newRuntime();
-    runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
-    runtime.setMaxStackSize(1024 * 1024);
-    runtime.setInterruptHandler(() => Date.now() - started > SCRIPT_TIMEOUT_MS);
-
-    const context = runtime.newContext();
-    // Every handle created here must be freed before the runtime goes away, or QuickJS aborts on dispose.
-    const scope = new Scope();
-    try {
-        const host = scope.manage(context.newObject());
-        const global = scope.manage(context.global);
-        const define = (name: string, fn: (arg: string) => string) => {
-            const handle = scope.manage(
-                context.newFunction(name, (argHandle) => {
-                    const arg = argHandle ? context.getString(argHandle) : '';
-                    if (argHandle) scope.manage(argHandle);
-                    return context.newString(fn(arg));
-                })
-            );
-            context.setProp(host, name, handle);
-        };
-
-        define('accounts', () => JSON.stringify(accounts));
-        define('vars', () => JSON.stringify(automation.variables ?? {}));
-        define('secrets', () => JSON.stringify(decryptSecrets(automation.encryptedSecrets, automation.secretsIv)));
-        define('today', () => now.toISOString().slice(0, 10));
-        define('event', () => JSON.stringify(options.event ?? { type: 'MANUAL' }));
-        define('budgets', () =>
-            JSON.stringify(
-                budgets.map((budget) => ({
-                    name: budget.name,
-                    period: budget.period,
-                    spentPaise: Number(budget.totalSpentPaise),
-                    limitPaise: Number(budget.totalLimitPaise),
-                    remainingPaise: Number(budget.totalRemainingPaise),
-                    percentUsed: budget.percentUsed,
-                    daysLeft: budget.daysLeft,
-                    pace: budget.pace,
-                }))
-            )
-        );
-        define('transactions', (raw) => {
-            const filter = raw ? (JSON.parse(raw) as { account?: string; since?: string; contains?: string }) : {};
-            const rows = transactions.filter((row) => {
-                if (filter.since && row.date < filter.since) return false;
-                if (filter.contains && !row.description.toLowerCase().includes(filter.contains.toLowerCase())) return false;
-                if (filter.account && !row.lines.some((line) => line.account === filter.account)) return false;
-                return true;
-            });
-            return JSON.stringify(rows.slice(0, 100));
+    if (isFinScript(automation.script)) {
+        // --- finScript engine: a tree-walking interpreter with no eval surface ---
+        const varsRecord = (automation.variables ?? {}) as Record<string, string | number>;
+        const result = runFinScript(automation.script, {
+            vars: varsRecord,
+            secrets: decryptSecrets(automation.encryptedSecrets, automation.secretsIv),
+            accounts: accounts.map((account) => ({
+                name: account.name,
+                type: account.type,
+                subType: account.subType ?? '',
+                balancePaise: account.balancePaise,
+            })),
+            budgets: budgetStatuses,
+            transactions,
+            event: options.event ?? { type: 'MANUAL' },
+            today: now.toISOString().slice(0, 10),
+            log: (message) => {
+                if (logs.length < MAX_LOGS_PER_RUN) logs.push(message);
+            },
+            post: (entry) => {
+                if (pending.length >= MAX_POSTS_PER_RUN) return;
+                pending.push({ description: entry.description, date: entry.date, status: (entry.status as PendingPost['status']) ?? undefined, lines: entry.lines });
+            },
         });
-        define('log', (message) => {
-            if (logs.length < MAX_LOGS_PER_RUN) logs.push(String(message).slice(0, 500));
-            return 'true';
-        });
-        let postError: string | null = null;
-        define('post', (raw) => {
-            if (postError) return JSON.stringify({ ok: false, error: postError });
-            if (pending.length >= MAX_POSTS_PER_RUN) {
-                postError = `A run may post at most ${MAX_POSTS_PER_RUN} transactions`;
-                return JSON.stringify({ ok: false, error: postError });
-            }
-            const payload = JSON.parse(raw) as {
-                description?: string;
-                lines?: AutomationLine[];
-                options?: { date?: string; status?: TransactionStatusValue };
+        if (result.error) failure = result.error;
+    } else {
+        // --- legacy JavaScript sandbox (QuickJS) for scripts written before finScript ---
+        const runtime = (await getQuickJS()).newRuntime();
+        runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
+        runtime.setMaxStackSize(1024 * 1024);
+        runtime.setInterruptHandler(() => Date.now() - started > SCRIPT_TIMEOUT_MS);
+
+        const context = runtime.newContext();
+        // Every handle created here must be freed before the runtime goes away, or QuickJS aborts on dispose.
+        const scope = new Scope();
+        try {
+            const host = scope.manage(context.newObject());
+            const global = scope.manage(context.global);
+            const define = (name: string, fn: (arg: string) => string) => {
+                const handle = scope.manage(
+                    context.newFunction(name, (argHandle) => {
+                        const arg = argHandle ? context.getString(argHandle) : '';
+                        if (argHandle) scope.manage(argHandle);
+                        return context.newString(fn(arg));
+                    })
+                );
+                context.setProp(host, name, handle);
             };
-            if (!payload.description || !Array.isArray(payload.lines) || payload.lines.length < 2) {
-                postError = 'post() needs a description and at least two lines';
-                return JSON.stringify({ ok: false, error: postError });
-            }
-            const lines = payload.lines.map((line) => ({
-                account: String(line.account),
-                amountPaise: BigInt(Math.round(Number(line.amount))),
-            }));
-            const total = lines.reduce((sum, line) => sum + line.amountPaise, 0n);
-            if (total !== 0n) {
-                postError = 'post() lines must sum to zero (debits positive, credits negative)';
-                return JSON.stringify({ ok: false, error: postError });
-            }
-            pending.push({
-                description: payload.description.slice(0, 200),
-                date: payload.options?.date,
-                status: payload.options?.status,
-                lines,
-            });
-            return JSON.stringify({ ok: true, queued: pending.length });
-        });
 
-        context.setProp(global, '__host', host);
-        const result = context.evalCode(`${PRELUDE}\n;(function () {\n${automation.script}\n})();`, 'automation.js');
-        if (result.error) {
-            const dumped = context.dump(result.error) as { name?: string; message?: string } | string;
-            failure =
-                typeof dumped === 'string'
-                    ? dumped
-                    : dumped?.message
-                      ? `${dumped.name ?? 'Error'}: ${dumped.message}`
-                      : 'Script failed';
-            result.error.dispose();
-        } else {
-            result.value.dispose();
+            define('accounts', () => JSON.stringify(accounts));
+            define('vars', () => JSON.stringify(automation.variables ?? {}));
+            define('secrets', () => JSON.stringify(decryptSecrets(automation.encryptedSecrets, automation.secretsIv)));
+            define('today', () => now.toISOString().slice(0, 10));
+            define('event', () => JSON.stringify(options.event ?? { type: 'MANUAL' }));
+            define('budgets', () => JSON.stringify(budgetStatuses));
+            define('transactions', (raw) => {
+                const filter = raw ? (JSON.parse(raw) as { account?: string; since?: string; contains?: string }) : {};
+                const rows = transactions.filter((row) => {
+                    if (filter.since && row.date < filter.since) return false;
+                    if (filter.contains && !row.description.toLowerCase().includes(filter.contains.toLowerCase())) return false;
+                    if (filter.account && !row.lines.some((line) => line.account === filter.account)) return false;
+                    return true;
+                });
+                return JSON.stringify(rows.slice(0, 100));
+            });
+            define('log', (message) => {
+                if (logs.length < MAX_LOGS_PER_RUN) logs.push(String(message).slice(0, 500));
+                return 'true';
+            });
+            let postError: string | null = null;
+            define('post', (raw) => {
+                if (postError) return JSON.stringify({ ok: false, error: postError });
+                if (pending.length >= MAX_POSTS_PER_RUN) {
+                    postError = `A run may post at most ${MAX_POSTS_PER_RUN} transactions`;
+                    return JSON.stringify({ ok: false, error: postError });
+                }
+                const payload = JSON.parse(raw) as {
+                    description?: string;
+                    lines?: AutomationLine[];
+                    options?: { date?: string; status?: TransactionStatusValue };
+                };
+                if (!payload.description || !Array.isArray(payload.lines) || payload.lines.length < 2) {
+                    postError = 'post() needs a description and at least two lines';
+                    return JSON.stringify({ ok: false, error: postError });
+                }
+                const lines = payload.lines.map((line) => ({
+                    account: String(line.account),
+                    amountPaise: BigInt(Math.round(Number(line.amount))),
+                }));
+                const total = lines.reduce((sum, line) => sum + line.amountPaise, 0n);
+                if (total !== 0n) {
+                    postError = 'post() lines must sum to zero (debits positive, credits negative)';
+                    return JSON.stringify({ ok: false, error: postError });
+                }
+                pending.push({
+                    description: payload.description.slice(0, 200),
+                    date: payload.options?.date,
+                    status: payload.options?.status,
+                    lines,
+                });
+                return JSON.stringify({ ok: true, queued: pending.length });
+            });
+
+            context.setProp(global, '__host', host);
+            const result = context.evalCode(`${PRELUDE}\n;(function () {\n${automation.script}\n})();`, 'automation.js');
+            if (result.error) {
+                const dumped = context.dump(result.error) as { name?: string; message?: string } | string;
+                failure =
+                    typeof dumped === 'string'
+                        ? dumped
+                        : dumped?.message
+                          ? `${dumped.name ?? 'Error'}: ${dumped.message}`
+                          : 'Script failed';
+                result.error.dispose();
+            } else {
+                result.value.dispose();
+            }
+            if (!failure && postError) failure = postError;
+        } catch (error) {
+            failure = error instanceof Error ? error.message : String(error);
+        } finally {
+            scope.dispose();
+            context.dispose();
+            runtime.dispose();
         }
-        if (!failure && postError) failure = postError;
-    } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-    } finally {
-        scope.dispose();
-        context.dispose();
-        runtime.dispose();
     }
 
     const transactionIds: number[] = [];
@@ -433,6 +460,73 @@ export function isCronExpression(expression: string): boolean {
     const parts = expression.trim().split(/\s+/);
     if (parts.length !== 5) return false;
     return parts.every((part) => /^[\d*,\-/]+$/.test(part));
+}
+
+export interface RehearsalResult {
+    logs: string[];
+    error: string | null;
+    planned: PlannedPost[];
+}
+
+/**
+ * Runs a script against the user's real data and reports what it would post,
+ * without writing anything. Used by the in-app rehearsal and the manual's
+ * sandbox; secrets are never exposed here.
+ */
+export async function rehearseFinScript(
+    userId: string,
+    script: string,
+    options: { now?: Date; variables?: Record<string, string | number> } = {}
+): Promise<RehearsalResult> {
+    const now = options.now ?? new Date();
+    const [accounts, transactions, budgets] = await Promise.all([
+        accountSnapshot(userId),
+        transactionSnapshot(userId),
+        budgetOverview(userId, now),
+    ]);
+    const planned: PendingPost[] = [];
+    const result = runFinScript(script, {
+        vars: options.variables ?? {},
+        secrets: {},
+        accounts: accounts.map((account) => ({
+            name: account.name,
+            type: account.type,
+            subType: account.subType ?? '',
+            balancePaise: account.balancePaise,
+        })),
+        budgets: budgets.map((budget) => ({
+            name: budget.name,
+            period: budget.period,
+            spentPaise: Number(budget.totalSpentPaise),
+            limitPaise: Number(budget.totalLimitPaise),
+            remainingPaise: Number(budget.totalRemainingPaise),
+            percentUsed: budget.percentUsed,
+            daysLeft: budget.daysLeft,
+            pace: budget.pace,
+        })),
+        transactions,
+        event: { type: 'MANUAL' },
+        today: now.toISOString().slice(0, 10),
+        log: () => {},
+        post: (entry) => {
+            if (planned.length >= MAX_POSTS_PER_RUN) return;
+            planned.push({
+                description: entry.description,
+                date: entry.date,
+                status: (entry.status as PendingPost['status']) ?? undefined,
+                lines: entry.lines,
+            });
+        },
+    });
+    return {
+        logs: result.logs,
+        error: result.error,
+        planned: planned.map((entry) => ({
+            description: entry.description,
+            date: entry.date ?? now.toISOString().slice(0, 10),
+            lines: entry.lines.map((line) => ({ account: line.account, amountPaise: Number(line.amountPaise) })),
+        })),
+    };
 }
 
 /** Every minute: run the schedule-triggered automations that are due now. */

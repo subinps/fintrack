@@ -346,4 +346,41 @@ describe('automations', () => {
         const run = await api(`/api/automations/${id}/run`, { method: 'POST', token: other.token, body: {} });
         assert.equal(run.status, 404);
     });
+
+    it('rehearses a finScript snippet without writing anything', async () => {
+        const before = await prisma.transaction.count({ where: { userId: user.id } });
+        const rehearsal = await api<{ data: { logs: string[]; error: string | null; planned: unknown[]; dryRun: boolean } }>(
+            '/api/automations/finscript/eval',
+            {
+                method: 'POST',
+                token: user.token,
+                body: {
+                    script: [
+                        '#finScript',
+                        'log("accounts: " + text(len(accounts)))',
+                        'post("Manual rehearsal", [',
+                        '  { account: "HDFC Bank", amount: -1000 },',
+                        '  { account: "Cash", amount: 1000 }',
+                        '])',
+                    ].join('\n'),
+                },
+            }
+        );
+        assert.equal(rehearsal.status, 200, JSON.stringify(rehearsal.body));
+        assert.equal(rehearsal.body.data.error, null);
+        assert.equal(rehearsal.body.data.dryRun, true);
+        assert.ok(rehearsal.body.data.logs.length > 0, 'the sandbox should report what the script logged');
+        assert.equal(rehearsal.body.data.planned.length, 1, 'the sandbox should report the entry it would post');
+        const after = await prisma.transaction.count({ where: { userId: user.id } });
+        assert.equal(after, before, 'a rehearsal must never post a transaction');
+    });
+
+    it('rejects a rehearsal that is not finScript', async () => {
+        const response = await api('/api/automations/finscript/eval', {
+            method: 'POST',
+            token: user.token,
+            body: { script: 'log("hello")' },
+        });
+        assert.equal(response.status, 400);
+    });
 });

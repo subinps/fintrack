@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  BookOpen,
   Braces,
   Check,
   CheckCircle2,
@@ -69,19 +71,34 @@ const CRON_PRESETS = [
   { label: 'Every Friday, 6pm', value: '0 18 * * 5' },
 ];
 
-const STARTER_SCRIPT = `// Runs when the trigger fires. post() writes a balanced entry through the ledger.
-// Amounts are in paise, so 500000 is 5,000.00. Everything here is sandboxed.
-const asset = accounts.filter((a) => a.type === 'ASSET');
-const from = asset[0];
-const to = asset[1];
-if (!from || !to) throw new Error('Add two asset accounts first');
+const STARTER_SCRIPT = `#finScript
+// Runs when the trigger fires. post() writes a balanced entry through the ledger.
+// Amounts are in paise, so 500000 is 5,000.00. The full language is at /finscript.
+let asset = []
+for a in accounts
+  if a.type == "ASSET"
+    asset = asset + [a.name]
+  end
+end
+if len(asset) < 2
+  throw "Add two asset accounts first"
+end
 
-post('Automation transfer', [
-  { account: from.name, amount: -500000 },
-  { account: to.name, amount: 500000 },
-], { date: today() });
+let from = asset[0]
+let to = asset[1]
+let amount = 500000
+if vars.amountPaise != null
+  amount = number(vars.amountPaise)
+end
+if amount <= 0
+  throw "Set vars.amountPaise to the amount to move"
+end
 
-log('Moved 5,000.00 from ' + from.name + ' to ' + to.name);`;
+post("Automation transfer", [
+  { account: from, amount: -amount },
+  { account: to, amount: amount }
+], { date: today() })
+log("Moved " + formatINR(amount) + " from " + from + " to " + to)`;
 
 const TRIGGER_LABELS: Record<TriggerType, string> = {
   MANUAL: 'Manual',
@@ -438,9 +455,16 @@ function EmptyAutomations({
               ))}
         </div>
 
-        <Button variant="outline" className="mt-4 h-11 gap-2" onClick={onScratch}>
-          <Code2 className="h-4 w-4" /> Start from scratch
-        </Button>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" className="h-11 gap-2" onClick={onScratch}>
+            <Code2 className="h-4 w-4" /> Start from scratch
+          </Button>
+          <Button asChild variant="ghost" className="h-11 gap-2">
+            <Link to="/finscript">
+              <BookOpen className="h-4 w-4" /> Read the finScript manual
+            </Link>
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -884,26 +908,38 @@ function AutomationEditor({
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">3</span>
                 <p className="text-[12.5px] font-medium text-foreground">What should it do?</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowToolkit((value) => !value)}
-                className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Braces className="h-3.5 w-3.5" /> {showToolkit ? 'Hide' : 'Show'} the toolkit
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowToolkit((value) => !value)}
+                  className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Braces className="h-3.5 w-3.5" /> {showToolkit ? 'Hide' : 'Show'} the toolkit
+                </button>
+                <Link
+                  to="/finscript"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-primary transition-colors hover:text-primary/80"
+                >
+                  <BookOpen className="h-3.5 w-3.5" /> Manual
+                </Link>
+              </div>
             </div>
             {showToolkit ? (
               <pre className="overflow-x-auto rounded-control border border-border bg-black/30 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
 {`vars.<name>              numbers or text you set below
 secrets.<name>           encrypted, never readable in the UI
-today()                  ISO date string
+today()                  "2026-12-03"
 accounts                 [{ name, type, subType, balancePaise }]
-balance('HDFC Bank')     balance in paise
+balance("HDFC Bank")     balance in paise
 transactions({ since, contains, account })
 budgets                  [{ name, percentUsed, pace, remainingPaise }]
-budget('Groceries')      one budget status
-post('desc', [{ account, amount }], { date, status })
-log(...values)           printed in the run log`}
+budget("Groceries")      one budget record
+post("desc", [{ account, amount }], { date, status })
+log(...values)           printed in the run log
+if / for ... end         blocks, closed with end
+let / const              assign a name, + joins lists`}
               </pre>
             ) : null}
             <Textarea
@@ -914,7 +950,8 @@ log(...values)           printed in the run log`}
               className="min-h-[240px] font-mono text-[12.5px] leading-[1.7]"
             />
             <p className="text-[11px] text-muted-foreground">
-              JavaScript, sandboxed: no network, no files, no timers. Entries must balance to zero or the run fails.
+              finScript: no network, no files, no timers. Entries must balance to zero or the run fails. Scripts that start with
+              #finScript use it; older JavaScript scripts keep running as they are.
             </p>
           </section>
 
