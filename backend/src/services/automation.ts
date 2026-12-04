@@ -1,17 +1,33 @@
 import crypto from 'node:crypto';
-import { getQuickJS, Scope } from 'quickjs-emscripten';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { onLedgerEvent, type LedgerEventType } from '../lib/events';
 import { postTransaction, type TransactionStatusValue } from './ledger';
 import { resolveAccountsOrThrow } from './account-resolver';
 import { budgetOverview } from './budgets';
-import { isFinScript, runFinScript } from './finscript';
+import { goalList } from './goals';
+import { cardSummaries, loanSummaries } from './loans';
+import { investmentAnalytics } from './investments';
+import { computeNetWorth } from './networth';
+import { createNotification } from './notifications';
+import { parseTemplate, templateTotalPaise } from './recurring';
+import {
+    isFinScript,
+    runFinScript,
+    type FinScriptCard,
+    type FinScriptEnv,
+    type FinScriptGoal,
+    type FinScriptHolding,
+    type FinScriptLoan,
+    type FinScriptRecurring,
+} from './finscript';
 
 export const MAX_POSTS_PER_RUN = 100;
 export const MAX_LOGS_PER_RUN = 200;
 export const SCRIPT_TIMEOUT_MS = 5000;
 export const MEMORY_LIMIT_BYTES = 16 * 1024 * 1024;
+/** The interpreter's real guard rail: every statement and loop pass costs one step. */
+export const MAX_STEPS_PER_RUN = 100_000;
 
 export interface AutomationLine {
     account: string;
@@ -110,38 +126,161 @@ async function transactionSnapshot(userId: string, days = 90) {
     }));
 }
 
-const PRELUDE = `
-const __rt = globalThis.__host;
-const accounts = JSON.parse(__rt.accounts());
-const vars = JSON.parse(__rt.vars());
-const secrets = JSON.parse(__rt.secrets());
-const budgets = JSON.parse(__rt.budgets());
-const event = JSON.parse(__rt.event());
-function today() {
-  return __rt.today();
+export interface WealthSnapshot {
+    goals: FinScriptGoal[];
+    loans: FinScriptLoan[];
+    cards: FinScriptCard[];
+    investments: FinScriptHolding[];
+    recurring: FinScriptRecurring[];
+    netWorth: { assetsPaise: number; liabilitiesPaise: number; netWorthPaise: number } | null;
 }
-function balance(name) {
-  const account = accounts.find((a) => a.name.toLowerCase() === String(name).toLowerCase());
-  if (!account) throw new Error('No account named ' + name);
-  return account.balancePaise;
+
+const dayIso = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null);
+
+/**
+ * Everything a script can read about wealth beyond the ledger itself: goals,
+ * loans, cards, holdings, recurring rules and net worth. A failing domain query
+ * must not fail the run, so each one falls back to an empty list.
+ */
+async function wealthSnapshot(userId: string, now: Date): Promise<WealthSnapshot> {
+    const [goals, loans, cards, investments, netWorth, rules, accounts] = await Promise.all([
+        goalList(userId, now).catch(() => []),
+        loanSummaries(userId).catch(() => []),
+        cardSummaries(userId).catch(() => []),
+        investmentAnalytics(userId, now).catch(() => null),
+        computeNetWorth(userId).catch(() => null),
+        prisma.recurringRule
+            .findMany({
+                where: { userId, deletedAt: null },
+                select: { name: true, template: true, rrule: true, nextRunAt: true, isActive: true },
+                orderBy: { nextRunAt: 'asc' },
+                take: 100,
+            })
+            .catch(() => []),
+        prisma.account.findMany({ where: { userId }, select: { id: true, name: true, type: true } }).catch(() => []),
+    ]);
+
+    const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+    const assetIds = new Set(accounts.filter((account) => account.type === 'ASSET').map((account) => account.id));
+
+    const recurring: FinScriptRecurring[] = [];
+    for (const rule of rules) {
+        try {
+            const template = parseTemplate(rule.template);
+            const cashDelta = template.lines
+                .filter((line) => assetIds.has(line.accountId))
+                .reduce((sum, line) => sum + BigInt(line.amountPaise), 0n);
+            const firstAccount = template.lines[0] ? accountNames.get(template.lines[0].accountId) ?? null : null;
+            recurring.push({
+                name: rule.name,
+                amountPaise: Number(cashDelta !== 0n ? cashDelta : templateTotalPaise(template)),
+                frequency: /FREQ=DAILY/i.test(rule.rrule)
+                    ? 'DAILY'
+                    : /FREQ=WEEKLY/i.test(rule.rrule)
+                      ? 'WEEKLY'
+                      : /FREQ=YEARLY/i.test(rule.rrule)
+                        ? 'YEARLY'
+                        : 'MONTHLY',
+                nextDate: dayIso(rule.nextRunAt) ?? '',
+                account: firstAccount,
+                active: rule.isActive,
+            });
+        } catch {
+            // A rule with a template we cannot read is simply left out.
+        }
+    }
+
+    return {
+        goals: goals.map((goal) => ({
+            name: goal.name,
+            targetPaise: Number(goal.targetAmount),
+            savedPaise: Number(goal.savedPaise),
+            remainingPaise: Number(goal.remainingPaise),
+            percentComplete: goal.percentComplete,
+            status: goal.status,
+            targetDate: dayIso(goal.targetDate),
+            monthsLeft: goal.monthsLeft,
+            requiredMonthlyPaise: goal.requiredMonthlyPaise === null ? null : Number(goal.requiredMonthlyPaise),
+            account: goal.linkedAccountName,
+        })),
+        loans: loans.map((loan) => ({
+            name: loan.name,
+            principalPaise: Number(loan.principal),
+            outstandingPaise: Number(loan.outstanding),
+            interestRate: loan.interestRate ?? 0,
+            emiPaise: Number(loan.emi),
+            monthsRemaining: loan.monthsRemaining ?? 0,
+            nextDue: loan.nextDue,
+            daysToDue: loan.daysToDue,
+            progressPercent: loan.progressPercent,
+        })),
+        cards: cards.map((card) => ({
+            name: card.name,
+            outstandingPaise: Number(card.outstanding),
+            creditLimitPaise: Number(card.creditLimit ?? 0),
+            availablePaise: Number(card.available ?? 0),
+            utilisationPercent: card.utilisationPercent ?? 0,
+            minimumDuePaise: Number(card.minimumDue ?? 0),
+            nextDue: card.nextDue,
+            daysToDue: card.daysToDue,
+        })),
+        investments: (investments?.holdings ?? []).map((holding) => ({
+            name: holding.name,
+            symbol: holding.symbol ?? '',
+            units: holding.units,
+            investedPaise: Number(holding.invested),
+            valuePaise: Number(holding.marketValue),
+            gainPaise: Number(holding.unrealised),
+            gainPercent: holding.unrealisedPercent ?? 0,
+            weightPercent: holding.weightPercent,
+        })),
+        recurring,
+        netWorth: netWorth
+            ? { assetsPaise: netWorth.assets, liabilitiesPaise: netWorth.liabilities, netWorthPaise: netWorth.netWorth }
+            : null,
+    };
 }
-function transactions(filter) {
-  return JSON.parse(__rt.transactions(JSON.stringify(filter || {})));
+
+export interface ScriptContext {
+    vars: Record<string, string | number>;
+    secrets: Record<string, string>;
+    accounts: { name: string; type: string; subType: string | null; balancePaise: number }[];
+    budgets: FinScriptEnv['budgets'];
+    transactions: FinScriptEnv['transactions'];
+    event: { type: string; transactionId?: number };
+    today: string;
 }
-function budget(name) {
-  const status = budgets.find((b) => b.name.toLowerCase() === String(name).toLowerCase());
-  if (!status) throw new Error('No budget named ' + name);
-  return status;
+
+/** Assembles the finScript environment shared by a real run and a rehearsal. */
+export function buildScriptEnv(
+    context: ScriptContext,
+    wealth: WealthSnapshot,
+    hooks: { log: (message: string) => void; post: FinScriptEnv['post']; notify?: FinScriptEnv['notify'] }
+): FinScriptEnv {
+    return {
+        vars: context.vars,
+        secrets: context.secrets,
+        accounts: context.accounts.map((account) => ({
+            name: account.name,
+            type: account.type,
+            subType: account.subType ?? '',
+            balancePaise: account.balancePaise,
+        })),
+        budgets: context.budgets,
+        transactions: context.transactions,
+        event: context.event,
+        today: context.today,
+        goals: wealth.goals,
+        loans: wealth.loans,
+        cards: wealth.cards,
+        investments: wealth.investments,
+        recurring: wealth.recurring,
+        netWorth: wealth.netWorth ?? undefined,
+        log: hooks.log,
+        post: hooks.post,
+        notify: hooks.notify,
+    };
 }
-function post(description, lines, options) {
-  const payload = { description: String(description), lines: lines || [], options: options || {} };
-  return JSON.parse(__rt.post(JSON.stringify(payload)));
-}
-function log() {
-  __rt.log(Array.prototype.slice.call(arguments).map((value) =>
-    typeof value === 'string' ? value : JSON.stringify(value)).join(' '));
-}
-`;
 
 export interface RunOptions {
     automationId: string;
@@ -212,134 +351,47 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
 
     const logs: string[] = [];
     const pending: PendingPost[] = [];
+    const notifications: { title: string; message: string }[] = [];
     const runKey = `${automation.id}:${now.toISOString().slice(0, 13)}`;
     let failure: string | null = null;
 
-    if (isFinScript(automation.script)) {
-        // --- finScript engine: a tree-walking interpreter with no eval surface ---
-        const varsRecord = (automation.variables ?? {}) as Record<string, string | number>;
-        const result = runFinScript(automation.script, {
-            vars: varsRecord,
-            secrets: decryptSecrets(automation.encryptedSecrets, automation.secretsIv),
-            accounts: accounts.map((account) => ({
-                name: account.name,
-                type: account.type,
-                subType: account.subType ?? '',
-                balancePaise: account.balancePaise,
-            })),
-            budgets: budgetStatuses,
-            transactions,
-            event: options.event ?? { type: 'MANUAL' },
-            today: now.toISOString().slice(0, 10),
-            log: (message) => {
-                if (logs.length < MAX_LOGS_PER_RUN) logs.push(message);
-            },
-            post: (entry) => {
-                if (pending.length >= MAX_POSTS_PER_RUN) return;
-                pending.push({ description: entry.description, date: entry.date, status: (entry.status as PendingPost['status']) ?? undefined, lines: entry.lines });
-            },
-        });
-        if (result.error) failure = result.error;
+    if (!isFinScript(automation.script)) {
+        failure = 'Start the script with #finScript on the first line — finScript is the only automation language now.';
     } else {
-        // --- legacy JavaScript sandbox (QuickJS) for scripts written before finScript ---
-        const runtime = (await getQuickJS()).newRuntime();
-        runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
-        runtime.setMaxStackSize(1024 * 1024);
-        runtime.setInterruptHandler(() => Date.now() - started > SCRIPT_TIMEOUT_MS);
-
-        const context = runtime.newContext();
-        // Every handle created here must be freed before the runtime goes away, or QuickJS aborts on dispose.
-        const scope = new Scope();
-        try {
-            const host = scope.manage(context.newObject());
-            const global = scope.manage(context.global);
-            const define = (name: string, fn: (arg: string) => string) => {
-                const handle = scope.manage(
-                    context.newFunction(name, (argHandle) => {
-                        const arg = argHandle ? context.getString(argHandle) : '';
-                        if (argHandle) scope.manage(argHandle);
-                        return context.newString(fn(arg));
-                    })
-                );
-                context.setProp(host, name, handle);
-            };
-
-            define('accounts', () => JSON.stringify(accounts));
-            define('vars', () => JSON.stringify(automation.variables ?? {}));
-            define('secrets', () => JSON.stringify(decryptSecrets(automation.encryptedSecrets, automation.secretsIv)));
-            define('today', () => now.toISOString().slice(0, 10));
-            define('event', () => JSON.stringify(options.event ?? { type: 'MANUAL' }));
-            define('budgets', () => JSON.stringify(budgetStatuses));
-            define('transactions', (raw) => {
-                const filter = raw ? (JSON.parse(raw) as { account?: string; since?: string; contains?: string }) : {};
-                const rows = transactions.filter((row) => {
-                    if (filter.since && row.date < filter.since) return false;
-                    if (filter.contains && !row.description.toLowerCase().includes(filter.contains.toLowerCase())) return false;
-                    if (filter.account && !row.lines.some((line) => line.account === filter.account)) return false;
-                    return true;
-                });
-                return JSON.stringify(rows.slice(0, 100));
-            });
-            define('log', (message) => {
-                if (logs.length < MAX_LOGS_PER_RUN) logs.push(String(message).slice(0, 500));
-                return 'true';
-            });
-            let postError: string | null = null;
-            define('post', (raw) => {
-                if (postError) return JSON.stringify({ ok: false, error: postError });
-                if (pending.length >= MAX_POSTS_PER_RUN) {
-                    postError = `A run may post at most ${MAX_POSTS_PER_RUN} transactions`;
-                    return JSON.stringify({ ok: false, error: postError });
+        const wealth = await wealthSnapshot(options.userId, now);
+        const result = runFinScript(
+            automation.script,
+            buildScriptEnv(
+                {
+                    vars: (automation.variables ?? {}) as Record<string, string | number>,
+                    secrets: decryptSecrets(automation.encryptedSecrets, automation.secretsIv),
+                    accounts,
+                    budgets: budgetStatuses,
+                    transactions,
+                    event: options.event ?? { type: 'MANUAL' },
+                    today: now.toISOString().slice(0, 10),
+                },
+                wealth,
+                {
+                    log: (message) => {
+                        if (logs.length < MAX_LOGS_PER_RUN) logs.push(message);
+                    },
+                    post: (entry) => {
+                        if (pending.length >= MAX_POSTS_PER_RUN) return;
+                        pending.push({
+                            description: entry.description,
+                            date: entry.date,
+                            status: (entry.status as PendingPost['status']) ?? undefined,
+                            lines: entry.lines,
+                        });
+                    },
+                    notify: (entry) => {
+                        if (notifications.length < 20) notifications.push(entry);
+                    },
                 }
-                const payload = JSON.parse(raw) as {
-                    description?: string;
-                    lines?: AutomationLine[];
-                    options?: { date?: string; status?: TransactionStatusValue };
-                };
-                if (!payload.description || !Array.isArray(payload.lines) || payload.lines.length < 2) {
-                    postError = 'post() needs a description and at least two lines';
-                    return JSON.stringify({ ok: false, error: postError });
-                }
-                const lines = payload.lines.map((line) => ({
-                    account: String(line.account),
-                    amountPaise: BigInt(Math.round(Number(line.amount))),
-                }));
-                const total = lines.reduce((sum, line) => sum + line.amountPaise, 0n);
-                if (total !== 0n) {
-                    postError = 'post() lines must sum to zero (debits positive, credits negative)';
-                    return JSON.stringify({ ok: false, error: postError });
-                }
-                pending.push({
-                    description: payload.description.slice(0, 200),
-                    date: payload.options?.date,
-                    status: payload.options?.status,
-                    lines,
-                });
-                return JSON.stringify({ ok: true, queued: pending.length });
-            });
-
-            context.setProp(global, '__host', host);
-            const result = context.evalCode(`${PRELUDE}\n;(function () {\n${automation.script}\n})();`, 'automation.js');
-            if (result.error) {
-                const dumped = context.dump(result.error) as { name?: string; message?: string } | string;
-                failure =
-                    typeof dumped === 'string'
-                        ? dumped
-                        : dumped?.message
-                          ? `${dumped.name ?? 'Error'}: ${dumped.message}`
-                          : 'Script failed';
-                result.error.dispose();
-            } else {
-                result.value.dispose();
-            }
-            if (!failure && postError) failure = postError;
-        } catch (error) {
-            failure = error instanceof Error ? error.message : String(error);
-        } finally {
-            scope.dispose();
-            context.dispose();
-            runtime.dispose();
-        }
+            )
+        );
+        if (result.error) failure = result.error;
     }
 
     const transactionIds: number[] = [];
@@ -368,6 +420,20 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
             }
         } catch (error) {
             failure = error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    if (!failure) {
+        for (const entry of notifications) {
+            await createNotification({
+                userId: options.userId,
+                type: 'AUTOMATION',
+                title: entry.title,
+                body: entry.message,
+                href: '/?tab=automations',
+            }).catch((error: unknown) => {
+                logger.warn({ err: error }, 'could not store automation notification');
+            });
         }
     }
 
@@ -466,6 +532,7 @@ export interface RehearsalResult {
     logs: string[];
     error: string | null;
     planned: PlannedPost[];
+    notifications: { title: string; message: string }[];
 }
 
 /**
@@ -479,48 +546,57 @@ export async function rehearseFinScript(
     options: { now?: Date; variables?: Record<string, string | number> } = {}
 ): Promise<RehearsalResult> {
     const now = options.now ?? new Date();
-    const [accounts, transactions, budgets] = await Promise.all([
+    const [accounts, transactions, budgets, wealth] = await Promise.all([
         accountSnapshot(userId),
         transactionSnapshot(userId),
         budgetOverview(userId, now),
+        wealthSnapshot(userId, now),
     ]);
     const planned: PendingPost[] = [];
-    const result = runFinScript(script, {
-        vars: options.variables ?? {},
-        secrets: {},
-        accounts: accounts.map((account) => ({
-            name: account.name,
-            type: account.type,
-            subType: account.subType ?? '',
-            balancePaise: account.balancePaise,
-        })),
-        budgets: budgets.map((budget) => ({
-            name: budget.name,
-            period: budget.period,
-            spentPaise: Number(budget.totalSpentPaise),
-            limitPaise: Number(budget.totalLimitPaise),
-            remainingPaise: Number(budget.totalRemainingPaise),
-            percentUsed: budget.percentUsed,
-            daysLeft: budget.daysLeft,
-            pace: budget.pace,
-        })),
-        transactions,
-        event: { type: 'MANUAL' },
-        today: now.toISOString().slice(0, 10),
-        log: () => {},
-        post: (entry) => {
-            if (planned.length >= MAX_POSTS_PER_RUN) return;
-            planned.push({
-                description: entry.description,
-                date: entry.date,
-                status: (entry.status as PendingPost['status']) ?? undefined,
-                lines: entry.lines,
-            });
-        },
-    });
+    const notified: { title: string; message: string }[] = [];
+    const result = runFinScript(
+        script,
+        buildScriptEnv(
+            {
+                vars: options.variables ?? {},
+                secrets: {},
+                accounts,
+                budgets: budgets.map((budget) => ({
+                    name: budget.name,
+                    period: budget.period,
+                    spentPaise: Number(budget.totalSpentPaise),
+                    limitPaise: Number(budget.totalLimitPaise),
+                    remainingPaise: Number(budget.totalRemainingPaise),
+                    percentUsed: budget.percentUsed,
+                    daysLeft: budget.daysLeft,
+                    pace: budget.pace,
+                })),
+                transactions,
+                event: { type: 'MANUAL' },
+                today: now.toISOString().slice(0, 10),
+            },
+            wealth,
+            {
+                log: () => {},
+                post: (entry) => {
+                    if (planned.length >= MAX_POSTS_PER_RUN) return;
+                    planned.push({
+                        description: entry.description,
+                        date: entry.date,
+                        status: (entry.status as PendingPost['status']) ?? undefined,
+                        lines: entry.lines,
+                    });
+                },
+                notify: (entry) => {
+                    notified.push(entry);
+                },
+            }
+        )
+    );
     return {
         logs: result.logs,
         error: result.error,
+        notifications: notified,
         planned: planned.map((entry) => ({
             description: entry.description,
             date: entry.date ?? now.toISOString().slice(0, 10),

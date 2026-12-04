@@ -28,7 +28,7 @@ export const PAGE_HELP = {
       'Rehearse runs the script against your real data and lists what it would do, without writing anything.',
       'Turn it on when the rehearsal looks right. Every run is listed under History with its result.',
     ],
-    tip: 'Pause everything at the top of the page in one tap if a run does something you did not expect. The manual at /finscript documents every variable and function, with a live sandbox.',
+    tip: 'Pause everything at the top of the page in one tap if a run does something you did not expect. The manual at /finscript covers every value, action and function, with runnable recipes and a live sandbox.',
   },
   budgets: {
     title: 'How budget plans work',

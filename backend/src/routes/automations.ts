@@ -13,8 +13,8 @@ import {
     runAutomationSweep,
     rehearseFinScript,
     MAX_POSTS_PER_RUN,
-    SCRIPT_TIMEOUT_MS,
-    MEMORY_LIMIT_BYTES,
+    MAX_STEPS_PER_RUN,
+    MAX_LOGS_PER_RUN,
 } from '../services/automation';
 import { isFinScript, checkFinScript } from '../services/finscript';
 import { logger } from '../lib/logger';
@@ -285,13 +285,148 @@ if found == 0
   log("Everything is on pace")
 end`,
     },
+    {
+        id: 'payday-split',
+        name: 'Payday split',
+        description: 'On the 1st, splits your salary across savings, investing and fun, and tells you what is left.',
+        triggerType: 'SCHEDULE',
+        triggerConfig: { cron: '0 7 1 * *' },
+        variables: { salaryPaise: 10000000, savingsPercent: 20, investPercent: 30, from: '', to: '' },
+        script: `#finScript
+// Split the salary three ways the moment it lands.
+let from = text(vars.from)
+let savings = text(vars.to)
+if from == "" or savings == ""
+  let liquid = []
+  for a in accounts
+    if a.type == "ASSET"
+      liquid = liquid + [a.name]
+    end
+  end
+  if len(liquid) < 2
+    throw "Add two asset accounts, or set vars.from and vars.to"
+  end
+  from = liquid[0]
+  savings = liquid[1]
+end
+
+let salary = number(vars.salaryPaise)
+let toSavings = round(salary * number(vars.savingsPercent) / 100)
+let toInvest = round(salary * number(vars.investPercent) / 100)
+let left = salary - toSavings - toInvest
+
+post("Payday split", [
+  { account: from, amount: -toSavings },
+  { account: savings, amount: toSavings }
+], { date: today() })
+post("Payday split", [
+  { account: from, amount: -toInvest },
+  { account: savings, amount: toInvest }
+], { date: today() })
+notify("Payday split done", formatINR(toSavings) + " saved, " + formatINR(toInvest) + " invested, " + formatINR(left) + " left to spend")`,
+    },
+    {
+        id: 'goal-top-up',
+        name: 'Goal top-up',
+        description: 'Every Sunday, moves whatever your goal still needs this month into its linked account.',
+        triggerType: 'SCHEDULE',
+        triggerConfig: { cron: '0 8 * * 0' },
+        variables: { goal: '' },
+        script: `#finScript
+// Top up one goal by its required monthly amount.
+let wanted = text(vars.goal)
+let target = null
+if wanted == ""
+  if len(goals) > 0
+    target = goals[0]
+  end
+else
+  target = goal(wanted)
+end
+
+if target == null
+  log("No goals yet — create one on the Goals page")
+else
+  if target.status == "COMPLETED"
+    log(target.name + " is already complete")
+  else
+    if target.requiredMonthlyPaise == null
+      log(target.name + " has no target date, so there is no monthly amount to move")
+    else
+      if target.account == null
+        log(target.name + " needs a linked account — link one on the Goals page")
+      else
+        goalContribute(target.name, target.requiredMonthlyPaise)
+        log("Topped up " + target.name + " with " + formatINR(target.requiredMonthlyPaise))
+      end
+    end
+  end
+end`,
+    },
+    {
+        id: 'weekly-digest',
+        name: 'Weekly spending digest',
+        description: 'Every Sunday evening, reports where last week’s money went and pings you if any budget slipped.',
+        triggerType: 'SCHEDULE',
+        triggerConfig: { cron: '0 19 * * 0' },
+        variables: { top: 3 },
+        script: `#finScript
+// A short weekly summary you can read on your phone.
+let week = spending(7)
+let limit = number(vars.top)
+if limit <= 0
+  limit = 3
+end
+
+if len(week) == 0
+  log("No spending recorded in the last 7 days")
+else
+  let lines = []
+  for row in week
+    lines = lines + [row.name + " " + formatINR(row.amountPaise) + " (" + text(row.share) + "%)"]
+  end
+  let total = sumBy(week, "amountPaise")
+  notify("Last 7 days: " + formatINR(total), join(slice(lines, 0, limit), " · "))
+end
+
+for b in budgets
+  if b.pace == "HARD"
+    notify("Budget over", b.name + " is at " + text(b.percentUsed) + "%, " + formatINR(b.remainingPaise) + " left")
+  end
+end`,
+    },
+    {
+        id: 'card-due-watch',
+        name: 'Card due watch',
+        description: 'Each morning, warns you about card payments due in the next three days.',
+        triggerType: 'SCHEDULE',
+        triggerConfig: { cron: '0 8 * * *' },
+        variables: { days: 3 },
+        script: `#finScript
+// Nudge before a credit-card due date, not after it.
+let soon = number(vars.days)
+if soon <= 0
+  soon = 3
+end
+
+let warned = 0
+for card in cards
+  if card.daysToDue != null and card.daysToDue <= soon
+    notify(card.name + " is due " + text(card.nextDue), "Minimum " + formatINR(card.minimumDuePaise) + ", outstanding " + formatINR(card.outstandingPaise))
+    warned = warned + 1
+  end
+end
+if warned == 0
+  log("No card payments due in the next " + text(soon) + " days")
+end`,
+    },
 ];
 
 router.get('/templates', readLimiter, (_req, res) => {
     res.json({
         data: TEMPLATES.map((template) => ({
             ...template,
-            limits: { maxPosts: MAX_POSTS_PER_RUN, timeoutMs: SCRIPT_TIMEOUT_MS, memoryBytes: MEMORY_LIMIT_BYTES },
+            limits: { maxPosts: MAX_POSTS_PER_RUN, maxSteps: MAX_STEPS_PER_RUN, maxLogs: MAX_LOGS_PER_RUN },
         })),
     });
 });
@@ -322,6 +457,7 @@ router.post('/finscript/eval', writeLimiter, async (req: AuthRequest, res) => {
                 logs: result.logs,
                 error: result.error,
                 planned: result.planned,
+                notifications: result.notifications,
                 dryRun: true,
             },
         });
@@ -367,10 +503,16 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const triggerCheck = validateTrigger(parsed.data.triggerType, parsed.data.triggerConfig);
     if (!triggerCheck.ok) return badRequest(res, triggerCheck.error, 'INVALID_TRIGGER', { field: triggerCheck.field });
 
-    if (isFinScript(parsed.data.script)) {
-        const check = checkFinScript(parsed.data.script);
-        if (!check.ok) return badRequest(res, check.error, 'INVALID_SCRIPT', { field: 'script' });
+    if (!isFinScript(parsed.data.script)) {
+        return badRequest(
+            res,
+            'Start the script with #finScript on the first line — finScript is the automation language.',
+            'INVALID_SCRIPT',
+            { field: 'script' }
+        );
     }
+    const check = checkFinScript(parsed.data.script);
+    if (!check.ok) return badRequest(res, check.error, 'INVALID_SCRIPT', { field: 'script' });
 
     const secretSource = parsed.data.triggerType === 'WEBHOOK' ? crypto.randomBytes(24).toString('base64url') : null;
     const encrypted = Object.keys(parsed.data.secrets).length ? encryptSecrets(parsed.data.secrets) : null;
@@ -448,6 +590,18 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
     if (!triggerCheck.ok) return badRequest(res, triggerCheck.error, 'INVALID_TRIGGER', { field: triggerCheck.field });
 
     const script = parsed.data.script ?? existing.script;
+    if (parsed.data.script !== undefined) {
+        if (!isFinScript(parsed.data.script)) {
+            return badRequest(
+                res,
+                'Start the script with #finScript on the first line — finScript is the automation language.',
+                'INVALID_SCRIPT',
+                { field: 'script' }
+            );
+        }
+        const check = checkFinScript(parsed.data.script);
+        if (!check.ok) return badRequest(res, check.error, 'INVALID_SCRIPT', { field: 'script' });
+    }
     const variables = parsed.data.variables ?? ((existing.variables ?? {}) as Record<string, string | number>);
     const contentChanged =
         parsed.data.script !== undefined ||

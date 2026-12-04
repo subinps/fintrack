@@ -561,13 +561,13 @@ function SandboxCard() {
         <p className="text-[12.5px] font-medium text-foreground">Sandbox limits</p>
       </div>
       <ul className="mt-3 space-y-1.5 text-[11.5px] text-muted-foreground">
-        <li className="flex justify-between gap-2"><span>Wall clock</span><span className="font-mono text-foreground">5 s</span></li>
-        <li className="flex justify-between gap-2"><span>Memory</span><span className="font-mono text-foreground">16 MB</span></li>
+        <li className="flex justify-between gap-2"><span>Steps per run</span><span className="font-mono text-foreground">100,000</span></li>
         <li className="flex justify-between gap-2"><span>Posts per run</span><span className="font-mono text-foreground">100</span></li>
+        <li className="flex justify-between gap-2"><span>Notifications</span><span className="font-mono text-foreground">20</span></li>
         <li className="flex justify-between gap-2"><span>Network &amp; files</span><span className="font-mono text-foreground">blocked</span></li>
       </ul>
       <p className="mt-3 border-t border-border/70 pt-3 text-[11px] leading-relaxed text-muted-foreground">
-        Scripts cannot read secrets you have not granted, and every post must balance to zero or the run fails.
+        Scripts only see the data listed beside this card, and every post must balance to zero or the run fails as a whole.
       </p>
     </div>
   );
@@ -950,8 +950,8 @@ let / const              assign a name, + joins lists`}
               className="min-h-[240px] font-mono text-[12.5px] leading-[1.7]"
             />
             <p className="text-[11px] text-muted-foreground">
-              finScript: no network, no files, no timers. Entries must balance to zero or the run fails. Scripts that start with
-              #finScript use it; older JavaScript scripts keep running as they are.
+              finScript: no network, no files, no timers. Entries must balance to zero or the run fails. Every script starts with
+              #finScript — the manual at /finscript documents every value and function.
             </p>
           </section>
 

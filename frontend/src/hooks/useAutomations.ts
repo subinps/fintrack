@@ -64,7 +64,7 @@ export interface AutomationTemplate {
   triggerConfig: { cron?: string; events?: string[] };
   variables: Record<string, string | number>;
   script: string;
-  limits: { maxPosts: number; timeoutMs: number; memoryBytes: number };
+  limits: { maxPosts: number; maxSteps: number; maxLogs: number };
 }
 
 export interface AutomationInput {
@@ -108,6 +108,8 @@ export interface FinScriptEvalResult {
   logs: string[];
   error: string | null;
   dryRun: true;
+  planned?: { description: string; date: string; lines: { account: string; amountPaise: number }[] }[];
+  notifications?: { title: string; message: string }[];
 }
 
 export function useFinScriptEval() {

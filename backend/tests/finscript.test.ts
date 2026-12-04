@@ -122,6 +122,27 @@ describe('finScript', () => {
         assert.match(bad.error ?? '', /sum to zero/);
     });
 
+    it('reads the account name from an account record in a post line', () => {
+        const posts: unknown[] = [];
+        const env = makeEnv({ post: (entry) => posts.push(entry) });
+        const result = runFinScript(
+            [
+                '#finScript',
+                'let bank = accounts[0]',
+                'post("Sweep", [',
+                '  { account: bank, amount: -500000 },',
+                '  { account: "Rent Wallet", amount: 500000 },',
+                '])',
+            ].join('\n'),
+            env
+        );
+        assert.equal(result.error, null);
+        assert.equal((posts[0] as { lines: { account: string }[] }).lines[0].account, 'HDFC Sweep-In');
+
+        const missing = runScript('#finScript\npost("X", [\n  { account: { }, amount: -1 },\n  { account: "B", amount: 1 },\n])');
+        assert.match(missing.error ?? '', /needs an account name/);
+    });
+
     it('exposes balance(), budget(), today() and secrets', () => {
         const result = runScript('#finScript\nassert(balance("hdfc sweep-in") == 25000000)\nassert(budget("groceries").pace == "OVER")\nassert(today() == "2026-12-03")\nassert(secrets.apiKey == "s3cret")', makeEnv({ secrets: { apiKey: 's3cret' } }));
         assert.equal(result.error, null);
@@ -211,5 +232,280 @@ describe('finScript', () => {
             'assert(vars.missing == null)',
         ].join('\n'));
         assert.equal(result.error, null);
+    });
+});
+
+describe('finScript: control flow', () => {
+    it('runs while loops with break and continue', () => {
+        const result = runScript([
+            '#finScript',
+            'let total = 0',
+            'let i = 0',
+            'while i < 10',
+            '  i = i + 1',
+            '  if i == 3',
+            '    continue',
+            '  end',
+            '  if i == 6',
+            '    break',
+            '  end',
+            '  total = total + i',
+            'end',
+            'log(text(total))',
+        ].join('\n'));
+        assert.equal(result.error, null);
+        assert.deepEqual(result.logs, ['12']);
+    });
+
+    it('defines functions, returns values and may be called before their line', () => {
+        const result = runScript([
+            '#finScript',
+            'log(text(share(2500, 10000)))',
+            'fn share(part, total)',
+            '  if total == 0',
+            '    return 0',
+            '  end',
+            '  return round(part / total * 100, 1)',
+            'end',
+            'log(text(share(0, 0)))',
+        ].join('\n'));
+        assert.equal(result.error, null);
+        assert.deepEqual(result.logs, ['25', '0']);
+    });
+
+    it('stops runaway recursion with a readable error', () => {
+        const result = runScript([
+            '#finScript',
+            'fn loop(n)',
+            '  return loop(n + 1)',
+            'end',
+            'loop(0)',
+        ].join('\n'));
+        assert.match(result.error ?? '', /Too many nested calls/);
+    });
+
+    it('rejects break outside a loop', () => {
+        const result = runScript('#finScript\nbreak');
+        assert.match(result.error ?? '', /only works inside a loop/);
+    });
+});
+
+describe('finScript: text and helpers', () => {
+    it('interpolates expressions inside strings', () => {
+        const result = runScript([
+            '#finScript',
+            'let amount = 250000',
+            'log("Rent is {formatINR(amount)} today {today()}")',
+            'log("Literal brace: \\{not code}")',
+        ].join('\n'));
+        assert.equal(result.error, null);
+        assert.equal(result.logs[0], 'Rent is ₹2,500.00 today 2026-12-03');
+        assert.equal(result.logs[1], 'Literal brace: {not code}');
+    });
+
+    it('handles money, lists, records and dates', () => {
+        const result = runScript([
+            '#finScript',
+            'assert(paise(450) == 45000)',
+            'assert(rupees(45000) == 450)',
+            'assert(percent(2500, 10000) == 25)',
+            'let rows = [{ name: "Food", amount: 300 }, { name: "Rent", amount: 1200 }]',
+            'assert(sumBy(rows, "amount") == 1500)',
+            'assert(first(sortBy(rows, "amount")).name == "Food")',
+            'assert(len(where(rows, "name", "Rent")) == 1)',
+            'assert(join(map(rows, "name"), "/") == "Food/Rent")',
+            'assert(daysBetween("2026-01-01", "2026-01-31") == 30)',
+            'assert(endOfMonth("2026-02-10") == "2026-02-28")',
+            'assert(monthName(3) == "March")',
+            'assert(dayName("2026-12-03") == "Thursday")',
+        ].join('\n'));
+        assert.equal(result.error, null);
+    });
+});
+
+describe('finScript: actions and whole-app data', () => {
+    it('spend, earn and transfer build balanced entries', () => {
+        const posts: { description: string; lines: { account: string; amountPaise: bigint }[] }[] = [];
+        const result = runScript(
+            [
+                '#finScript',
+                'spend("HDFC Card", "Groceries Expense", paise(450), "Lunch")',
+                'earn("HDFC Sweep-In", "Salary", paise(80000))',
+                'transfer("HDFC Sweep-In", "Rent Wallet", paise(500))',
+            ].join('\n'),
+            makeEnv({ post: (entry) => posts.push(entry) })
+        );
+        assert.equal(result.error, null);
+        assert.equal(posts.length, 3);
+        assert.deepEqual(posts[0].lines.map((line) => line.account), ['Groceries Expense', 'HDFC Card']);
+        assert.equal(posts[1].lines[0].amountPaise, 8000000n);
+        assert.equal(posts[2].lines[0].account, 'Rent Wallet');
+        assert.equal(posts[2].lines[1].amountPaise, -50000n);
+        for (const entry of posts) {
+            assert.equal(entry.lines.reduce((sum, line) => sum + line.amountPaise, 0n), 0n);
+        }
+    });
+
+    it('reads goals, loans, cards, investments and net worth', () => {
+        const result = runScript(
+            [
+                '#finScript',
+                'assert(len(goals) == 1)',
+                'assert(goal("Goa trip").remainingPaise == 2000000)',
+                'assert(loan("Car loan").daysToDue == 4)',
+                'assert(cards[0].utilisationPercent == 42)',
+                'assert(investment("Index Fund").gainPaise == 500000)',
+                'assert(netWorth().netWorthPaise == 1200000)',
+                'assert(recurring[0].frequency == "MONTHLY")',
+            ].join('\n'),
+            makeEnv({
+                goals: [
+                    {
+                        name: 'Goa trip',
+                        targetPaise: 5000000,
+                        savedPaise: 3000000,
+                        remainingPaise: 2000000,
+                        percentComplete: 60,
+                        status: 'ACTIVE',
+                        targetDate: '2027-01-01',
+                        monthsLeft: 13,
+                        requiredMonthlyPaise: 153846,
+                        account: 'Rent Wallet',
+                    },
+                ],
+                loans: [
+                    {
+                        name: 'Car loan',
+                        principalPaise: 6000000,
+                        outstandingPaise: 2500000,
+                        interestRate: 9.2,
+                        emiPaise: 350000,
+                        monthsRemaining: 8,
+                        nextDue: '2026-12-07',
+                        daysToDue: 4,
+                        progressPercent: 58,
+                    },
+                ],
+                cards: [
+                    {
+                        name: 'HDFC Card',
+                        outstandingPaise: 1250000,
+                        creditLimitPaise: 3000000,
+                        availablePaise: 1750000,
+                        utilisationPercent: 42,
+                        minimumDuePaise: 62500,
+                        nextDue: '2026-12-18',
+                        daysToDue: 15,
+                    },
+                ],
+                investments: [
+                    {
+                        name: 'Index Fund',
+                        symbol: 'NIFTY',
+                        units: 10,
+                        investedPaise: 1000000,
+                        valuePaise: 1500000,
+                        gainPaise: 500000,
+                        gainPercent: 50,
+                        weightPercent: 100,
+                    },
+                ],
+                recurring: [
+                    { name: 'Rent', amountPaise: -2400000, frequency: 'MONTHLY', nextDate: '2027-01-01', account: 'HDFC Sweep-In', active: true },
+                ],
+                netWorth: { assetsPaise: 6000000, liabilitiesPaise: 4800000, netWorthPaise: 1200000 },
+            })
+        );
+        assert.equal(result.error, null);
+    });
+
+    it('contributes to a goal through its linked account', () => {
+        const posts: { lines: { account: string; amountPaise: bigint }[] }[] = [];
+        const result = runScript(
+            '#finScript\ngoalContribute("Goa trip", paise(1000), "HDFC Sweep-In")',
+            makeEnv({
+                post: (entry) => posts.push(entry),
+                goals: [
+                    {
+                        name: 'Goa trip',
+                        targetPaise: 5000000,
+                        savedPaise: 3000000,
+                        remainingPaise: 2000000,
+                        percentComplete: 60,
+                        status: 'ACTIVE',
+                        targetDate: null,
+                        monthsLeft: null,
+                        requiredMonthlyPaise: null,
+                        account: 'Rent Wallet',
+                    },
+                ],
+            })
+        );
+        assert.equal(result.error, null);
+        assert.deepEqual(posts[0].lines.map((line) => line.account), ['Rent Wallet', 'HDFC Sweep-In']);
+    });
+
+    it('summarises spending and notifies through the host', () => {
+        const sent: { title: string; message: string }[] = [];
+        const result = runScript(
+            [
+                '#finScript',
+                'let rows = spending(30)',
+                'assert(len(rows) == 2)',
+                'assert(rows[0].name == "Rent Expense")',
+                'notify("Digest", "Biggest: " + rows[0].name)',
+            ].join('\n'),
+            makeEnv({
+                notify: (entry) => sent.push(entry),
+                accounts: [
+                    { name: 'HDFC Sweep-In', type: 'ASSET', subType: 'BANK', balancePaise: 250_000_00 },
+                    { name: 'Groceries Expense', type: 'EXPENSE', subType: 'FOOD', balancePaise: 210_000 },
+                    { name: 'Rent Expense', type: 'EXPENSE', subType: 'HOUSING', balancePaise: 2_400_000 },
+                ],
+            })
+        );
+        assert.equal(result.error, null);
+        assert.equal(result.notifications.length, 1);
+        assert.equal(sent[0].title, 'Digest');
+    });
+
+    it('projects the balance from recurring rules', () => {
+        const result = runScript(
+            [
+                '#finScript',
+                'let days = forecast(60)',
+                'assert(len(days) == 2)',
+                'assert(days[0].balancePaise == 29000000 - 2400000)',
+            ].join('\n'),
+            makeEnv({
+                recurring: [
+                    { name: 'Rent', amountPaise: -2400000, frequency: 'MONTHLY', nextDate: '2026-12-03', account: 'HDFC Sweep-In', active: true },
+                    { name: 'Paused', amountPaise: -100, frequency: 'MONTHLY', nextDate: '2026-12-05', account: 'HDFC Sweep-In', active: false },
+                ],
+            })
+        );
+        assert.equal(result.error, null);
+    });
+
+    it('accumulates with let inside a loop instead of shadowing the outer variable', () => {
+        const logs: string[] = [];
+        const result = runFinScript(
+            [
+                '#finScript',
+                'let total = 0',
+                'for n in [1, 2, 3]',
+                '  let total = total + n',
+                'end',
+                'log(text(total))',
+            ].join('\n'),
+            makeEnv({ log: (message) => logs.push(message) })
+        );
+        assert.equal(result.error, null);
+        assert.deepEqual(logs, ['6']);
+    });
+
+    it('still rejects redeclaring a name in the same block', () => {
+        const result = runScript('#finScript\nlet x = 1\nlet x = 2');
+        assert.match(result.error ?? '', /already defined here/);
     });
 });

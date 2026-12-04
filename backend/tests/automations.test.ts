@@ -12,13 +12,17 @@ import {
 
 let user: TestUser;
 
-const SAVE_SCRIPT = `
-const amount = Number(vars.amountPaise || 25000);
-post('Automation savings', [
-  { account: 'HDFC Bank', amount: -amount },
-  { account: 'Cash', amount: amount }
-]);
-log('moved ' + amount);
+const SAVE_SCRIPT = `#finScript
+// Move the amount stored in vars.amountPaise from HDFC Bank into Cash.
+let amount = number(vars.amountPaise)
+if amount <= 0
+  amount = 25000
+end
+post("Automation savings", [
+  { account: "HDFC Bank", amount: -amount },
+  { account: "Cash", amount: amount }
+])
+log("moved " + text(amount))
 `;
 
 async function createAutomation(body: Record<string, unknown>) {
@@ -189,7 +193,9 @@ describe('automations', () => {
     it('fails an unbalanced script and records the error', async () => {
         const created = await createAutomation({
             name: 'Unbalanced',
-            script: `post('Nope', [{ account: 'Cash', amount: 100 }, { account: 'HDFC Bank', amount: -50 }]);`,
+            script: `#finScript
+post("Nope", [{ account: "Cash", amount: 100 }, { account: "HDFC Bank", amount: -50 }])
+`,
             isActive: true,
         });
         const id = created.body.data.id as string;
@@ -204,19 +210,36 @@ describe('automations', () => {
     });
 
     it('runs a script in a sandbox without host access', async () => {
-        const created = await createAutomation({
-            name: 'Sandbox escape',
-            script: `log(typeof process); log(typeof require); throw new Error('done');`,
+        const throwing = await createAutomation({
+            name: 'Sandbox throw',
+            script: `#finScript
+log("start")
+throw "done"
+`,
             isActive: true,
         });
-        const id = created.body.data.id as string;
-        const run = await api<{ data: { status: string; logs: string[]; error: string | null } }>(
-            `/api/automations/${id}/run`,
+        const first = await api<{ data: { status: string; logs: string[]; error: string | null } }>(
+            `/api/automations/${throwing.body.data.id}/run`,
             { method: 'POST', token: user.token, body: {} }
         );
-        assert.equal(run.body.data.status, 'FAILED');
-        assert.deepEqual(run.body.data.logs, ['undefined', 'undefined']);
-        assert.match(String(run.body.data.error), /done/);
+        assert.equal(first.body.data.status, 'FAILED');
+        assert.deepEqual(first.body.data.logs, ['start']);
+        assert.match(String(first.body.data.error), /done/);
+
+        // No JavaScript host objects exist: `process` is simply an unknown name.
+        const escaping = await createAutomation({
+            name: 'Sandbox escape',
+            script: `#finScript
+log(process.env)
+`,
+            isActive: true,
+        });
+        const second = await api<{ data: { status: string; error: string | null } }>(
+            `/api/automations/${escaping.body.data.id}/run`,
+            { method: 'POST', token: user.token, body: {} }
+        );
+        assert.equal(second.body.data.status, 'FAILED');
+        assert.match(String(second.body.data.error), /Unknown name "process"/);
     });
 
     it('keeps history across edits and restores an earlier version', async () => {
@@ -226,7 +249,9 @@ describe('automations', () => {
         const updated = await api(`/api/automations/${id}`, {
             method: 'PATCH',
             token: user.token,
-            body: { script: `log('v2');` },
+            body: { script: `#finScript
+log("v2")
+` },
         });
         assert.equal(updated.status, 200, JSON.stringify(updated.body));
 
@@ -290,7 +315,9 @@ describe('automations', () => {
             name: 'Webhook',
             triggerType: 'WEBHOOK',
             triggerConfig: {},
-            script: `log('hook ' + event.type);`,
+            script: `#finScript
+log("hook " + event.type)
+`,
             isActive: true,
         });
         assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -317,7 +344,13 @@ describe('automations', () => {
     it('never returns stored secrets back to the client', async () => {
         const created = await createAutomation({
             name: 'With secret',
-            script: `log(secrets.apiKey ? 'yes' : 'no');`,
+            script: `#finScript
+if secrets.apiKey
+  log("yes")
+else
+  log("no")
+end
+`,
             isActive: true,
             secrets: { apiKey: 'super-secret-value' },
         });

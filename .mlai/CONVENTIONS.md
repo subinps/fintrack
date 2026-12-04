@@ -38,4 +38,4 @@
 - `/` is the dashboard signed in, `LandingPage` signed out; `/login` signs in. Only the header "Sign in" is `<a href="/login"
 
 ## Guards (added after a mistake repeated)
-- Fix overflow, clipped text, overlap and low contrast that the browser check reports before calling UI work done.
+- Before finishing, stop the servers and background commands you started; long-lived work goes in a job or the preview.
