@@ -1,0 +1,388 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  Button,
+  Card,
+  Chip,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Money,
+  Screen,
+  SegmentedControl,
+  Sheet,
+  SkeletonList,
+  Text,
+  TextField,
+  useSnackbar,
+  useTheme,
+} from '../src/design-system';
+import { space } from '../src/design-system/tokens';
+import { AccountPickerSheet } from '../src/components/AccountPickerSheet';
+import { useAddAccount, useGetAccounts } from '../src/hooks/useQueries';
+import {
+  SplitGroupSummary,
+  type SplitPostingMode,
+  useCreateSplitGroup,
+  useDeleteSplitGroup,
+  useSplitGroups,
+} from '../src/hooks/useSplits';
+import { minor, Paise } from '../src/lib/money';
+import { errorMessage, notify } from '../src/lib/notify';
+
+interface MemberDraft {
+  name: string;
+  email: string;
+  accountMode: 'new' | 'existing' | 'none';
+  accountId: number | null;
+}
+
+const emptyMember = (): MemberDraft => ({ name: '', email: '', accountMode: 'new', accountId: null });
+
+const POSTING_MODES: { value: SplitPostingMode; label: string; hint: string }[] = [
+  { value: 'DRAFT', label: 'Draft', hint: 'Balances stay in the group until someone posts their share.' },
+  { value: 'AUTO', label: 'Auto post', hint: 'Shares land in your books automatically when added.' },
+  { value: 'APPROVE', label: 'Approve', hint: 'Everyone approves an expense before shares post.' },
+];
+
+export default function SplitsScreen() {
+  const router = useRouter();
+  const { colors, locale, currency } = useTheme();
+  const snackbar = useSnackbar();
+  const groups = useSplitGroups();
+  const accountsQuery = useGetAccounts();
+  const addAccount = useAddAccount();
+  const createGroup = useCreateSplitGroup();
+  const deleteGroup = useDeleteSplitGroup();
+
+  const [sheet, setSheet] = useState(false);
+  const [name, setName] = useState('');
+  const [postingMode, setPostingMode] = useState<SplitPostingMode>('DRAFT');
+  const [rows, setRows] = useState<MemberDraft[]>([emptyMember()]);
+  const [pickRowIndex, setPickRowIndex] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toDelete, setToDelete] = useState<SplitGroupSummary | null>(null);
+
+  const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  const youOwe = (groups.data ?? []).reduce<Paise>(
+    (sum, group) => (minor(group.myNetPaise) < 0n ? sum + -minor(group.myNetPaise) : sum),
+    0n,
+  );
+  const owedToYou = (groups.data ?? []).reduce<Paise>(
+    (sum, group) => (minor(group.myNetPaise) > 0n ? sum + minor(group.myNetPaise) : sum),
+    0n,
+  );
+  const net = owedToYou - youOwe;
+
+  const updateRow = (index: number, patch: Partial<MemberDraft>) =>
+    setRows((current) => current.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
+
+  const resetForm = () => {
+    setName('');
+    setPostingMode('DRAFT');
+    setRows([emptyMember()]);
+  };
+
+  async function submit() {
+    const groupName = name.trim();
+    if (!groupName) {
+      notify('Name the group first');
+      return;
+    }
+    const filled = rows.filter((row) => row.name.trim() || row.email.trim());
+    if (filled.some((row) => !row.name.trim() && row.email.trim())) {
+      notify('Give every invited person a name');
+      return;
+    }
+    const badEmail = filled.find((row) => row.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email.trim()));
+    if (badEmail) {
+      notify(`${badEmail.email.trim()} is not an email address`);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const created = await createGroup.mutateAsync({
+        name: groupName,
+        postingMode,
+        members: filled.map((row) => ({
+          name: row.name.trim(),
+          email: row.email.trim() || null,
+          accountId: row.accountMode === 'existing' ? row.accountId : null,
+          createAccount: row.accountMode === 'new',
+        })),
+      });
+      setSheet(false);
+      resetForm();
+      snackbar.show({ message: `${groupName} created`, tone: 'income' });
+      router.push(`/splits/${created.id}`);
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not create that group'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen
+      title="Splits"
+      eyebrow="Shared money, settled"
+      right={<IconButton icon="add" label="New split group" variant="solid" onPress={() => setSheet(true)} />}
+      refreshing={groups.isRefetching}
+      onRefresh={() => void groups.refetch()}
+    >
+      <Card padding={space.xl} style={{ gap: space.md }}>
+        <View style={styles.heroRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="eyebrow" tone="muted">
+              NET ACROSS GROUPS
+            </Text>
+            <Money value={net} size="display" color={net < 0n ? colors.expense : colors.income} animate />
+          </View>
+          <View style={{ gap: space.xs, alignItems: 'flex-end' }}>
+            <Text variant="caption" tone="muted">
+              You are owed
+            </Text>
+            <Money value={owedToYou} size="title" color={colors.income} />
+            <Text variant="caption" tone="muted">
+              You owe
+            </Text>
+            <Money value={youOwe} size="title" color={colors.expense} />
+          </View>
+        </View>
+        <Text variant="caption" tone="muted">
+          {net > 0n
+            ? 'Friends are holding money for you across these groups.'
+            : net < 0n
+              ? 'You are behind across these groups — settle up when you can.'
+              : 'Everything is even.'}
+        </Text>
+      </Card>
+
+      {groups.error ? (
+        <ErrorState message="Your groups did not load." onRetry={() => void groups.refetch()} />
+      ) : groups.isLoading ? (
+        <SkeletonList rows={3} />
+      ) : (groups.data?.length ?? 0) === 0 ? (
+        <EmptyState
+          icon="people-outline"
+          title="No split groups"
+          body="Track trips, flatmates or shared dinners: add who paid and the app works out who owes whom."
+          actionLabel="Create a group"
+          onAction={() => setSheet(true)}
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          {groups.data?.map((group) => {
+            const myNet = minor(group.myNetPaise);
+            const tone = myNet > 0n ? colors.income : myNet < 0n ? colors.expense : colors.mutedForeground;
+            return (
+              <Pressable
+                key={group.id}
+                onPress={() => router.push(`/splits/${group.id}`)}
+                onLongPress={() => setToDelete(group)}
+                accessibilityRole="button"
+                accessibilityLabel={`${group.name}, ${
+                  myNet === 0n ? 'settled' : `${myNet > 0n ? 'owed to you' : 'you owe'}`
+                }`}
+                style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
+              >
+                <Card padding={space.lg} style={styles.groupRow}>
+                  <View style={[styles.emoji, { backgroundColor: colors.surfaceStrong }]}>
+                    <Text variant="title">{group.emoji ?? group.name.charAt(0).toUpperCase()}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="title" numberOfLines={1}>
+                      {group.name}
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      {group.memberCount} {group.memberCount === 1 ? 'person' : 'people'} ·{' '}
+                      {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'} ·{' '}
+                      {new Intl.NumberFormat(locale, {
+                        style: 'currency',
+                        currency,
+                        maximumFractionDigits: 0,
+                      }).format(Number(minor(group.totalPaise)) / 100)}{' '}
+                      total
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                    <Money value={myNet < 0n ? -myNet : myNet} size="title" color={tone} />
+                    <Text variant="caption" color={tone}>
+                      {myNet > 0n ? 'owed to you' : myNet < 0n ? 'you owe' : 'settled'}
+                    </Text>
+                  </View>
+                </Card>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      <Sheet
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        title="New split group"
+        description="You are added automatically. Link each person to an account in your books to track receivables and payables."
+        footer={
+          <Button
+            label={busy ? 'Creating…' : 'Create group'}
+            onPress={submit}
+            loading={busy}
+            disabled={busy}
+            size="lg"
+          />
+        }
+      >
+        <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <TextField label="Group" placeholder="Goa trip" value={name} onChangeText={setName} autoFocus />
+
+          <View style={{ gap: space.xs }}>
+            <Text variant="caption" tone="muted">
+              POSTING MODE
+            </Text>
+            <SegmentedControl<SplitPostingMode>
+              value={postingMode}
+              onChange={setPostingMode}
+              dense
+              accessibilityLabel="Posting mode"
+              options={POSTING_MODES.map((m) => ({ value: m.value, label: m.label }))}
+            />
+            <Text variant="caption" tone="muted">
+              {POSTING_MODES.find((m) => m.value === postingMode)?.hint}
+            </Text>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text variant="caption" tone="muted">
+                PEOPLE
+              </Text>
+              <Button
+                label="Add person"
+                variant="ghost"
+                size="sm"
+                icon="add"
+                onPress={() => setRows((cur) => [...cur, emptyMember()])}
+              />
+            </View>
+            {rows.map((row, index) => {
+              const linked = row.accountId !== null ? accountById.get(row.accountId) : undefined;
+              return (
+                <Card key={index} padding={space.md} style={{ gap: space.sm }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                    <View style={{ flex: 1 }}>
+                      <TextField
+                        label={`Person ${index + 1}`}
+                        placeholder="e.g. Asha"
+                        value={row.name}
+                        onChangeText={(text) => updateRow(index, { name: text })}
+                        autoCapitalize="words"
+                      />
+                    </View>
+                    {rows.length > 1 ? (
+                      <IconButton
+                        icon="trash-outline"
+                        label={`Remove person ${index + 1}`}
+                        variant="ghost"
+                        onPress={() => setRows((cur) => cur.filter((_, i) => i !== index))}
+                      />
+                    ) : null}
+                  </View>
+                  <TextField
+                    label="Email (optional, to invite)"
+                    placeholder="asha@example.com"
+                    value={row.email}
+                    onChangeText={(text) => updateRow(index, { email: text })}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    <Chip
+                      label="New person account"
+                      compact
+                      selected={row.accountMode === 'new'}
+                      onPress={() => updateRow(index, { accountMode: 'new', accountId: null })}
+                    />
+                    <Chip
+                      label={linked ? `Use ${linked.name}` : 'Pick account'}
+                      compact
+                      selected={row.accountMode === 'existing'}
+                      onPress={() => {
+                        updateRow(index, { accountMode: 'existing' });
+                        setPickRowIndex(index);
+                      }}
+                    />
+                    <Chip
+                      label="Group only"
+                      compact
+                      selected={row.accountMode === 'none'}
+                      onPress={() => updateRow(index, { accountMode: 'none', accountId: null })}
+                    />
+                  </View>
+                </Card>
+              );
+            })}
+          </View>
+        </View>
+      </Sheet>
+
+      <AccountPickerSheet
+        visible={pickRowIndex !== null}
+        accounts={accounts}
+        title="Account tracking this person"
+        types={['ASSET', 'LIABILITY']}
+        selectedId={pickRowIndex !== null ? rows[pickRowIndex]?.accountId ?? null : null}
+        onClose={() => setPickRowIndex(null)}
+        onPick={(account) => {
+          if (pickRowIndex !== null) {
+            updateRow(pickRowIndex, { accountMode: 'existing', accountId: account.id });
+          }
+          setPickRowIndex(null);
+        }}
+        onCreate={async (input) => {
+          try {
+            return await addAccount.mutateAsync({ ...input, subType: input.subType ?? 'Receivable' });
+          } catch {
+            return null;
+          }
+        }}
+      />
+
+      <Dialog
+        visible={toDelete !== null}
+        onClose={() => setToDelete(null)}
+        title={`Delete ${toDelete?.name ?? 'this group'}?`}
+        message="Expenses recorded in this group are removed with it. This cannot be undone."
+        actions={[
+          { label: 'Keep', onPress: () => setToDelete(null) },
+          {
+            label: 'Delete',
+            variant: 'danger',
+            onPress: async () => {
+              if (!toDelete) return;
+              try {
+                await deleteGroup.mutateAsync(toDelete.id);
+                snackbar.show({ message: `${toDelete.name} deleted`, tone: 'default' });
+              } catch (cause) {
+                notify(errorMessage(cause, 'Could not delete that group'));
+              } finally {
+                setToDelete(null);
+              }
+            },
+          },
+        ]}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  emoji: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+});

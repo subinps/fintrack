@@ -1,0 +1,770 @@
+import React, { useMemo, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Button,
+  CalendarSheet,
+  Card,
+  Chip,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  ListItem,
+  Money,
+  Screen,
+  SegmentedControl,
+  SectionHeader,
+  Sheet,
+  SkeletonList,
+  Text,
+  TextField,
+  toLocalIsoDate,
+  useSnackbar,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
+import { useAddAccount, useGetAccounts } from '../../src/hooks/useQueries';
+import {
+  type SplitExpense,
+  useAddSplitExpense,
+  useAddSplitMember,
+  useAddSplitSettlement,
+  useDeleteSplitExpense,
+  usePostSplitShare,
+  useRemoveSplitMember,
+  useSetMemberAccount,
+  useSplitGroup,
+} from '../../src/hooks/useSplits';
+import { currencySymbol, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
+import { errorMessage, notify } from '../../src/lib/notify';
+
+type PickerTarget =
+  | null
+  | { kind: 'expenseAccount' }
+  | { kind: 'categoryAccount' }
+  | { kind: 'postShare'; expense: SplitExpense }
+  | { kind: 'memberAccount'; memberId: string; memberName: string }
+  | { kind: 'newMemberAccount' };
+
+export default function SplitGroupScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { colors, locale, currency } = useTheme();
+  const symbol = currencySymbol(currency, locale);
+  const snackbar = useSnackbar();
+
+  const group = useSplitGroup(id ?? null);
+  const accountsQuery = useGetAccounts();
+  const addAccount = useAddAccount();
+  const addExpense = useAddSplitExpense();
+  const deleteExpense = useDeleteSplitExpense();
+  const postShare = usePostSplitShare();
+  const settle = useAddSplitSettlement();
+  const addMember = useAddSplitMember();
+  const removeMember = useRemoveSplitMember();
+  const setMemberAccount = useSetMemberAccount();
+
+  const [expenseSheet, setExpenseSheet] = useState(false);
+  const [memberSheet, setMemberSheet] = useState(false);
+  const [dateSheet, setDateSheet] = useState(false);
+  const [picker, setPicker] = useState<PickerTarget>(null);
+  const [selectedExpense, setSelectedExpense] = useState<SplitExpense | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(() => toLocalIsoDate(new Date()));
+  const [paidById, setPaidById] = useState<string | null>(null);
+  const [splitMode, setSplitMode] = useState<'EQUAL' | 'CUSTOM'>('EQUAL');
+  const [included, setIncluded] = useState<string[]>([]);
+  const [customShares, setCustomShares] = useState<Record<string, string>>({});
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const [categoryAccountId, setCategoryAccountId] = useState<number | null>(null);
+
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberAccountMode, setMemberAccountMode] = useState<'new' | 'existing' | 'none'>('new');
+  const [memberAccountId, setMemberAccountId] = useState<number | null>(null);
+  const [toRemove, setToRemove] = useState<{ id: string; name: string } | null>(null);
+
+  const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const activeMembers = useMemo(
+    () => (group.data?.members ?? []).filter((member) => !member.status || member.status === 'ACTIVE'),
+    [group.data],
+  );
+  const me = useMemo(
+    () => activeMembers.find((member) => member.id === group.data?.myMemberId || member.isMe),
+    [activeMembers, group.data?.myMemberId],
+  );
+  const isOwner = group.data?.isOwner ?? true;
+
+  const totalPaise = Number(majorToMinor(amount || '0', currency));
+  const payerId = paidById ?? me?.id ?? activeMembers[0]?.id ?? '';
+  const equalMemberIds = useMemo(
+    () => included.filter((mid) => activeMembers.some((m) => m.id === mid)),
+    [included, activeMembers],
+  );
+  const customAllocated = useMemo(
+    () =>
+      activeMembers.reduce((sum, m) => sum + Number(majorToMinor(customShares[m.id] || '0', currency)), 0),
+    [activeMembers, customShares, currency],
+  );
+  const customLeftover = totalPaise - customAllocated;
+
+  function resetExpenseForm() {
+    setDescription('');
+    setAmount('');
+    setDate(toLocalIsoDate(new Date()));
+    setPaidById(me?.id ?? activeMembers[0]?.id ?? null);
+    setSplitMode('EQUAL');
+    setIncluded(activeMembers.map((member) => member.id));
+    setCustomShares({});
+    setAccountId(null);
+    setCategoryAccountId(null);
+  }
+
+  async function submitExpense() {
+    if (!group.data) return;
+    const trimmed = description.trim();
+    if (!trimmed || totalPaise <= 0) {
+      notify('Add a description and an amount above zero');
+      return;
+    }
+
+    if (splitMode === 'EQUAL' && equalMemberIds.length === 0) {
+      notify('Pick at least one person to share with');
+      return;
+    }
+    const shareList = activeMembers
+      .map((m) => ({ memberId: m.id, amountPaise: majorToMinor(customShares[m.id] || '0', currency).toString() }))
+      .filter((s) => Number(s.amountPaise) > 0);
+    if (splitMode === 'CUSTOM' && (shareList.length === 0 || customLeftover !== 0)) {
+      notify(customLeftover > 0 ? 'Assign the full bill amount across shares' : 'Custom shares exceed the bill total');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await addExpense.mutateAsync({
+        groupId: group.data.id,
+        description: trimmed,
+        amountPaise: String(totalPaise),
+        paidById: payerId,
+        date,
+        accountId,
+        categoryAccountId,
+        ...(splitMode === 'EQUAL' ? { memberIds: equalMemberIds } : { shares: shareList }),
+      });
+      setExpenseSheet(false);
+      snackbar.show({ message: `${trimmed} added`, tone: 'income' });
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not add that expense'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitMember() {
+    if (!group.data) return;
+    const trimmed = memberName.trim();
+    if (!trimmed) {
+      notify('Enter a name');
+      return;
+    }
+    const emailTrimmed = memberEmail.trim();
+    if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+      notify('Enter a valid email address');
+      return;
+    }
+    setBusy(true);
+    try {
+      await addMember.mutateAsync({
+        groupId: group.data.id,
+        name: trimmed,
+        email: emailTrimmed || null,
+        accountId: memberAccountMode === 'existing' ? memberAccountId : null,
+        createAccount: memberAccountMode === 'new',
+      });
+      setMemberSheet(false);
+      setMemberName('');
+      setMemberEmail('');
+      setMemberAccountMode('new');
+      setMemberAccountId(null);
+      snackbar.show({ message: 'Person added', tone: 'income' });
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not add that person'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recordSettlement(transfer: { fromId: string; toId: string; amountPaise: string }) {
+    if (!group.data) return;
+    try {
+      await settle.mutateAsync({
+        groupId: group.data.id,
+        fromId: transfer.fromId,
+        toId: transfer.toId,
+        amountPaise: transfer.amountPaise,
+        note: 'Settled from the app',
+      });
+      snackbar.show({ message: 'Settlement recorded', tone: 'income' });
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not record that payment'));
+    }
+  }
+
+  const title = group.data?.name ?? 'Split group';
+
+  return (
+    <Screen
+      title={title}
+      eyebrow={group.data ? `${group.data.members.length} people` : undefined}
+      right={
+        <>
+          <IconButton icon="person-add-outline" label="Add a person" onPress={() => setMemberSheet(true)} />
+          <IconButton icon="add" label="Add an expense" variant="solid" onPress={() => {
+            resetExpenseForm();
+            setExpenseSheet(true);
+          }} />
+        </>
+      }
+      refreshing={group.isRefetching}
+      onRefresh={() => void group.refetch()}
+    >
+      {group.error ? (
+        <ErrorState message="That group did not load." onRetry={() => void group.refetch()} />
+      ) : group.isLoading || !group.data ? (
+        <SkeletonList rows={4} />
+      ) : (
+        <>
+          <SectionHeader title="Balances" hint="Paid, owed, net and linked book account" />
+          <Card padding={space.lg} style={{ gap: space.md }}>
+            {group.data.members.map((member) => {
+              const net = minor(member.netPaise);
+              const tone = net > 0n ? colors.income : net < 0n ? colors.expense : colors.mutedForeground;
+              const linkedAccount = member.accountId ? accountById.get(member.accountId) : undefined;
+              return (
+                <View key={member.id} style={{ gap: space.xs }}>
+                  <View style={styles.memberRow}>
+                    <View style={[styles.avatar, { backgroundColor: member.isMe ? colors.primarySoft : colors.surfaceStrong }]}>
+                      <Text variant="label" color={member.isMe ? colors.primaryStrong : colors.foreground}>
+                        {member.name.charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="body">
+                        {member.name}
+                        {member.isMe ? ' (you)' : ''}
+                      </Text>
+                      <Text variant="caption" tone="muted">
+                        paid{' '}
+                        {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
+                          Number(minor(member.paidPaise)) / 100,
+                        )}{' '}
+                        · share{' '}
+                        {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
+                          Number(minor(member.owedPaise)) / 100,
+                        )}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                      <Money value={net < 0n ? -net : net} size="title" color={tone} />
+                      <Text variant="caption" color={tone}>
+                        {net > 0n ? 'gets back' : net < 0n ? 'owes' : 'even'}
+                      </Text>
+                    </View>
+                    {!member.isMe ? (
+                      <Pressable
+                        onPress={() => setToRemove({ id: member.id, name: member.name })}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${member.name} from the group`}
+                        style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
+                        android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+                      >
+                        <Text variant="caption" tone="muted">
+                          ×
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  {isOwner && !member.isMe ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingLeft: 48 }}>
+                      <Chip
+                        label={linkedAccount ? `Books: ${linkedAccount.name}` : 'Link book account'}
+                        icon="link-outline"
+                        compact
+                        selected={Boolean(linkedAccount)}
+                        onPress={() =>
+                          setPicker({ kind: 'memberAccount', memberId: member.id, memberName: member.name })
+                        }
+                      />
+                      {!linkedAccount ? (
+                        <Chip
+                          label="Create person account"
+                          icon="person-add-outline"
+                          compact
+                          onPress={() => {
+                            if (!group.data) return;
+                            void setMemberAccount
+                              .mutateAsync({ groupId: group.data.id, memberId: member.id, accountId: null })
+                              .then(() => snackbar.show({ message: `Created account for ${member.name}`, tone: 'income' }))
+                              .catch((cause) => notify(errorMessage(cause, 'Could not create account')));
+                          }}
+                        />
+                      ) : (
+                        <Chip
+                          label="View ledger"
+                          icon="open-outline"
+                          compact
+                          onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: linkedAccount.id } })}
+                        />
+                      )}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </Card>
+
+          <SectionHeader title="Settle up" hint="Fewest payments to make everyone even" />
+          {group.data.transfers.length === 0 ? (
+            <Card padding={space.lg}>
+              <Text variant="body" color={colors.income}>
+                All square. Nothing to transfer.
+              </Text>
+            </Card>
+          ) : (
+            <View style={{ gap: space.sm }}>
+              {group.data.transfers.map((transfer) => (
+                <Card key={`${transfer.fromId}-${transfer.toId}`} padding={space.lg} style={styles.transfer}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="body">
+                      {transfer.fromName} → {transfer.toName}
+                    </Text>
+                    <Money value={minor(transfer.amountPaise)} size="title" />
+                  </View>
+                  <Button
+                    label="Mark settled"
+                    variant="tonal"
+                    size="sm"
+                    onPress={() => recordSettlement(transfer)}
+                  />
+                </Card>
+              ))}
+            </View>
+          )}
+
+          <SectionHeader
+            title="Expenses"
+            hint={`${group.data.expenses.length} recorded · ${new Intl.NumberFormat(locale, {
+              style: 'currency',
+              currency,
+              maximumFractionDigits: 0,
+            }).format(Number(minor(group.data.totalPaise)) / 100)} total`}
+          />
+          {group.data.expenses.length === 0 ? (
+            <EmptyState
+              icon="receipt-outline"
+              title="No expenses yet"
+              body="Add what was paid, choose who shared it, and the balances update."
+              actionLabel="Add the first expense"
+              onAction={() => {
+                resetExpenseForm();
+                setExpenseSheet(true);
+              }}
+            />
+          ) : (
+            <Card padding={0}>
+              {group.data.expenses.map((expense, index) => (
+                <ListItem
+                  key={expense.id}
+                  title={expense.description}
+                  subtitle={`${expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
+                    day: 'numeric',
+                    month: 'short',
+                  })}${expense.category ? ` · ${expense.category}` : ''}${expense.transactionId ? ' · In books' : ''}`}
+                  divider={index < group.data!.expenses.length - 1}
+                  trailing={<Money value={minor(expense.amountPaise)} size="title" />}
+                  onPress={() => setSelectedExpense(expense)}
+                />
+              ))}
+            </Card>
+          )}
+          <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
+            Tap an expense to post your share to the ledger or remove it.
+          </Text>
+        </>
+      )}
+
+      <Sheet
+        visible={expenseSheet}
+        onClose={() => setExpenseSheet(false)}
+        title="Add shared expense"
+        description="Choose who paid, how it splits, and optionally which accounts in your books it touches."
+        footer={
+          <Button
+            label={busy ? 'Adding…' : 'Add expense'}
+            onPress={submitExpense}
+            loading={busy}
+            disabled={busy}
+            size="lg"
+          />
+        }
+      >
+        <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <TextField
+            label="What was it"
+            placeholder="Dinner"
+            value={description}
+            onChangeText={setDescription}
+            autoFocus
+          />
+          <TextField
+            label="Amount"
+            placeholder="0"
+            keyboardType="decimal-pad"
+            value={amount}
+            onChangeText={setAmount}
+            amount
+            prefix={symbol}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            <Chip
+              label={date}
+              icon="calendar-outline"
+              compact
+              field
+              onPress={() => {
+                Keyboard.dismiss();
+                setDateSheet(true);
+              }}
+            />
+            <Chip
+              label={accountId ? `From: ${accountById.get(accountId)?.name ?? 'Account'}` : 'Paid from account'}
+              icon="wallet-outline"
+              compact
+              selected={accountId !== null}
+              onPress={() => {
+                Keyboard.dismiss();
+                setPicker({ kind: 'expenseAccount' });
+              }}
+            />
+            <Chip
+              label={
+                categoryAccountId
+                  ? `Category: ${accountById.get(categoryAccountId)?.name ?? 'Expense'}`
+                  : 'Expense category'
+              }
+              icon="pricetags-outline"
+              compact
+              selected={categoryAccountId !== null}
+              onPress={() => {
+                Keyboard.dismiss();
+                setPicker({ kind: 'categoryAccount' });
+              }}
+            />
+          </View>
+          <View style={{ gap: space.sm }}>
+            <Text variant="label" tone="muted">
+              Paid by
+            </Text>
+            <View style={styles.chips}>
+              {activeMembers.map((member) => (
+                <Chip
+                  key={member.id}
+                  label={member.isMe ? 'You' : member.name}
+                  selected={payerId === member.id}
+                  onPress={() => setPaidById(member.id)}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={{ gap: space.sm }}>
+            <Text variant="label" tone="muted">
+              Split method
+            </Text>
+            <SegmentedControl<'EQUAL' | 'CUSTOM'>
+              value={splitMode}
+              onChange={setSplitMode}
+              dense
+              accessibilityLabel="Split method"
+              options={[
+                { value: 'EQUAL', label: 'Equal' },
+                { value: 'CUSTOM', label: 'Custom amounts' },
+              ]}
+            />
+          </View>
+          {splitMode === 'EQUAL' ? (
+            <View style={{ gap: space.sm }}>
+              <Text variant="label" tone="muted">
+                Included in split ({equalMemberIds.length})
+              </Text>
+              <View style={styles.chips}>
+                {activeMembers.map((member) => (
+                  <Chip
+                    key={member.id}
+                    label={member.isMe ? 'You' : member.name}
+                    selected={equalMemberIds.includes(member.id)}
+                    onPress={() =>
+                      setIncluded((current) =>
+                        current.includes(member.id)
+                          ? current.filter((value) => value !== member.id)
+                          : [...current, member.id],
+                      )
+                    }
+                  />
+                ))}
+              </View>
+              {totalPaise > 0 && equalMemberIds.length > 0 ? (
+                <Text variant="caption" tone="muted">
+                  ~{symbol}
+                  {minorToDecimal(BigInt(Math.floor(totalPaise / equalMemberIds.length)), currency)} each across{' '}
+                  {equalMemberIds.length}
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <View style={{ gap: space.sm }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text variant="label" tone="muted">
+                  Custom shares
+                </Text>
+                <Text
+                  variant="caption"
+                  color={customLeftover === 0 && totalPaise > 0 ? colors.income : colors.warning}
+                >
+                  {totalPaise <= 0
+                    ? 'Enter total above'
+                    : customLeftover === 0
+                      ? 'Balanced'
+                      : customLeftover > 0
+                        ? `${symbol}${minorToDecimal(BigInt(customLeftover), currency)} left`
+                        : `${symbol}${minorToDecimal(BigInt(-customLeftover), currency)} over`}
+                </Text>
+              </View>
+              {activeMembers.map((member) => (
+                <TextField
+                  key={member.id}
+                  label={member.isMe ? 'You' : member.name}
+                  prefix={symbol}
+                  placeholder="0.00"
+                  keyboardType="decimal-pad"
+                  value={customShares[member.id] ?? ''}
+                  onChangeText={(text) => setCustomShares((prev) => ({ ...prev, [member.id]: text }))}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={memberSheet}
+        onClose={() => setMemberSheet(false)}
+        title="Add a person"
+        description="Link an account in your books to track what they owe or are owed."
+        footer={
+          <Button
+            label={busy ? 'Adding…' : 'Add person'}
+            onPress={submitMember}
+            loading={busy}
+            disabled={busy}
+            size="lg"
+          />
+        }
+      >
+        <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <TextField label="Name" placeholder="Asha" value={memberName} onChangeText={setMemberName} autoFocus />
+          <TextField
+            label="Email (optional, to invite)"
+            placeholder="asha@example.com"
+            value={memberEmail}
+            onChangeText={setMemberEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            <Chip
+              label="New person account"
+              compact
+              selected={memberAccountMode === 'new'}
+              onPress={() => {
+                setMemberAccountMode('new');
+                setMemberAccountId(null);
+              }}
+            />
+            <Chip
+              label={
+                memberAccountId
+                  ? `Use ${accountById.get(memberAccountId)?.name ?? 'Account'}`
+                  : 'Pick account'
+              }
+              compact
+              selected={memberAccountMode === 'existing'}
+              onPress={() => {
+                Keyboard.dismiss();
+                setMemberAccountMode('existing');
+                setPicker({ kind: 'newMemberAccount' });
+              }}
+            />
+            <Chip
+              label="Group only"
+              compact
+              selected={memberAccountMode === 'none'}
+              onPress={() => {
+                setMemberAccountMode('none');
+                setMemberAccountId(null);
+              }}
+            />
+          </View>
+        </View>
+      </Sheet>
+
+      <CalendarSheet
+        visible={dateSheet}
+        value={date}
+        onSelect={(iso) => {
+          setDate(iso);
+          setDateSheet(false);
+        }}
+        onClose={() => setDateSheet(false)}
+      />
+
+      <AccountPickerSheet
+        visible={picker !== null}
+        accounts={accounts}
+        title={
+          picker?.kind === 'categoryAccount'
+            ? 'Expense category account'
+            : picker?.kind === 'memberAccount'
+              ? `Account for ${picker.memberName}`
+              : 'Choose account'
+        }
+        types={picker?.kind === 'categoryAccount' ? ['EXPENSE'] : ['ASSET', 'LIABILITY']}
+        selectedId={
+          picker?.kind === 'expenseAccount'
+            ? accountId
+            : picker?.kind === 'categoryAccount'
+              ? categoryAccountId
+              : picker?.kind === 'newMemberAccount'
+                ? memberAccountId
+                : null
+        }
+        onClose={() => setPicker(null)}
+        onPick={(account) => {
+          if (!picker) return;
+          if (picker.kind === 'expenseAccount') setAccountId(account.id);
+          else if (picker.kind === 'categoryAccount') setCategoryAccountId(account.id);
+          else if (picker.kind === 'newMemberAccount') {
+            setMemberAccountMode('existing');
+            setMemberAccountId(account.id);
+          } else if (picker.kind === 'memberAccount' && group.data) {
+            void setMemberAccount
+              .mutateAsync({ groupId: group.data.id, memberId: picker.memberId, accountId: account.id })
+              .then(() => snackbar.show({ message: `Linked ${picker.memberName} to ${account.name}`, tone: 'income' }))
+              .catch((cause) => notify(errorMessage(cause, 'Could not link account')));
+          } else if (picker.kind === 'postShare' && group.data) {
+            void postShare
+              .mutateAsync({ groupId: group.data.id, expenseId: picker.expense.id, accountId: account.id })
+              .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
+              .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
+          }
+          setPicker(null);
+        }}
+        onCreate={async (input) => {
+          try {
+            return await addAccount.mutateAsync(input);
+          } catch {
+            return null;
+          }
+        }}
+      />
+
+      <Dialog
+        visible={selectedExpense !== null}
+        onClose={() => setSelectedExpense(null)}
+        title={selectedExpense?.description ?? 'Expense'}
+        message={
+          selectedExpense?.transactionId
+            ? 'This expense is already posted to your ledger.'
+            : 'Post your share to the ledger or remove this expense from the group.'
+        }
+        actions={[
+          { label: 'Close', onPress: () => setSelectedExpense(null) },
+          ...(!selectedExpense?.transactionId && selectedExpense
+            ? [
+                {
+                  label: 'Post to ledger',
+                  variant: 'filled' as const,
+                  onPress: () => {
+                    const exp = selectedExpense;
+                    setSelectedExpense(null);
+                    if (!group.data || !exp) return;
+                    if (exp.accountId || exp.paidById !== me?.id) {
+                      void postShare
+                        .mutateAsync({ groupId: group.data.id, expenseId: exp.id, accountId: exp.accountId ?? undefined })
+                        .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
+                        .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
+                    } else {
+                      setPicker({ kind: 'postShare', expense: exp });
+                    }
+                  },
+                },
+              ]
+            : []),
+          {
+            label: 'Remove',
+            variant: 'danger' as const,
+            onPress: () => {
+              const exp = selectedExpense;
+              setSelectedExpense(null);
+              if (!group.data || !exp) return;
+              void deleteExpense
+                .mutateAsync({ groupId: group.data.id, expenseId: exp.id })
+                .then(() => snackbar.show({ message: `${exp.description} removed`, tone: 'default' }))
+                .catch((cause) => notify(errorMessage(cause, 'Could not remove that expense')));
+            },
+          },
+        ]}
+      />
+
+      <Dialog
+        visible={toRemove !== null}
+        onClose={() => setToRemove(null)}
+        title={`Remove ${toRemove?.name ?? 'this person'}?`}
+        message="Their shares stay in the history but they drop out of future splits."
+        actions={[
+          { label: 'Keep', onPress: () => setToRemove(null) },
+          {
+            label: 'Remove',
+            variant: 'danger',
+            onPress: async () => {
+              if (!group.data || !toRemove) return;
+              try {
+                await removeMember.mutateAsync({ groupId: group.data.id, memberId: toRemove.id });
+                snackbar.show({ message: `${toRemove.name} removed`, tone: 'default' });
+              } catch (cause) {
+                notify(errorMessage(cause, 'Could not remove that person'));
+              } finally {
+                setToRemove(null);
+              }
+            },
+          },
+        ]}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  remove: { paddingHorizontal: space.xs, paddingVertical: 4 },
+  transfer: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+});

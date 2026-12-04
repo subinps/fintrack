@@ -1,0 +1,560 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    api,
+    chartOfAccounts,
+    createAccount,
+    createUser,
+    postTransactionViaApi,
+    prisma,
+    startServer,
+    stopServer,
+    type TestUser,
+} from './harness';
+
+/**
+ * Coverage for the modules that shipped without tests: tags, the four
+ * statements, tax, investment analytics, loans and insights.
+ */
+
+let user: TestUser;
+
+const today = new Date().toISOString().slice(0, 10);
+const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString().slice(0, 10);
+
+before(async () => {
+    await startServer();
+    user = await createUser('modules');
+    await chartOfAccounts(user);
+
+    await postTransactionViaApi(user, {
+        description: 'Groceries',
+        date: today,
+        tags: ['groceries', 'weekly'],
+        lines: [
+            { accountId: user.accounts.food, amount: '250000' },
+            { accountId: user.accounts.bank, amount: '-250000' },
+        ],
+    });
+    await postTransactionViaApi(user, {
+        description: 'Salary',
+        date: today,
+        tags: ['income'],
+        lines: [
+            { accountId: user.accounts.bank, amount: '9000000' },
+            { accountId: user.accounts.salary, amount: '-9000000' },
+        ],
+    });
+});
+
+after(async () => {
+    await stopServer();
+});
+
+describe('transaction tags', () => {
+    it('stores tags sent with a transaction', async () => {
+        const list = await api('/api/transactions', { token: user.token });
+        const groceries = list.body.data.find((row: any) => row.description === 'Groceries');
+        assert.deepEqual(groceries.tags, ['groceries', 'weekly']);
+    });
+
+    it('normalises case and spacing', async () => {
+        const created = await postTransactionViaApi(user, {
+            description: 'Normalise me',
+            date: today,
+            tags: ['  Travel  ', 'Travel', 'Big  Trip'],
+            lines: [
+                { accountId: user.accounts.food, amount: '1000' },
+                { accountId: user.accounts.bank, amount: '-1000' },
+            ],
+        });
+        assert.equal(created.status, 200);
+        assert.deepEqual(created.body.tags, ['travel', 'big-trip']);
+    });
+
+    it('lists distinct tags with counts and filters by one', async () => {
+        const tags = await api('/api/transactions/tags', { token: user.token });
+        const groceries = tags.body.data.find((tag: any) => tag.name === 'groceries');
+        assert.equal(groceries.count, 1);
+
+        const filtered = await api('/api/transactions?tag=income', { token: user.token });
+        assert.equal(filtered.body.data.length, 1);
+        assert.equal(filtered.body.data[0].description, 'Salary');
+    });
+});
+
+describe('posting days', () => {
+    const window = (from: string, to: string) => `/api/transactions/dates?from=${from}&to=${to}`;
+    const tomorrow = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1))
+        .toISOString()
+        .slice(0, 10);
+
+    it('groups the user postings by day inside the window', async () => {
+        const res = await api(window(monthStart, tomorrow), { token: user.token });
+        assert.equal(res.status, 200);
+        const row = res.body.data.find((entry: any) => entry.date === today);
+        assert.ok(row, 'today should be listed once it carries postings');
+        assert.ok(row.count >= 2, 'both seeded postings land on the same day');
+        for (const entry of res.body.data) {
+            assert.ok(entry.date >= monthStart && entry.date < tomorrow, `${entry.date} is inside the window`);
+        }
+    });
+
+    it('leaves other users out of the answer', async () => {
+        const stranger = await createUser('days-other');
+        await chartOfAccounts(stranger);
+        const past = '2024-02-15';
+        const posted = await postTransactionViaApi(stranger, {
+            description: 'Not mine',
+            date: past,
+            lines: [
+                { accountId: stranger.accounts.food, amount: '1000' },
+                { accountId: stranger.accounts.bank, amount: '-1000' },
+            ],
+        });
+        assert.equal(posted.status, 200);
+
+        const mine = await api(window('2024-02-01', '2024-03-01'), { token: user.token });
+        assert.equal(mine.status, 200);
+        assert.deepEqual(mine.body.data, [], 'another user postings must not leak');
+
+        const theirs = await api(window('2024-02-01', '2024-03-01'), { token: stranger.token });
+        assert.equal(theirs.body.data.length, 1);
+        assert.equal(theirs.body.data[0].date, past);
+        assert.equal(theirs.body.data[0].count, 1);
+    });
+
+    it('rejects an empty or oversized window', async () => {
+        const empty = await api(window('2026-01-10', '2026-01-10'), { token: user.token });
+        assert.equal(empty.status, 400);
+        assert.equal(empty.body.code, 'INVALID_RANGE');
+
+        const oversized = await api(window('2025-01-01', '2026-06-01'), { token: user.token });
+        assert.equal(oversized.status, 400);
+        assert.equal(oversized.body.code, 'INVALID_RANGE');
+
+        const anonymous = await api(window(monthStart, tomorrow));
+        assert.equal(anonymous.status, 401);
+    });
+});
+
+describe('categories', () => {
+    it('lists the default categories for every type, not just used ones', async () => {
+        const res = await api('/api/categories', { token: user.token });
+        assert.equal(res.status, 200);
+        const names = (type: string) => res.body.filter((c: any) => c.type === type).map((c: any) => c.name);
+        for (const [type, expected] of Object.entries({
+            ASSET: 'Savings',
+            LIABILITY: 'Credit Card',
+            INCOME: 'Salary',
+            EXPENSE: 'Groceries',
+            EQUITY: 'Capital',
+        })) {
+            assert.ok(names(type).includes(expected), `${type} should include the default "${expected}"`);
+        }
+    });
+
+    it('renames a category and the accounts that use it', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const groceries = categories.body.find((c: any) => c.type === 'EXPENSE' && c.name === 'Groceries');
+        assert.ok(groceries, 'default Groceries category should exist');
+
+        const accountId = await createAccount(user, 'Big Basket', 'EXPENSE', 'Groceries');
+        const renamed = await api(`/api/categories/${groceries.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Food & Groceries' },
+        });
+        assert.equal(renamed.status, 200);
+        assert.equal(renamed.body.name, 'Food & Groceries');
+
+        const accounts = await api('/api/accounts', { token: user.token });
+        const account = accounts.body.find((a: any) => a.id === accountId);
+        assert.equal(account.subType, 'Food & Groceries', 'accounts should follow the rename');
+    });
+
+    it('does not resurrect a renamed or deleted default on later reads', async () => {
+        const before = await api('/api/categories', { token: user.token });
+        assert.ok(!before.body.some((c: any) => c.type === 'EXPENSE' && c.name === 'Groceries'), 'renamed default should stay renamed');
+        const groceries = before.body.find((c: any) => c.type === 'EXPENSE' && c.name === 'Food & Groceries');
+        assert.ok(groceries, 'the renamed category should still be listed');
+    });
+
+    it('rejects a rename that collides with an existing category', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const rent = categories.body.find((c: any) => c.type === 'EXPENSE' && c.name === 'Food & Groceries');
+        const food = categories.body.find((c: any) => c.type === 'EXPENSE' && c.name === 'Food');
+        const res = await api(`/api/categories/${rent.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: food.name },
+        });
+        assert.equal(res.status, 409);
+    });
+});
+
+describe('reports', () => {
+    it('builds a profit and loss from the ledger', async () => {
+        const pnl = await api(`/api/reports/pnl?from=${monthStart}&to=${today}`, { token: user.token });
+        assert.equal(pnl.status, 200);
+        assert.ok(Number(pnl.body.totalIncome) > 0, 'income should show the posted salary');
+        const net = Number(pnl.body.netProfit);
+        const income = Number(pnl.body.totalIncome);
+        const expenses = Number(pnl.body.totalExpenses);
+        assert.equal(Math.round((income - expenses) * 100), Math.round(net * 100));
+    });
+
+    it('balances the balance sheet', async () => {
+        const sheet = await api(`/api/reports/balance-sheet?asOf=${today}`, { token: user.token });
+        assert.equal(sheet.status, 200);
+        assert.equal(sheet.body.balanced, true);
+        assert.equal(
+            Math.round(Number(sheet.body.totalAssets) * 100),
+            Math.round(Number(sheet.body.totalLiabilitiesAndEquity) * 100)
+        );
+    });
+
+    it('returns a trial balance that nets to zero', async () => {
+        const trial = await api(`/api/reports/trial-balance?asOf=${today}`, { token: user.token });
+        assert.equal(trial.status, 200);
+        assert.equal(trial.body.balanced, true);
+        const debit = trial.body.rows.reduce((sum: number, row: any) => sum + Number(row.debit), 0);
+        const credit = trial.body.rows.reduce((sum: number, row: any) => sum + Number(row.credit), 0);
+        assert.equal(Math.round(debit * 100), Math.round(credit * 100));
+        assert.equal(Math.round(debit * 100), Math.round(Number(trial.body.totalDebit) * 100));
+    });
+
+    it('leaves unapproved drafts out of the statements', async () => {
+        const before = await api(`/api/reports/pnl?from=${monthStart}&to=${today}`, { token: user.token });
+        const draft = await postTransactionViaApi(user, {
+            description: 'Draft dinner',
+            date: today,
+            status: 'DRAFT',
+            lines: [
+                { accountId: user.accounts.food, amount: '80000' },
+                { accountId: user.accounts.bank, amount: '-80000' },
+            ],
+        });
+        assert.equal(draft.status, 200, JSON.stringify(draft.body));
+
+        const after = await api(`/api/reports/pnl?from=${monthStart}&to=${today}`, { token: user.token });
+        assert.equal(Number(after.body.totalExpenses), Number(before.body.totalExpenses), 'a draft is not an expense yet');
+        assert.equal(Number(after.body.netProfit), Number(before.body.netProfit));
+    });
+});
+
+describe('tax and insights', () => {
+    it('summarises tax against the stored profile', async () => {
+        const summary = await api('/api/tax/summary', { token: user.token });
+        assert.equal(summary.status, 200);
+        assert.equal(typeof summary.body, 'object');
+        assert.ok('profile' in summary.body || 'advanceTax' in summary.body || 'deductions' in summary.body);
+    });
+
+    it('searches transactions and returns insight cards', async () => {
+        const search = await api('/api/search?q=grocer', { token: user.token });
+        assert.equal(search.status, 200);
+        assert.ok(Array.isArray(search.body.transactions));
+
+        const cards = await api('/api/insights', { token: user.token });
+        assert.equal(cards.status, 200);
+        assert.ok(Array.isArray(cards.body.insights));
+    });
+
+    it('formats insight money for reading, not as a raw number', async () => {
+        const cards = await api('/api/insights', { token: user.token });
+        const withMoney = cards.body.insights.filter((card: any) => /₹/.test(card.detail));
+        assert.ok(withMoney.length > 0, 'at least one card quotes an amount');
+        for (const card of withMoney) {
+            assert.ok(!/₹\d+\.\d{2}/.test(card.detail), `raw decimal left in: ${card.detail}`);
+        }
+    });
+});
+
+describe('investments and loans', () => {
+    it('computes holdings and gains for a priced account', async () => {
+        const analytics = await api('/api/investments/analytics', { token: user.token });
+        assert.equal(analytics.status, 200);
+        assert.ok(Array.isArray(analytics.body.holdings));
+        const fund = await createAccount(user, 'Index fund', 'ASSET', 'INVESTMENT');
+        const priced = await api(`/api/accounts/${fund}`, {
+            method: 'PUT',
+            token: user.token,
+            body: { units: 10, lastMarketPrice: 150, symbol: 'NIFTYBEES' },
+        });
+        assert.equal(priced.status, 200);
+        const after = await api('/api/investments/analytics', { token: user.token });
+        const holding = after.body.holdings.find((row: any) => row.accountId === fund);
+        assert.ok(holding, 'a priced fund shows up as a holding');
+        assert.equal(holding.units, 10);
+        assert.equal(holding.marketValue, '1500.00');
+    });
+
+    it('lists loans and amortises a schedule', async () => {
+        const loan = await createAccount(user, 'Car loan', 'LIABILITY', 'LOAN');
+        const updated = await api(`/api/loans/${loan}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { interestRate: 9.5, tenureMonths: 60, loanPrincipalPaise: '500000.00' },
+        });
+        assert.equal(updated.status, 200);
+
+        const schedule = await api(`/api/loans/${loan}/schedule`, { token: user.token });
+        assert.equal(schedule.status, 200);
+        assert.ok(schedule.body.schedule.length > 0, 'a schedule is produced');
+        assert.ok(Number(schedule.body.totalInterest) > 0, 'a priced loan accrues interest');
+        const first = schedule.body.schedule[0];
+        assert.ok(first && 'principal' in first && 'interest' in first);
+    });
+});
+
+describe('balance sheet signs', () => {
+    it('shows equity credit-positive when the ledger carries it as a debit', async () => {
+        const opener = await createUser('signs');
+        await chartOfAccounts(opener);
+        const equity = await createAccount(opener, 'Opening Balance', 'EQUITY', 'Equity');
+
+        const posted = await postTransactionViaApi(opener, {
+            description: 'Opening balances',
+            date: today,
+            lines: [
+                { accountId: equity, amount: '500000' },
+                { accountId: opener.accounts.bank, amount: '-500000' },
+            ],
+        });
+        assert.equal(posted.status, 200);
+
+        const sheet = await api(`/api/reports/balance-sheet?asOf=${today}`, { token: opener.token });
+        assert.equal(sheet.status, 200);
+        assert.equal(sheet.body.balanced, true, 'assets must equal liabilities plus equity');
+
+        const line = sheet.body.equity.find((row: any) => row.accountId === equity);
+        assert.equal(Number(line.amount), -5000, 'equity is presented credit-positive');
+        assert.equal(Number(sheet.body.totalEquity), -5000);
+        assert.equal(
+            Math.round(Number(sheet.body.totalAssets) * 100),
+            Math.round(Number(sheet.body.totalLiabilitiesAndEquity) * 100),
+        );
+    });
+});
+
+describe('report spreadsheet export', () => {
+    it('answers an empty export with a 400 instead of dropping the server', async () => {
+        const empty = await api('/api/reports/export-xlsx', {
+            method: 'POST',
+            token: user.token,
+            body: { title: 'Profit and loss', sections: [] },
+        });
+        assert.equal(empty.status, 400, 'an async route must answer, not reject');
+        assert.equal(empty.body.code, 'EMPTY');
+
+        const health = await api('/api/health/live');
+        assert.equal(health.status, 200, 'the API process must still serve requests afterwards');
+    });
+
+    it('returns a real xlsx for sections with rows', async () => {
+        const exported = await api('/api/reports/export-xlsx', {
+            method: 'POST',
+            token: user.token,
+            body: {
+                title: 'Profit and loss',
+                subtitle: 'This month',
+                sections: [{ label: 'Income', rows: [{ label: 'Salary', amount: 1000 }], totalLabel: 'Total income', total: 1000 }],
+            },
+        });
+        assert.equal(exported.status, 200);
+        assert.match(String(exported.body), /PK/);
+    });
+});
+
+describe('loan due dates', () => {
+    it('clamps a 31st due day to the end of a short month', async () => {
+        const { nextDueDate } = await import('../src/services/loans');
+        assert.deepEqual(nextDueDate(31, new Date('2027-02-10T12:00:00Z')), { due: '2027-02-28', days: 18 });
+    });
+
+    it('keeps "due today" on today for the whole day', async () => {
+        const { nextDueDate } = await import('../src/services/loans');
+        assert.deepEqual(nextDueDate(5, new Date('2026-12-05T20:00:00Z')), { due: '2026-12-05', days: 0 });
+    });
+});
+
+describe('transaction date contract', () => {
+    it('sends a calendar day, not a midnight instant', async () => {
+        const created = await postTransactionViaApi(user, {
+            description: 'Calendar day check',
+            date: '2026-03-01',
+            lines: [
+                { accountId: user.accounts.food, amount: '1500' },
+                { accountId: user.accounts.bank, amount: '-1500' },
+            ],
+        });
+        assert.equal(created.status, 200, JSON.stringify(created.body));
+        assert.equal(created.body.date, '2026-03-01');
+
+        const list = await api('/api/transactions?limit=20', { token: user.token });
+        const row = list.body.data.find((entry: any) => entry.description === 'Calendar day check');
+        assert.equal(row.date, '2026-03-01');
+    });
+});
+
+describe('balance history', () => {
+    it('files each split under the user\'s calendar day, not the UTC day', async () => {
+        const savings = await createAccount(user, 'Late-night savings', 'ASSET', 'Bank');
+        // 01:30 IST on 2 March; still 1 March in UTC.
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                description: 'Late transfer',
+                date: new Date('2026-03-01T20:00:00Z'),
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: savings, amount: 50000n },
+                        { accountId: user.accounts.salary, amount: -50000n },
+                    ],
+                },
+            },
+        });
+
+        const history = await api(`/api/analytics/balance-history/${savings}?period=day`, { token: user.token });
+        assert.equal(history.status, 200, JSON.stringify(history.body));
+        assert.deepEqual(history.body.map((point: any) => point.date), ['2026-03-02']);
+    });
+});
+
+describe('net worth history', () => {
+    it('returns one point per calendar day even when rows share a day', async () => {
+        const day = new Date(Date.UTC(2026, 4, 4, 12, 0, 0));
+        // One row from before the day marker was floored to midnight, one after.
+        await prisma.netWorthSnapshot.createMany({
+            data: [
+                { userId: user.id, date: new Date(day.getTime() + 638), netWorth: 1000, assets: 1500, liabilities: 500 },
+                { userId: user.id, date: new Date(day.getTime() + 901), netWorth: 1200, assets: 1700, liabilities: 500 },
+            ],
+        });
+
+        const history = await api('/api/analytics/net-worth-history', { token: user.token });
+        assert.equal(history.status, 200, JSON.stringify(history.body));
+        const points = history.body.filter((point: any) => point.date === '2026-05-04');
+        assert.equal(points.length, 1, `expected one point per day, got ${points.length}`);
+        assert.equal(points[0].netWorth, 1200);
+    });
+
+    it("values today's point the same way as the headline net worth", async () => {
+        const units = 10;
+        const price = 250; // rupees per unit
+        await prisma.account.create({
+            data: {
+                userId: user.id,
+                name: 'Index units',
+                type: 'ASSET',
+                subType: 'mutual-fund',
+                symbol: 'TESTFUND',
+                units,
+                lastMarketPrice: price,
+            },
+        });
+        await prisma.marketPrice.upsert({
+            where: { symbol: 'TESTFUND' },
+            create: { symbol: 'TESTFUND', price },
+            update: { price },
+        });
+
+        const headline = await api('/api/networth', { token: user.token });
+        assert.equal(headline.status, 200, JSON.stringify(headline.body));
+
+        const history = await api('/api/analytics/net-worth-history', { token: user.token });
+        assert.equal(history.status, 200, JSON.stringify(history.body));
+        const latest = history.body[history.body.length - 1];
+        assert.equal(latest.netWorth, headline.body.netWorth, 'trend must not disagree with the headline');
+    });
+});
+
+describe('capital gains from investment sales', () => {
+    let fund: number;
+
+    before(async () => {
+        fund = await createAccount(user, 'Flexi Cap Fund', 'ASSET', 'mutual-fund');
+        await prisma.account.update({ where: { id: fund }, data: { units: 0, symbol: 'FCF' } });
+        const post = async (date: string, amount: bigint, units: number) => {
+            await prisma.transaction.create({
+                data: {
+                    userId: user.id,
+                    description: `fund leg ${date}`,
+                    date: new Date(`${date}T10:00:00Z`),
+                    status: 'COMPLETED',
+                    splits: {
+                        create: [
+                            { accountId: fund, amount, units },
+                            { accountId: user.accounts.bank, amount: -amount },
+                        ],
+                    },
+                },
+            });
+        };
+        // Buy 100 units at ₹200 (20,000) 375 days before the sale: long-term.
+        await post('2025-04-10', -20000_00n, 100);
+        // Buy 50 units at ₹300 (15,000) this fiscal year: short-term.
+        await post('2026-04-01', -15000_00n, 50);
+        // Sell 120 units at ₹400 (48,000): 100 from the old lot, 20 from the new.
+        await post('2026-04-20', 48000_00n, -120);
+    });
+
+    it('matches sale legs FIFO and splits STCG from LTCG', async () => {
+        const statement = await api(`/api/tax/capital-gains?from=2026-04-01&to=2027-03-31`, { token: user.token });
+        assert.equal(statement.status, 200, JSON.stringify(statement.body));
+
+        const { sales, totals } = statement.body;
+        assert.equal(sales.length, 2, `expected one lot per FIFO match, got ${JSON.stringify(sales)}`);
+
+        const ltcg = sales.find((lot: any) => lot.term === 'LTCG');
+        const stcg = sales.find((lot: any) => lot.term === 'STCG');
+        assert.ok(ltcg && stcg, 'a 365+ day lot must be long-term, the rest short-term');
+        assert.equal(ltcg.units, 100);
+        assert.equal(ltcg.cost, '20000.00');
+        assert.equal(ltcg.proceeds, '40000.00');
+        assert.equal(ltcg.gain, '20000.00');
+        assert.equal(stcg.units, 20);
+        assert.equal(stcg.cost, '6000.00');
+        assert.equal(stcg.proceeds, '8000.00');
+        assert.equal(stcg.gain, '2000.00');
+
+        assert.equal(totals.proceeds, '48000.00');
+        assert.equal(totals.cost, '26000.00');
+        assert.equal(totals.gain, '22000.00');
+        assert.equal(totals.shortTerm, '2000.00');
+        assert.equal(totals.longTerm, '20000.00');
+    });
+
+    it('feeds the same lot-wise numbers into the tax summary', async () => {
+        const summary = await api('/api/tax/summary', { token: user.token });
+        assert.equal(summary.status, 200, JSON.stringify(summary.body));
+        assert.equal(summary.body.capitalGains.proceeds, '48000.00');
+        assert.equal(summary.body.capitalGains.estimatedCost, '26000.00');
+        assert.equal(summary.body.capitalGains.estimatedGain, '22000.00');
+        assert.equal(summary.body.capitalGains.shortTerm, '2000.00');
+        assert.equal(summary.body.capitalGains.longTerm, '20000.00');
+    });
+
+    it('leaves sales outside the window out of the statement', async () => {
+        const statement = await api(`/api/tax/capital-gains?from=2027-04-01&to=2028-03-31`, { token: user.token });
+        assert.equal(statement.status, 200);
+        assert.equal(statement.body.sales.length, 0);
+        assert.equal(statement.body.totals.gain, '0.00');
+    });
+
+    it('serves parallel tax requests for a brand-new user without a profile race', async () => {
+        const fresh = await createUser('tax-race');
+        const responses = await Promise.all([
+            api('/api/tax/summary', { token: fresh.token }),
+            api('/api/tax/capital-gains', { token: fresh.token }),
+            api('/api/tax/profile', { token: fresh.token }),
+            api('/api/tax/summary', { token: fresh.token }),
+        ]);
+        assert.deepEqual(
+            responses.map((response) => response.status),
+            [200, 200, 200, 200]
+        );
+    });
+});

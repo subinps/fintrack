@@ -1,0 +1,271 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Fab,
+  ListItem,
+  Money,
+  Screen,
+  ScreenList,
+  SectionHeader,
+  SegmentedControl,
+  SkeletonList,
+  Text,
+  useTheme,
+} from '../../src/design-system';
+import { space } from '../../src/design-system/tokens';
+import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
+import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
+import { minor, percentChange, sumPaise, type Paise } from '../../src/lib/money';
+import { formatPercent } from '../../src/lib/money';
+import { impactHaptic } from '../../src/lib/haptics';
+
+type Row = Account & { symbol?: string; units?: number; lastMarketPrice?: string | number };
+
+const TYPE_LABELS: Record<string, string> = {
+  'mutual-fund': 'Mutual funds',
+  stock: 'Stocks',
+  equity: 'Equity',
+  'fixed-deposit': 'Fixed deposits',
+  'recurring-deposit': 'Recurring deposits',
+  crypto: 'Crypto',
+  gold: 'Gold',
+  'nps': 'NPS',
+  'ppf': 'PPF',
+  'bond': 'Bonds',
+  'real-estate': 'Real estate',
+  'other-investment': 'Other',
+};
+
+function typeLabel(subType?: string) {
+  if (!subType) return TYPE_LABELS['other-investment'];
+  return TYPE_LABELS[subType] ?? subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+}
+
+export default function InvestmentsScreen() {
+  const router = useRouter();
+  const { colors, locale } = useTheme();
+  const { data: investments, isLoading, isRefetching, error, refetch } = useGetInvestments();
+  const refreshAllPrices = useRefreshAllPrices();
+  const { getPrice } = useCachedMarketData();
+  const [busy, setBusy] = useState(false);
+  const [selectedType, setSelectedType] = useState<string | null>(null);
+
+  const valueOf = useCallback(
+    (investment: Row): Paise => {
+      const livePrice = investment.symbol ? getPrice(investment.symbol) : null;
+      if (livePrice && investment.units) return minor(livePrice * investment.units);
+      if (investment.lastMarketPrice && investment.units) {
+        return minor(Number(investment.lastMarketPrice) * investment.units);
+      }
+      return minor(investment.balance);
+    },
+    [getPrice],
+  );
+
+  const onRefresh = useCallback(async () => {
+    void impactHaptic();
+    setBusy(true);
+    try {
+      await refetch();
+      const symbols = (investments ?? [])
+        .filter((row) => row.symbol)
+        .map((row) => ({ symbol: row.symbol as string, accountId: row.id }));
+      if (symbols.length > 0) await refreshAllPrices.mutateAsync(symbols);
+    } finally {
+      setBusy(false);
+    }
+  }, [investments, refetch, refreshAllPrices]);
+
+  const groups = useMemo(() => {
+    const buckets = new Map<string, Row[]>();
+    (investments as Row[] | undefined)?.forEach((row) => {
+      const key = row.subType || 'other-investment';
+      buckets.set(key, [...(buckets.get(key) ?? []), row]);
+    });
+    return [...buckets.entries()]
+      .map(([key, rows]) => ({
+        key,
+        rows,
+        value: sumPaise(rows.map(valueOf)),
+        invested: sumPaise(rows.map((row) => minor(row.balance))),
+      }))
+      .sort((a, b) => (b.value > a.value ? 1 : -1));
+  }, [investments, valueOf]);
+
+  const totalValue = useMemo(() => sumPaise(groups.map((group) => group.value)), [groups]);
+  const totalInvested = useMemo(() => sumPaise(groups.map((group) => group.invested)), [groups]);
+  const gain = totalValue - totalInvested;
+  const gainPercent = percentChange(totalInvested, totalValue);
+
+  const rows = selectedType ? groups.find((group) => group.key === selectedType)?.rows ?? [] : [];
+
+  const renderRow = (row: Row, index: number, count: number) => {
+    const value = valueOf(row);
+    const invested = minor(row.balance);
+    const change = percentChange(invested, value);
+    return (
+      <ListItem
+        key={row.id}
+        padded={false}
+        title={row.name}
+        subtitle={row.symbol ? `${row.symbol}${row.units ? ` · ${row.units} units` : ''}` : typeLabel(row.subType)}
+        icon="trending-up-outline"
+        iconTone={colors.info}
+        trailing={
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Money value={value} size="body" />
+            {change !== null ? (
+              <Text variant="caption" tabular tone={change >= 0 ? 'income' : 'expense'}>
+                {formatPercent(change, locale, 1)}
+              </Text>
+            ) : null}
+          </View>
+        }
+        chevron
+        divider={index < count - 1}
+        onPress={() => router.push({ pathname: '/edit-investment/[id]', params: { id: row.id } })}
+      />
+    );
+  };
+
+  if (selectedType) {
+    const group = groups.find((entry) => entry.key === selectedType);
+    return (
+      <ScreenList
+        title={typeLabel(selectedType)}
+        eyebrow="Holdings"
+        right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
+        refreshing={busy}
+        onRefresh={onRefresh}
+        headerExtra={
+          group ? (
+            <Card padding={space.xl} style={{ gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                CURRENT VALUE
+              </Text>
+              <Money value={group.value} size="title" animate />
+              <Text variant="caption" tone="muted">
+                Invested <Money value={group.invested} size="caption" tone="muted" /> · {group.rows.length} holdings
+              </Text>
+            </Card>
+          ) : undefined
+        }
+        data={rows}
+        estimatedItemSize={68}
+        keyExtractor={(row) => String(row.id)}
+        empty={<SkeletonList rows={4} />}
+        renderItem={(row, index) => renderRow(row, index, rows.length)}
+      />
+    );
+  }
+
+  return (
+    <Screen
+      title="Portfolio"
+      eyebrow="Investments"
+      refreshing={busy}
+      onRefresh={onRefresh}
+      right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
+      headerExtra={
+        <View style={{ gap: space.md }}>
+          <SegmentedControl
+            value="INVESTMENTS"
+            onChange={(next) => {
+              if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
+              else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
+            }}
+            accessibilityLabel="Wealth sections"
+            options={[
+              { value: 'ACCOUNTS', label: 'Accounts' },
+              { value: 'INVESTMENTS', label: 'Investments' },
+              { value: 'DEBTS', label: 'Debts' },
+            ]}
+          />
+          <Card padding={space.xl} style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
+              PORTFOLIO VALUE
+            </Text>
+            <Money value={totalValue} size="display" animate />
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Chip
+                label={`${gain >= 0n ? '+' : ''}${formatPercent(gainPercent, locale, 1)}`}
+                tone={gain >= 0n ? colors.income : colors.expense}
+                icon={gain >= 0n ? 'arrow-up' : 'arrow-down'}
+              />
+              <Text variant="caption" tone="muted">
+                <Money value={gain >= 0n ? gain : -gain} size="caption" tone={gain >= 0n ? 'income' : 'expense'} /> vs{' '}
+                <Money value={totalInvested} size="caption" tone="muted" /> invested
+              </Text>
+            </View>
+          </Card>
+        </View>
+      }
+    >
+      {error ? (
+        <ErrorState message="We could not load your portfolio." onRetry={onRefresh} />
+      ) : isLoading ? (
+        <SkeletonList rows={4} />
+      ) : groups.length === 0 ? (
+        <EmptyState
+          icon="trending-up-outline"
+          title="No holdings yet"
+          body="Add your mutual funds, stocks or deposits to track them against live prices."
+          actionLabel="Add investment"
+          onAction={() => router.push('/add-investment')}
+        />
+      ) : (
+        <View style={{ gap: space.sm }}>
+          <SectionHeader title="By category" hint="Tap a category to see every holding" />
+          {groups.map((group) => {
+            const share = totalValue > 0n ? Number((group.value * 10000n) / totalValue) / 100 : 0;
+            return (
+              <Card
+                key={group.key}
+                padding={space.lg}
+                onPress={() => setSelectedType(group.key)}
+                style={{ gap: space.sm }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text variant="title">{typeLabel(group.key)}</Text>
+                  <Money value={group.value} size="title" />
+                </View>
+                <View
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: colors.surfaceStrong,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <View
+                    style={{
+                      width: `${Math.max(2, Math.min(100, share))}%`,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.primary,
+                    }}
+                  />
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text variant="caption" tone="muted">
+                    {group.rows.length} {group.rows.length === 1 ? 'holding' : 'holdings'}
+                  </Text>
+                  <Text variant="caption" tabular tone="muted">
+                    {share.toFixed(1)}% of portfolio
+                  </Text>
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+      )}
+      <Fab label="Add investment" icon="add" onPress={() => router.push('/add-investment')} style={{ alignSelf: 'flex-start' }} />
+    </Screen>
+  );
+}

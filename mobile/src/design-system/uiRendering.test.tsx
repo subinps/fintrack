@@ -1,0 +1,390 @@
+import fs from 'fs';
+import path from 'path';
+import React, { useRef } from 'react';
+import { Keyboard, StyleSheet, View } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import * as babel from '@babel/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider } from './ThemeProvider';
+import { Button } from './Button';
+import { Chip } from './Chip';
+import { ListItem } from './ListItem';
+import { Money } from './Money';
+import { CalendarSheet, toLocalIsoDate } from './CalendarSheet';
+import { SelectField } from './SelectField';
+import { TextField } from './TextField';
+import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { AccountPickerSheet } from '../components/AccountPickerSheet';
+import { EntryScreen } from '../features/transaction/EntryScreen';
+import CustomAlert from '../components/CustomAlert';
+import { COLORS, space } from './tokens';
+import api from '../lib/api';
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn().mockResolvedValue(null),
+  setItemAsync: jest.fn().mockResolvedValue(undefined),
+  deleteItemAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('@expo/vector-icons', () => ({
+  Ionicons: () => null,
+}));
+
+jest.mock('expo-haptics', () => ({
+  impactAsync: jest.fn(),
+  selectionAsync: jest.fn(),
+  ImpactFeedbackStyle: { Light: 'Light' },
+}));
+
+jest.mock('react-native-gesture-handler', () => {
+  const actual = jest.requireActual('react-native-gesture-handler');
+  const { View } = require('react-native');
+  return {
+    ...actual,
+    GestureHandlerRootView: ({ children, ...props }: any) => <View {...props}>{children}</View>,
+  };
+});
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    back: jest.fn(),
+    push: jest.fn(),
+    replace: jest.fn(),
+    navigate: jest.fn(),
+    canGoBack: () => true,
+  }),
+}));
+
+const INITIAL_METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 0, left: 0, right: 0, bottom: 0 },
+};
+
+function wrap(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+      <QueryClientProvider client={client}>
+        <ThemeProvider>{ui}</ThemeProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>,
+  );
+}
+
+describe('UI rendering and native interaction components', () => {
+  it('compiles JSX without react-native-css-interop so Pressable style callbacks stay intact', () => {
+    const mobileRoot = path.resolve(__dirname, '..', '..');
+    const buttonPath = path.join(__dirname, 'Button.tsx');
+    const source = fs.readFileSync(buttonPath, 'utf8');
+    const result = babel.transformSync(source, {
+      filename: buttonPath,
+      cwd: mobileRoot,
+      caller: { name: 'metro', platform: 'android', supportsStaticESM: true } as babel.TransformCaller,
+    });
+
+    expect(result?.code).toBeTruthy();
+    expect(result?.code).not.toContain('react-native-css-interop');
+  });
+
+  it('renders Button with filled background, height, and alignment styles', async () => {
+    const { getByRole } = wrap(<Button label="Sign in" size="lg" fullWidth onPress={() => {}} />);
+
+    await waitFor(() => {
+      const btn = getByRole('button', { name: 'Sign in' });
+      const flat = StyleSheet.flatten(btn.props.style);
+      expect(flat.backgroundColor).toBe(COLORS.light.primarySolid);
+      expect(flat.minHeight).toBe(56);
+      expect(flat.alignSelf).toBe('stretch');
+      expect(flat.alignItems).toBe('center');
+      expect(flat.justifyContent).toBe('center');
+    });
+  });
+
+  it('renders Chip with horizontal row layout, surface fill, and border', async () => {
+    const { getByRole } = wrap(<Chip label="Today" selected onPress={() => {}} />);
+
+    await waitFor(() => {
+      const chip = getByRole('button', { name: 'Today' });
+      const flat = StyleSheet.flatten(chip.props.style);
+      expect(flat.flexDirection).toBe('row');
+      expect(flat.backgroundColor).toBe(COLORS.light.primarySoft);
+      expect(flat.borderWidth).toBe(1);
+      expect(flat.minHeight).toBe(44);
+    });
+  });
+
+  it('renders CustomAlert action buttons centered with minimum touch height', async () => {
+    const { getByRole } = wrap(
+      <CustomAlert visible title="Saved" message="Server URL updated." onClose={() => {}} />,
+    );
+
+    await waitFor(() => {
+      const ok = getByRole('button', { name: 'OK' });
+      const flat = StyleSheet.flatten(ok.props.style);
+      expect(flat.flex).toBe(1);
+      expect(flat.minHeight).toBe(52);
+      expect(flat.alignItems).toBe('center');
+      expect(flat.justifyContent).toBe('center');
+    });
+  });
+
+  it('renders CalendarSheet with quick presets and selects a day', async () => {
+    const onSelect = jest.fn();
+    const onClose = jest.fn();
+    const { getByText } = wrap(
+      <CalendarSheet visible value="2026-12-02" onSelect={onSelect} onClose={onClose} />,
+    );
+
+    await waitFor(() => expect(getByText('Today')).toBeTruthy());
+    fireEvent.press(getByText('Today'));
+    expect(onSelect).toHaveBeenCalledWith(toLocalIsoDate(new Date()));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('renders SelectField dropdown and updates selection from its sheet', async () => {
+    const onChange = jest.fn();
+    const { getByRole, getByText } = wrap(
+      <SelectField
+        label="Category"
+        value="Food"
+        options={[
+          { value: 'Food', label: 'Food' },
+          { value: 'Rent', label: 'Rent' },
+        ]}
+        onChange={onChange}
+      />,
+    );
+
+    await waitFor(() => expect(getByRole('button', { name: 'Category, Food' })).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Category, Food' }));
+    await waitFor(() => expect(getByText('Rent')).toBeTruthy());
+    fireEvent.press(getByText('Rent'));
+    expect(onChange).toHaveBeenCalledWith('Rent');
+  });
+
+  it('renders AccountPickerSheet with search and selects an account', async () => {
+    const onPick = jest.fn();
+    const accounts = [
+      { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '250000' },
+      { id: 2, name: 'Groceries', type: 'EXPENSE', subType: 'Food', balance: '12000' },
+    ];
+    const { getByPlaceholderText, getByText, queryByText } = wrap(
+      <AccountPickerSheet
+        visible
+        accounts={accounts}
+        title="Money lands in"
+        onClose={() => {}}
+        onPick={onPick}
+        onCreate={async () => null}
+      />,
+    );
+
+    await waitFor(() => expect(getByText('Groceries')).toBeTruthy());
+    fireEvent.changeText(getByPlaceholderText('Search account or category…'), 'Grocer');
+    expect(queryByText('HDFC Bank')).toBeNull();
+    fireEvent.press(getByText('Groceries'));
+    expect(onPick).toHaveBeenCalledWith(accounts[1]);
+  });
+
+  it('switches to inline account and category steps inside AccountPickerSheet without nested modals', async () => {
+    const onCreate = jest.fn(async (input) => ({ id: 99, name: input.name, type: input.type, subType: input.subType, balance: '0' }));
+    const onPick = jest.fn();
+    const { getByText, getByPlaceholderText, getByRole } = wrap(
+      <AccountPickerSheet
+        visible
+        accounts={[]}
+        title="Pick account"
+        onClose={() => {}}
+        onPick={onPick}
+        onCreate={onCreate}
+      />,
+    );
+
+    await waitFor(() => expect(getByText('New account or category')).toBeTruthy());
+    fireEvent.press(getByText('New account or category'));
+    await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());
+    fireEvent.changeText(getByPlaceholderText('e.g. Groceries, HDFC Savings'), 'Coffee');
+    fireEvent.press(getByRole('button', { name: /Category,/ }));
+    await waitFor(() => expect(getByText('Choose category')).toBeTruthy());
+    fireEvent.press(getByText('Groceries'));
+    await waitFor(() => expect(getByText('Create & select')).toBeTruthy());
+    fireEvent.press(getByText('Create & select'));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ name: 'Coffee', type: 'EXPENSE', subType: 'Groceries' }));
+  });
+
+  it('renders EntryScreen with native decimal input and Advanced split controls', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            { id: 2, name: 'Food Expense', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/tags') {
+        return { data: { data: [{ name: 'groceries', count: 3 }] } } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    const { getByPlaceholderText, getByRole, getByText, queryByLabelText } = wrap(
+      <EntryScreen mode="create" />,
+    );
+
+    await waitFor(() => expect(getByPlaceholderText('0.00')).toBeTruthy());
+    expect(queryByLabelText('Delete last digit')).toBeNull();
+    expect(getByRole('button', { name: 'Save & another' })).toBeTruthy();
+    expect(getByRole('button', { name: 'Record entry' })).toBeTruthy();
+
+    fireEvent.press(getByRole('tab', { name: 'Advanced (splits)' }));
+    await waitFor(() => expect(getByText('Add posting')).toBeTruthy());
+    getSpy.mockRestore();
+  });
+
+  it('renders Money on a single auto-fitting line and ListItem with proper horizontal padding', async () => {
+    const { getByText, getByRole } = wrap(
+      <>
+        <Money value={52745940n} size="display" />
+        <ListItem title="Insights" icon="sparkles-outline" onPress={() => {}} />
+      </>,
+    );
+
+    await waitFor(() => {
+      const amount = getByText('₹5,27,459.40');
+      expect(amount.props.numberOfLines).toBe(1);
+      expect(amount.props.adjustsFontSizeToFit).toBe(true);
+      const rowButton = getByRole('button', { name: 'Insights' });
+      const rowView = rowButton.find(
+        (node: { props?: { style?: unknown } }) => StyleSheet.flatten(node.props?.style as any)?.minHeight === 56,
+      );
+      expect(StyleSheet.flatten(rowView.props.style).paddingHorizontal).toBe(space.lg);
+    });
+  });
+
+  it('selects accounts listed at the end of AccountPickerSheet "ALL" section without clipping hits', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      id: i + 1,
+      name: `Account ${i + 1}`,
+      type:
+        i < 10
+          ? 'ASSET'
+          : i < 18
+            ? 'LIABILITY'
+            : i < 25
+              ? 'INCOME'
+              : i < 40
+                ? 'EXPENSE'
+                : 'EQUITY',
+      subType: i < 10 ? 'Savings' : i < 18 ? 'Credit Card' : i < 25 ? 'Salary' : i < 40 ? 'Food' : 'Capital',
+      balance: '1000',
+    }));
+    const onPick = jest.fn();
+    const { getByText, getByRole } = wrap(
+      <AccountPickerSheet
+        visible
+        accounts={many}
+        title="Pick account"
+        onClose={() => {}}
+        onPick={onPick}
+        onCreate={async () => null}
+      />,
+    );
+
+    await waitFor(() => expect(getByText('Account 45')).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Expense' }));
+    fireEvent.press(getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(getByText('Account 45')).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Account 45' }));
+    expect(onPick).toHaveBeenCalledWith(many[44]);
+  });
+
+  it('updates EntryScreen amount smoothly across typed digits and quick amount chips', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            { id: 2, name: 'Food Expense', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/tags') return { data: { data: [] } } as any;
+      return { data: [] } as any;
+    });
+
+    const { getByPlaceholderText, getByText } = wrap(<EntryScreen mode="create" />);
+    const input = await waitFor(() => getByPlaceholderText('0.00'));
+    fireEvent.changeText(input, '1250');
+    await waitFor(() => expect(getByPlaceholderText('0.00').props.value).toBe('1250'));
+
+    fireEvent.press(getByText('+₹500'));
+    await waitFor(() => expect(getByPlaceholderText('0.00').props.value).toBe('1750'));
+    getSpy.mockRestore();
+  });
+
+  it('configures numeric/amount TextFields without text-class flags or autofill', () => {
+    const { getByPlaceholderText } = wrap(
+      <TextField label="Amount" placeholder="0.00" keyboardType="decimal-pad" amount />,
+    );
+    const input = getByPlaceholderText('0.00');
+    expect(input.props.autoCorrect).toBeUndefined();
+    expect(input.props.spellCheck).toBe(false);
+    expect(input.props.autoCapitalize).toBe('none');
+    expect(input.props.autoComplete).toBe('off');
+    expect(input.props.importantForAutofill).toBe('no');
+    expect(input.props.disableFullscreenUI).toBe(true);
+  });
+
+  it('scrolls a focused TextField above the virtual keyboard when hidden underneath it', async () => {
+    const originalMeasure = View.prototype.measureInWindow;
+    View.prototype.measureInWindow = function (cb: (x: number, y: number, w: number, h: number) => void) {
+      const testID = (this as { props?: { testID?: string } })?.props?.testID;
+      if (typeof testID === 'string' && testID.startsWith('pad-')) {
+        cb(0, 60, 400, 760);
+      } else {
+        cb(16, 680, 368, 60);
+      }
+    };
+
+    let capturedHandler: ((event: { endCoordinates: { height: number; screenY: number } }) => void) | null = null;
+    const addListenerSpy = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, fn: any) => {
+      if (event === 'keyboardWillShow' || event === 'keyboardDidShow') {
+        capturedHandler = fn;
+      }
+      return { remove: jest.fn() };
+    }) as any);
+
+    const scrollToMock = jest.fn();
+
+    function Harness() {
+      const scrollRef = useRef({ scrollTo: scrollToMock });
+      const { viewportRef, extraPaddingBottom, contextValue } = useKeyboardScrollHost({
+        scrollRef,
+        getScrollY: () => 40,
+      });
+      return (
+        <View ref={viewportRef} testID={`pad-${extraPaddingBottom}`}>
+          <KeyboardScrollProvider value={contextValue}>
+            <TextField placeholder="Target field" />
+          </KeyboardScrollProvider>
+        </View>
+      );
+    }
+
+    const { getByPlaceholderText, getByTestId } = wrap(<Harness />);
+    const input = getByPlaceholderText('Target field');
+
+    await act(async () => {
+      capturedHandler?.({ endCoordinates: { height: 300, screenY: 520 } });
+      fireEvent(input, 'focus');
+    });
+
+    await waitFor(() => expect(getByTestId('pad-332')).toBeTruthy());
+    await waitFor(() => expect(scrollToMock).toHaveBeenCalledWith({ y: 288, animated: true }));
+
+    addListenerSpy.mockRestore();
+    View.prototype.measureInWindow = originalMeasure;
+  });
+});

@@ -1,0 +1,337 @@
+import React, { useMemo, useRef } from 'react';
+import {
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollViewProps,
+  StyleProp,
+  StyleSheet,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter, usePathname } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { useTheme } from './ThemeProvider';
+import { useIsInsideTab } from './TabScene';
+import { Text, screenFontScale } from './Text';
+import { fontFamily, space } from './tokens';
+
+const AnimatedScroll = Animated.createAnimatedComponent(Animated.ScrollView);
+
+export interface ScreenProps {
+  title: string;
+  /** Small overline above the title. Android rarely uses these, so it is opt-in and quiet. */
+  eyebrow?: string;
+  /** One line under the title, e.g. the period or a count. */
+  subtitle?: string;
+  /** Header action row, right aligned (search, filters, privacy). */
+  right?: React.ReactNode;
+  children: React.ReactNode;
+  scroll?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  contentStyle?: StyleProp<ViewStyle>;
+  headerExtra?: React.ReactNode;
+  scrollProps?: ScrollViewProps;
+  /** Horizontal padding override for edge-to-edge rows. */
+  gutter?: number;
+}
+
+const BAR = 64;
+const TAB_ROOTS = ['/', '/transactions', '/plan', '/investments', '/settings'];
+
+/**
+ * Shared collapsing-header math: the title starts large in the content and folds into the 64dp app
+ * bar as the content scrolls. Both the scrolling shell and the virtualised list shell use it so
+ * they behave the same in the hand.
+ */
+export function useScreenChrome() {
+  const { colors, wide } = useTheme();
+  const insets = useSafeAreaInsets();
+  const y = useSharedValue(0);
+
+  const handler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      y.value = event.contentOffset.y;
+    },
+  });
+
+  const largeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [0, 48], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(y.value, [0, 48], [0, -10], Extrapolation.CLAMP) }],
+  }));
+  const pinnedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [32, 56], [0, 1], Extrapolation.CLAMP),
+  }));
+  const ruleStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(y.value, [0, 8], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  return { colors, insets, wide, handler, y, largeStyle, pinnedStyle, ruleStyle };
+}
+
+function ScreenBackButton() {
+  const { colors } = useTheme();
+  const router = useRouter();
+  const pathname = usePathname();
+  if (TAB_ROOTS.includes(pathname) || !router.canGoBack()) return null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Go back"
+      unstable_pressDelay={0}
+      onPress={() => router.back()}
+      hitSlop={12}
+      android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
+      style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+    </Pressable>
+  );
+}
+
+export function ScreenBar({
+  title,
+  right,
+  side,
+  maxWidth,
+  pinnedStyle,
+  ruleStyle,
+}: {
+  title: string;
+  right?: React.ReactNode;
+  side: number;
+  maxWidth?: number;
+  pinnedStyle: StyleProp<ViewStyle>;
+  ruleStyle: StyleProp<ViewStyle>;
+}) {
+  const { colors, screenWidth } = useTheme();
+  const insideTab = useIsInsideTab();
+  const titleScale = screenFontScale(screenWidth, 20);
+  return (
+    <View style={styles.bar}>
+      <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
+        {insideTab ? null : <ScreenBackButton />}
+        <Animated.Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          accessibilityElementsHidden
+          style={[
+            styles.pinnedTitle,
+            { color: colors.foreground, fontSize: 20 * titleScale, lineHeight: 26 * titleScale },
+            pinnedStyle,
+          ]}
+        >
+          {title}
+        </Animated.Text>
+        <View style={styles.actions}>{right}</View>
+        <Animated.View style={[styles.rule, { backgroundColor: colors.border }, ruleStyle]} />
+      </View>
+    </View>
+  );
+}
+
+export function ScreenHeader({
+  title,
+  eyebrow,
+  subtitle,
+  headerExtra,
+  largeStyle,
+}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra'> & {
+  largeStyle: StyleProp<ViewStyle>;
+}) {
+  const { colors, screenWidth } = useTheme();
+  const heroScale = screenFontScale(screenWidth, 30);
+  return (
+    <View style={styles.largeHeader}>
+      {eyebrow ? (
+        <Text variant="eyebrow" tone="muted" style={styles.eyebrow}>
+          {eyebrow}
+        </Text>
+      ) : null}
+      <Animated.Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        style={[
+          styles.largeTitle,
+          { color: colors.foreground, fontSize: 30 * heroScale, lineHeight: 36 * heroScale },
+          largeStyle,
+        ]}
+      >
+        {title}
+      </Animated.Text>
+      {subtitle ? (
+        <Text variant="body" tone="muted" numberOfLines={2} style={styles.subtitle}>
+          {subtitle}
+        </Text>
+      ) : null}
+      {headerExtra}
+    </View>
+  );
+}
+
+/**
+ * Every screen sits on this shell: a Material top app bar (64dp) whose title starts large in the
+ * content and collapses into the bar, phone gutters of 16dp, a tablet max width, pull-to-refresh
+ * and a top safe area. Android convention rather than an iOS large-title header.
+ */
+export function Screen({
+  title,
+  eyebrow,
+  subtitle,
+  right,
+  children,
+  scroll = true,
+  refreshing = false,
+  onRefresh,
+  contentStyle,
+  headerExtra,
+  scrollProps,
+  gutter,
+}: ScreenProps) {
+  const { colors, insets, wide, handler, y, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const { contentContainerStyle: scrollContentStyle, ...scrollRest } = scrollProps ?? {};
+  const scrollNodeRef = useRef<any>(null);
+  const scrollProxyRef = useMemo(
+    () => ({
+      get current() {
+        const node = scrollNodeRef.current;
+        const resolved = node?.getNode ? node.getNode() : node;
+        if (!resolved || typeof resolved.scrollTo !== 'function') return null;
+        return resolved as { scrollTo: (options: { y?: number; x?: number; animated?: boolean }) => void };
+      },
+    }),
+    [],
+  );
+  const { viewportRef, extraPaddingBottom, contextValue } = useKeyboardScrollHost({
+    scrollRef: scrollProxyRef,
+    getScrollY: () => y.value,
+  });
+
+  const maxWidth = wide ? 760 : undefined;
+  const side = gutter ?? (wide ? space.xxl : space.lg);
+
+  const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+      <ScreenBar
+        title={title}
+        right={right}
+        side={side}
+        maxWidth={maxWidth}
+        pinnedStyle={pinnedStyle}
+        ruleStyle={ruleStyle}
+      />
+
+      {scroll ? (
+        <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
+          <KeyboardScrollProvider value={contextValue}>
+            <AnimatedScroll
+              ref={scrollNodeRef}
+              onScroll={handler}
+              scrollEventThrottle={16}
+              contentContainerStyle={[
+                { paddingBottom: insets.bottom + space.xxl + extraPaddingBottom },
+                scrollContentStyle,
+              ]}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                onRefresh ? (
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={onRefresh}
+                    tintColor={colors.primary}
+                    colors={[colors.primary]}
+                    progressBackgroundColor={colors.card}
+                  />
+                ) : undefined
+              }
+              {...scrollRest}
+            >
+              <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
+                <ScreenHeader {...chrome} />
+                <View style={[{ gap: space.md }, contentStyle]}>{children}</View>
+              </View>
+            </AnimatedScroll>
+          </KeyboardScrollProvider>
+        </View>
+      ) : (
+        <View
+          style={{
+            flex: 1,
+            width: '100%',
+            maxWidth,
+            alignSelf: 'center',
+            paddingHorizontal: side,
+          }}
+        >
+          <ScreenHeader {...chrome} />
+          <View style={[{ flex: 1, gap: space.md }, contentStyle]}>{children}</View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: { height: BAR, justifyContent: 'center' },
+  barRow: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  back: {
+    width: 44,
+    height: 44,
+    marginLeft: -space.sm,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinnedTitle: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: space.xs,
+    fontSize: 20,
+    lineHeight: 26,
+    letterSpacing: -0.2,
+    fontFamily: fontFamily.semibold,
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginLeft: space.sm,
+    flexShrink: 0,
+  },
+  rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  largeHeader: { paddingTop: space.xs, paddingBottom: space.sm, overflow: 'hidden' },
+  eyebrow: { textTransform: 'uppercase', letterSpacing: 1.2 },
+  largeTitle: {
+    fontFamily: fontFamily.bold,
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.8,
+  },
+  subtitle: { marginTop: 2 },
+});

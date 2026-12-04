@@ -1,0 +1,400 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { api, chartOfAccounts, createUser, prisma, startServer, stopServer, type TestUser } from './harness';
+
+/**
+ * Groups shared between FinTrack users: email invites, accept/decline, and the three
+ * posting modes. Every member posts into their own ledger, so each assertion checks
+ * the ledger of the person whose share it is.
+ */
+
+let owner: TestUser;
+let guest: TestUser;
+
+const today = new Date().toISOString().slice(0, 10);
+
+async function createGroup(token: string, body: Record<string, unknown>) {
+    return api('/api/splits/groups', { method: 'POST', token, body });
+}
+
+async function memberIdFor(groupId: string, token: string, userId: string) {
+    const detail = await api(`/api/splits/groups/${groupId}`, { token });
+    const member = detail.body.data.members.find((entry: any) => entry.userId === userId);
+    assert.ok(member, 'expected the linked member in the group');
+    return member.id as string;
+}
+
+/** Transaction ids the user's own ledger holds for a group expense (tagged "split"). */
+async function splitTransactions(userId: string) {
+    return prisma.transaction.findMany({
+        where: { userId, tags: { has: 'split' } },
+        select: { id: true, description: true },
+        orderBy: { id: 'asc' },
+    });
+}
+
+before(async () => {
+    await startServer();
+    owner = await createUser('group-owner');
+    await chartOfAccounts(owner);
+    guest = await createUser('group-guest');
+    await chartOfAccounts(guest);
+});
+
+after(async () => {
+    await stopServer();
+});
+
+describe('linked split groups', () => {
+    it('invites a registered email and hides the group until it is accepted', async () => {
+        const created = await createGroup(owner.token, { name: 'Goa trip', members: [{ email: guest.email }] });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const groupId = created.body.data.id;
+
+        assert.equal(created.body.data.invited.length, 1);
+        assert.equal(created.body.data.invited[0].email, guest.email);
+        // An invitation is not a membership yet: only the owner counts.
+        assert.equal(created.body.data.members.length, 1);
+
+        const inviteeView = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(inviteeView.status, 404);
+
+        const invites = await api('/api/splits/invites', { token: guest.token });
+        assert.equal(invites.status, 200);
+        assert.equal(invites.body.data.length, 1);
+        assert.equal(invites.body.data[0].groupId, groupId);
+        assert.equal(invites.body.data[0].invitedByName, 'group-owner');
+
+        const accepted = await api(`/api/splits/invites/${groupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: true },
+        });
+        assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+        assert.equal(accepted.body.data.joined, true);
+
+        const joined = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(joined.status, 200);
+        assert.equal(joined.body.data.isOwner, false);
+        assert.equal(joined.body.data.members.length, 2);
+
+        // Both sides are notified: mail for the invite, an in-app note for the answer.
+        const notified = await prisma.notification.findFirst({
+            where: { userId: owner.id, type: 'split_invite_accepted' },
+        });
+        assert.ok(notified, 'the owner should learn the invite was accepted');
+        const inviteNotification = await prisma.notification.findFirst({
+            where: { userId: guest.id, type: 'split_invite' },
+        });
+        assert.ok(inviteNotification, 'the invitee should see the invitation in the app');
+    });
+
+    it('keeps the group hidden when an invite is declined and refuses unknown emails', async () => {
+        const created = await createGroup(owner.token, { name: 'Office lunch', members: [{ email: guest.email }] });
+        const groupId = created.body.data.id;
+        const declined = await api(`/api/splits/invites/${groupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: false },
+        });
+        assert.equal(declined.status, 200);
+        assert.equal(declined.body.data.joined, false);
+
+        const hidden = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(hidden.status, 404);
+
+        const unknown = await api(`/api/splits/groups/${groupId}/invites`, {
+            method: 'POST',
+            token: owner.token,
+            body: { email: 'nobody-here@example.com' },
+        });
+        assert.equal(unknown.status, 404);
+        assert.equal(unknown.body.code, 'NO_ACCOUNT');
+    });
+
+    it('AUTO posts every member share into their own ledger', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Electricity',
+            postingMode: 'AUTO',
+            members: [{ email: guest.email }],
+        });
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+
+        // Each member chooses the account their share posts from.
+        for (const [token, account] of [
+            [owner.token, owner.accounts.bank],
+            [guest.token, guest.accounts.bank],
+        ] as const) {
+            const saved = await api(`/api/splits/groups/${groupId}/post-account`, {
+                method: 'POST',
+                token,
+                body: { accountId: account },
+            });
+            assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        }
+
+        const ownerMemberId = created.body.data.members[0].id;
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: { description: 'Power bill', amountPaise: 200000, date: today, paidById: ownerMemberId, category: 'Food' },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+
+        const detail = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        const expense = detail.body.data.expenses[0];
+        assert.equal(expense.status, 'APPROVED');
+        assert.ok(expense.shares.every((share: any) => share.transactionId), 'AUTO should post every share');
+        assert.equal(detail.body.data.totalPaise, '200000');
+
+        // Each ledger holds its own half, tagged as shared spending.
+        const mine = await splitTransactions(owner.id);
+        const theirs = await splitTransactions(guest.id);
+        assert.ok(mine.some((entry) => entry.description === 'Shared: Power bill'));
+        assert.ok(theirs.some((entry) => entry.description === 'Shared: Power bill'));
+    });
+
+    it('APPROVE holds an expense until the invited member signs off', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Weekend house',
+            postingMode: 'APPROVE',
+            members: [{ email: guest.email }],
+        });
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+        for (const [token, account] of [
+            [owner.token, owner.accounts.bank],
+            [guest.token, guest.accounts.bank],
+        ] as const) {
+            await api(`/api/splits/groups/${groupId}/post-account`, { method: 'POST', token, body: { accountId: account } });
+        }
+
+        const ownerMemberId = created.body.data.members[0].id;
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: { description: 'Firewood', amountPaise: 100000, date: today, paidById: ownerMemberId },
+        });
+        assert.equal(added.status, 201);
+
+        const pending = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        const expense = pending.body.data.expenses[0];
+        assert.equal(expense.status, 'PENDING');
+        // Nothing is owed and nothing is posted while the group is undecided.
+        assert.equal(pending.body.data.totalPaise, '0');
+        assert.ok(expense.shares.every((share: any) => share.transactionId === null));
+
+        const posted = await api(`/api/splits/groups/${groupId}/expenses/${expense.id}/post`, {
+            method: 'POST',
+            token: owner.token,
+            body: {},
+        });
+        assert.equal(posted.status, 409);
+        assert.equal(posted.body.code, 'NOT_APPROVED');
+
+        const approved = await api(`/api/splits/groups/${groupId}/expenses/${expense.id}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { decision: 'APPROVE' },
+        });
+        assert.equal(approved.status, 200, JSON.stringify(approved.body));
+        const decided = approved.body.data.expenses[0];
+        assert.equal(decided.status, 'PENDING', 'the owner still has to sign off too');
+
+        await api(`/api/splits/groups/${groupId}/expenses/${expense.id}/respond`, {
+            method: 'POST',
+            token: owner.token,
+            body: { decision: 'APPROVE' },
+        });
+        const final = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        const settled = final.body.data.expenses.find((entry: any) => entry.id === expense.id);
+        assert.equal(settled.status, 'APPROVED');
+        assert.equal(final.body.data.totalPaise, '100000');
+        assert.ok(settled.shares.every((share: any) => share.transactionId), 'approval posts every share');
+    });
+
+    it('rejects an expense outright when one member declines it', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Camping',
+            postingMode: 'APPROVE',
+            members: [{ email: guest.email }],
+        });
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+        const ownerMemberId = created.body.data.members[0].id;
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: { description: 'Tents', amountPaise: 300000, date: today, paidById: ownerMemberId },
+        });
+        const expenseId = added.body.expenseId;
+
+        const rejected = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { decision: 'REJECT' },
+        });
+        assert.equal(rejected.status, 200);
+        assert.equal(rejected.body.data.expenses[0].status, 'REJECTED');
+        assert.equal(rejected.body.data.totalPaise, '0');
+    });
+
+    it('DRAFT leaves shares unposted until each member posts their own', async () => {
+        const created = await createGroup(owner.token, { name: 'Groceries', members: [{ email: guest.email }] });
+        const groupId = created.body.data.id;
+        assert.equal(created.body.data.postingMode, 'DRAFT');
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+        const ownerMemberId = created.body.data.members[0].id;
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: { description: 'Weekly shop', amountPaise: 80000, date: today, paidById: ownerMemberId },
+        });
+        const expenseId = added.body.expenseId;
+
+        const before = await splitTransactions(guest.id);
+        const posted = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accountId: guest.accounts.cash },
+        });
+        assert.equal(posted.status, 201, JSON.stringify(posted.body));
+        const afterPost = await splitTransactions(guest.id);
+        assert.equal(afterPost.length, before.length + 1);
+
+        const again = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accountId: guest.accounts.cash },
+        });
+        assert.equal(again.status, 409);
+        assert.equal(again.body.code, 'ALREADY_POSTED');
+    });
+
+    it('lets only the owner change the posting mode', async () => {
+        const created = await createGroup(owner.token, { name: 'Mode', members: [{ email: guest.email }] });
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+
+        const foreign = await api(`/api/splits/groups/${groupId}`, {
+            method: 'PATCH',
+            token: guest.token,
+            body: { postingMode: 'AUTO' },
+        });
+        assert.equal(foreign.status, 404);
+
+        const changed = await api(`/api/splits/groups/${groupId}`, {
+            method: 'PATCH',
+            token: owner.token,
+            body: { postingMode: 'AUTO' },
+        });
+        assert.equal(changed.status, 200);
+        assert.equal(changed.body.data.postingMode, 'AUTO');
+    });
+
+    it('books a paid shared bill as expense + receivables against the paying account', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Flat 4B',
+            members: [{ name: 'Aditi', createAccount: true }],
+        });
+        const groupId = created.body.data.id;
+        const aditi = created.body.data.members.find((member: any) => member.name === 'Aditi');
+        assert.ok(aditi.accountId, 'a created person account must be linked to the member');
+
+        const account = await prisma.account.findUnique({ where: { id: aditi.accountId } });
+        assert.equal(account?.type, 'ASSET');
+        assert.equal(account?.subType, 'Receivable');
+
+        const me = created.body.data.members.find((member: any) => member.isMe);
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                description: 'Groceries',
+                amountPaise: '20000',
+                paidById: me.id,
+                memberIds: [me.id, aditi.id],
+                accountId: owner.accounts.bank,
+                categoryAccountId: owner.accounts.food,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+
+        // Draft groups post when clicked: one entry, 100 expense + 100 receivable - 200 bank.
+        const expenseId = added.body.data.expenses[0].id;
+        const posted = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/post`, {
+            method: 'POST',
+            token: owner.token,
+            body: { accountId: owner.accounts.bank },
+        });
+        assert.equal(posted.status, 201, JSON.stringify(posted.body));
+
+        const entry = await prisma.transaction.findFirst({
+            where: { id: posted.body.data.transactionId, userId: owner.id },
+            include: { splits: true },
+        });
+        const lines = entry?.splits ?? [];
+        assert.deepEqual(
+            lines.map((line) => [line.accountId, line.amount]).sort((a, b) => (a[0] as number) - (b[0] as number)),
+            [
+                [owner.accounts.bank, -20000n],
+                [owner.accounts.food, 10000n],
+                [aditi.accountId, 10000n],
+            ].sort((a, b) => (a[0] as number) - (b[0] as number))
+        );
+
+        const people = await api('/api/splits/people', { token: owner.token });
+        assert.equal(people.status, 200);
+        const person = people.body.data.find((row: any) => row.accountId === aditi.accountId);
+        assert.equal(person.balancePaise, '10000');
+        assert.equal(person.nature, 'RECEIVABLE');
+    });
+
+    it('reads a person account as payable once the owner owes them', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Trip',
+            members: [{ name: 'Rohan', createAccount: true }],
+        });
+        const groupId = created.body.data.id;
+        const rohan = created.body.data.members.find((member: any) => member.name === 'Rohan');
+        const me = created.body.data.members.find((member: any) => member.isMe);
+
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                description: 'Cab',
+                amountPaise: '40000',
+                paidById: rohan.id,
+                memberIds: [me.id, rohan.id],
+                accountId: owner.accounts.cash,
+                categoryAccountId: owner.accounts.transport,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+
+        // The owner posts their own share: expense 200 debited, Rohan's person account credited 200.
+        const expenseId = added.body.data.expenses[0].id;
+        const posted = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/post`, {
+            method: 'POST',
+            token: owner.token,
+            body: { accountId: owner.accounts.cash },
+        });
+        assert.equal(posted.status, 201, JSON.stringify(posted.body));
+
+        const people = await api('/api/splits/people', { token: owner.token });
+        const person = people.body.data.find((row: any) => row.accountId === rohan.accountId);
+        assert.equal(person.balancePaise, '-20000');
+        assert.equal(person.nature, 'PAYABLE');
+    });
+
+    it('refuses a person account that is not in the owner books', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Bad link',
+            members: [{ name: 'Zoya', accountId: guest.accounts.bank }],
+        });
+        assert.equal(created.status, 404);
+        assert.equal(created.body.code, 'ACCOUNT_NOT_FOUND');
+    });
+});

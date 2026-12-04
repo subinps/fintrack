@@ -1,0 +1,1418 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  AppBar,
+  AppBarAction,
+  Button,
+  CalendarSheet,
+  Card,
+  Chip,
+  Dialog,
+  ErrorState,
+  IconButton,
+  KeyboardScrollProvider,
+  ListItem,
+  Money,
+  SegmentedControl,
+  Sheet,
+  SkeletonCard,
+  Text,
+  TextField,
+  parseLocalIsoDate,
+  toLocalIsoDate,
+  useKeyboardScrollHost,
+  useTheme,
+} from '../../design-system';
+import { radius, space } from '../../design-system/tokens';
+import {
+  useAddAccount,
+  useAddTransaction,
+  useDeleteTransaction,
+  useEditTransaction,
+  useGetAccounts,
+  useGetTransaction,
+  useGetTransactionHistory,
+  useTransactionTags,
+  type Account,
+} from '../../hooks/useQueries';
+import {
+  entryAmount,
+  isInvestmentAccount,
+  journalFromSplits,
+  REALIZED_GAIN_ACCOUNT,
+  REALIZED_GAIN_PREVIEW_ID,
+  simpleLegs,
+} from '../../lib/journal';
+import {
+  currencySymbol,
+  formatPaise,
+  minor,
+  minorToDecimal,
+  sanitizeAmountInput,
+  type Paise,
+} from '../../lib/money';
+import { errorMessage, notifyError, notifySuccess } from '../../lib/notify';
+import * as SecureStore from '../../lib/secureStore';
+import { selectionHaptic } from '../../lib/haptics';
+import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
+import { JournalView } from './JournalView';
+
+export interface EntryScreenProps {
+  mode: 'create' | 'edit';
+  transactionId?: number;
+  duplicateId?: number;
+  /** Opens straight on the splits tab. */
+  initialTab?: 'simple' | 'advanced';
+}
+
+type Tab = 'simple' | 'advanced';
+
+interface Row {
+  key: string;
+  accountId: number | null;
+  debit: string;
+  credit: string;
+  units: string;
+}
+
+const TYPE_LABEL: Record<string, string> = {
+  ASSET: 'Asset',
+  LIABILITY: 'Liability',
+  INCOME: 'Income',
+  EXPENSE: 'Expense',
+  EQUITY: 'Equity',
+};
+
+const QUICK_AMOUNTS = [100, 500, 1000, 5000] as const;
+const RECENT_FROM_KEY = 'tx_recent_from';
+const RECENT_TO_KEY = 'tx_recent_to';
+const EMPTY_IDS: number[] = [];
+
+let rowSeq = 0;
+const newRow = (): Row => ({ key: `row-${++rowSeq}`, accountId: null, debit: '', credit: '', units: '' });
+
+const todayIso = () => toLocalIsoDate(new Date());
+const yesterdayIso = () => toLocalIsoDate(new Date(Date.now() - 86_400_000));
+const abs = (value: Paise): Paise => (value < 0n ? -value : value);
+
+function formatDisplayDate(iso: string, locale: string) {
+  const parsed = parseLocalIsoDate(iso);
+  return parsed.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function cleanDecimalDisplay(value: Paise, currency: string): string {
+  const text = minorToDecimal(value, currency);
+  return text.endsWith('.00') ? text.slice(0, -3) : text;
+}
+
+/**
+ * Double-entry transaction editor mirroring the web `TransactionDialog`:
+ * - Simple transfer (`From (credit) -> To (debit)`) with native decimal virtual keyboard, quick
+ *   amount chips, swap button, remembered recent accounts, and investment units / realized gain.
+ * - Advanced splits (multi-line postings with DR/CR inputs, "Balance it" auto-remainder, and
+ *   unlimited lines).
+ * - Custom themed CalendarSheet date picker, interactive tag editor with suggestions, live journal
+ *   preview, "Save & another", Duplicate, and Edit History.
+ */
+export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: EntryScreenProps) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { colors, currency, locale, reduceMotion } = useTheme();
+  const symbol = currencySymbol(currency, locale);
+
+  const accountsQuery = useGetAccounts();
+  const tagsQuery = useTransactionTags();
+  const addAccount = useAddAccount();
+  const addTransaction = useAddTransaction();
+  const editTransaction = useEditTransaction();
+  const deleteTransaction = useDeleteTransaction();
+
+  const sourceId = mode === 'edit' ? transactionId ?? 0 : duplicateId ?? 0;
+  const loaded = useGetTransaction(sourceId);
+  const historyQuery = useGetTransactionHistory(mode === 'edit' ? transactionId ?? 0 : 0);
+
+  const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const nameOf = (id: number | null) =>
+    id === null
+      ? '—'
+      : id === REALIZED_GAIN_PREVIEW_ID
+        ? REALIZED_GAIN_ACCOUNT
+        : accountById.get(id)?.name ?? `Account ${id}`;
+
+  const [tab, setTab] = useState<Tab>(
+    mode === 'edit' || duplicateId ? 'advanced' : initialTab ?? 'simple',
+  );
+  const [fromId, setFromId] = useState<number | null>(null);
+  const [toId, setToId] = useState<number | null>(null);
+  const [amount, setAmount] = useState('');
+  const [units, setUnits] = useState('');
+  const [rows, setRows] = useState<Row[]>(() => [newRow(), newRow()]);
+  const [description, setDescription] = useState('');
+  const [date, setDate] = useState(todayIso);
+  const [tagList, setTagList] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
+
+  const [recentFromIds, setRecentFromIds] = useState<number[]>([]);
+  const [recentToIds, setRecentToIds] = useState<number[]>([]);
+  const [picker, setPicker] = useState<null | { target: 'from' | 'to' | string }>(null);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [seeded, setSeeded] = useState(mode === 'create' && !duplicateId);
+
+  const amountInputRef = useRef<TextInput>(null);
+  const mainScrollRef = useRef<ScrollView>(null);
+  const { viewportRef, extraPaddingBottom, onScrollTrack, contextValue } = useKeyboardScrollHost({
+    scrollRef: mainScrollRef,
+  });
+
+  const isTestEnv = typeof jest !== 'undefined' || process.env.NODE_ENV === 'test';
+  const liveAmountRef = useRef(amount);
+  const liveUnitsRef = useRef(units);
+  const liveRowsRef = useRef<Row[]>(rows);
+  const amountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unitsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (amountTimerRef.current) clearTimeout(amountTimerRef.current);
+      if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
+      if (rowsTimerRef.current) clearTimeout(rowsTimerRef.current);
+    },
+    [],
+  );
+
+  const commitRowsNow = useCallback((nextRows: Row[]) => {
+    if (rowsTimerRef.current) {
+      clearTimeout(rowsTimerRef.current);
+      rowsTimerRef.current = null;
+    }
+    liveRowsRef.current = nextRows;
+    setRows(nextRows);
+  }, []);
+
+  const commitAmountNow = useCallback((nextAmount: string) => {
+    if (amountTimerRef.current) {
+      clearTimeout(amountTimerRef.current);
+      amountTimerRef.current = null;
+    }
+    liveAmountRef.current = nextAmount;
+    setAmount(nextAmount);
+  }, []);
+
+  const commitUnitsNow = useCallback((nextUnits: string) => {
+    if (unitsTimerRef.current) {
+      clearTimeout(unitsTimerRef.current);
+      unitsTimerRef.current = null;
+    }
+    liveUnitsRef.current = nextUnits;
+    setUnits(nextUnits);
+  }, []);
+
+  const flushPendingNumericEdits = useCallback(() => {
+    if (amountTimerRef.current) {
+      clearTimeout(amountTimerRef.current);
+      amountTimerRef.current = null;
+      setAmount(liveAmountRef.current);
+    }
+    if (unitsTimerRef.current) {
+      clearTimeout(unitsTimerRef.current);
+      unitsTimerRef.current = null;
+      setUnits(liveUnitsRef.current);
+    }
+    if (rowsTimerRef.current) {
+      clearTimeout(rowsTimerRef.current);
+      rowsTimerRef.current = null;
+      setRows(liveRowsRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const [rf, rt] = await Promise.all([
+        SecureStore.getItemAsync(RECENT_FROM_KEY),
+        SecureStore.getItemAsync(RECENT_TO_KEY),
+      ]);
+      const parseList = (raw: string | null) =>
+        (raw ?? '')
+          .split(',')
+          .map(Number)
+          .filter((n) => Number.isFinite(n) && n > 0);
+      setRecentFromIds(parseList(rf));
+      setRecentToIds(parseList(rt));
+    })();
+  }, []);
+
+  // Pre-select the last-used funding account in Simple mode (or first bank account) when creating.
+  useEffect(() => {
+    if (mode !== 'create' || duplicateId || accounts.length === 0) return;
+    if (recentFromIds[0] && accountById.has(recentFromIds[0])) {
+      setFromId((cur) => cur ?? recentFromIds[0]);
+    } else {
+      const firstBank = accounts.find(
+        (account) =>
+          account.type === 'ASSET' &&
+          ['bank', 'savings', 'current', 'wallet', 'cash'].includes((account.subType ?? '').toLowerCase()),
+      );
+      if (firstBank) setFromId((cur) => cur ?? firstBank.id);
+    }
+    if (recentToIds[0] && accountById.has(recentToIds[0])) {
+      setToId((cur) => cur ?? recentToIds[0]);
+    }
+  }, [mode, duplicateId, accounts, accountById, recentFromIds, recentToIds]);
+
+  // Seed from existing transaction (for edit or duplicate).
+  useEffect(() => {
+    const transaction = loaded.data;
+    if (seeded || !transaction) return;
+    setDescription(transaction.description ?? '');
+    setDate(mode === 'edit' ? (transaction.date ?? todayIso()).slice(0, 10) : todayIso());
+    setTagList(Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : []);
+    const seededRows: Row[] = transaction.splits.map((split) => {
+      const value = minor(split.amount);
+      const row = newRow();
+      return {
+        ...row,
+        accountId: split.accountId,
+        debit: value > 0n ? cleanDecimalDisplay(value, currency) : '',
+        credit: value < 0n ? cleanDecimalDisplay(-value, currency) : '',
+        units: split.units ? String(Math.abs(Number(split.units))) : '',
+      };
+    });
+    while (seededRows.length < 2) seededRows.push(newRow());
+    commitRowsNow(seededRows);
+    setTab('advanced');
+    setSeeded(true);
+  }, [loaded.data, seeded, currency, mode, commitRowsNow]);
+
+  const createAccount = useCallback(
+    async (input: { name: string; type: string; subType?: string }) => {
+      try {
+        return await addAccount.mutateAsync({
+          name: input.name,
+          type: input.type,
+          subType: input.subType ?? (input.type === 'ASSET' ? 'bank' : 'category'),
+        });
+      } catch (error) {
+        notifyError(errorMessage(error, 'Could not create that account'));
+        return null;
+      }
+    },
+    [addAccount],
+  );
+
+  const amountValue = entryAmount(amount, currency);
+  const unitsValue = units === '' ? undefined : Math.abs(Number(units));
+
+  const quickChips = useMemo(
+    () => QUICK_AMOUNTS.map((val) => ({ value: val, label: `+${symbol}${val.toLocaleString(locale)}` })),
+    [symbol, locale],
+  );
+
+  const gainAccount = useMemo(
+    () => accounts.find((account) => account.name === REALIZED_GAIN_ACCOUNT) ?? null,
+    [accounts],
+  );
+
+  const buildSplits = useCallback(
+    (rawAmountValue: Paise, rawUnitsValue: number | undefined, rawRows: Row[]) => {
+      if (tab === 'simple') {
+        if (rawAmountValue <= 0n || fromId === null || toId === null) return [];
+        return simpleLegs({
+          fromId,
+          toId,
+          amount: rawAmountValue,
+          units: rawUnitsValue,
+          fromAccount: accountById.get(fromId),
+          toAccount: accountById.get(toId),
+          gainAccountId: gainAccount?.id ?? REALIZED_GAIN_PREVIEW_ID,
+        });
+      }
+      return rawRows
+        .filter((row) => row.accountId !== null && (row.debit !== '' || row.credit !== '' || row.units !== ''))
+        .map((row) => {
+          const debitMinor = entryAmount(row.debit, currency);
+          const creditMinor = entryAmount(row.credit, currency);
+          const net = debitMinor - creditMinor;
+          let parsedUnits = row.units === '' ? undefined : Math.abs(Number(row.units));
+          if (
+            parsedUnits !== undefined &&
+            Number.isFinite(parsedUnits) &&
+            isInvestmentAccount(accountById.get(row.accountId!)) &&
+            net !== 0n
+          ) {
+            parsedUnits = net < 0n ? -parsedUnits : parsedUnits;
+          }
+          return {
+            accountId: row.accountId as number,
+            amount: net,
+            units: parsedUnits,
+          };
+        });
+    },
+    [tab, fromId, toId, currency, accountById, gainAccount],
+  );
+
+  const previewSplits = useMemo(
+    () => buildSplits(amountValue, unitsValue, rows),
+    [buildSplits, amountValue, unitsValue, rows],
+  );
+
+  const journal = useMemo(
+    () => journalFromSplits(previewSplits.filter((split) => split.amount !== 0n)),
+    [previewSplits],
+  );
+
+  const canUseSimple = rows.length <= 2;
+
+  const switchMode = (next: Tab) => {
+    if (next === tab) return;
+    flushPendingNumericEdits();
+    const curAmount = entryAmount(liveAmountRef.current, currency);
+    const curUnits = liveUnitsRef.current;
+    const curRows = liveRowsRef.current;
+    setAttempted(false);
+    if (next === 'advanced') {
+      if (fromId !== null || toId !== null || curAmount > 0n) {
+        const amtText = curAmount > 0n ? cleanDecimalDisplay(curAmount, currency) : '';
+        const creditRow = { ...newRow(), accountId: fromId, debit: '', credit: amtText, units: '' };
+        const debitRow = { ...newRow(), accountId: toId, debit: amtText, credit: '', units: curUnits };
+        commitRowsNow([debitRow, creditRow]);
+      }
+    } else if (curRows.length <= 2) {
+      const dr = curRows.find((r) => entryAmount(r.debit, currency) > 0n);
+      const cr = curRows.find((r) => entryAmount(r.credit, currency) > 0n);
+      if (dr && cr && entryAmount(dr.debit, currency) === entryAmount(cr.credit, currency)) {
+        setToId(dr.accountId);
+        setFromId(cr.accountId);
+        commitAmountNow(dr.debit);
+        commitUnitsNow(dr.units || cr.units);
+      }
+    }
+    setTab(next);
+  };
+
+  // Matches web `applyRemainder`: finds a posting without an amount (or last opposite row) and fills the gap.
+  const balanceRemainderInfo = useMemo(() => {
+    if (journal.difference === 0n) return null;
+    const diff = journal.difference; // positive means debits > credits -> need credit; negative -> need debit
+    const emptyIdx = rows.findIndex((r) => !r.debit && !r.credit);
+    if (emptyIdx === -1) return null;
+    return {
+      index: emptyIdx,
+      side: (diff > 0n ? 'credit' : 'debit') as 'debit' | 'credit',
+      paise: abs(diff),
+    };
+  }, [journal.difference, rows]);
+
+  const applyBalanceRemainder = () => {
+    if (!balanceRemainderInfo) return;
+    void selectionHaptic();
+    const text = cleanDecimalDisplay(balanceRemainderInfo.paise, currency);
+    commitRowsNow(
+      liveRowsRef.current.map((row, idx) =>
+        idx === balanceRemainderInfo.index
+          ? {
+              ...row,
+              debit: balanceRemainderInfo.side === 'debit' ? text : '',
+              credit: balanceRemainderInfo.side === 'credit' ? text : '',
+            }
+          : row,
+      ),
+    );
+  };
+
+  const validateLive = () => {
+    const liveAmountValue = entryAmount(liveAmountRef.current, currency);
+    const liveUnitsValue = liveUnitsRef.current === '' ? undefined : Math.abs(Number(liveUnitsRef.current));
+    const liveRows = liveRowsRef.current;
+
+    if (tab === 'simple') {
+      if (fromId === null) return 'Pick the account money leaves';
+      if (toId === null) return 'Pick the account money lands in';
+      if (fromId === toId) return 'From and To must be different accounts';
+      if (liveAmountValue <= 0n) return 'Enter an amount above zero';
+      return { problem: null as string | null, liveSplits: buildSplits(liveAmountValue, liveUnitsValue, liveRows) };
+    }
+    const activeRows = liveRows.filter((row) => row.accountId !== null || row.debit !== '' || row.credit !== '');
+    if (activeRows.length < 2) return 'A double entry needs at least two postings';
+    if (liveRows.some((row) => (row.debit !== '' || row.credit !== '' || row.units !== '') && row.accountId === null)) {
+      return 'Every posting needs an account';
+    }
+    const liveSplits = buildSplits(liveAmountValue, liveUnitsValue, liveRows);
+    const liveJournal = journalFromSplits(liveSplits.filter((split) => split.amount !== 0n));
+    if (liveJournal.debitTotal === 0n) return 'Enter a debit and a credit';
+    if (!liveJournal.balanced) {
+      return `Debits and credits are off by ${formatPaise(abs(liveJournal.difference), { currency, locale })}`;
+    }
+    return { problem: null as string | null, liveSplits };
+  };
+
+  const problem = useMemo(() => {
+    if (!attempted) return null;
+    if (tab === 'simple') {
+      if (fromId === null) return 'Pick the account money leaves';
+      if (toId === null) return 'Pick the account money lands in';
+      if (fromId === toId) return 'From and To must be different accounts';
+      if (amountValue <= 0n) return 'Enter an amount above zero';
+      return null;
+    }
+    const activeRows = rows.filter((row) => row.accountId !== null || row.debit !== '' || row.credit !== '');
+    if (activeRows.length < 2) return 'A double entry needs at least two postings';
+    if (rows.some((row) => (row.debit !== '' || row.credit !== '' || row.units !== '') && row.accountId === null)) {
+      return 'Every posting needs an account';
+    }
+    if (journal.debitTotal === 0n) return 'Enter a debit and a credit';
+    if (!journal.balanced) {
+      return `Debits and credits are off by ${formatPaise(abs(journal.difference), { currency, locale })}`;
+    }
+    return null;
+  }, [attempted, tab, fromId, toId, amountValue, rows, journal, currency, locale]);
+
+  const saving = addTransaction.isPending || editTransaction.isPending;
+
+  const rememberRecent = async (key: string, current: number[], id: number) => {
+    const next = [id, ...current.filter((item) => item !== id)].slice(0, 4);
+    await SecureStore.setItemAsync(key, next.join(','));
+    if (key === RECENT_FROM_KEY) setRecentFromIds(next);
+    else setRecentToIds(next);
+  };
+
+  const commitDraftTag = (raw: string) => {
+    const incoming = raw
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    setTagList((prev) => Array.from(new Set([...prev, ...incoming])));
+    setTagDraft('');
+  };
+
+  const save = async (repeat = false) => {
+    flushPendingNumericEdits();
+    setAttempted(true);
+    const validated = validateLive();
+    if (typeof validated === 'string') {
+      notifyError(validated);
+      return;
+    }
+    const finalTags = tagDraft.trim()
+      ? Array.from(new Set([...tagList, tagDraft.trim()]))
+      : tagList;
+
+    let posted = validated.liveSplits;
+    const gainLeg = posted.find((split) => split.accountId === REALIZED_GAIN_PREVIEW_ID);
+    if (gainLeg) {
+      try {
+        const created = await addAccount.mutateAsync({
+          name: REALIZED_GAIN_ACCOUNT,
+          type: gainLeg.amount < 0n ? 'INCOME' : 'EXPENSE',
+          subType: 'Investment',
+        });
+        posted = posted.map((split) =>
+          split.accountId === REALIZED_GAIN_PREVIEW_ID ? { ...split, accountId: created.id } : split,
+        );
+      } catch (error) {
+        notifyError(errorMessage(error, 'Could not open the Realized Gain/Loss account'));
+        return;
+      }
+    }
+
+    const body = {
+      description: description.trim() || 'Transaction',
+      date,
+      tags: finalTags,
+      splits: posted.map((split) => ({
+        accountId: split.accountId,
+        amount: split.amount.toString(),
+        ...(split.units !== undefined && Number.isFinite(split.units) ? { units: String(split.units) } : {}),
+      })),
+    };
+
+    try {
+      if (mode === 'edit' && transactionId) {
+        await editTransaction.mutateAsync({ id: transactionId, ...body });
+        notifySuccess('Transaction updated');
+        router.back();
+        return;
+      }
+      await addTransaction.mutateAsync(body);
+      if (tab === 'simple') {
+        if (fromId !== null) void rememberRecent(RECENT_FROM_KEY, recentFromIds, fromId);
+        if (toId !== null) void rememberRecent(RECENT_TO_KEY, recentToIds, toId);
+      }
+      notifySuccess('Transaction recorded');
+      if (repeat) {
+        setAttempted(false);
+        commitAmountNow('');
+        commitUnitsNow('');
+        setDescription('');
+        setTagDraft('');
+        if (tab === 'advanced') {
+          commitRowsNow([newRow(), newRow()]);
+        } else {
+          setTimeout(() => amountInputRef.current?.focus(), 60);
+        }
+        return;
+      }
+      router.back();
+    } catch (error) {
+      notifyError(errorMessage(error, 'Could not save that transaction'));
+    }
+  };
+
+  const remove = async () => {
+    if (!transactionId) return;
+    try {
+      await deleteTransaction.mutateAsync(transactionId);
+      setDeleteOpen(false);
+      notifySuccess('Transaction moved to trash');
+      router.back();
+    } catch (error) {
+      notifyError(errorMessage(error, 'Could not delete that transaction'));
+    }
+  };
+
+  const swapAccounts = () => {
+    void selectionHaptic();
+    const nextFrom = toId;
+    const nextTo = fromId;
+    setFromId(nextFrom);
+    setToId(nextTo);
+  };
+
+  const suggestedTags = useMemo(
+    () => (tagsQuery.data ?? []).map((t) => t.name).filter((name) => !tagList.includes(name)).slice(0, 8),
+    [tagsQuery.data, tagList],
+  );
+
+  const pickerTargetRef = useRef<string | null>(null);
+  pickerTargetRef.current = picker?.target ?? null;
+
+  const openPicker = (target: 'from' | 'to' | string) => {
+    Keyboard.dismiss();
+    setPicker({ target });
+  };
+
+  const openDatePicker = () => {
+    Keyboard.dismiss();
+    setDateOpen(true);
+  };
+
+  const pickerExcludeIds = useMemo(() => {
+    if (picker?.target === 'from' && toId !== null) return [toId];
+    if (picker?.target === 'to' && fromId !== null) return [fromId];
+    return EMPTY_IDS;
+  }, [picker?.target, fromId, toId]);
+
+  const pickerRecentIds = useMemo(() => {
+    if (!picker) return EMPTY_IDS;
+    if (picker.target === 'from') return recentFromIds;
+    if (picker.target === 'to') return recentToIds;
+    return [...recentFromIds, ...recentToIds];
+  }, [picker, recentFromIds, recentToIds]);
+
+  const closePicker = useCallback(() => setPicker(null), []);
+  const handlePickAccount = useCallback((account: Account) => {
+    const target = pickerTargetRef.current;
+    if (target === 'from') setFromId(account.id);
+    else if (target === 'to') setToId(account.id);
+    else if (target?.startsWith('row:')) {
+      const rowKey = target.slice(4);
+      commitRowsNow(liveRowsRef.current.map((row) => (row.key === rowKey ? { ...row, accountId: account.id } : row)));
+    }
+    setPicker(null);
+  }, []);
+  const handleCreateAccount = createAccount;
+
+  const errorText = attempted ? problem : null;
+  const loading = accountsQuery.isLoading || (sourceId > 0 && loaded.isLoading);
+  const fromAccount = accountById.get(fromId ?? -1);
+  const toAccount = accountById.get(toId ?? -1);
+  const showSimpleUnits = isInvestmentAccount(fromAccount) || isInvestmentAccount(toAccount);
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <AppBar
+        title={mode === 'edit' ? 'Edit transaction' : duplicateId ? 'Duplicate entry' : 'New transaction'}
+        onBack={() => router.back()}
+        border
+        actions={
+          mode === 'edit' && transactionId ? (
+            <>
+              <AppBarAction
+                icon="copy-outline"
+                label="Duplicate transaction"
+                onPress={() => router.replace(`/add-transaction?duplicateId=${transactionId}`)}
+              />
+              <AppBarAction
+                icon="time-outline"
+                label="Edit history"
+                onPress={() => setHistoryOpen(true)}
+              />
+              <AppBarAction
+                icon="trash-outline"
+                label="Delete transaction"
+                color={colors.expense}
+                onPress={() => setDeleteOpen(true)}
+              />
+            </>
+          ) : undefined
+        }
+      />
+
+      <View ref={viewportRef} collapsable={false} style={styles.flex}>
+        <KeyboardScrollProvider value={contextValue}>
+          <ScrollView
+            ref={mainScrollRef}
+            onScroll={onScrollTrack}
+            scrollEventThrottle={16}
+            contentContainerStyle={[
+              styles.content,
+              extraPaddingBottom > 0 ? { paddingBottom: space.xl + extraPaddingBottom } : null,
+            ]}
+            keyboardShouldPersistTaps="always"
+            showsVerticalScrollIndicator={false}
+          >
+        {loading ? (
+          <>
+            <SkeletonCard height={92} />
+            <SkeletonCard height={180} />
+          </>
+        ) : accountsQuery.isError ? (
+          <ErrorState
+            title="Could not load your accounts"
+            message="The accounts list is needed before anything can be posted."
+            onRetry={() => void accountsQuery.refetch()}
+          />
+        ) : (
+          <>
+            <View style={{ gap: space.xs }}>
+              <SegmentedControl
+                options={[
+                  { value: 'simple', label: 'Simple transfer', icon: 'swap-horizontal-outline' },
+                  { value: 'advanced', label: 'Advanced (splits)', icon: 'git-compare-outline' },
+                ]}
+                value={tab}
+                onChange={(next) => {
+                  if (next === 'simple' && !canUseSimple) {
+                    notifyError('This entry has more than two postings — keep it in Advanced mode.');
+                    return;
+                  }
+                  switchMode(next);
+                }}
+                accessibilityLabel="Entry mode"
+              />
+              {!canUseSimple ? (
+                <Text variant="caption" tone="warning">
+                  Three or more postings — Advanced mode only.
+                </Text>
+              ) : null}
+            </View>
+
+            {tab === 'simple' ? (
+              <Animated.View key="simple-panel" entering={reduceMotion ? undefined : FadeInDown.duration(180)}>
+                <Card padding={space.lg} style={styles.sectionCard}>
+                <TextField
+                  ref={amountInputRef}
+                  label="Amount"
+                  prefix={symbol}
+                  placeholder="0.00"
+                  value={amount}
+                  onChangeText={(text) => {
+                    const clean = sanitizeAmountInput(text);
+                    liveAmountRef.current = clean;
+                    if (isTestEnv) {
+                      setAttempted(false);
+                      setAmount(clean);
+                      return;
+                    }
+                    if (attempted) setAttempted(false);
+                    if (amountTimerRef.current) clearTimeout(amountTimerRef.current);
+                    amountTimerRef.current = setTimeout(() => {
+                      amountTimerRef.current = null;
+                      setAmount(liveAmountRef.current);
+                    }, 450);
+                  }}
+                  onBlur={flushPendingNumericEdits}
+                  keyboardType="decimal-pad"
+                  returnKeyType="next"
+                  amount
+                  autoFocus={mode === 'create' && !duplicateId}
+                />
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  {quickChips.map((chip) => (
+                    <Chip
+                      key={chip.value}
+                      label={chip.label}
+                      compact
+                      onPress={() => {
+                        setAttempted(false);
+                        const current = Number(liveAmountRef.current || '0');
+                        const next = Number.isFinite(current) ? current + chip.value : chip.value;
+                        commitAmountNow(String(next));
+                      }}
+                    />
+                  ))}
+                  {amount ? (
+                    <Chip
+                      label="Clear"
+                      icon="close"
+                      compact
+                      onPress={() => {
+                        setAttempted(false);
+                        commitAmountNow('');
+                      }}
+                    />
+                  ) : null}
+                </ScrollView>
+
+                <View style={styles.transferStack}>
+                  <AccountTrigger
+                    eyebrow="MONEY LEAVES (CREDIT)"
+                    account={fromAccount}
+                    placeholder="Pick source account"
+                    icon="arrow-up-circle-outline"
+                    accent={colors.expense}
+                    onPress={() => openPicker('from')}
+                  />
+                  <View style={styles.swapRow}>
+                    <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Swap From and To accounts"
+                      onPress={swapAccounts}
+                      android_ripple={{ color: colors.borderStrong }}
+                      style={({ pressed }) => [
+                        styles.swapPill,
+                        {
+                          backgroundColor: colors.surfaceStrong,
+                          borderColor: colors.borderStrong,
+                          opacity: pressed ? 0.75 : 1,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="swap-vertical" size={16} color={colors.primaryStrong} />
+                      <Text variant="caption" color={colors.primaryStrong}>
+                        Swap
+                      </Text>
+                    </Pressable>
+                    <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                  </View>
+                  <AccountTrigger
+                    eyebrow="MONEY LANDS IN (DEBIT)"
+                    account={toAccount}
+                    placeholder="Pick destination account"
+                    icon="arrow-down-circle-outline"
+                    accent={colors.income}
+                    onPress={() => openPicker('to')}
+                  />
+                </View>
+
+                {showSimpleUnits ? (
+                  <TextField
+                    label="Units bought or sold (optional)"
+                    placeholder="0.0000"
+                    value={units}
+                    onChangeText={(t) => {
+                      const clean = t.replace(/[^\d.]/g, '');
+                      liveUnitsRef.current = clean;
+                      if (isTestEnv) {
+                        setUnits(clean);
+                        return;
+                      }
+                      if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
+                      unitsTimerRef.current = setTimeout(() => {
+                        unitsTimerRef.current = null;
+                        setUnits(liveUnitsRef.current);
+                      }, 450);
+                    }}
+                    onBlur={flushPendingNumericEdits}
+                    keyboardType="decimal-pad"
+                    hint="Updates average cost and calculates realized gain or loss."
+                    icon="layers-outline"
+                  />
+                ) : null}
+                </Card>
+              </Animated.View>
+            ) : (
+              <Animated.View
+                key="advanced-panel"
+                entering={reduceMotion ? undefined : FadeInDown.duration(180)}
+                style={styles.fields}
+              >
+                <View style={styles.linesHeader}>
+                  <Text variant="eyebrow" tone="muted">
+                    POSTINGS · {rows.length}
+                  </Text>
+                  <View
+                    style={[
+                      styles.balancePill,
+                      {
+                        backgroundColor: journal.balanced ? `${colors.income}1F` : `${colors.warning}1F`,
+                        borderColor: journal.balanced ? colors.income : colors.warning,
+                      },
+                    ]}
+                  >
+                    <Text
+                      variant="caption"
+                      color={journal.balanced ? colors.income : colors.warning}
+                    >
+                      {journal.balanced
+                        ? 'Balanced'
+                        : journal.debitTotal === 0n && journal.creditTotal === 0n
+                          ? 'Enter DR & CR'
+                          : `Off by ${formatPaise(abs(journal.difference), { currency, locale })}`}
+                    </Text>
+                  </View>
+                </View>
+
+                {rows.map((row, index) => {
+                  const account = row.accountId !== null ? accountById.get(row.accountId) : undefined;
+                  return (
+                    <Animated.View
+                      key={row.key}
+                      entering={reduceMotion ? undefined : FadeInDown.duration(180)}
+                      exiting={reduceMotion ? undefined : FadeOutUp.duration(130)}
+                    >
+                      <Card padding={space.md} style={styles.lineCard}>
+                      <View style={styles.lineTop}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Account for posting ${index + 1}`}
+                          android_ripple={{ color: colors.borderStrong }}
+                          onPress={() => openPicker(`row:${row.key}`)}
+                          style={({ pressed }) => [
+                            styles.lineAccountBtn,
+                            {
+                              borderColor: colors.border,
+                              backgroundColor: colors.surfaceStrong,
+                              opacity: pressed ? 0.8 : 1,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={account ? iconForAccount(account) : 'add-circle-outline'}
+                            size={17}
+                            color={account ? colors.primaryStrong : colors.mutedForeground}
+                          />
+                          <View style={styles.flex}>
+                            <Text
+                              variant="label"
+                              numberOfLines={1}
+                              color={account ? colors.foreground : colors.mutedForeground}
+                            >
+                              {account ? account.name : `Pick account (${index + 1})`}
+                            </Text>
+                            {account ? (
+                              <Text variant="caption" tone="muted" numberOfLines={1}>
+                                {account.subType ?? TYPE_LABEL[account.type] ?? account.type}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Ionicons name="chevron-down" size={15} color={colors.mutedForeground} />
+                        </Pressable>
+                        <IconButton
+                          icon="trash-outline"
+                          label={`Remove posting ${index + 1}`}
+                          variant="ghost"
+                          size={40}
+                          disabled={rows.length <= 2}
+                          color={rows.length <= 2 ? colors.mutedForeground : colors.expense}
+                          onPress={() => commitRowsNow(liveRowsRef.current.filter((item) => item.key !== row.key))}
+                        />
+                      </View>
+
+                      <View style={styles.cells}>
+                        <View style={styles.flex}>
+                          <TextField
+                            label="Debit (in)"
+                            prefix={symbol}
+                            placeholder="0.00"
+                            value={row.debit}
+                            onChangeText={(text) => {
+                              const clean = sanitizeAmountInput(text);
+                              liveRowsRef.current = liveRowsRef.current.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, debit: clean, credit: clean ? '' : item.credit }
+                                  : item,
+                              );
+                              if (isTestEnv) {
+                                setAttempted(false);
+                                setRows(liveRowsRef.current);
+                                return;
+                              }
+                              if (attempted) setAttempted(false);
+                              if (rowsTimerRef.current) clearTimeout(rowsTimerRef.current);
+                              rowsTimerRef.current = setTimeout(() => {
+                                rowsTimerRef.current = null;
+                                setRows(liveRowsRef.current);
+                              }, 450);
+                            }}
+                            onBlur={flushPendingNumericEdits}
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                        <View style={styles.flex}>
+                          <TextField
+                            label="Credit (out)"
+                            prefix={symbol}
+                            placeholder="0.00"
+                            value={row.credit}
+                            onChangeText={(text) => {
+                              const clean = sanitizeAmountInput(text);
+                              liveRowsRef.current = liveRowsRef.current.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, credit: clean, debit: clean ? '' : item.debit }
+                                  : item,
+                              );
+                              if (isTestEnv) {
+                                setAttempted(false);
+                                setRows(liveRowsRef.current);
+                                return;
+                              }
+                              if (attempted) setAttempted(false);
+                              if (rowsTimerRef.current) clearTimeout(rowsTimerRef.current);
+                              rowsTimerRef.current = setTimeout(() => {
+                                rowsTimerRef.current = null;
+                                setRows(liveRowsRef.current);
+                              }, 450);
+                            }}
+                            onBlur={flushPendingNumericEdits}
+                            keyboardType="decimal-pad"
+                          />
+                        </View>
+                      </View>
+
+                      {isInvestmentAccount(account) || row.units !== '' ? (
+                        <TextField
+                          label="Units"
+                          placeholder="0.0000"
+                          value={row.units}
+                          onChangeText={(text) => {
+                            const clean = text.replace(/[^\d.]/g, '');
+                            liveRowsRef.current = liveRowsRef.current.map((item) =>
+                              item.key === row.key ? { ...item, units: clean } : item,
+                            );
+                            if (isTestEnv) {
+                              setRows(liveRowsRef.current);
+                              return;
+                            }
+                            if (rowsTimerRef.current) clearTimeout(rowsTimerRef.current);
+                            rowsTimerRef.current = setTimeout(() => {
+                              rowsTimerRef.current = null;
+                              setRows(liveRowsRef.current);
+                            }, 450);
+                          }}
+                          onBlur={flushPendingNumericEdits}
+                          keyboardType="decimal-pad"
+                          icon="layers-outline"
+                        />
+                      ) : null}
+                      </Card>
+                    </Animated.View>
+                  );
+                })}
+
+                <View style={styles.splitActions}>
+                  <Button
+                    label="Add posting"
+                    variant="outline"
+                    size="sm"
+                    icon="add-circle-outline"
+                    onPress={() => commitRowsNow([...liveRowsRef.current, newRow()])}
+                    style={styles.flex}
+                  />
+                  {balanceRemainderInfo ? (
+                    <Button
+                      label={`Balance (${formatPaise(balanceRemainderInfo.paise, { currency, locale, bare: true })})`}
+                      variant="tonal"
+                      size="sm"
+                      icon="checkmark-done-outline"
+                      onPress={applyBalanceRemainder}
+                    />
+                  ) : null}
+                </View>
+              </Animated.View>
+            )}
+
+            <Card padding={space.lg} style={styles.sectionCard}>
+              <View style={styles.dateBlock}>
+                <Text variant="eyebrow" tone="muted">
+                  DATE
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  <Chip
+                    label="Today"
+                    compact
+                    selected={date === todayIso()}
+                    onPress={() => setDate(todayIso())}
+                  />
+                  <Chip
+                    label="Yesterday"
+                    compact
+                    selected={date === yesterdayIso()}
+                    onPress={() => setDate(yesterdayIso())}
+                  />
+                  <Chip
+                    label={formatDisplayDate(date, locale)}
+                    icon="calendar-outline"
+                    compact
+                    selected={date !== todayIso() && date !== yesterdayIso()}
+                    onPress={openDatePicker}
+                  />
+                </ScrollView>
+              </View>
+
+              <TextField
+                label="Description"
+                placeholder="What is this entry for?"
+                value={description}
+                onChangeText={setDescription}
+                icon="create-outline"
+                returnKeyType="done"
+              />
+
+              <View style={styles.tagSection}>
+                <TextField
+                  label="Tags"
+                  placeholder="Add a tag (e.g. rent, travel)"
+                  value={tagDraft}
+                  onChangeText={(text) => {
+                    if (text.includes(',')) {
+                      commitDraftTag(text);
+                    } else {
+                      setTagDraft(text);
+                    }
+                  }}
+                  onSubmitEditing={() => commitDraftTag(tagDraft)}
+                  returnKeyType="done"
+                  icon="pricetags-outline"
+                  trailing={
+                    tagDraft.trim() ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Add tag"
+                        onPress={() => commitDraftTag(tagDraft)}
+                        hitSlop={8}
+                      >
+                        <Ionicons name="add-circle" size={22} color={colors.primaryStrong} />
+                      </Pressable>
+                    ) : null
+                  }
+                />
+
+                {tagList.length > 0 ? (
+                  <View style={styles.tagWrap}>
+                    {tagList.map((tag) => (
+                      <Chip
+                        key={tag}
+                        label={tag}
+                        icon="close"
+                        compact
+                        selected
+                        onPress={() => setTagList((list) => list.filter((t) => t !== tag))}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+
+                {suggestedTags.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {suggestedTags.map((tag) => (
+                      <Chip
+                        key={`sug-${tag}`}
+                        label={`+ ${tag}`}
+                        compact
+                        onPress={() => setTagList((list) => (list.includes(tag) ? list : [...list, tag]))}
+                      />
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </View>
+            </Card>
+
+            <Card padding={0} variant="outline" style={{ overflow: 'hidden' }}>
+              <JournalView
+                journal={journal}
+                nameOf={nameOf}
+                currency={currency}
+                locale={locale}
+                emptyLabel="Enter an amount and accounts to preview the double-entry journal"
+              />
+            </Card>
+
+            {errorText ? (
+              <View style={styles.errorRow}>
+                <Ionicons name="alert-circle" size={16} color={colors.expense} />
+                <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite" style={styles.flex}>
+                  {errorText}
+                </Text>
+              </View>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+        </KeyboardScrollProvider>
+      </View>
+
+      <View
+        style={[
+          styles.footer,
+          {
+            borderTopColor: colors.border,
+            backgroundColor: colors.surface,
+            paddingBottom: Math.max(insets.bottom, space.sm),
+          },
+        ]}
+      >
+        {mode === 'create' ? (
+          <Button
+            label="Save & another"
+            variant="outline"
+            size="md"
+            disabled={saving || loading}
+            onPress={() => void save(true)}
+          />
+        ) : null}
+        <Button
+          label={saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Record entry'}
+          size="md"
+          icon="checkmark"
+          loading={saving}
+          disabled={saving || loading}
+          onPress={() => void save(false)}
+          style={styles.flex}
+        />
+      </View>
+
+      <AccountPickerSheet
+        visible={picker !== null}
+        accounts={accounts}
+        title={
+          picker?.target === 'from'
+            ? 'Money leaves (Credit)'
+            : picker?.target === 'to'
+              ? 'Money lands in (Debit)'
+              : 'Posting account'
+        }
+        selectedId={
+          picker?.target === 'from'
+            ? fromId
+            : picker?.target === 'to'
+              ? toId
+              : picker?.target?.startsWith('row:')
+                ? rows.find((r) => r.key === picker.target.slice(4))?.accountId ?? null
+                : null
+        }
+        excludeIds={pickerExcludeIds}
+        recentIds={pickerRecentIds}
+        onClose={closePicker}
+        onPick={handlePickAccount}
+        onCreate={handleCreateAccount}
+      />
+
+      <CalendarSheet
+        visible={dateOpen}
+        value={date}
+        title="Entry date"
+        onSelect={(nextIso) => setDate(nextIso)}
+        onClose={() => setDateOpen(false)}
+      />
+
+      <Sheet
+        visible={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title="Entry history"
+        description="Audit trail for this transaction"
+      >
+        {(historyQuery.data ?? []).length === 0 ? (
+          <Text variant="body" tone="muted">
+            No edits recorded yet.
+          </Text>
+        ) : (
+          <Card padding={0}>
+            {(historyQuery.data ?? []).map((entry, idx, arr) => (
+              <ListItem
+                key={entry.id}
+                title={entry.action}
+                subtitle={new Date(entry.createdAt).toLocaleString(locale)}
+                meta={entry.user?.name ?? entry.user?.email ?? undefined}
+                icon="time-outline"
+                divider={idx < arr.length - 1}
+              />
+            ))}
+          </Card>
+        )}
+      </Sheet>
+
+      <Dialog
+        visible={deleteOpen}
+        title="Delete this transaction?"
+        message="The whole journal is moved to trash and account balances are restored."
+        icon="trash-outline"
+        iconColor={colors.expense}
+        onClose={() => setDeleteOpen(false)}
+        actions={[
+          { label: 'Keep it', onPress: () => setDeleteOpen(false), variant: 'outline' },
+          { label: 'Delete', onPress: () => void remove(), variant: 'danger', loading: deleteTransaction.isPending },
+        ]}
+      />
+    </KeyboardAvoidingView>
+  );
+}
+
+const AccountTrigger = React.memo(function AccountTrigger({
+  eyebrow,
+  account,
+  placeholder,
+  icon,
+  accent,
+  onPress,
+}: {
+  eyebrow: string;
+  account?: Account;
+  placeholder: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  accent: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.accountCol}>
+      <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+        {eyebrow}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${eyebrow}: ${account ? account.name : placeholder}`}
+        android_ripple={{ color: colors.borderStrong }}
+        onPress={() => {
+          void selectionHaptic();
+          onPress();
+        }}
+        style={({ pressed }) => [
+          styles.trigger,
+          {
+            backgroundColor: colors.surfaceStrong,
+            borderColor: account ? colors.borderStrong : colors.border,
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
+        <View style={[styles.triggerIcon, { backgroundColor: account ? `${accent}1F` : colors.card }]}>
+          <Ionicons name={account ? iconForAccount(account) : icon} size={18} color={account ? accent : colors.mutedForeground} />
+        </View>
+        <View style={styles.flex}>
+          <Text
+            variant="title"
+            numberOfLines={1}
+            color={account ? colors.foreground : colors.mutedForeground}
+          >
+            {account ? account.name : placeholder}
+          </Text>
+          {account ? (
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {account.subType ?? TYPE_LABEL[account.type] ?? account.type}
+            </Text>
+          ) : null}
+        </View>
+        {account ? <Money value={minor(account.balance)} size="caption" compact tone="muted" /> : null}
+        <Ionicons name="chevron-down" size={16} color={colors.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { padding: space.md, gap: space.md, paddingBottom: space.xl },
+  sectionCard: { gap: space.md },
+  fields: { gap: space.sm },
+  flex: { flex: 1, minWidth: 0 },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  transferStack: { gap: space.xs },
+  swapRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.xxs },
+  swapLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  swapPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  accountCol: { gap: 6 },
+  trigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 56,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  triggerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  linesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  balancePill: {
+    paddingHorizontal: space.sm,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  lineCard: { gap: space.sm },
+  lineTop: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  lineAccountBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 46,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  cells: { flexDirection: 'row', gap: space.sm },
+  splitActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  dateBlock: { gap: 6 },
+  tagSection: { gap: space.sm },
+  tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+  },
+});

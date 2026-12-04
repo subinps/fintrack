@@ -1,0 +1,1012 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  PiggyBank,
+  Plus,
+  Search,
+  Target,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { PageHelpButton } from '@/components/system/PageGuide';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ResizableDialog } from '@/components/system/ResizableDialog';
+import { useGetAccounts, type Account } from '../hooks/useQueries';
+import {
+  useAcknowledgeWarning,
+  useBudgetPlans,
+  useCreatePlan,
+  useDeletePlan,
+  usePlanCategories,
+  usePlanWeeks,
+  useSavePlanLines,
+  useSaveWeeks,
+  type PlanLinePayload,
+  type PlanLineStatus,
+  type PlanStatus,
+  type PlanWarning,
+  type WarningLevel,
+} from '../hooks/useBudgetPlans';
+import { rootPercentTotal, toPlanLinesPayload } from '../lib/budget-lines';
+import { formatINR } from '../lib/finance';
+import { cn } from '@/lib/utils';
+import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
+
+const rupees = (paise: string | number | null | undefined) => formatINR(Number(paise ?? 0));
+const toPaise = (value: string) => {
+  const parsed = Number.parseFloat(value.replace(/,/g, ''));
+  return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
+};
+const percentInput = (value: number | null) => (value == null ? '' : String(Math.round(value * 100) / 100));
+
+const warningCopy: Record<WarningLevel, { label: string; cls: string }> = {
+  NONE: { label: '', cls: '' },
+  SOFT: { label: 'Half spent', cls: 'bg-amber-500/12 text-amber-300 border-amber-500/30' },
+  WATCH: { label: '80% used', cls: 'bg-orange-500/12 text-orange-300 border-orange-500/30' },
+  HARD: { label: 'Over', cls: 'bg-rose-500/12 text-rose-300 border-rose-500/30' },
+};
+
+function MonthDial({ plan }: { plan: PlanStatus }) {
+  const spent = Number(plan.totalSpentPaise);
+  const target = Number(plan.totalTargetPaise) || 1;
+  const share = Math.max(0, Math.min(1, spent / target));
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const unallocated = Number(plan.unallocatedPaise);
+  return (
+    <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-6">
+      <div className="relative h-[136px] w-[136px] shrink-0" role="img" aria-label={`${Math.round(share * 100)} percent of the plan spent`}>
+        <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
+          <circle cx="64" cy="64" r={radius} fill="none" stroke="hsl(var(--muted))" strokeWidth="10" />
+          <circle
+            cx="64"
+            cy="64"
+            r={radius}
+            fill="none"
+            stroke={share >= 1 ? 'hsl(var(--destructive))' : share > 0.8 ? 'hsl(var(--warning))' : 'hsl(var(--primary))'}
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - share)}
+            className="motion-safe:transition-[stroke-dashoffset] duration-700 ease-out"
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="mono text-[20px] font-semibold tabular-nums text-foreground">{Math.round(share * 100)}%</span>
+          <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">of plan</span>
+        </div>
+      </div>
+      <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 text-[12.5px]">
+        <div>
+          <dt className="text-muted-foreground">Income</dt>
+          <dd className="mono text-[15px] font-semibold tabular-nums text-foreground">{rupees(plan.incomePaise)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Planned</dt>
+          <dd className="mono text-[15px] font-semibold tabular-nums text-foreground">{rupees(plan.totalTargetPaise)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Spent</dt>
+          <dd className="mono text-[15px] font-semibold tabular-nums text-foreground">{rupees(plan.totalSpentPaise)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">{plan.daysLeft} days left</dt>
+          <dd className="mono text-[15px] font-semibold tabular-nums text-foreground">{rupees(plan.totalRemainingPaise)}</dd>
+        </div>
+        <div className="col-span-2 border-t border-border pt-2">
+          <dt className="text-muted-foreground">
+            {plan.totalPercent > 0 ? `${plan.totalPercent}% allocated` : 'Unallocated'}
+          </dt>
+          <dd className={cn('mono text-[13px] tabular-nums', unallocated < 0 ? 'text-rose-300' : 'text-foreground')}>
+            {rupees(unallocated)}
+            {unallocated < 0 ? ' over income' : ' unallocated'}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function LineRow({
+  line,
+  depth,
+  mode,
+  onEdit,
+}: {
+  line: PlanLineStatus;
+  depth: number;
+  mode: PlanStatus['mode'];
+  onEdit: (line: PlanLineStatus) => void;
+}) {
+  const level = warningCopy[line.warningLevel];
+  const percentUsed = Math.min(999, Math.round(line.percentUsed));
+  const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+  const grouped = line.label ? line.accountNames : [];
+  return (
+    <div
+      className={cn('group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed', depth > 0 && 'ml-5')}
+      style={depth > 0 ? { marginLeft: `${depth * 20}px` } : undefined}
+    >
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-[13px] font-medium text-foreground">{title}</p>
+            {grouped.length > 0 ? (
+              <span
+                className="mono hidden shrink-0 items-center gap-1 rounded-full border border-border px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:inline-flex"
+                title={grouped.join(', ')}
+              >
+                <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                {grouped.length === 1 ? grouped[0] : `${grouped.length} accounts`}
+              </span>
+            ) : null}
+            {line.rollover && line.rolloverCarryPaise !== '0' ? (
+              <span className="mono rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong">
+                +{rupees(line.rolloverCarryPaise)} carried
+              </span>
+            ) : null}
+            {line.warningLevel !== 'NONE' ? (
+              <span className={cn('mono rounded-full border px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]', level.cls)}>
+                {level.label}
+              </span>
+            ) : null}
+          </div>
+          <p className="mono mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+            {mode !== 'FIXED' && line.percent != null ? `${line.percent}% · ` : ''}
+            {rupees(line.spentPaise)} of {rupees(line.effectiveTargetPaise)} · {rupees(line.remainingPaise)} left
+          </p>
+        </div>
+        <div className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted sm:w-28" aria-hidden="true">
+          <div
+            className={cn(
+              'h-full rounded-full',
+              line.percentUsed > 100 ? 'bg-rose-400' : line.percentUsed > 80 ? 'bg-orange-400' : 'bg-primary'
+            )}
+            style={{ width: `${Math.min(100, percentUsed)}%` }}
+          />
+        </div>
+        <span className="mono w-10 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{percentUsed}%</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 w-8 shrink-0 p-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+          onClick={() => onEdit(line)}
+          aria-label={`Edit ${title}`}
+        >
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function WeeklySpine({ planId, monthKey }: { planId: string; monthKey: string }) {
+  const weeks = usePlanWeeks(planId, monthKey);
+  const saveWeeks = useSaveWeeks(planId, monthKey);
+  const [entries, setEntries] = useState<{ weekIndex: number; weekStart: string; amount: string }[]>([]);
+  const [dirty, setDirty] = useState(false);
+
+  const rows = dirty
+    ? entries
+    : (weeks.data ?? []).map((week) => ({ weekIndex: week.weekIndex, weekStart: week.weekStart.slice(0, 10), amount: String(Number(week.incomePaise) / 100) }));
+
+  const addWeek = () => {
+    const nextIndex = rows.length + 1;
+    if (nextIndex > 6) return;
+    setEntries([...rows, { weekIndex: nextIndex, weekStart: '', amount: '' }]);
+    setDirty(true);
+  };
+
+  const save = async () => {
+    try {
+      await saveWeeks.mutateAsync(
+        rows
+          .filter((row) => row.amount)
+          .map((row, index) => ({
+            weekIndex: index + 1,
+            weekStart: row.weekStart || new Date().toISOString().slice(0, 10),
+            incomePaise: toPaise(row.amount),
+          })),
+      );
+      toast.success('Weekly income saved');
+      setDirty(false);
+    } catch {
+      toast.error('Could not save the weekly income');
+    }
+  };
+
+  const total = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+
+  return (
+    <section className="panel px-4 py-4 sm:px-5" aria-label="Weekly income">
+      <div className="flex items-center justify-between">
+        <p className="eyebrow flex items-center gap-1.5">
+          <CalendarDays className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          Weekly income · {monthKey}
+        </p>
+        {dirty ? (
+          <Button size="sm" variant="outline" onClick={save} disabled={saveWeeks.isPending}>
+            {saveWeeks.isPending ? 'Saving…' : 'Save weeks'}
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={addWeek} disabled={rows.length >= 6}>
+            <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+            Week
+          </Button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-[12px] text-muted-foreground">
+          Paid weekly? Add each week's take-home here and the plan spreads it across the spine.
+        </p>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {rows.map((row, index) => (
+            <div key={row.weekIndex} className="flex items-center gap-2">
+              <span className="mono w-14 shrink-0 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">W{row.weekIndex}</span>
+              <Input
+                type="date"
+                value={row.weekStart}
+                onChange={(event) => {
+                  const next = [...rows];
+                  next[index] = { ...row, weekStart: event.target.value };
+                  setEntries(next);
+                  setDirty(true);
+                }}
+                className="h-9 flex-1 text-[12.5px]"
+                aria-label={`Week ${row.weekIndex} start date`}
+              />
+              <Input
+                inputMode="decimal"
+                placeholder="₹"
+                value={row.amount}
+                onChange={(event) => {
+                  const next = [...rows];
+                  next[index] = { ...row, amount: event.target.value };
+                  setEntries(next);
+                  setDirty(true);
+                }}
+                className="h-9 w-24 text-right text-[12.5px] tabular-nums"
+                aria-label={`Week ${row.weekIndex} income in rupees`}
+              />
+            </div>
+          ))}
+          <p className="mono pt-1 text-right text-[12px] tabular-nums text-muted-foreground">{formatINR(total * 100)} across weeks</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Account sub-types arrive as slugs ('mutual-fund'); show them as words. */
+const categoryOf = (account: Account) => {
+  const raw = (account.subType ?? '').trim().replace(/[-_]+/g, ' ');
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : 'Uncategorised';
+};
+
+const accountLabel = (account: Account | undefined, id: number) => account?.name ?? `Account ${id}`;
+
+/** Every account type can carry a budget line; the hint says what that budget measures. */
+const ACCOUNT_META: Record<string, { label: string; hint: string; order: number }> = {
+  EXPENSE: { label: 'Expenses', hint: 'Counts what you spend', order: 0 },
+  ASSET: { label: 'Assets & investments', hint: 'Counts what you pay in', order: 1 },
+  LIABILITY: { label: 'Liabilities', hint: 'Counts repayments', order: 2 },
+  INCOME: { label: 'Income', hint: 'Counts income received', order: 3 },
+  EQUITY: { label: 'Equity', hint: 'Counts net movement', order: 4 },
+};
+
+/**
+ * Categorised multi-select for the ledgers a budget line groups. Accounts are listed
+ * under their type (expense, investment, …) and their own category, so a line can span
+ * e.g. Groceries + Dining without losing which ledger the money came from. The panel is
+ * inline rather than portalled: a popover rendered outside the editor dialog cannot
+ * scroll, because the modal locks wheel events outside its own DOM.
+ */
+function AccountGroupPicker({
+  value,
+  accounts,
+  usedBy,
+  onChange,
+}: {
+  value: number[];
+  accounts: Account[];
+  usedBy: Map<number, string>;
+  onChange: (next: number[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const selected = useMemo(() => new Set(value), [value]);
+  const byId = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+
+  useEffect(() => {
+    if (!open) return;
+    // The editor body is a scroll container: bring the whole panel (footer included) into view.
+    const frame = requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'nearest' }));
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const groups = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const rows = new Map<string, { type: string; typeLabel: string; typeHint: string; category: string; accounts: Account[] }>();
+    for (const account of accounts) {
+      const type = (account.type ?? '').toUpperCase();
+      const meta = ACCOUNT_META[type] ?? {
+        label: type ? `${type[0]}${type.slice(1).toLowerCase()}` : 'Other',
+        hint: 'Counts net movement',
+        order: 99,
+      };
+      const category = categoryOf(account);
+      if (
+        needle &&
+        !account.name.toLowerCase().includes(needle) &&
+        !category.toLowerCase().includes(needle) &&
+        !meta.label.toLowerCase().includes(needle)
+      ) {
+        continue;
+      }
+      const key = `${type}:${category}`;
+      const row = rows.get(key) ?? { type, typeLabel: meta.label, typeHint: meta.hint, category, accounts: [] };
+      row.accounts.push(account);
+      rows.set(key, row);
+    }
+    const rank = (type: string) => ACCOUNT_META[type]?.order ?? 99;
+    return [...rows.values()]
+      .map((row) => ({ ...row, accounts: row.accounts.sort((a, b) => a.name.localeCompare(b.name)) }))
+      .sort(
+        (a, b) =>
+          rank(a.type) - rank(b.type) ||
+          (a.category === 'Uncategorised' ? 1 : b.category === 'Uncategorised' ? -1 : a.category.localeCompare(b.category)),
+      );
+  }, [accounts, query]);
+
+  const toggle = (id: number) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange(accounts.filter((account) => next.has(account.id)).map((account) => account.id));
+  };
+
+  const toggleCategory = (list: Account[]) => {
+    const allPicked = list.every((account) => selected.has(account.id));
+    const next = new Set(selected);
+    for (const account of list) {
+      if (allPicked) next.delete(account.id);
+      else next.add(account.id);
+    }
+    onChange(accounts.filter((account) => next.has(account.id)).map((account) => account.id));
+  };
+
+  const chips = value.map((id) => accountLabel(byId.get(id), id));
+
+  return (
+    <div ref={rootRef}>
+        <button
+          type="button"
+          className={cn(
+            'flex h-9 w-full min-w-0 items-center gap-1.5 rounded-sm border border-input bg-transparent px-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            open && 'border-primary/60'
+          )}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((current) => !current)}
+          aria-label={chips.length > 0 ? `Accounts grouped on this line: ${chips.join(', ')}` : 'Choose accounts to group on this line'}
+        >
+          {chips.length === 0 ? (
+            <span className="truncate text-muted-foreground">Group accounts…</span>
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+              <span className="truncate text-foreground">{chips[0]}</span>
+              {chips.length > 1 ? (
+                <span className="mono shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong">
+                  +{chips.length - 1}
+                </span>
+              ) : null}
+            </span>
+          )}
+          <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden="true" />
+        </button>
+      {open ? (
+        <div
+          id={panelId}
+          ref={panelRef}
+          className="mb-2 mt-1.5 overflow-hidden rounded-sm border border-border bg-popover shadow-lifted"
+        >
+        <div className="border-b border-border p-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search accounts or categories"
+              className="h-8 pl-8 text-[12.5px]"
+              aria-label="Search accounts"
+            />
+          </div>
+        </div>
+        <div className="max-h-[min(18rem,42dvh)] overflow-y-auto overscroll-contain p-1.5">
+          {groups.length === 0 ? (
+            <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">
+              {accounts.length === 0 ? 'No accounts yet.' : <>No account matches “{query}”.</>}
+            </p>
+          ) : (
+            groups.map((group, index) => {
+              const allPicked = group.accounts.every((account) => selected.has(account.id));
+              const startsType = index === 0 || groups[index - 1].type !== group.type;
+              return (
+                <div key={`${group.type}:${group.category}`} role="group" aria-label={`${group.typeLabel} · ${group.category}`}>
+                  {startsType ? (
+                    <div className={cn('flex flex-col gap-0.5 px-1.5 pb-1 pt-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2', index > 0 && 'mt-1 border-t border-border')}>
+                      <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-foreground/70">{group.typeLabel}</p>
+                      <span className="mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground/70 sm:text-right">{group.typeHint}</span>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between px-1.5 pb-1 pt-1.5">
+                    <p className={cn('text-[10.5px] text-muted-foreground', startsType && 'font-medium text-foreground/70')}>{group.category}</p>
+                    <button
+                      type="button"
+                      onClick={() => toggleCategory(group.accounts)}
+                      className="mono rounded-full px-1.5 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary-strong transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {allPicked ? 'Clear' : 'All'}
+                    </button>
+                  </div>
+                  {group.accounts.map((account) => {
+                    const takenBy = usedBy.get(account.id);
+                    const checked = selected.has(account.id);
+                    return (
+                      <label
+                        key={account.id}
+                        className={cn(
+                          'flex min-h-[36px] cursor-pointer items-center gap-2.5 rounded-sm px-1.5 py-1.5 transition-colors hover:bg-recessed',
+                          takenBy && !checked && 'opacity-55'
+                        )}
+                      >
+                        <Checkbox checked={checked} onCheckedChange={() => toggle(account.id)} aria-label={account.name} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12.5px] text-foreground [overflow-wrap:anywhere]">{account.name}</span>
+                          {takenBy && !checked ? (
+                            <span className="block text-[10.5px] text-muted-foreground [overflow-wrap:anywhere]">Already in “{takenBy}”</span>
+                          ) : null}
+                        </span>
+                        {checked ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              );
+            })
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-border px-2.5 py-2">
+          <span className="mono min-w-0 truncate text-[10.5px] tabular-nums text-muted-foreground">
+            {value.length === 0 ? 'No accounts selected' : `${value.length} account${value.length === 1 ? '' : 's'} grouped`}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            {value.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="mono rounded-full px-2 py-1 text-[10px] uppercase leading-4 tracking-[0.08em] text-muted-foreground transition-colors hover:bg-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Clear
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="mono rounded-full bg-primary-solid px-2.5 py-1 text-[10px] uppercase leading-4 tracking-[0.08em] text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+interface LineDraft {
+  key: string;
+  id?: string;
+  accountIds: number[];
+  label: string;
+  percent: string;
+  target: string;
+  rollover: boolean;
+  cap: string;
+  parentId: string | null;
+}
+
+let draftSeq = 0;
+const draftFromLine = (line?: PlanLineStatus): LineDraft => ({
+  key: `d${draftSeq++}`,
+  id: line?.id,
+  accountIds: line?.accountIds ?? [],
+  label: line?.label ?? '',
+  percent: percentInput(line?.percent ?? null),
+  target: line && line.baseTargetPaise !== '0' ? String(Number(line.baseTargetPaise) / 100) : '',
+  rollover: line?.rollover ?? false,
+  cap: line && (line as unknown as { rolloverCapPaise?: string }).rolloverCapPaise ? String(Number((line as unknown as { rolloverCapPaise: string }).rolloverCapPaise) / 100) : '',
+  parentId: line?.parentId ?? null,
+});
+
+function flattenForEdit(lines: PlanLineStatus[]): PlanLineStatus[] {
+  return lines.flatMap((line) => [line, ...flattenForEdit(line.children)]);
+}
+
+/** Removing a group removes the lines under it, so no child is left pointing at a missing parent. */
+function withoutLine(drafts: LineDraft[], key: string): LineDraft[] {
+  const removed = new Set<string>();
+  const target = drafts.find((draft) => draft.key === key);
+  if (target?.id) removed.add(target.id);
+  let grew = removed.size > 0;
+  while (grew) {
+    grew = false;
+    for (const draft of drafts) {
+      if (draft.id && draft.parentId && removed.has(draft.parentId) && !removed.has(draft.id)) {
+        removed.add(draft.id);
+        grew = true;
+      }
+    }
+  }
+  return drafts.filter((draft) => draft.key !== key && !(draft.id && removed.has(draft.id)));
+}
+
+function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }) {
+  const { data: accounts = [] } = useGetAccounts();
+  const save = useSavePlanLines(plan.id);
+  const [drafts, setDrafts] = useState<LineDraft[]>(() =>
+    flattenForEdit(plan.lines).map((line) => draftFromLine(line)),
+  );
+  // Children spend their parent's share of income, so only top-level lines count toward 100%.
+  const percentTotal = rootPercentTotal(drafts);
+  const overHundred = plan.mode !== 'FIXED' && percentTotal > 100;
+
+  const draftById = useMemo(() => new Map(drafts.filter((draft) => draft.id).map((draft) => [draft.id!, draft])), [drafts]);
+
+  const usedBy = useMemo(() => {
+    const owners = new Map<number, string>();
+    for (const draft of drafts) {
+      const name = draft.label.trim() || draft.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(', ') || 'another line';
+      for (const id of draft.accountIds) if (!owners.has(id)) owners.set(id, name);
+    }
+    return owners;
+  }, [drafts, accounts]);
+
+  const update = (key: string, patch: Partial<LineDraft>) =>
+    setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
+
+  const submit = async () => {
+    if (overHundred) {
+      toast.error('Percentages add up to more than 100%');
+      return;
+    }
+    const payload: PlanLinePayload[] = toPlanLinesPayload(drafts, plan.mode);
+    try {
+      await save.mutateAsync({ version: plan.version, lines: payload });
+      toast.success('Plan saved');
+      onClose();
+    } catch (error) {
+      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code === 'VERSION_CONFLICT') toast.error('This plan changed elsewhere. Reopen it and try again.');
+      else toast.error('Could not save the plan');
+    }
+  };
+
+  return (
+    <ResizableDialog
+      id="budget-plan-editor"
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`Edit ${plan.name}`}
+      description="Percent lines follow this month's income; fixed lines stay put."
+      defaultWidth={680}
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <p className={cn('mono text-[12px] tabular-nums', overHundred ? 'text-rose-300' : 'text-muted-foreground')}>
+            {plan.mode !== 'FIXED' ? `${Math.round(percentTotal * 100) / 100}% of 100% allocated` : `${drafts.length} lines`}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={save.isPending || overHundred}>
+              {save.isPending ? 'Saving…' : 'Save plan'}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-2">
+        {drafts.map((draft) => {
+          const parent = draft.parentId ? draftById.get(draft.parentId) : undefined;
+          return (
+          <div key={draft.key} className={cn('space-y-2 rounded-sm border border-border p-2.5', parent && 'ml-4 border-dashed')}>
+            {parent ? (
+              <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">
+                Under {parent.label.trim() || 'group'} · shares the group budget
+              </p>
+            ) : null}
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="mono block text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">Accounts in this line</span>
+                <AccountGroupPicker
+                  value={draft.accountIds}
+                  accounts={accounts}
+                  usedBy={new Map([...usedBy].filter(([id]) => !draft.accountIds.includes(id)))}
+                  onChange={(next) => update(draft.key, { accountIds: next })}
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="mono block text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">Line name</span>
+                <Input
+                  value={draft.label}
+                  onChange={(event) => update(draft.key, { label: event.target.value })}
+                  placeholder="Food"
+                  maxLength={80}
+                  className="h-9 text-[12.5px]"
+                  aria-label="Line name"
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-4 h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-rose-300"
+                onClick={() => setDrafts((current) => withoutLine(current, draft.key))}
+                aria-label={`Remove ${draft.label || 'line'}`}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {plan.mode !== 'FIXED' ? (
+                <Input
+                  inputMode="decimal"
+                  placeholder="%"
+                  value={draft.percent}
+                  onChange={(event) => update(draft.key, { percent: event.target.value })}
+                  className="h-9 w-20 text-right text-[12.5px] tabular-nums"
+                  aria-label="Percent of income"
+                />
+              ) : null}
+              <Input
+                inputMode="decimal"
+                placeholder="₹ fixed"
+                value={draft.target}
+                onChange={(event) => update(draft.key, { target: event.target.value })}
+                className="h-9 w-28 text-right text-[12.5px] tabular-nums"
+                aria-label="Fixed amount in rupees"
+              />
+              <label className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={draft.rollover}
+                  onChange={(event) => update(draft.key, { rollover: event.target.checked })}
+                  className="accent-[hsl(var(--primary))]"
+                  aria-label="Roll over unspent amount"
+                />
+                Roll over
+              </label>
+              {draft.accountIds.length > 1 ? (
+                <span className="mono text-[10.5px] tabular-nums text-muted-foreground">
+                  {draft.accountIds.length} ledgers share one budget
+                </span>
+              ) : null}
+            </div>
+          </div>
+          );
+        })}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setDrafts((current) => [...current, draftFromLine()])}
+          disabled={drafts.length >= 100}
+        >
+          <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          Add line
+        </Button>
+      </div>
+    </ResizableDialog>
+  );
+}
+
+function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () => void }) {
+  const create = useCreatePlan();
+  const [name, setName] = useState('Monthly plan');
+  const [mode, setMode] = useState<'PERCENT' | 'FIXED' | 'HYBRID'>('PERCENT');
+  const [rollover, setRollover] = useState(false);
+
+  const submit = async () => {
+    try {
+      await create.mutateAsync({ name: name.trim() || 'Monthly plan', period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
+      toast.success('Plan created');
+      onClose();
+    } catch {
+      toast.error('Could not create the plan');
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="w-[min(440px,95vw)]">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
+            New budget plan
+          </DialogTitle>
+          <DialogDescription>One plan per month; lines split your income across categories.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="plan-name">Name</Label>
+            <Input id="plan-name" value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="plan-mode">Line style</Label>
+            <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
+              <SelectTrigger id="plan-mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="PERCENT">Percent of income</SelectItem>
+                <SelectItem value="FIXED">Fixed amounts</SelectItem>
+                <SelectItem value="HYBRID">Mixed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={rollover}
+              onChange={(event) => setRollover(event.target.checked)}
+              className="accent-[hsl(var(--primary))]"
+            />
+            Roll unspent amounts into the next month by default
+          </label>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={create.isPending}>
+            {create.isPending ? 'Creating…' : 'Create plan'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WarningBanner({ plan }: { plan: PlanStatus }) {
+  const acknowledge = useAcknowledgeWarning(plan.id);
+  const open = plan.warnings.filter((warning) => !warning.acknowledgedAt);
+  if (open.length === 0) return null;
+  const dismiss = async (warning: PlanWarning) => {
+    await acknowledge.mutateAsync(warning.id);
+  };
+  return (
+    <div className="space-y-2" role="status">
+      {open.map((warning) => (
+        <div
+          key={warning.id}
+          className="flex items-center gap-3 rounded-sm border border-amber-500/30 bg-amber-500/8 px-3 py-2.5"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-[12.5px] text-foreground">
+            <span className="font-medium">{warning.lineLabel ?? plan.name}</span>{' '}
+            {warning.level === 'HARD' ? 'is over its budget.' : warning.level === 'WATCH' ? 'is past 80% of its budget.' : 'has used half its budget.'}
+          </p>
+          <Button variant="ghost" size="sm" onClick={() => dismiss(warning)} aria-label="Dismiss warning">
+            Dismiss
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BudgetsTab() {
+  const plansQuery = useBudgetPlans();
+  const categories = usePlanCategories();
+  const deletePlan = useDeletePlan();
+
+  const [editing, setEditing] = useState<PlanStatus | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
+
+  const plans = plansQuery.data ?? [];
+  const plan = plans[0];
+
+  const monthLabel = plan
+    ? new Date(`${plan.monthKey}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+    : new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+
+  if (plansQuery.isError) {
+    return (
+      <div className="panel p-6">
+        <ErrorState title="Budget plans could not load" onRetry={() => plansQuery.refetch()} />
+      </div>
+    );
+  }
+
+  if (plansQuery.isLoading) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading eyebrow="Plan" title="Budget plans" description="Split your income across categories and watch the month fill in." />
+        <div className="panel space-y-4 px-4 py-5">
+          <SkeletonBlock className="h-[136px] w-[136px]" />
+          <SkeletonBlock className="h-4 w-2/3" />
+          <SkeletonBlock className="h-4 w-1/2" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        eyebrow="Plan"
+        title="Budget plans"
+        description="One plan splits this month's income across categories by percent or fixed amounts, with rollover, weekly income and warnings at 50, 80 and 100 percent."
+        action={
+          <div className="flex items-center gap-2">
+            <PageHelpButton pageKey="budgets" label="Budget plans" />
+            <Button size="sm" onClick={() => setCreating(true)} className="pill-glow">
+              <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              New plan
+            </Button>
+          </div>
+        }
+      />
+
+      {plan ? (
+        <>
+          <section className="panel px-4 py-5 sm:px-6" aria-label={`${plan.name} for ${monthLabel}`}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="eyebrow">{monthLabel}</p>
+                <h2 className="mt-0.5 text-[15px] font-semibold text-foreground">{plan.name}</h2>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={() => setEditing(plan)}>
+                  <Target className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Edit lines
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground hover:text-rose-300"
+                  onClick={() => setDeletingPlan(plan)}
+                  aria-label={`Delete ${plan.name}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+            <MonthDial plan={plan} />
+          </section>
+
+          <WarningBanner plan={plan} />
+
+          <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+            <section className="panel px-2 py-3 sm:px-3" aria-label="Plan lines">
+              <p className="eyebrow px-2 pb-2">Lines</p>
+              <div className="space-y-1">
+                {plan.lines.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-[12.5px] text-muted-foreground">
+                    No lines yet. Add categories in the editor — percentages follow this month's income automatically.
+                  </p>
+                ) : (
+                  plan.lines.map((line) => (
+                    <div key={line.id}>
+                      <LineRow line={line} depth={0} mode={plan.mode} onEdit={() => setEditing(plan)} />
+                      {line.children.map((child) => (
+                        <LineRow key={child.id} line={child} depth={1} mode={plan.mode} onEdit={() => setEditing(plan)} />
+                      ))}
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            <div className="space-y-6">
+              <WeeklySpine planId={plan.id} monthKey={plan.monthKey} />
+              <section className="panel px-4 py-4 sm:px-5" aria-label="Unbudgeted categories">
+                <p className="eyebrow flex items-center gap-1.5">
+                  <PiggyBank className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Not budgeted yet
+                </p>
+                <div className="mt-2 space-y-1.5">
+                  {(categories.data ?? [])
+                    .filter((category) => !category.budgeted && category.spentPaise !== '0')
+                    .slice(0, 5)
+                    .map((category) => (
+                      <div key={category.accountId} className="flex items-center justify-between gap-2 text-[12.5px]">
+                        <span className="truncate text-foreground">{category.name}</span>
+                        <span className="mono tabular-nums text-muted-foreground">{rupees(category.spentPaise)}</span>
+                      </div>
+                    ))}
+                  {(categories.data ?? []).filter((category) => !category.budgeted && category.spentPaise !== '0').length === 0 ? (
+                    <p className="text-[12px] text-muted-foreground">Every spending category is in the plan.</p>
+                  ) : null}
+                </div>
+              </section>
+            </div>
+          </div>
+        </>
+      ) : (
+        <section className="panel px-6 py-10 text-center">
+          <Layers className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
+          <h2 className="mt-3 text-[15px] font-semibold text-foreground">No plan for this month yet</h2>
+          <p className="mx-auto mt-1 max-w-[420px] text-[12.5px] text-muted-foreground">
+            A plan splits your income across categories in percent, so it flexes when income changes. Create one and the
+            editor fills it with this month's spending as a starting point.
+          </p>
+          <Button size="sm" className="mt-4 pill-glow" onClick={() => setCreating(true)}>
+            <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            Create a plan
+          </Button>
+        </section>
+      )}
+
+      {editing ? <PlanEditor plan={editing} onClose={() => setEditing(null)} /> : null}
+      {creating ? <NewPlanDialog monthKey={plan?.monthKey ?? new Date().toISOString().slice(0, 7)} onClose={() => setCreating(false)} /> : null}
+      {deletingPlan ? (
+        <Dialog open onOpenChange={(open) => !open && setDeletingPlan(null)}>
+          <DialogContent className="w-[min(420px,95vw)]">
+            <DialogHeader>
+              <DialogTitle>Delete {deletingPlan.name}?</DialogTitle>
+              <DialogDescription>The plan and its lines are removed; transactions are untouched.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setDeletingPlan(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={async () => {
+                  await deletePlan.mutateAsync(deletingPlan.id);
+                  toast.success('Plan deleted');
+                  setDeletingPlan(null);
+                }}
+              >
+                Delete
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}

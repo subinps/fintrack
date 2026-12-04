@@ -1,0 +1,109 @@
+# Changelog — FinTrack
+
+## Unreleased — documentation rewritten, configuration defaults corrected
+
+### Added
+
+- **README rewritten for the whole product**, not just the mobile app: what the app is and who it is for,
+  a feature tour of all 18 dashboard panels, architecture diagram, five-minute quick start, one
+  configuration table per package with the five variables the API requires to boot, an API overview of
+  every route group, the MCP setup with all 20 tools and the draft-write model, the mobile app, testing,
+  Docker deployment and a troubleshooting table.
+- **`AGENT.md`**: the map a coding agent needs — the six invariants (paise, signed balanced splits,
+  ledger-service writes, soft delete, derived balances, token write mode), repository map,
+  feature → route → service → panel table, how to run and verify, a checklist for adding a feature,
+  and the pitfalls that have cost time before.
+
+### Fixed
+
+- **API port was documented three different ways.** `backend/.env.example` now sets `PORT=3005` and
+  says that `frontend/vite.config.ts` proxies `/api` and `/mcp` to it. `frontend/.env.example` no longer
+  tells you to set `VITE_API_URL=http://localhost:3000`, which bypassed the proxy and broke every
+  request; it now uses the relative `/api`. `mobile/.env.example` points at `3005` and explains the LAN
+  address for devices.
+- **The mobile login screen pre-filled `http://localhost:3000/api`** from two hard-coded fallbacks, so a
+  working connection was replaced by a dead one when the URL was edited. Both now read the resolved
+  `api.defaults.baseURL`.
+- **Password-reset links pointed at the API origin**, where the `/reset-password` page does not exist.
+  `APP_URL` in the example now uses the Vite origin, which serves the page and proxies verification.
+- Removed `GEMINI_API_KEY` from `backend/.env.example`: the backend never read it. The key is entered in
+  the mobile app and kept in the device secure store.
+
+## Unreleased — every screen on the design system, parity gaps closed
+
+### Added
+
+- **Reconcile** (`mobile/app/reconcile.tsx`): pick an asset or liability account, tick the entries
+  the statement shows, compare the closing balance and mark them cleared against
+  `/reconciliation/:accountId/{lines,summary,complete,undo}`.
+- **Statement import** (`mobile/app/import.tsx`): choose a CSV, Excel or OFX file, preview the rows
+  with duplicate and match badges, then commit only the new ones through `/import/{preview,commit}`.
+- **Connect AI** (`mobile/app/connect-ai.tsx`): issue MCP tokens with a read or read+write scope,
+  show the token once, revoke them, and read the recent tool calls from `/mcp/*`.
+- Reconcile is reachable from a ledger screen, and all three from Settings.
+
+### Changed
+
+- Accounts, Investments, Debts, Settings, Chart of accounts, Ledger, Account detail/history,
+  Add/Edit account, Add/Edit investment, Notifications, Trash, Analytics, Categories, Sessions and
+  the three Automation screens now use the shared design system (tokens, `Screen`, `Card`,
+  `ListItem`, `Money`, `Chip`, `Sheet`) instead of per-screen NativeWind classes.
+- Account and investment rows use `Money` on integer paise; the investment form computes cost basis
+  with `decimalToMinor((units × price).toFixed(2))` instead of float arithmetic on the raw product.
+- Settings drives the theme through the design-system `ThemeProvider` (system, dark, light, AMOLED)
+  rather than NativeWind's colour scheme.
+
+### Fixed
+
+- Reports pushed `/ledger`, a route that does not exist (only `/ledger/[id]` does). It now offers
+  Chart of accounts and Reconcile.
+
+## Unreleased — Expo app brought level with the web app
+
+### Fixed
+
+- **Report figures were 100× too small.** `/reports/*`, `/insights*` and `/tax/*` send rupee
+  decimals (`"1234.56"`), while budgets and transactions send integer paise. Both went through
+  `minor()`, which truncated the decimals. Added `decimalToMinor()` in `src/lib/money.ts` and
+  routed every report, insight, tax and forecast value through it.
+- **The design-system token module crashed on import.** `buildColors()` treated a single colour
+  triple `[h, s, l]` as an array of triples and tried to destructure a number. It now checks the
+  first element, so `tokens.ts` can be imported at runtime (the palette test caught this).
+- **Tab bar linked to a route that did not exist.** `/plan` was registered in `app/(tabs)/_layout.tsx`
+  with no screen behind it; the Plan tab now exists.
+- Empty responses in local mode made each new query throw React Query's "data cannot be
+  undefined". Budgets, goals and safe-to-spend now fall back to empty values.
+- Screen eyebrows used `--primary` (4.1:1 on black); they now use `--primary-strong`, and the login
+  title and tagline read their colours from the theme instead of the legacy classes. The browser
+  check reports zero low-contrast text at 390 and 1280.
+
+### Added
+
+- **Plan tab** (`app/(tabs)/plan.tsx`): safe-to-spend hero with the 30-day horizon, budgets with
+  pace, projected overspend and per-day allowance, goals with progress and quick funding, bills
+  list, and shortcuts to splits and tax.
+- **Screens**: insights (net, income/expense, top categories, insight cards), global search,
+  reports (P&L, balance sheet, cash flow, trial balance with period presets), tax (advance tax,
+  deductions, capital gains, disclaimer), bills (`/recurring`: 30-day forecast, rule actions,
+  suggestions), splits list, split group detail (balances, fewest-transfers settle up, expenses,
+  members) and budget detail (categories, limits, delete).
+- **Data layer**: typed hooks for budgets, goals, recurring, splits, reports, tax, reconcile,
+  import, search and portfolio analytics; `decimalToMinor` for decimal endpoints.
+- **Tests**: Jest suite run with `npm test` — 39 tests over money parsing and formatting, cash flow and
+  category totals, budget pace boundaries, and palette parity with `frontend/src/index.css`.
+- **CI**: `.github/workflows/mobile-checks.yml` runs `npm run typecheck` and `npm test` on changes
+  under `mobile/`.
+- More/Settings rows linking Insights, Reports, Splits, Bills and Tax.
+
+### Changed
+
+- The mobile palette follows the web's OLED Void tokens (`frontend/src/index.css`) rather than the
+  generated green accent direction, so the two apps match; light, dark and AMOLED are generated
+  from one token file.
+
+### Still open
+
+- The More/Settings screen itself is still on the legacy NativeWind styling.
+- Backend-backed write flows (create budget, post a bill, settle a split) were not exercised in
+  this workspace: no backend was running.
+- Screenshots exist for Home and Plan in local mode only; the three-theme set is not captured.

@@ -1,0 +1,242 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    accountBalance,
+    api,
+    BASE_URL,
+    chartOfAccounts,
+    createUser,
+    postTransactionViaApi,
+    prisma,
+    startServer,
+    stopServer,
+    type TestUser,
+} from './harness';
+import ExcelJS from 'exceljs';
+
+/**
+ * Guards the hardening pass: auth input validation, JSON 404s on unknown API
+ * paths, bounded page sizes and the SQL tag aggregate.
+ */
+
+let user: TestUser;
+const today = new Date().toISOString().slice(0, 10);
+
+before(async () => {
+    await startServer();
+    user = await createUser('hardening');
+    await chartOfAccounts(user);
+});
+
+after(async () => {
+    await stopServer();
+});
+
+describe('auth input validation', () => {
+    it('rejects a malformed email instead of creating an account', async () => {
+        const result = await api('/api/auth/register', {
+            method: 'POST',
+            body: { name: 'Bad Email', email: 'not-an-email', password: 'Sup3rSecret!' },
+        });
+        assert.equal(result.status, 400);
+        assert.equal(result.body.code, 'VALIDATION_ERROR');
+    });
+
+    it('rejects a password shorter than eight characters', async () => {
+        const result = await api('/api/auth/register', {
+            method: 'POST',
+            body: { name: 'Short Pass', email: `short-${Date.now()}@example.com`, password: 'short' },
+        });
+        assert.equal(result.status, 400);
+        assert.equal(result.body.code, 'VALIDATION_ERROR');
+    });
+
+    it('answers 409 for an address that is already registered', async () => {
+        const result = await api('/api/auth/register', {
+            method: 'POST',
+            body: { name: 'Again', email: user.email, password: 'Sup3rSecret!' },
+        });
+        assert.equal(result.status, 409);
+    });
+
+    it('rejects a login with no password', async () => {
+        const result = await api('/api/auth/login', { method: 'POST', body: { email: user.email } });
+        assert.equal(result.status, 400);
+    });
+});
+
+describe('routing', () => {
+    it('answers unknown API paths with JSON 404, not the SPA shell', async () => {
+        const result = await api('/api/this-route-does-not-exist', { token: user.token });
+        assert.equal(result.status, 404);
+        assert.equal(result.body.code, 'NOT_FOUND');
+    });
+});
+
+describe('transaction list bounds', () => {
+    it('rejects a non-numeric limit with 400', async () => {
+        const result = await api('/api/transactions?limit=abc', { token: user.token });
+        assert.equal(result.status, 400);
+    });
+
+    it('clamps an oversized page size to 200', async () => {
+        const result = await api<{ pagination: { limit: number } }>('/api/transactions?limit=5000', { token: user.token });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.pagination.limit, 200);
+    });
+
+    it('serves the unbounded filter mode but never more than 500 rows', async () => {
+        const result = await api<{ pagination: { limit: number; totalPages: number } }>('/api/transactions?limit=-1', {
+            token: user.token,
+        });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.pagination.limit, -1);
+        assert.equal(result.body.pagination.totalPages, 1);
+    });
+});
+
+describe('xlsx import', () => {
+    it('imports a workbook written by exceljs and posts the row', async () => {
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Template');
+        sheet.addRow(['Date', 'Description', 'Amount', 'Category', 'Type', 'Units']);
+        sheet.addRow(['2026-11-20', 'Hardening import row', '250.50', 'Hardening Imports', 'EXPENSE', '']);
+        const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+
+        const form = new FormData();
+        form.append('accountId', String(user.accounts.bank));
+        form.append(
+            'file',
+            new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            'import.xlsx'
+        );
+        const response = await fetch(`${BASE_URL}/api/transactions/import`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        const body = await response.json();
+        assert.ok(response.status === 200 || response.status === 201, JSON.stringify(body));
+
+        const list = await api<{ data: { description: string }[] }>('/api/transactions?limit=50', { token: user.token });
+        assert.ok(list.body.data.some((row) => row.description === 'Hardening import row'));
+    });
+
+    it('rejects a legacy .xls upload with a clear message', async () => {
+        const form = new FormData();
+        form.append('accountId', String(user.accounts.bank));
+        form.append('file', new Blob([Buffer.from('legacy')], { type: 'application/vnd.ms-excel' }), 'old.xls');
+        const response = await fetch(`${BASE_URL}/api/transactions/import`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        assert.equal(response.status, 400);
+        const body = await response.json();
+        assert.match(String(body.error), /Legacy \.xls/);
+    });
+});
+
+describe('chart of accounts import', () => {
+    const workbookBuffer = async () => {
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Accounts');
+        sheet.addRow(['Name', 'Type', 'Sub type', 'Opening balance']);
+        sheet.addRow(['Import Savings', 'Asset', 'Bank', '5000']);
+        sheet.addRow(['Import Fees', 'Expense', 'Bank charges', '']);
+        sheet.addRow(['Import Savings', 'Asset', 'Bank', '200']);
+        sheet.addRow(['Mystery Head', 'Widget', '', '']);
+        return Buffer.from(await workbook.xlsx.writeBuffer());
+    };
+
+    const upload = async () => {
+        const form = new FormData();
+        form.append(
+            'file',
+            new Blob([await workbookBuffer()], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            }),
+            'accounts.xlsx'
+        );
+        const response = await fetch(`${BASE_URL}/api/import/accounts`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        return { status: response.status, body: (await response.json()) as any };
+    };
+
+    it('creates the accounts, skips duplicates and reports bad rows', async () => {
+        const first = await upload();
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+        assert.equal(first.body.created, 2);
+        assert.deepEqual(first.body.skipped, ['Import Savings']);
+        assert.equal(first.body.errors.length, 1);
+        assert.equal(first.body.errors[0].row, 5);
+
+        const savings = await prisma.account.findFirstOrThrow({ where: { userId: user.id, name: 'Import Savings' } });
+        assert.equal(savings.type, 'ASSET');
+        assert.equal(savings.subType, 'Bank');
+        assert.equal(await accountBalance(user, savings.id), 500000n);
+
+        const second = await upload();
+        assert.equal(second.status, 200, JSON.stringify(second.body));
+        assert.equal(second.body.created, 0);
+        assert.deepEqual(second.body.skipped.sort(), ['Import Fees', 'Import Savings', 'Import Savings']);
+    });
+
+    it('rejects a file without a name column', async () => {
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Accounts');
+        sheet.addRow(['Group', 'Amount']);
+        sheet.addRow(['Asset', '10']);
+        const form = new FormData();
+        form.append(
+            'file',
+            new Blob([Buffer.from(await workbook.xlsx.writeBuffer())], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            }),
+            'accounts.xlsx'
+        );
+        const response = await fetch(`${BASE_URL}/api/import/accounts`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        assert.equal(response.status, 400);
+        assert.equal((await response.json()).code, 'NAME_COLUMN_REQUIRED');
+    });
+});
+
+describe('tag aggregate', () => {
+    it('counts tags in SQL and orders them by use', async () => {
+        for (const description of ['Coffee', 'Lunch']) {
+            const posted = await postTransactionViaApi(user, {
+                description,
+                date: today,
+                tags: ['hardening-check', 'daily'],
+                lines: [
+                    { accountId: user.accounts.food, amount: '120' },
+                    { accountId: user.accounts.bank, amount: '-120' },
+                ],
+            });
+            assert.ok(posted.status === 200 || posted.status === 201, `post failed: ${JSON.stringify(posted.body)}`);
+        }
+
+        const result = await api<{ data: { name: string; count: number }[] }>('/api/transactions/tags', {
+            token: user.token,
+        });
+        assert.equal(result.status, 200);
+        const byName = new Map(result.body.data.map((row) => [row.name, row.count]));
+        assert.equal(byName.get('hardening-check'), 2);
+        assert.equal(byName.get('daily'), 2);
+    });
+
+    it('counts only transactions that match the tag filter in pagination total', async () => {
+        const result = await api<{ pagination: { total: number } }>('/api/transactions?tag=hardening-check', {
+            token: user.token,
+        });
+        assert.equal(result.status, 200);
+        assert.equal(result.body.pagination.total, 2);
+    });
+});

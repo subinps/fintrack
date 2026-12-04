@@ -1,0 +1,398 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../lib/api';
+import { toast } from 'sonner';
+
+export type SplitPostingMode = 'AUTO' | 'DRAFT' | 'APPROVE';
+
+export interface SplitMemberBalance {
+  id: string;
+  name: string;
+  email: string | null;
+  isMe: boolean;
+  userId: string | null;
+  status: 'ACTIVE' | 'INVITED' | 'DECLINED';
+  postAccountId: number | null;
+  /// The account in the owner's books that tracks this person.
+  accountId: number | null;
+  paidPaise: string;
+  owedPaise: string;
+  settledPaise: string;
+  netPaise: string;
+}
+
+export interface SplitTransfer {
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  amountPaise: string;
+}
+
+export interface SplitGroupSummary {
+  id: string;
+  name: string;
+  emoji: string | null;
+  postingMode: SplitPostingMode;
+  isOwner: boolean;
+  memberCount: number;
+  expenseCount: number;
+  totalPaise: string;
+  myNetPaise: string;
+  updatedAt: string;
+}
+
+export interface SplitInvite {
+  memberId: string;
+  groupId: string;
+  groupName: string;
+  emoji: string | null;
+  invitedByName: string;
+  invitedAt: string;
+}
+
+export interface SplitExpense {
+  id: string;
+  description: string;
+  amountPaise: string;
+  date: string;
+  category: string | null;
+  accountId: number | null;
+  categoryAccountId: number | null;
+  paidById: string;
+  paidByName: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  transactionId: number | null;
+  myShareTransactionId: number | null;
+  mySharePaise: string | null;
+  approvals: { memberId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' }[];
+  shares: { memberId: string; amountPaise: string; transactionId: number | null }[];
+}
+
+export interface SplitGroupDetail {
+  id: string;
+  name: string;
+  emoji: string | null;
+  postingMode: SplitPostingMode;
+  isOwner: boolean;
+  myMemberId: string | null;
+  myPostAccountId: number | null;
+  members: SplitMemberBalance[];
+  invited: { id: string; name: string; email: string | null }[];
+  transfers: SplitTransfer[];
+  totalPaise: string;
+  expenses: SplitExpense[];
+  settlements: { id: string; fromId: string; toId: string; amountPaise: string; date: string; note: string | null }[];
+}
+
+export interface SplitPerson {
+  accountId: number;
+  memberId: string;
+  name: string;
+  email: string | null;
+  groupId: string;
+  groupName: string;
+  balancePaise: string;
+  nature: 'RECEIVABLE' | 'PAYABLE' | 'SETTLED';
+  transactionCount: number;
+}
+
+const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: ['splits'] });
+};
+
+export function useSplitGroups() {
+  return useQuery<SplitGroupSummary[]>({
+    queryKey: ['splits', 'groups'],
+    queryFn: async () => {
+      const res = await api.get('/splits/groups');
+      return res.data.data ?? [];
+    },
+  });
+}
+
+export function useSplitGroup(id: string | null) {
+  return useQuery<SplitGroupDetail>({
+    queryKey: ['splits', 'group', id],
+    enabled: Boolean(id),
+    queryFn: async () => {
+      const res = await api.get(`/splits/groups/${id}`);
+      return res.data.data;
+    },
+  });
+}
+
+export function useSplitPeople(enabled = true) {
+  return useQuery<SplitPerson[]>({
+    queryKey: ['splits', 'people'],
+    enabled,
+    queryFn: async () => {
+      const res = await api.get('/splits/people');
+      return res.data.data ?? [];
+    },
+  });
+}
+
+export function useCreateSplitGroup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      name: string;
+      emoji?: string;
+      postingMode?: SplitPostingMode;
+      members: { name?: string; email?: string | null; accountId?: number | null; createAccount?: boolean }[];
+    }) => {
+      const res = await api.post('/splits/groups', payload);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not create that group'),
+  });
+}
+
+export function useSplitInvites() {
+  return useQuery<SplitInvite[]>({
+    queryKey: ['splits', 'invites'],
+    queryFn: async () => {
+      const res = await api.get('/splits/invites');
+      return res.data.data ?? [];
+    },
+  });
+}
+
+export function useRespondToInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, accept }: { groupId: string; accept: boolean }) => {
+      const res = await api.post(`/splits/invites/${groupId}/respond`, { accept });
+      return res.data.data as { joined: boolean };
+    },
+    onSuccess: (data) => {
+      invalidate(queryClient);
+      toast.success(data.joined ? 'Joined the group' : 'Invitation declined');
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not answer that invitation'),
+  });
+}
+
+export function useInviteByEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, email }: { groupId: string; email: string }) => {
+      const res = await api.post(`/splits/groups/${groupId}/invites`, { email });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => {
+      // The pending "Invited · waiting" row is the confirmation; a toast would only cover the page.
+      invalidate(queryClient);
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not send that invitation'),
+  });
+}
+
+export function useUpdateSplitGroup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      ...payload
+    }: { groupId: string; name?: string; emoji?: string | null; postingMode?: SplitPostingMode }) => {
+      const res = await api.patch(`/splits/groups/${groupId}`, payload);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => {
+      invalidate(queryClient);
+      toast.success('Group updated');
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not update that group'),
+  });
+}
+
+export function useSetSplitPostAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, accountId }: { groupId: string; accountId: number }) => {
+      const res = await api.post(`/splits/groups/${groupId}/post-account`, { accountId });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => {
+      invalidate(queryClient);
+      toast.success('Posting account saved');
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not save that account'),
+  });
+}
+
+export function useRespondToExpense() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      expenseId,
+      decision,
+    }: {
+      groupId: string;
+      expenseId: string;
+      decision: 'APPROVE' | 'REJECT';
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: (data, variables) => {
+      invalidate(queryClient);
+      toast.success(variables.decision === 'APPROVE' ? 'Expense approved' : 'Expense rejected');
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      return data;
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that answer'),
+  });
+}
+
+export function useAddSplitMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      name,
+      email,
+      accountId,
+      createAccount,
+    }: {
+      groupId: string;
+      name: string;
+      email?: string | null;
+      accountId?: number | null;
+      createAccount?: boolean;
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/members`, { name, email, accountId, createAccount });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) =>
+      toast.error(error?.response?.data?.error ?? 'Could not add that person'),
+  });
+}
+
+export function useSetMemberAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      memberId,
+      accountId,
+    }: {
+      groupId: string;
+      memberId: string;
+      accountId?: number | null;
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/members/${memberId}/account`, {
+        accountId: accountId ?? null,
+        createAccount: accountId == null,
+      });
+      return res.data.data as { accountId: number | null };
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not link that account'),
+  });
+}
+
+export function useRemoveSplitMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, memberId }: { groupId: string; memberId: string }) => {
+      const res = await api.delete(`/splits/groups/${groupId}/members/${memberId}`);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) =>
+      toast.error(error?.response?.data?.error ?? 'Could not remove that person'),
+  });
+}
+
+export function useAddSplitExpense() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      ...payload
+    }: {
+      groupId: string;
+      description: string;
+      amountPaise: string;
+      paidById: string;
+      memberIds?: string[];
+      shares?: { memberId: string; amountPaise: string }[];
+      date?: string;
+      category?: string;
+      /// The account the bill was paid from, in the owner's books.
+      accountId?: number | null;
+      /// The expense account the owner's own share debits.
+      categoryAccountId?: number | null;
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not add that expense'),
+  });
+}
+
+export function useDeleteSplitExpense() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, expenseId }: { groupId: string; expenseId: string }) => {
+      const res = await api.delete(`/splits/groups/${groupId}/expenses/${expenseId}`);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not delete that expense'),
+  });
+}
+
+export function useAddSplitSettlement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      ...payload
+    }: { groupId: string; fromId: string; toId: string; amountPaise: string; note?: string }) => {
+      const res = await api.post(`/splits/groups/${groupId}/settlements`, payload);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that payment'),
+  });
+}
+
+export function usePostSplitShare() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      expenseId,
+      accountId,
+    }: {
+      groupId: string;
+      expenseId: string;
+      accountId: number;
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, { accountId });
+      return res.data.data as { transactionId: number; amountPaise: string };
+    },
+    onSuccess: () => {
+      invalidate(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not post that share'),
+  });
+}
+
+export function useDeleteSplitGroup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (groupId: string) => {
+      await api.delete(`/splits/groups/${groupId}`);
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: () => toast.error('Could not delete that group'),
+  });
+}

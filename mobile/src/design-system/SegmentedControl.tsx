@@ -1,0 +1,139 @@
+import React, { useEffect, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from './ThemeProvider';
+import { Text } from './Text';
+import { motion, radius, space } from './tokens';
+import { selectionHaptic } from '../lib/haptics';
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  count?: number;
+}
+
+interface Props<T extends string> {
+  options: readonly SegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  /** Compact rows for dense filters. */
+  dense?: boolean;
+  accessibilityLabel?: string;
+}
+
+const AnimatedView = Animated.View;
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  dense = false,
+  accessibilityLabel,
+}: Props<T>) {
+  const { colors } = useTheme();
+  const [width, setWidth] = useState(0);
+  const index = Math.max(0, options.findIndex((option) => option.value === value));
+  const offset = useSharedValue(0);
+  const inset = 4;
+  const segment = width > 0 ? (width - inset * 2) / options.length : 0;
+
+  useEffect(() => {
+    offset.value = withSpring(index * segment, motion.softSpring);
+  }, [index, segment, offset]);
+
+  const indicator = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.value }],
+    width: segment,
+  }));
+
+  return (
+    <View
+      accessibilityRole="tablist"
+      accessibilityLabel={accessibilityLabel}
+      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+      style={[
+        styles.track,
+        {
+          backgroundColor: colors.surfaceStrong,
+          borderWidth: 1,
+          borderColor: colors.border,
+          height: dense ? 40 : 48,
+          padding: inset,
+        },
+      ]}
+    >
+      {segment > 0 ? (
+        <AnimatedView
+          pointerEvents="none"
+          style={[
+            styles.indicator,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            indicator,
+          ]}
+        />
+      ) : null}
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={option.count !== undefined ? `${option.label}, ${option.count}` : option.label}
+            android_ripple={{ color: colors.borderStrong }}
+            onPress={() => {
+              if (!active) {
+                void selectionHaptic();
+                onChange(option.value);
+              }
+            }}
+            style={styles.segment}
+          >
+            {option.icon ? (
+              <Ionicons
+                name={option.icon}
+                size={dense ? 14 : 16}
+                color={active ? colors.foreground : colors.mutedForeground}
+              />
+            ) : null}
+            <Text
+              variant={dense ? 'caption' : 'label'}
+              color={active ? colors.foreground : colors.mutedForeground}
+              numberOfLines={1}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  track: {
+    flexDirection: 'row',
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  indicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: radius.xs + 2,
+    borderWidth: 1,
+  },
+  segment: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs + 2,
+    height: '100%',
+    paddingHorizontal: space.xs,
+  },
+});

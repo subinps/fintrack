@@ -1,0 +1,208 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { AccessibilityInfo, useColorScheme as useSystemColorScheme, useWindowDimensions } from 'react-native';
+import { PortalProvider } from './Portal';
+import * as storage from '../lib/secureStore';
+import {
+  numberSystemForLocale,
+  setDefaultNumberSystem,
+  type NumberSystem,
+} from '../lib/money';
+import { COLORS, Colors, ThemeName, elevation } from './tokens';
+
+export type ThemeMode = 'system' | ThemeName;
+
+const MODE_KEY = 'theme_mode';
+const PRIVACY_KEY = 'privacy_mode';
+const CURRENCY_KEY = 'display_currency';
+const LOCALE_KEY = 'display_locale';
+const NUMBER_SYSTEM_KEY = 'number_system';
+
+export const CURRENCIES = [
+  { code: 'INR', locale: 'en-IN', label: 'Indian rupee' },
+  { code: 'USD', locale: 'en-US', label: 'US dollar' },
+  { code: 'EUR', locale: 'de-DE', label: 'Euro' },
+  { code: 'GBP', locale: 'en-GB', label: 'Pound sterling' },
+  { code: 'AED', locale: 'en-AE', label: 'UAE dirham' },
+] as const;
+
+export type CurrencyCode = (typeof CURRENCIES)[number]['code'];
+
+interface ThemeValue {
+  mode: ThemeMode;
+  theme: ThemeName;
+  dark: boolean;
+  colors: Colors;
+  setMode: (mode: ThemeMode) => void;
+  privacy: boolean;
+  togglePrivacy: () => void;
+  reduceMotion: boolean;
+  currency: CurrencyCode;
+  locale: string;
+  numberSystem: NumberSystem;
+  screenWidth: number;
+  wide: boolean;
+  setCurrency: (code: CurrencyCode) => void;
+  setNumberSystem: (system: NumberSystem) => void;
+  shadow: (level: 1 | 2) => ReturnType<typeof elevation>;
+}
+
+const ThemeContext = createContext<ThemeValue | null>(null);
+
+const isMode = (value: string | null): value is ThemeMode =>
+  value === 'system' || value === 'light' || value === 'dark' || value === 'amoled';
+
+const isCurrency = (value: string | null): value is CurrencyCode =>
+  !!value && CURRENCIES.some((entry) => entry.code === value);
+
+const isNumberSystem = (value: string | null): value is NumberSystem =>
+  value === 'indian' || value === 'millions';
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const systemScheme = useSystemColorScheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const screenWidth = windowWidth > 0 ? windowWidth : 390;
+  const wide = screenWidth >= 768;
+  const [mode, setModeState] = useState<ThemeMode>('system');
+  const [privacy, setPrivacy] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
+  const [locale, setLocale] = useState('en-IN');
+  const [numberSystem, setNumberSystemState] = useState<NumberSystem>('indian');
+
+  useEffect(() => {
+    setDefaultNumberSystem(numberSystem);
+  }, [numberSystem]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [storedMode, storedPrivacy, storedCurrency, storedLocale, storedNumberSystem] = await Promise.all([
+        storage.getItemAsync(MODE_KEY),
+        storage.getItemAsync(PRIVACY_KEY),
+        storage.getItemAsync(CURRENCY_KEY),
+        storage.getItemAsync(LOCALE_KEY),
+        storage.getItemAsync(NUMBER_SYSTEM_KEY),
+      ]);
+      if (!alive) return;
+      if (isMode(storedMode)) setModeState(storedMode);
+      if (storedPrivacy === '1') setPrivacy(true);
+      let resolvedLocale = 'en-IN';
+      if (isCurrency(storedCurrency)) {
+        setCurrencyState(storedCurrency);
+        resolvedLocale = CURRENCIES.find((entry) => entry.code === storedCurrency)?.locale ?? 'en-IN';
+        setLocale(resolvedLocale);
+      } else if (storedLocale) {
+        resolvedLocale = storedLocale;
+        setLocale(storedLocale);
+      }
+      if (isNumberSystem(storedNumberSystem)) {
+        setNumberSystemState(storedNumberSystem);
+        setDefaultNumberSystem(storedNumberSystem);
+      } else {
+        const inferred = numberSystemForLocale(resolvedLocale);
+        setNumberSystemState(inferred);
+        setDefaultNumberSystem(inferred);
+      }
+    })();
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => alive && setReduceMotion(enabled))
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) =>
+      setReduceMotion(enabled),
+    );
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+
+  const theme: ThemeName =
+    mode === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : mode;
+
+  const setMode = useCallback((next: ThemeMode) => {
+    setModeState(next);
+    void storage.setItemAsync(MODE_KEY, next);
+  }, []);
+
+  const togglePrivacy = useCallback(() => {
+    setPrivacy((previous) => {
+      void storage.setItemAsync(PRIVACY_KEY, previous ? '0' : '1');
+      return !previous;
+    });
+  }, []);
+
+  const setCurrency = useCallback((code: CurrencyCode) => {
+    const entry = CURRENCIES.find((candidate) => candidate.code === code);
+    setCurrencyState(code);
+    setLocale(entry?.locale ?? 'en-IN');
+    void storage.setItemAsync(CURRENCY_KEY, code);
+    if (entry) void storage.setItemAsync(LOCALE_KEY, entry.locale);
+  }, []);
+
+  const setNumberSystem = useCallback((next: NumberSystem) => {
+    setNumberSystemState(next);
+    setDefaultNumberSystem(next);
+    void storage.setItemAsync(NUMBER_SYSTEM_KEY, next);
+  }, []);
+
+  const value = useMemo<ThemeValue>(
+    () => ({
+      mode,
+      theme,
+      dark: theme !== 'light',
+      colors: COLORS[theme],
+      setMode,
+      privacy,
+      togglePrivacy,
+      reduceMotion,
+      currency,
+      locale,
+      numberSystem,
+      screenWidth,
+      wide,
+      setCurrency,
+      setNumberSystem,
+      shadow: (level: 1 | 2) => elevation(theme, level),
+    }),
+    [
+      mode,
+      theme,
+      setMode,
+      privacy,
+      togglePrivacy,
+      reduceMotion,
+      currency,
+      locale,
+      numberSystem,
+      screenWidth,
+      wide,
+      setCurrency,
+      setNumberSystem,
+    ],
+  );
+
+  return (
+    <ThemeContext.Provider value={value}>
+      <PortalProvider>{children}</PortalProvider>
+    </ThemeContext.Provider>
+  );
+}
+
+export function useTheme(): ThemeValue {
+  const value = useContext(ThemeContext);
+  if (!value) throw new Error('useTheme must be used inside <ThemeProvider>');
+  return value;
+}
+
+/** Money strings render as dots while privacy mode is on; charts and lists respect it too. */
+export function usePrivate<T>(value: T): T | string {
+  const { privacy } = useTheme();
+  return privacy ? '••••' : value;
+}
