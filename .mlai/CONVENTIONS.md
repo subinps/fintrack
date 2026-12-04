@@ -2,7 +2,6 @@
 
 ## Guards
 
-- Report a test, build or fix as passing only after running it in the same task; otherwise write "Not verified:".
 - Stop servers and background commands you started; long work goes in a job or the preview.
 
 ## Overlaps: a toast or an open drawer is one
@@ -25,17 +24,10 @@
 - Feature help sits inside each window as a collapsed "How this page works" panel (`system/PageGuide.tsx` + `lib/page-help.ts`). Add an entry to `PAGE_HELP` and render `<PageGuide {...PAGE_HELP.<key>} />`; the trigger keeps one name everywhere.
 - Icon-only controls carry an `aria-label` and an `sr-only` span with the same words.
 
-## Budget plans
-
-- A budget line groups one or more expense accounts (`BudgetLine.accountIds`, `INTEGER[]`); spend and warnings sum every grouped ledger. The editor's picker groups those accounts by category (account sub-type) and marks a ledger already used by another line.
-- Only top-level lines count toward the 100% root check; children spend their parent's share. `rootPercentTotal` in `frontend/src/lib/budget-lines.ts` mirrors the backend rule.
-- A plan line is named by its own `label`, or by its account name when the label is null (`labelOfLine` in `backend/src/services/budget-plans.ts`). Never let the UI fall back to the plan name for a line warning: it blames the whole plan for one line's overrun.
-- Warning copy is band-based, not a fixed percentage: `HARD` "is over its budget", `WATCH` "is past 80% of its budget" (the band is ≥80%, so the actual share differs), `SOFT` "has used half its budget".
-- Goals live on their own page/nav entry ("Goals"), not inside the Budgets tab.
-
 ## Routes and browser checks (FinTrack)
 
 - `/` is the dashboard signed in, `LandingPage` signed out; `/login` signs in. Only the header "Sign in" is `<a href="/login"
 
 ## Guards (added after a mistake repeated)
+
 - Before finishing, stop the servers and background commands you started; long-lived work goes in a job or the preview.
