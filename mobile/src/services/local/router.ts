@@ -255,6 +255,8 @@ get('/search', ({ query }) => finance.search(query.get('q') ?? ''));
 
 // --- investments, loans ----------------------------------------------------
 get('/investments/analytics', () => finance.portfolioAnalytics());
+get('/networth/timeline', ({ query }) => finance.netWorthTimeline(Number(query.get('months') ?? 12)));
+get('/networth/breakdown', ({ query }) => finance.netWorthBreakdown(query.get('date') ?? undefined));
 post('/investments/[^/]+/price', ({ params, body: input }) => ledger.updateAccountPrice(Number(params[1]), Number(input.price)));
 get('/loans/cards', () => finance.listCards());
 get('/loans/[^/]+/schedule', ({ params, query }) => finance.loanSchedule(Number(params[1]), Number(query.get('extra') ?? 0)));
@@ -300,6 +302,7 @@ post('/notifications/[^/]+/read', ({ params }) => finance.markNotificationRead(N
 del('/notifications/[^/]+', ({ params }) => finance.deleteNotification(Number(params[1])));
 
 // --- price -----------------------------------------------------------------
+get('/price/lookup/[^/]+', ({ params }) => ledger.lookupSymbol(decodeURIComponent(params[1])));
 get('/price/batch', ({ query }) => ledger.pricesFor((query.get('symbols') ?? '').split(',').filter(Boolean)));
 post('/price/batch', ({ body: input }) => {
     const request = body(input);

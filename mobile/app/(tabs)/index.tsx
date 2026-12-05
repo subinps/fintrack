@@ -17,18 +17,21 @@ import {
   ListItem,
   MeterRow,
   Money,
+  ProgressBar,
   Screen,
   SectionHeader,
   SegmentedControl,
   SkeletonCard,
   SkeletonList,
   Text,
+  paceColor,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { space, radius } from '../../src/design-system/tokens';
-import { useGetAccounts, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
+import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
+import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
 import { useDigest, useInsights, useNetWorthPoints } from '../../src/hooks/useAnalytics';
 import {
   allocationByType,
@@ -50,6 +53,7 @@ const RANGES = [
 
 type Range = (typeof RANGES)[number]['value'];
 const RANGE_DAYS: Record<Range, number> = { '1M': 31, '3M': 92, '6M': 183, '1Y': 366 };
+const RANGE_MONTHS: Record<Range, number> = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 };
 
 function HomeScreenContent() {
   const router = useRouter();
@@ -58,8 +62,10 @@ function HomeScreenContent() {
 
   const accounts = useGetAccounts();
   const points = useNetWorthPoints();
+  const timeline = useGetNetWorthTimeline(RANGE_MONTHS[range]);
   const transactions = useTransactionFeed({ limit: 200 });
   const budgets = useBudgets();
+  const budgetPlans = useBudgetPlans();
   const safeToSpend = useSafeToSpend();
   const goals = useGoals();
   const insights = useInsights();
@@ -84,6 +90,13 @@ function HomeScreenContent() {
   );
 
   const chartPoints = useMemo(() => {
+    const timelinePoints = timeline.data?.points ?? [];
+    if (timelinePoints.length > 0) {
+      return timelinePoints.map((point) => ({
+        label: point.label,
+        value: point.netWorth,
+      }));
+    }
     const series = points.data ?? [];
     const cutoff = Date.now() - RANGE_DAYS[range] * 86_400_000;
     const filtered = series.filter((point) => new Date(point.date).getTime() >= cutoff);
@@ -92,17 +105,18 @@ function HomeScreenContent() {
       label: new Date(point.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
       value: point.netWorth,
     }));
-  }, [points.data, range]);
+  }, [timeline.data, points.data, range]);
 
   const recent = useMemo(() => txList.slice(0, 5), [txList]);
   const unread = notifications.data?.unread ?? 0;
   const budgetList = budgets.data ?? [];
+  const activePlan = budgetPlans.data?.[0];
   const firstBudget = budgetList[0];
   const goalList = goals.data ?? [];
   const insightList = insights.data?.insights ?? [];
   const safe = safeToSpend.data;
 
-  const heroLoading = accounts.isLoading || points.isLoading;
+  const heroLoading = accounts.isLoading || (timeline.isLoading && points.isLoading);
   const hasAccounts = accountsList.length > 0;
   const error = accounts.error || transactions.error;
 
@@ -110,11 +124,16 @@ function HomeScreenContent() {
     <Screen
       title="Overview"
       subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
-      refreshing={accounts.isRefetching || transactions.isRefetching}
+      refreshing={accounts.isRefetching || transactions.isRefetching || timeline.isRefetching}
+      onSwipeLeft={() => router.navigate('/(tabs)/transactions')}
       onRefresh={() => {
         void accounts.refetch();
         void transactions.refetch();
+        void timeline.refetch();
         void points.refetch();
+        void budgets.refetch();
+        void budgetPlans.refetch();
+        void safeToSpend.refetch();
       }}
       right={
         <>
@@ -210,7 +229,7 @@ function HomeScreenContent() {
         </Animated.View>
       )}
 
-      <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(60).duration(240)}>
+      <View>
         <Button
           label="Add transaction"
           icon="add-circle-outline"
@@ -218,7 +237,7 @@ function HomeScreenContent() {
           fullWidth
           onPress={() => router.push('/add-transaction')}
         />
-      </Animated.View>
+      </View>
 
       {!hasAccounts && !accounts.isLoading ? (
         <Card>
@@ -250,7 +269,7 @@ function HomeScreenContent() {
           </Pressable>
         }
       />
-      <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(110).duration(240)}>
+      <View>
         <Card style={{ gap: space.md }}>
           <View style={styles.flowLine}>
             <Text variant="caption" tone="muted">
@@ -293,7 +312,7 @@ function HomeScreenContent() {
             </Text>
           </View>
         </Card>
-      </Animated.View>
+      </View>
 
       <SectionHeader
         title="Safe to spend"
@@ -306,21 +325,95 @@ function HomeScreenContent() {
             style={({ pressed }) => [{ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
           >
             <Text variant="label" color={colors.primaryStrong}>
-              {budgetList.length ? 'Manage' : 'Set up'}
+              {activePlan || budgetList.length ? 'Manage' : 'Set up'}
             </Text>
           </Pressable>
         }
       />
-      {budgets.isLoading ? (
+      {!activePlan && !firstBudget && (budgetPlans.isLoading || budgets.isLoading) ? (
         <SkeletonCard />
+      ) : activePlan ? (
+        <Card onPress={() => router.push('/(tabs)/plan')} style={{ gap: space.md }}>
+          <View style={styles.safeRow}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+                {activePlan.name} · {activePlan.monthKey}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs, flexWrap: 'wrap' }}>
+                <Money value={minor(activePlan.totalSpentPaise)} size="h2" />
+                <Text variant="caption" tone="muted">
+                  of {formatPaise(minor(activePlan.totalTargetPaise), { currency, locale, compact: true })}
+                </Text>
+              </View>
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <Text variant="caption" tone="muted">
+                {activePlan.daysLeft}d left
+              </Text>
+              <Money
+                value={minor(activePlan.totalRemainingPaise)}
+                size="title"
+                tone={minor(activePlan.totalRemainingPaise) < 0n ? 'expense' : 'income'}
+              />
+            </View>
+          </View>
+          <ProgressBar
+            value={
+              minor(activePlan.totalTargetPaise) > 0n
+                ? Math.min(1, Number(activePlan.totalSpentPaise) / Number(activePlan.totalTargetPaise))
+                : 0
+            }
+            tone={minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise) ? colors.expense : colors.primary}
+            height={8}
+          />
+          {safe ? (
+            <Text variant="caption" tone="muted">
+              Safe to spend: {formatPaise(minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays)), { currency, locale, compact: true })}/day ({safe.horizonDays}d)
+            </Text>
+          ) : null}
+          {activePlan.lines.filter((line) => !line.parentId).length > 0 ? (
+            <View style={{ gap: space.md }}>
+              {activePlan.lines
+                .filter((line) => !line.parentId)
+                .slice(0, 3)
+                .map((line) => {
+                  const target = minor(line.effectiveTargetPaise);
+                  const spent = minor(line.spentPaise);
+                  const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+                  return (
+                    <MeterRow
+                      key={line.id}
+                      label={title}
+                      valueLabel={`${formatPaise(spent, { currency, locale, compact: true })} / ${formatPaise(target, { currency, locale, compact: true })}`}
+                      caption={
+                        line.remainingPaise.startsWith('-')
+                          ? `${formatPaise(-minor(line.remainingPaise), { currency, locale })} over`
+                          : `${formatPaise(minor(line.remainingPaise), { currency, locale })} left`
+                      }
+                      value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
+                      tone={paceColor(colors, line.pace)}
+                    />
+                  );
+                })}
+            </View>
+          ) : null}
+        </Card>
       ) : firstBudget ? (
-        <Card>
+        <Card onPress={() => router.push(`/budget/${firstBudget.id}`)}>
           <View style={styles.safeRow}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text variant="caption" tone="muted">
                 Per day for the next {safe?.horizonDays ?? firstBudget.daysLeft} days
               </Text>
-              <Money value={minor(safe?.safeToSpendPaise ?? firstBudget.totalRemainingPaise)} size="h1" animate />
+              <Money
+                value={
+                  safe
+                    ? minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays))
+                    : minor(firstBudget.totalRemainingPaise) / BigInt(Math.max(1, firstBudget.daysLeft))
+                }
+                size="h1"
+                animate
+              />
             </View>
             <View style={[styles.paceDot, { backgroundColor: firstBudget.pace === 'OVER' ? colors.expense : firstBudget.pace === 'WATCH' ? colors.warning : colors.income }]}>
               <Text variant="caption" color={colors.background}>

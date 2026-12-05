@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from '../../src/lib/secureStore';
 import * as Notifications from 'expo-notifications';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -9,30 +10,41 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { logError } from '../../src/lib/logError';
 import {
+  ACCENT_PRESETS,
   Button,
   Card,
   Chip,
   Divider,
   InlineBanner,
   ListItem,
+  START_TABS,
   Screen,
   SectionHeader,
   SegmentedControl,
   Sheet,
+  SubTabScene,
   useSnackbar,
   Text,
   TextField,
   TimePickerSheet,
   useTheme,
+  type AccentId,
+  type DensityMode,
+  type MotionPreference,
+  type StartTab,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useGetUser, useChangePassword, useResetData, useDeleteUser } from '../../src/hooks/useQueries';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import api, { clearTokens } from '../../src/lib/api';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { CURRENCIES, type ThemeMode } from '../../src/design-system/ThemeProvider';
+import { selectionHaptic } from '../../src/lib/haptics';
+
+type SettingsTab = 'STYLE' | 'TOOLS' | 'SECURITY' | 'ACCOUNT';
+const SETTINGS_TABS: readonly SettingsTab[] = ['TOOLS', 'STYLE', 'SECURITY', 'ACCOUNT'];
 
 const REMINDER_TITLE = 'Time to track your finances! 💰';
 
@@ -46,8 +58,50 @@ function SettingsScreenContent() {
   const resetData = useResetData();
   const deleteUser = useDeleteUser();
   const { showAlert } = useAlert();
-  const { mode, setMode, colors, numberSystem, setNumberSystem, currency, setCurrency, locale } = useTheme();
+  const {
+    mode,
+    setMode,
+    accent,
+    setAccent,
+    density,
+    setDensity,
+    hapticsEnabled,
+    setHapticsEnabled,
+    startTab,
+    setStartTab,
+    motionPreference,
+    setMotionPreference,
+    privacy,
+    togglePrivacy,
+    reduceMotion,
+    colors,
+    numberSystem,
+    setNumberSystem,
+    currency,
+    setCurrency,
+    locale,
+    wide,
+  } = useTheme();
   const snackbar = useSnackbar();
+  const [activeTab, setActiveTab] = useState<SettingsTab>('TOOLS');
+  const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
+
+  const selectTab = (next: SettingsTab) => {
+    if (next === activeTab) return;
+    setTabDir(SETTINGS_TABS.indexOf(next) > SETTINGS_TABS.indexOf(activeTab) ? 'next' : 'prev');
+    setActiveTab(next);
+  };
+
+  const swipeNextTab = () => {
+    const idx = SETTINGS_TABS.indexOf(activeTab);
+    if (idx < SETTINGS_TABS.length - 1) selectTab(SETTINGS_TABS[idx + 1]);
+  };
+
+  const swipePrevTab = () => {
+    const idx = SETTINGS_TABS.indexOf(activeTab);
+    if (idx > 0) selectTab(SETTINGS_TABS[idx - 1]);
+    else router.navigate('/(tabs)/accounts');
+  };
 
   const [showPasswordSheet, setShowPasswordSheet] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -359,15 +413,22 @@ function SettingsScreenContent() {
     .toUpperCase();
 
   return (
-    <Screen title="Settings" eyebrow="Your FinTrack">
+    <Screen
+      title="Settings"
+      eyebrow="Your FinTrack"
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
+    >
       <Card padding={space.lg} style={{ gap: space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: 28,
+              width: 52,
+              height: 52,
+              borderRadius: 26,
               backgroundColor: colors.primarySoft,
+              borderWidth: 1,
+              borderColor: alpha(colors.primary, 0.3),
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -386,348 +447,522 @@ function SettingsScreenContent() {
           </View>
           <Chip label={isLocalMode ? 'Local mode' : 'Synced'} tone={isLocalMode ? colors.warning : colors.income} />
         </View>
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button
-            label="Edit profile"
-            variant="tonal"
-            size="sm"
-            icon="person-outline"
-            onPress={() => {
-              setEditName(user?.name ?? '');
-              setProfileError(null);
-              setShowProfileSheet(true);
-            }}
-          />
-          <Button
-            label="Sessions"
-            variant="outline"
-            size="sm"
-            icon="phone-portrait-outline"
-            onPress={() => router.push('/settings/sessions')}
-          />
-        </View>
       </Card>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Appearance" hint="OLED-black by default; light and AMOLED are one tap away" />
-        <Card padding={space.lg} style={{ gap: space.md }}>
-          <SegmentedControl<ThemeMode>
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'system', label: 'System' },
-              { value: 'dark', label: 'Dark' },
-              { value: 'light', label: 'Light' },
-              { value: 'amoled', label: 'AMOLED' },
-            ]}
-          />
-          <Divider />
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              NUMBER FORMATTING
-            </Text>
-            <SegmentedControl<NumberSystem>
-              value={numberSystem}
-              onChange={setNumberSystem}
-              options={[
-                { value: 'indian', label: 'Indian (12,34,567)' },
-                { value: 'millions', label: 'Millions (1,234,567)' },
-              ]}
-            />
-            <Text variant="caption" tone="muted">
-              Preview: {formatPaise(123456789n, { currency, locale, numberSystem })} ·{' '}
-              {formatPaise(125000000n, { currency, locale, numberSystem, compact: true })}
-            </Text>
-          </View>
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              CURRENCY
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-              {CURRENCIES.map((entry) => (
-                <Chip
-                  key={entry.code}
-                  label={entry.code}
-                  compact
-                  selected={currency === entry.code}
-                  onPress={() => setCurrency(entry.code)}
+      <SegmentedControl<SettingsTab>
+        value={activeTab}
+        onChange={selectTab}
+        accessibilityLabel="Settings sections"
+        options={[
+          { value: 'TOOLS', label: 'Tools' },
+          { value: 'STYLE', label: 'Customize' },
+          { value: 'SECURITY', label: 'Data' },
+          { value: 'ACCOUNT', label: 'Account' },
+        ]}
+      />
+
+      {activeTab === 'STYLE' ? (
+        <SubTabScene tabKey="STYLE" direction={tabDir} style={{ gap: space.md }}>
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Theme & palette" hint="OLED-black by default; tailor the mood and accent colour" />
+            <Card padding={space.lg} style={{ gap: space.md }}>
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  SURFACE
+                </Text>
+                <SegmentedControl<ThemeMode>
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: 'system', label: 'System' },
+                    { value: 'dark', label: 'Dark' },
+                    { value: 'light', label: 'Light' },
+                    { value: 'amoled', label: 'AMOLED' },
+                  ]}
                 />
-              ))}
-            </View>
-          </View>
-        </Card>
-      </View>
+              </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Money tools" hint="Everything the web app can do, on the phone" />
-        <Card padding={0}>
-          <ListItem
-            title="Insights"
-            subtitle="Spending pattern and digest"
-            icon="sparkles-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => router.push('/insights')}
-          />
-          <ListItem
-            title="Reports"
-            subtitle="P&L, balance sheet, cash flow"
-            icon="document-text-outline"
-            iconTone={colors.info}
-            chevron
-            divider
-            onPress={() => router.push('/reports')}
-          />
-          <ListItem
-            title="Bills & recurring"
-            subtitle="Upcoming charges and 30-day forecast"
-            icon="repeat-outline"
-            iconTone={colors.warning}
-            chevron
-            divider
-            onPress={() => router.push('/recurring')}
-          />
-          <ListItem
-            title="Splits"
-            subtitle="Shared expenses and who owes what"
-            icon="people-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => router.push('/splits')}
-          />
-          <ListItem
-            title="Tax"
-            subtitle="Deductions and regime comparison"
-            icon="calculator-outline"
-            iconTone={colors.income}
-            chevron
-            divider
-            onPress={() => router.push('/tax')}
-          />
-          <ListItem
-            title="Chart of accounts"
-            subtitle="Every ledger in one tree"
-            icon="git-branch-outline"
-            iconTone={colors.mutedForeground}
-            chevron
-            divider
-            onPress={() => router.push('/chart-of-accounts')}
-          />
-          <ListItem
-            title="Statement import"
-            subtitle="CSV or OFX from your bank"
-            icon="cloud-upload-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => router.push('/import')}
-          />
-          <ListItem
-            title="Connect AI"
-            subtitle={isLocalMode ? 'MCP clients need a server — tap to see why' : 'Tokens for MCP clients'}
-            icon="hardware-chip-outline"
-            iconTone={colors.info}
-            chevron
-            divider
-            onPress={() => router.push('/connect-ai')}
-          />
-          <ListItem
-            title="Categories"
-            subtitle="Rename, recolour, reorder"
-            icon="pricetags-outline"
-            iconTone={colors.warning}
-            chevron
-            divider
-            onPress={() => router.push('/settings/categories')}
-          />
-          <ListItem
-            title="Investments"
-            subtitle="Holdings, cost basis and live prices"
-            icon="trending-up-outline"
-            iconTone={colors.investments}
-            chevron
-            divider
-            onPress={() => router.navigate('/(tabs)/investments')}
-          />
-          <ListItem
-            title="Debts & receivables"
-            subtitle="Loans, credit cards and money owed"
-            icon="card-outline"
-            iconTone={colors.liabilities}
-            chevron
-            divider
-            onPress={() => router.navigate('/(tabs)/debts')}
-          />
-          <ListItem
-            title="Automation"
-            subtitle="Rules that tag and split for you"
-            icon="flash-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => router.push('/automation/settings')}
-          />
-          <ListItem
-            title="Trash"
-            subtitle="Restore voided transactions"
-            icon="trash-outline"
-            iconTone={colors.expense}
-            chevron
-            onPress={() => router.push('/trash')}
-          />
-        </Card>
-      </View>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Reminders" hint="A daily nudge to log the day" />
-        <Card padding={0}>
-          <ListItem
-            title="Daily reminder"
-            subtitle={notificationsEnabled ? `Every day at ${formatTime(reminderTime)}` : 'Off'}
-            icon="notifications-outline"
-            iconTone={colors.primary}
-            trailing={
-              <Switch
-                value={notificationsEnabled}
-                onValueChange={(value) => void toggleNotifications(value)}
-                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                thumbColor={colors.onPrimary}
-              />
-            }
-            divider={notificationsEnabled}
-          />
-          {notificationsEnabled ? (
-            <ListItem
-              title="Reminder time"
-              icon="time-outline"
-              iconTone={colors.mutedForeground}
-              trailing={<Text variant="body" tabular>{formatTime(reminderTime)}</Text>}
-              chevron
-              onPress={() => setShowTimePicker(true)}
-            />
-          ) : null}
-          {isBiometricSupported ? (
-            <>
               <Divider />
+
+              <View style={{ gap: space.sm }}>
+                <Text variant="eyebrow" tone="muted">
+                  ACCENT COLOUR
+                </Text>
+                <View style={styles.swatchGrid}>
+                  {ACCENT_PRESETS.map((preset) => {
+                    const selected = accent === preset.id;
+                    return (
+                      <Pressable
+                        key={preset.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${preset.label} accent colour`}
+                        onPress={() => setAccent(preset.id as AccentId)}
+                        style={[
+                          styles.swatchChip,
+                          {
+                            backgroundColor: selected ? colors.primarySoft : colors.surface,
+                            borderColor: selected ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <View style={[styles.swatchDot, { backgroundColor: preset.swatch }]}>
+                          {selected ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
+                        </View>
+                        <Text variant="caption" color={selected ? colors.primaryStrong : colors.foreground}>
+                          {preset.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <Divider />
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  LAYOUT DENSITY
+                </Text>
+                <SegmentedControl<DensityMode>
+                  value={density}
+                  onChange={setDensity}
+                  dense
+                  options={[
+                    { value: 'comfortable', label: 'Comfortable' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                />
+              </View>
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  START SCREEN
+                </Text>
+                <SegmentedControl<StartTab>
+                  value={startTab}
+                  onChange={setStartTab}
+                  dense
+                  options={START_TABS.map((entry) => ({ value: entry.id, label: entry.label }))}
+                />
+              </View>
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Interaction & motion" />
+            <Card padding={0}>
               <ListItem
-                title="Biometric lock"
-                subtitle="Ask for Face ID or fingerprint on launch"
-                icon="finger-print-outline"
-                iconTone={colors.income}
+                title="Haptic feedback"
+                subtitle="Subtle taps on switches, tabs and saves"
+                icon="radio-button-on-outline"
+                iconTone={colors.primary}
                 trailing={
                   <Switch
-                    value={biometricsEnabled}
-                    onValueChange={(value) => void toggleBiometrics(value)}
+                    value={hapticsEnabled}
+                    onValueChange={(next) => {
+                      setHapticsEnabled(next);
+                      if (next) void selectionHaptic();
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+              <ListItem
+                title="Hide balances by default"
+                subtitle="Mask rupee figures with dots"
+                icon="eye-off-outline"
+                iconTone={colors.warning}
+                trailing={
+                  <Switch
+                    value={privacy}
+                    onValueChange={() => {
+                      void selectionHaptic();
+                      togglePrivacy();
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+              <ListItem
+                title="Reduce animations"
+                subtitle="Disable transition & card motion"
+                icon="speedometer-outline"
+                iconTone={colors.mutedForeground}
+                trailing={
+                  <Switch
+                    value={motionPreference === 'reduce'}
+                    onValueChange={(next) => {
+                      void selectionHaptic();
+                      setMotionPreference(next ? 'reduce' : 'system' as MotionPreference);
+                    }}
                     trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
                     thumbColor={colors.onPrimary}
                   />
                 }
               />
-            </>
-          ) : null}
-        </Card>
-      </View>
+            </Card>
+          </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Your data" hint="Backups are plain JSON you can read" />
-        <Card padding={0}>
-          <ListItem
-            title="Export backup"
-            subtitle="Download every account and transaction"
-            icon="download-outline"
-            iconTone={colors.income}
-            chevron
-            divider
-            onPress={() => void handleExport()}
-            trailing={busy === 'export' ? <Chip label="Working" /> : undefined}
-          />
-          <ListItem
-            title="Import backup"
-            subtitle="Restore from a FinTrack JSON file"
-            icon="cloud-upload-outline"
-            iconTone={colors.info}
-            chevron
-            divider
-            onPress={() => void handleImport()}
-            trailing={busy === 'import' ? <Chip label="Working" /> : undefined}
-          />
-          <ListItem
-            title="Reset all data"
-            subtitle="Delete transactions and accounts, keep the login"
-            icon="refresh-outline"
-            iconTone={colors.warning}
-            chevron
-            onPress={handleResetData}
-          />
-        </Card>
-      </View>
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Currency & numbers" />
+            <Card padding={space.lg} style={{ gap: space.md }}>
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  NUMBER FORMATTING
+                </Text>
+                <SegmentedControl<NumberSystem>
+                  value={numberSystem}
+                  onChange={setNumberSystem}
+                  options={[
+                    { value: 'indian', label: 'Indian (12,34,567)' },
+                    { value: 'millions', label: 'Millions (1,234,567)' },
+                  ]}
+                />
+                <Text variant="caption" tone="muted">
+                  Preview: {formatPaise(123456789n, { currency, locale, numberSystem })} ·{' '}
+                  {formatPaise(125000000n, { currency, locale, numberSystem, compact: true })}
+                </Text>
+              </View>
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  CURRENCY
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  {CURRENCIES.map((entry) => (
+                    <Chip
+                      key={entry.code}
+                      label={entry.code}
+                      compact
+                      selected={currency === entry.code}
+                      onPress={() => setCurrency(entry.code)}
+                    />
+                  ))}
+                </View>
+              </View>
+            </Card>
+          </View>
+        </SubTabScene>
+      ) : activeTab === 'TOOLS' ? (
+        <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.md }}>
+          <View style={wide ? styles.wideGrid : { gap: space.md }}>
+            <View style={[{ gap: space.sm }, wide ? styles.wideCol : null]}>
+              <SectionHeader title="Analysis & tax" hint="Insights, statements & filings" />
+              <Card padding={0}>
+                <ListItem
+                  title="Insights"
+                  subtitle="Spending pattern and digest"
+                  icon="sparkles-outline"
+                  iconTone={colors.primary}
+                  chevron
+                  divider
+                  onPress={() => router.push('/insights')}
+                />
+                <ListItem
+                  title="Analytics"
+                  subtitle="6-month trend and top categories"
+                  icon="bar-chart-outline"
+                  iconTone={colors.investments}
+                  chevron
+                  divider
+                  onPress={() => router.push('/analytics')}
+                />
+                <ListItem
+                  title="Reports"
+                  subtitle="P&L, balance sheet, cash flow"
+                  icon="document-text-outline"
+                  iconTone={colors.info}
+                  chevron
+                  divider
+                  onPress={() => router.push('/reports')}
+                />
+                <ListItem
+                  title="Tax"
+                  subtitle="Deductions and regime comparison"
+                  icon="calculator-outline"
+                  iconTone={colors.income}
+                  chevron
+                  onPress={() => router.push('/tax')}
+                />
+              </Card>
+            </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Account" />
-        {isLocalMode ? (
-          <InlineBanner
-            tone="info"
-            icon="cloud-offline-outline"
-            title="No password on this device"
-            body="Local mode keeps your ledger in this phone's storage, so there is no account to sign in to and no other devices to manage. Enter a server address on the sign-in screen to use an account."
-          />
-        ) : null}
-        <Card padding={0}>
+            <View style={[{ gap: space.sm }, wide ? styles.wideCol : null]}>
+              <SectionHeader title="Wealth & ledgers" hint="Holdings, debts & shared trips" />
+              <Card padding={0}>
+                <ListItem
+                  title="Investments"
+                  subtitle="Holdings, cost basis and live prices"
+                  icon="trending-up-outline"
+                  iconTone={colors.investments}
+                  chevron
+                  divider
+                  onPress={() => router.navigate('/(tabs)/investments')}
+                />
+                <ListItem
+                  title="Debts & receivables"
+                  subtitle="Loans, credit cards and money owed"
+                  icon="card-outline"
+                  iconTone={colors.liabilities}
+                  chevron
+                  divider
+                  onPress={() => router.navigate('/(tabs)/debts')}
+                />
+                <ListItem
+                  title="Splits"
+                  subtitle="Shared expenses and who owes what"
+                  icon="people-outline"
+                  iconTone={colors.primary}
+                  chevron
+                  divider
+                  onPress={() => router.push('/splits')}
+                />
+                <ListItem
+                  title="Chart of accounts"
+                  subtitle="Every ledger in one tree"
+                  icon="git-branch-outline"
+                  iconTone={colors.mutedForeground}
+                  chevron
+                  onPress={() => router.push('/chart-of-accounts')}
+                />
+              </Card>
+            </View>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Automation & ledger utilities" />
+            <Card padding={0}>
+              <ListItem
+                title="AI & Notification Automation"
+                subtitle="Auto-parse bank notifications & local LLM"
+                icon="flash-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/automation/settings')}
+              />
+              <ListItem
+                title="Bills & recurring"
+                subtitle="Upcoming charges and 30-day forecast"
+                icon="repeat-outline"
+                iconTone={colors.warning}
+                chevron
+                divider
+                onPress={() => router.push('/recurring')}
+              />
+              <ListItem
+                title="Statement import"
+                subtitle="CSV or OFX from your bank"
+                icon="cloud-upload-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/import')}
+              />
+              <ListItem
+                title="Categories"
+                subtitle="Rename, recolour, reorder"
+                icon="pricetags-outline"
+                iconTone={colors.warning}
+                chevron
+                divider
+                onPress={() => router.push('/settings/categories')}
+              />
+              <ListItem
+                title="Connect AI"
+                subtitle={isLocalMode ? 'MCP clients need a server — tap to see why' : 'Tokens for MCP clients'}
+                icon="hardware-chip-outline"
+                iconTone={colors.info}
+                chevron
+                divider
+                onPress={() => router.push('/connect-ai')}
+              />
+              <ListItem
+                title="Trash"
+                subtitle="Restore voided transactions"
+                icon="trash-outline"
+                iconTone={colors.expense}
+                chevron
+                onPress={() => router.push('/trash')}
+              />
+            </Card>
+          </View>
+        </SubTabScene>
+      ) : activeTab === 'SECURITY' ? (
+        <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.md }}>
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Reminders & app lock" hint="Protect access and stay consistent" />
+            <Card padding={0}>
+              <ListItem
+                title="Daily reminder"
+                subtitle={notificationsEnabled ? `Every day at ${formatTime(reminderTime)}` : 'Off'}
+                icon="notifications-outline"
+                iconTone={colors.primary}
+                trailing={
+                  <Switch
+                    value={notificationsEnabled}
+                    onValueChange={(value) => void toggleNotifications(value)}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider={notificationsEnabled || isBiometricSupported}
+              />
+              {notificationsEnabled ? (
+                <ListItem
+                  title="Reminder time"
+                  icon="time-outline"
+                  iconTone={colors.mutedForeground}
+                  trailing={<Text variant="body" tabular>{formatTime(reminderTime)}</Text>}
+                  chevron
+                  divider={isBiometricSupported}
+                  onPress={() => setShowTimePicker(true)}
+                />
+              ) : null}
+              {isBiometricSupported ? (
+                <ListItem
+                  title="Biometric lock"
+                  subtitle="Ask for Face ID or fingerprint on launch"
+                  icon="finger-print-outline"
+                  iconTone={colors.income}
+                  trailing={
+                    <Switch
+                      value={biometricsEnabled}
+                      onValueChange={(value) => void toggleBiometrics(value)}
+                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                      thumbColor={colors.onPrimary}
+                    />
+                  }
+                />
+              ) : null}
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Backups & data" hint="Backups are plain JSON you can read" />
+            <Card padding={0}>
+              <ListItem
+                title="Export backup"
+                subtitle="Download every account and transaction"
+                icon="download-outline"
+                iconTone={colors.income}
+                chevron
+                divider
+                onPress={() => void handleExport()}
+                trailing={busy === 'export' ? <Chip label="Working" /> : undefined}
+              />
+              <ListItem
+                title="Import backup"
+                subtitle="Restore from a FinTrack JSON file"
+                icon="cloud-upload-outline"
+                iconTone={colors.info}
+                chevron
+                divider
+                onPress={() => void handleImport()}
+                trailing={busy === 'import' ? <Chip label="Working" /> : undefined}
+              />
+              <ListItem
+                title="Reset all data"
+                subtitle="Delete transactions and accounts, keep the login"
+                icon="refresh-outline"
+                iconTone={colors.warning}
+                chevron
+                onPress={handleResetData}
+              />
+            </Card>
+          </View>
+        </SubTabScene>
+      ) : (
+        <SubTabScene tabKey="ACCOUNT" direction={tabDir} style={{ gap: space.md }}>
           {isLocalMode ? (
-            <ListItem
-              title="Password"
-              subtitle="Server accounts only — this device has no password"
-              icon="key-outline"
-              iconTone={colors.mutedForeground}
-              divider
+            <InlineBanner
+              tone="info"
+              icon="cloud-offline-outline"
+              title="Stored only on this device"
+              body="Local mode keeps your ledger in this phone's storage, so there is no password to manage. Log out and sign in with Google or email whenever you want cloud sync."
             />
-          ) : (
+          ) : null}
+
+          <Card padding={0}>
             <ListItem
-              title="Change password"
-              icon="key-outline"
-              iconTone={colors.mutedForeground}
+              title="Edit profile"
+              subtitle={user?.name ?? 'Update display name'}
+              icon="person-outline"
+              iconTone={colors.primary}
               chevron
               divider
               onPress={() => {
-                setPasswordError(null);
-                setShowPasswordSheet(true);
+                setEditName(user?.name ?? '');
+                setProfileError(null);
+                setShowProfileSheet(true);
               }}
             />
+            {isLocalMode ? (
+              <ListItem
+                title="Password"
+                subtitle="Server accounts only — this device has no password"
+                icon="key-outline"
+                iconTone={colors.mutedForeground}
+                divider
+              />
+            ) : (
+              <ListItem
+                title="Change password"
+                icon="key-outline"
+                iconTone={colors.mutedForeground}
+                chevron
+                divider
+                onPress={() => {
+                  setPasswordError(null);
+                  setShowPasswordSheet(true);
+                }}
+              />
+            )}
+            <ListItem
+              title="Active sessions"
+              subtitle={isLocalMode ? 'This device only' : 'Devices signed in to this account'}
+              icon="shield-checkmark-outline"
+              iconTone={colors.income}
+              chevron
+              divider
+              onPress={() => router.push('/settings/sessions')}
+            />
+            <ListItem
+              title="Log out"
+              icon="log-out-outline"
+              iconTone={colors.mutedForeground}
+              chevron
+              onPress={handleLogout}
+            />
+          </Card>
+
+          {isLocalMode ? (
+            <Button
+              label="Erase this device's data"
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              onPress={handleEraseDevice}
+            />
+          ) : (
+            <Button
+              label="Delete account"
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              onPress={handleDeleteAccount}
+            />
           )}
-          <ListItem
-            title="Active sessions"
-            subtitle={isLocalMode ? 'This device only' : 'Devices signed in to this account'}
-            icon="shield-checkmark-outline"
-            iconTone={colors.income}
-            chevron
-            divider
-            onPress={() => router.push('/settings/sessions')}
-          />
-          <ListItem
-            title="Log out"
-            icon="log-out-outline"
-            iconTone={colors.mutedForeground}
-            chevron
-            onPress={handleLogout}
-          />
-        </Card>
-        {isLocalMode ? (
-          <Button
-            label="Erase this device's data"
-            variant="ghost"
-            icon="trash-outline"
-            accent={colors.expense}
-            onPress={handleEraseDevice}
-          />
-        ) : (
-          <Button label="Delete account" variant="ghost" icon="trash-outline" accent={colors.expense} onPress={handleDeleteAccount} />
-        )}
-        <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-          FinTrack mobile · every amount stored in paise, never rounded twice
-        </Text>
-      </View>
+
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            FinTrack mobile · every amount stored in paise, never rounded twice
+          </Text>
+        </SubTabScene>
+      )}
 
       <Sheet visible={showProfileSheet} onClose={() => setShowProfileSheet(false)} title="Edit profile" description="The name shown on your dashboard.">
         <View style={{ gap: space.md }}>
@@ -782,3 +1017,36 @@ export default function SettingsScreen() {
     </TabScene>
   );
 }
+
+const styles = StyleSheet.create({
+  swatchGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  swatchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    minHeight: 38,
+  },
+  swatchDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wideGrid: {
+    flexDirection: 'row',
+    gap: space.md,
+    alignItems: 'flex-start',
+  },
+  wideCol: {
+    flex: 1,
+  },
+});

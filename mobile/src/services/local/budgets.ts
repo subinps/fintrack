@@ -677,7 +677,62 @@ export async function getGoal(id: string) {
     const data = await load();
     const goal = data.goals.find((row) => row.id === id);
     if (!goal) throw new ApiError(404, 'Goal not found');
-    return goalStatus(data, goal);
+    const progress = goalStatus(data, goal);
+    const goalPrefixes = [`Goal · ${goal.name}`, `Saved towards ${goal.name}`];
+    let history: { date: string; amountPaise: string; source: 'ledger' | 'manual' | 'opening'; label: string }[] = [];
+
+    if (goal.linkedAccountId) {
+        const txById = new Map(data.transactions.map((tx) => [tx.id, tx]));
+        const byTx = new Map<number, { date: string; amount: number; description: string }>();
+        for (const split of data.splits) {
+            if (split.accountId !== goal.linkedAccountId) continue;
+            const tx = txById.get(split.transactionId);
+            if (!tx || tx.status !== 'COMPLETED') continue;
+            if (!goalPrefixes.includes(tx.description) && tx.source !== 'goal') continue;
+            const existing = byTx.get(tx.id) ?? { date: tx.date, amount: 0, description: tx.description };
+            existing.amount += split.amount;
+            byTx.set(tx.id, existing);
+        }
+        history = [...byTx.values()]
+            .filter((entry) => entry.amount !== 0)
+            .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+            .map((entry) => ({
+                date: entry.date.slice(0, 10),
+                amountPaise: paise(entry.amount),
+                source: 'ledger' as const,
+                label: 'Transfer to goal',
+            }));
+    }
+
+    const tracked = history.reduce((sum, entry) => sum + money(entry.amountPaise), 0);
+    const savedNum = money(progress.savedPaise);
+    const untracked = !goal.linkedAccountId && savedNum > tracked ? savedNum - tracked : 0;
+
+    const byMonth = new Map<string, number>();
+    for (const entry of history) {
+        const key = entry.date.slice(0, 7);
+        byMonth.set(key, (byMonth.get(key) ?? 0) + money(entry.amountPaise));
+    }
+    const now = new Date();
+    const currentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    if (byMonth.size > 0 && !byMonth.has(currentMonth)) byMonth.set(currentMonth, 0);
+    const series: { month: string; label: string; cumulativePaise: string }[] = [];
+    let cumulative = 0;
+    for (const [month, delta] of [...byMonth.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        cumulative += delta;
+        series.push({
+            month,
+            label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
+            cumulativePaise: paise(cumulative),
+        });
+    }
+
+    return {
+        ...progress,
+        history,
+        series,
+        untrackedPaise: paise(untracked),
+    };
 }
 
 export async function checkBudgetAlerts(budgetId: string) {

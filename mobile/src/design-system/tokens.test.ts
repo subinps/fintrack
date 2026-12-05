@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { RAW_PALETTES } from './tokens';
+import { ACCENT_PRESETS, COLORS, RAW_PALETTES, applyAccent } from './tokens';
 
 /**
  * Colour drift guard. The web app's `frontend/src/index.css` is the source of truth for the
@@ -63,5 +63,14 @@ describe('palette parity with the web app', () => {
     expect(RAW_PALETTES.amoled.background).toEqual([0, 0, 0]);
     expect(RAW_PALETTES.amoled.foreground).toEqual(RAW_PALETTES.dark.foreground);
     expect(RAW_PALETTES.amoled.primary).toEqual(RAW_PALETTES.dark.primary);
+  });
+
+  it('applies accent presets without mutating base neutral surfaces', () => {
+    expect(ACCENT_PRESETS.length).toBeGreaterThanOrEqual(5);
+    const emerald = applyAccent(COLORS.dark, 'emerald', 'dark');
+    expect(emerald.background).toBe(COLORS.dark.background);
+    expect(emerald.foreground).toBe(COLORS.dark.foreground);
+    expect(emerald.primary).not.toBe(COLORS.dark.primary);
+    expect(applyAccent(COLORS.light, 'cobalt', 'light')).toBe(COLORS.light);
   });
 });

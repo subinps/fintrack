@@ -14,11 +14,27 @@ import {
   setDefaultNumberSystem,
   type NumberSystem,
 } from '../lib/money';
-import { COLORS, Colors, ThemeName, elevation } from './tokens';
+import { ACCENT_PRESETS, applyAccent, type AccentId, COLORS, Colors, ThemeName, elevation } from './tokens';
+import { setHapticsEnabled as syncHapticsFlag } from '../lib/haptics';
 
 export type ThemeMode = 'system' | ThemeName;
+export type DensityMode = 'comfortable' | 'compact';
+export type StartTab = 'index' | 'transactions' | 'plan' | 'accounts';
+export type MotionPreference = 'system' | 'reduce';
+
+export const START_TABS: readonly { id: StartTab; label: string; route: '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts' }[] = [
+  { id: 'index', label: 'Home', route: '/(tabs)' },
+  { id: 'transactions', label: 'Activity', route: '/(tabs)/transactions' },
+  { id: 'plan', label: 'Plan', route: '/(tabs)/plan' },
+  { id: 'accounts', label: 'Wealth', route: '/(tabs)/accounts' },
+] as const;
 
 const MODE_KEY = 'theme_mode';
+const ACCENT_KEY = 'theme_accent';
+const DENSITY_KEY = 'ui_density';
+const HAPTICS_KEY = 'haptics_enabled';
+const START_TAB_KEY = 'start_tab';
+const MOTION_KEY = 'motion_preference';
 const PRIVACY_KEY = 'privacy_mode';
 const CURRENCY_KEY = 'display_currency';
 const LOCALE_KEY = 'display_locale';
@@ -37,9 +53,19 @@ export type CurrencyCode = (typeof CURRENCIES)[number]['code'];
 interface ThemeValue {
   mode: ThemeMode;
   theme: ThemeName;
+  accent: AccentId;
+  density: DensityMode;
+  hapticsEnabled: boolean;
+  startTab: StartTab;
+  motionPreference: MotionPreference;
   dark: boolean;
   colors: Colors;
   setMode: (mode: ThemeMode) => void;
+  setAccent: (accent: AccentId) => void;
+  setDensity: (density: DensityMode) => void;
+  setHapticsEnabled: (enabled: boolean) => void;
+  setStartTab: (tab: StartTab) => void;
+  setMotionPreference: (pref: MotionPreference) => void;
   privacy: boolean;
   togglePrivacy: () => void;
   reduceMotion: boolean;
@@ -58,6 +84,18 @@ const ThemeContext = createContext<ThemeValue | null>(null);
 const isMode = (value: string | null): value is ThemeMode =>
   value === 'system' || value === 'light' || value === 'dark' || value === 'amoled';
 
+const isAccent = (value: string | null): value is AccentId =>
+  !!value && ACCENT_PRESETS.some((entry) => entry.id === value);
+
+const isDensity = (value: string | null): value is DensityMode =>
+  value === 'comfortable' || value === 'compact';
+
+const isStartTab = (value: string | null): value is StartTab =>
+  !!value && START_TABS.some((entry) => entry.id === value);
+
+const isMotionPref = (value: string | null): value is MotionPreference =>
+  value === 'system' || value === 'reduce';
+
 const isCurrency = (value: string | null): value is CurrencyCode =>
   !!value && CURRENCIES.some((entry) => entry.code === value);
 
@@ -70,8 +108,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const screenWidth = windowWidth > 0 ? windowWidth : 390;
   const wide = screenWidth >= 768;
   const [mode, setModeState] = useState<ThemeMode>('system');
+  const [accent, setAccentState] = useState<AccentId>('cobalt');
+  const [density, setDensityState] = useState<DensityMode>('comfortable');
+  const [hapticsEnabled, setHapticsEnabledState] = useState(true);
+  const [startTab, setStartTabState] = useState<StartTab>('index');
+  const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>('system');
   const [privacy, setPrivacy] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [systemReduceMotion, setSystemReduceMotion] = useState(false);
   const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
   const [locale, setLocale] = useState('en-IN');
   const [numberSystem, setNumberSystemState] = useState<NumberSystem>('indian');
@@ -81,10 +124,30 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [numberSystem]);
 
   useEffect(() => {
+    syncHapticsFlag(hapticsEnabled);
+  }, [hapticsEnabled]);
+
+  useEffect(() => {
     let alive = true;
     (async () => {
-      const [storedMode, storedPrivacy, storedCurrency, storedLocale, storedNumberSystem] = await Promise.all([
+      const [
+        storedMode,
+        storedAccent,
+        storedDensity,
+        storedHaptics,
+        storedStartTab,
+        storedMotion,
+        storedPrivacy,
+        storedCurrency,
+        storedLocale,
+        storedNumberSystem,
+      ] = await Promise.all([
         storage.getItemAsync(MODE_KEY),
+        storage.getItemAsync(ACCENT_KEY),
+        storage.getItemAsync(DENSITY_KEY),
+        storage.getItemAsync(HAPTICS_KEY),
+        storage.getItemAsync(START_TAB_KEY),
+        storage.getItemAsync(MOTION_KEY),
         storage.getItemAsync(PRIVACY_KEY),
         storage.getItemAsync(CURRENCY_KEY),
         storage.getItemAsync(LOCALE_KEY),
@@ -92,6 +155,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
+      if (isAccent(storedAccent)) setAccentState(storedAccent);
+      if (isDensity(storedDensity)) setDensityState(storedDensity);
+      if (storedHaptics === '0') setHapticsEnabledState(false);
+      if (isStartTab(storedStartTab)) setStartTabState(storedStartTab);
+      if (isMotionPref(storedMotion)) setMotionPreferenceState(storedMotion);
       if (storedPrivacy === '1') setPrivacy(true);
       let resolvedLocale = 'en-IN';
       if (isCurrency(storedCurrency)) {
@@ -112,10 +180,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       }
     })();
     AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => alive && setReduceMotion(enabled))
+      .then((enabled) => alive && setSystemReduceMotion(enabled))
       .catch(() => undefined);
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) =>
-      setReduceMotion(enabled),
+      setSystemReduceMotion(enabled),
     );
     return () => {
       alive = false;
@@ -125,10 +193,37 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const theme: ThemeName =
     mode === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : mode;
+  const reduceMotion = systemReduceMotion || motionPreference === 'reduce';
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
     void storage.setItemAsync(MODE_KEY, next);
+  }, []);
+
+  const setAccent = useCallback((next: AccentId) => {
+    setAccentState(next);
+    void storage.setItemAsync(ACCENT_KEY, next);
+  }, []);
+
+  const setDensity = useCallback((next: DensityMode) => {
+    setDensityState(next);
+    void storage.setItemAsync(DENSITY_KEY, next);
+  }, []);
+
+  const setHapticsEnabled = useCallback((next: boolean) => {
+    setHapticsEnabledState(next);
+    syncHapticsFlag(next);
+    void storage.setItemAsync(HAPTICS_KEY, next ? '1' : '0');
+  }, []);
+
+  const setStartTab = useCallback((next: StartTab) => {
+    setStartTabState(next);
+    void storage.setItemAsync(START_TAB_KEY, next);
+  }, []);
+
+  const setMotionPreference = useCallback((next: MotionPreference) => {
+    setMotionPreferenceState(next);
+    void storage.setItemAsync(MOTION_KEY, next);
   }, []);
 
   const togglePrivacy = useCallback(() => {
@@ -152,13 +247,25 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     void storage.setItemAsync(NUMBER_SYSTEM_KEY, next);
   }, []);
 
+  const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
+
   const value = useMemo<ThemeValue>(
     () => ({
       mode,
       theme,
+      accent,
+      density,
+      hapticsEnabled,
+      startTab,
+      motionPreference,
       dark: theme !== 'light',
-      colors: COLORS[theme],
+      colors,
       setMode,
+      setAccent,
+      setDensity,
+      setHapticsEnabled,
+      setStartTab,
+      setMotionPreference,
       privacy,
       togglePrivacy,
       reduceMotion,
@@ -174,7 +281,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     [
       mode,
       theme,
+      accent,
+      density,
+      hapticsEnabled,
+      startTab,
+      motionPreference,
+      colors,
       setMode,
+      setAccent,
+      setDensity,
+      setHapticsEnabled,
+      setStartTab,
+      setMotionPreference,
       privacy,
       togglePrivacy,
       reduceMotion,

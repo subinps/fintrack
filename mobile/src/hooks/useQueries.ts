@@ -600,6 +600,55 @@ export function useGetNetWorthHistory() {
   });
 }
 
+export interface NetWorthTimelinePoint {
+  month: string;
+  label: string;
+  assets: number;
+  liabilities: number;
+  netWorth: number;
+}
+
+export interface NetWorthTimeline {
+  points: NetWorthTimelinePoint[];
+  liveValuation: boolean;
+  firstMonth: string | null;
+}
+
+export interface NetWorthBreakdownRow {
+  id: number;
+  name: string;
+  type: string;
+  subType: string | null;
+  balance: number;
+}
+
+export interface NetWorthBreakdown {
+  assets: number;
+  liabilities: number;
+  netWorth: number;
+  accounts: NetWorthBreakdownRow[];
+}
+
+export function useGetNetWorthTimeline(months = 6) {
+  return useQuery<NetWorthTimeline>({
+    queryKey: ['netWorthTimeline', months],
+    queryFn: async () => {
+      const res = await api.get(`/networth/timeline?months=${months}`);
+      return res.data;
+    },
+  });
+}
+
+export function useGetNetWorthBreakdown(date?: string) {
+  return useQuery<NetWorthBreakdown>({
+    queryKey: ['netWorthBreakdown', date ?? 'live'],
+    queryFn: async () => {
+      const res = await api.get(date ? `/networth/breakdown?date=${encodeURIComponent(date)}` : '/networth/breakdown');
+      return res.data;
+    },
+  });
+}
+
 // ── Trash, restore and bulk actions ──
 
 function invalidateLedgerViews(queryClient: ReturnType<typeof useQueryClient>) {

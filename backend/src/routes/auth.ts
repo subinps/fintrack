@@ -206,79 +206,301 @@ router.post('/login', authLimiter, async (req, res) => {
         }
         failedLogins.delete(accountKey);
 
-        // Create access token (short-lived)
-        const accessToken = jwt.sign(
-            { id: user.id, email: user.email, type: 'access' },
-            JWT_SECRET,
-            { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
-        );
-
-        // Create refresh token (long-lived)
-        const refreshToken = jwt.sign(
-            { id: user.id, email: user.email, type: 'refresh' },
-            REFRESH_SECRET,
-            { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
-        );
-
-        // Create Session
-        const userAgent = req.headers['user-agent'] || '';
-        const parser = new UAParser(userAgent);
-        const result = parser.getResult();
-
-        let deviceName = '';
-
-        // 1. Try to get device model (e.g. "Apple iPhone", "Samsung SM-G991B")
-        if (result.device.vendor && result.device.model) {
-            deviceName = `${result.device.vendor} ${result.device.model}`;
-        } else if (result.device.model) {
-            deviceName = result.device.model;
-        }
-
-        // 2. Add OS (e.g. "Windows", "iOS", "Android") - remove version for simplicity if preferred, or keep major version
-        if (result.os.name) {
-            const osName = result.os.name; // e.g. "Windows", "Mac OS", "Android"
-            deviceName = deviceName ? `${deviceName} - ${osName}` : osName;
-        }
-
-        // 3. Add Browser (e.g. "Chrome", "Safari", "Firefox")
-        if (result.browser.name) {
-            const browserName = result.browser.name;
-            deviceName = deviceName ? `${deviceName} - ${browserName}` : browserName;
-        }
-
-        // Fallback
-        if (!deviceName) {
-            deviceName = 'Unknown Device';
-        }
-
-        const ip = req.ip || req.socket.remoteAddress || 'Unknown IP';
-
-        // Store hashed refresh token in database (not the actual token)
-        const hashedRefreshToken = hashToken(refreshToken);
-        await prisma.session.create({
-            data: {
-                userId: user.id,
-                token: hashedRefreshToken,
-                device: deviceName,
-                ip: String(ip)
-            }
-    });
-
-        res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
-
-        res.json({
-            accessToken,
-            refreshToken,
-            expiresIn: 900, // 15 minutes in seconds
-            user: {
-                id: user.id,
-                name: user.name,
-                email: user.email,
-            },
-    });
+        return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
         console.error('Login error:', error);
         res.status(500).json({ error: 'Server error' });
+    }
+});
+
+function parseDeviceName(userAgent: string): string {
+    const parser = new UAParser(userAgent);
+    const result = parser.getResult();
+    let deviceName = '';
+    if (result.device.vendor && result.device.model) {
+        deviceName = `${result.device.vendor} ${result.device.model}`;
+    } else if (result.device.model) {
+        deviceName = result.device.model;
+    }
+    if (result.os.name) {
+        deviceName = deviceName ? `${deviceName} - ${result.os.name}` : result.os.name;
+    }
+    if (result.browser.name) {
+        deviceName = deviceName ? `${deviceName} - ${result.browser.name}` : result.browser.name;
+    }
+    return deviceName || 'Unknown Device';
+}
+
+async function issueSessionForUser(
+    user: { id: string; email: string; name: string },
+    req: express.Request,
+    res: express.Response,
+) {
+    const accessToken = jwt.sign(
+        { id: user.id, email: user.email, type: 'access' },
+        JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
+    );
+    const refreshToken = jwt.sign(
+        { id: user.id, email: user.email, type: 'refresh' },
+        REFRESH_SECRET,
+        { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
+    );
+    const deviceName = parseDeviceName(req.headers['user-agent'] || '');
+    const ip = req.ip || req.socket.remoteAddress || 'Unknown IP';
+
+    await prisma.session.create({
+        data: {
+            userId: user.id,
+            token: hashToken(refreshToken),
+            device: deviceName,
+            ip: String(ip),
+        },
+    });
+
+    res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
+
+    return {
+        accessToken,
+        refreshToken,
+        expiresIn: 900,
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+        },
+    };
+}
+
+function googleCallbackUri(req: express.Request): string {
+    if (process.env.GOOGLE_CALLBACK_URL) return process.env.GOOGLE_CALLBACK_URL;
+    const base = process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+    return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
+}
+
+function isAllowedGoogleRedirect(target: string): boolean {
+    if (!target || target.length > 512) return false;
+    if (target.startsWith('fintrack://') || target.startsWith('exp://') || target.startsWith('exps://')) {
+        return true;
+    }
+    try {
+        const parsed = new URL(target);
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+        const allowed = [process.env.APP_URL, process.env.FRONTEND_URL]
+            .filter(Boolean)
+            .map((raw) => new URL(raw!).origin);
+        return allowed.includes(parsed.origin);
+    } catch {
+        return false;
+    }
+}
+
+async function findOrCreateGoogleUser(email: string, name?: string | null) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const displayName = (name && name.trim()) || normalizedEmail.split('@')[0] || 'FinTrack User';
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (existing) {
+        if (!existing.isVerified) {
+            return prisma.user.update({
+                where: { id: existing.id },
+                data: { isVerified: true, verificationToken: null, verificationTokenExpiry: null },
+            });
+        }
+        return existing;
+    }
+    const placeholderPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+    return prisma.user.create({
+        data: {
+            email: normalizedEmail,
+            name: displayName.slice(0, 120),
+            password: placeholderPassword,
+            isVerified: true,
+        },
+    });
+}
+
+router.get('/google/status', (_req, res) => {
+    const clientId = process.env.GOOGLE_CLIENT_ID || '';
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+    res.json({
+        enabled: Boolean(clientId && clientSecret),
+        idTokenEnabled: Boolean(clientId),
+    });
+});
+
+router.get('/google/start', (req, res) => {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+        return res.status(503).json({
+            error: 'Google sign-in is not configured on this server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).',
+        });
+    }
+    const redirect = typeof req.query.redirect === 'string' && req.query.redirect
+        ? req.query.redirect
+        : 'fintrack://auth/google';
+    if (!isAllowedGoogleRedirect(redirect)) {
+        return res.status(400).json({ error: 'Invalid Google sign-in redirect URI' });
+    }
+    const state = jwt.sign(
+        { type: 'google_state', redirect, nonce: crypto.randomBytes(12).toString('hex') },
+        JWT_SECRET,
+        { algorithm: 'HS256', expiresIn: '10m' },
+    );
+    const params = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: googleCallbackUri(req),
+        response_type: 'code',
+        scope: 'openid email profile',
+        access_type: 'offline',
+        prompt: 'select_account',
+        state,
+    });
+    res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+router.get('/google/callback', async (req, res) => {
+    const rawState = typeof req.query.state === 'string' ? req.query.state : '';
+    let redirect = 'fintrack://auth/google';
+    try {
+        const decoded = jwt.verify(rawState, JWT_SECRET, { algorithms: ['HS256'] }) as {
+            type?: string;
+            redirect?: string;
+        };
+        if (decoded.type !== 'google_state' || !decoded.redirect || !isAllowedGoogleRedirect(decoded.redirect)) {
+            return res.status(400).send('Invalid OAuth state.');
+        }
+        redirect = decoded.redirect;
+    } catch {
+        return res.status(400).send('Google sign-in session expired. Please return to the app and try again.');
+    }
+
+    const withQuery = (params: Record<string, string>) => {
+        const sep = redirect.includes('?') ? '&' : '?';
+        return `${redirect}${sep}${new URLSearchParams(params).toString()}`;
+    };
+
+    if (typeof req.query.error === 'string') {
+        return res.redirect(withQuery({ error: req.query.error }));
+    }
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    if (!code || !clientId || !clientSecret) {
+        return res.redirect(withQuery({ error: 'missing_code' }));
+    }
+
+    try {
+        const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                code,
+                client_id: clientId,
+                client_secret: clientSecret,
+                redirect_uri: googleCallbackUri(req),
+                grant_type: 'authorization_code',
+            }).toString(),
+        });
+        if (!tokenResponse.ok) {
+            return res.redirect(withQuery({ error: 'token_exchange_failed' }));
+        }
+        const tokenPayload = (await tokenResponse.json()) as { access_token?: string; id_token?: string };
+        if (!tokenPayload.access_token) {
+            return res.redirect(withQuery({ error: 'missing_access_token' }));
+        }
+        const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+            headers: { Authorization: `Bearer ${tokenPayload.access_token}` },
+        });
+        if (!profileResponse.ok) {
+            return res.redirect(withQuery({ error: 'profile_fetch_failed' }));
+        }
+        const profile = (await profileResponse.json()) as {
+            email?: string;
+            email_verified?: boolean;
+            name?: string;
+        };
+        if (!profile.email || !profile.email_verified) {
+            return res.redirect(withQuery({ error: 'email_not_verified' }));
+        }
+
+        const user = await findOrCreateGoogleUser(profile.email, profile.name);
+        const exchange = jwt.sign(
+            { type: 'google_exchange', userId: user.id, email: user.email },
+            JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '60s' },
+        );
+        return res.redirect(withQuery({ exchange }));
+    } catch (error) {
+        console.error('Google callback error:', error);
+        return res.redirect(withQuery({ error: 'server_error' }));
+    }
+});
+
+router.post('/google/exchange', authLimiter, async (req, res) => {
+    try {
+        const exchange = typeof req.body?.exchange === 'string' ? req.body.exchange : '';
+        if (!exchange) {
+            return res.status(400).json({ error: 'Exchange token is required' });
+        }
+        let decoded: { type?: string; userId?: string };
+        try {
+            decoded = jwt.verify(exchange, JWT_SECRET, { algorithms: ['HS256'] }) as {
+                type?: string;
+                userId?: string;
+            };
+        } catch {
+            return res.status(401).json({ error: 'Google sign-in token expired. Please try again.' });
+        }
+        if (decoded.type !== 'google_exchange' || !decoded.userId) {
+            return res.status(401).json({ error: 'Invalid exchange token' });
+        }
+        const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+        if (!user) {
+            return res.status(401).json({ error: 'User not found' });
+        }
+        return res.json(await issueSessionForUser(user, req, res));
+    } catch (error) {
+        console.error('Google exchange error:', error);
+        return res.status(500).json(safeError(error));
+    }
+});
+
+router.post('/google', authLimiter, async (req, res) => {
+    try {
+        const clientId = process.env.GOOGLE_CLIENT_ID;
+        if (!clientId) {
+            return res.status(503).json({
+                error: 'Google sign-in is not configured on this server (missing GOOGLE_CLIENT_ID).',
+            });
+        }
+        const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+        if (!idToken) {
+            return res.status(400).json({ error: 'Google ID token is required' });
+        }
+        const verifyRes = await fetch(
+            `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+        );
+        if (!verifyRes.ok) {
+            return res.status(401).json({ error: 'Invalid Google ID token' });
+        }
+        const info = (await verifyRes.json()) as {
+            aud?: string;
+            email?: string;
+            email_verified?: string | boolean;
+            name?: string;
+        };
+        if (info.aud !== clientId) {
+            return res.status(401).json({ error: 'Google token audience mismatch' });
+        }
+        if (!info.email || (info.email_verified !== true && info.email_verified !== 'true')) {
+            return res.status(401).json({ error: 'Google email is not verified' });
+        }
+        const user = await findOrCreateGoogleUser(info.email, info.name);
+        return res.json(await issueSessionForUser(user, req, res));
+    } catch (error) {
+        console.error('Google token sign-in error:', error);
+        return res.status(500).json(safeError(error));
     }
 });
 

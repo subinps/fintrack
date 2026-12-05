@@ -12,20 +12,42 @@ import {
   SegmentedControl,
   SectionHeader,
   SkeletonList,
+  SubTabScene,
   Text,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space } from '../../src/design-system/tokens';
 import { useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
 import { useSplitPeople } from '../../src/hooks/useSplits';
 import { minor, sumPaise } from '../../src/lib/money';
 
 type Mode = 'DEBT' | 'RECEIVABLE' | 'PEOPLE';
+const DEBT_MODES: readonly Mode[] = ['DEBT', 'RECEIVABLE', 'PEOPLE'];
 
-export default function DebtsScreen() {
+function DebtsScreenContent() {
   const router = useRouter();
   const { colors } = useTheme();
   const [mode, setMode] = useState<Mode>('DEBT');
+  const [modeDir, setModeDir] = useState<'next' | 'prev' | 'none'>('none');
+
+  const selectMode = (next: Mode) => {
+    if (next === mode) return;
+    setModeDir(DEBT_MODES.indexOf(next) > DEBT_MODES.indexOf(mode) ? 'next' : 'prev');
+    setMode(next);
+  };
+
+  const swipeNextMode = () => {
+    const idx = DEBT_MODES.indexOf(mode);
+    if (idx < DEBT_MODES.length - 1) selectMode(DEBT_MODES[idx + 1]);
+    else router.navigate('/(tabs)/settings');
+  };
+
+  const swipePrevMode = () => {
+    const idx = DEBT_MODES.indexOf(mode);
+    if (idx > 0) selectMode(DEBT_MODES[idx - 1]);
+    else router.navigate('/(tabs)/investments');
+  };
 
   const debts = useGetDebts();
   const receivables = useGetReceivables();
@@ -86,6 +108,8 @@ export default function DebtsScreen() {
       eyebrow="Owed both ways"
       refreshing={debts.isRefetching || receivables.isRefetching || people.isRefetching}
       onRefresh={onRefresh}
+      onSwipeLeft={swipeNextMode}
+      onSwipeRight={swipePrevMode}
       headerExtra={
         <View style={{ gap: space.md }}>
           <SegmentedControl
@@ -103,7 +127,7 @@ export default function DebtsScreen() {
           />
           <SegmentedControl<Mode>
             value={mode}
-            onChange={setMode}
+            onChange={selectMode}
             dense
             accessibilityLabel="Debts, receivables, or people"
             options={[
@@ -138,7 +162,8 @@ export default function DebtsScreen() {
       ) : active.isLoading ? (
         <SkeletonList rows={4} />
       ) : isPeople ? (
-        peopleList.length === 0 ? (
+        <SubTabScene tabKey={mode} direction={modeDir}>
+          {peopleList.length === 0 ? (
           <EmptyState
             icon="people-outline"
             title="No linked people yet"
@@ -194,9 +219,11 @@ export default function DebtsScreen() {
               })}
             </Card>
           </View>
-        )
+        )}
+        </SubTabScene>
       ) : rows.length === 0 ? (
-        <EmptyState
+        <SubTabScene tabKey={mode} direction={modeDir}>
+          <EmptyState
           icon={isDebt ? 'trending-down-outline' : 'trending-up-outline'}
           title={isDebt ? 'No debts tracked' : 'Nothing to collect'}
           body={
@@ -209,8 +236,9 @@ export default function DebtsScreen() {
             router.push({ pathname: '/add-account', params: { type: isDebt ? 'LIABILITY' : 'ASSET' } })
           }
         />
+        </SubTabScene>
       ) : (
-        <View style={{ gap: space.sm }}>
+        <SubTabScene tabKey={mode} direction={modeDir} style={{ gap: space.sm }}>
           <SectionHeader title={isDebt ? 'Outstanding' : 'Awaiting payment'} />
           <Card padding={0}>
             {rows.map((row, index) => {
@@ -236,7 +264,7 @@ export default function DebtsScreen() {
               );
             })}
           </Card>
-        </View>
+        </SubTabScene>
       )}
       <Fab
         label={isPeople ? 'Open splits' : isDebt ? 'Add debt' : 'Add receivable'}
@@ -248,5 +276,13 @@ export default function DebtsScreen() {
         style={{ alignSelf: 'flex-start' }}
       />
     </Screen>
+  );
+}
+
+export default function DebtsScreen() {
+  return (
+    <TabScene>
+      <DebtsScreenContent />
+    </TabScene>
   );
 }

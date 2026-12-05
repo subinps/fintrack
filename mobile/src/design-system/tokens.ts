@@ -212,6 +212,160 @@ export const COLORS: Record<ThemeName, Colors> = {
   amoled: buildColors('amoled'),
 };
 
+export type AccentId = 'cobalt' | 'emerald' | 'violet' | 'amber' | 'rose' | 'teal';
+
+export interface AccentPreset {
+  id: AccentId;
+  label: string;
+  swatch: string;
+  light: {
+    primary: Hsl;
+    primaryStrong: Hsl;
+    primarySoft: Hsl;
+    primarySolid: Hsl;
+    ring: Hsl;
+  };
+  dark: {
+    primary: Hsl;
+    primaryStrong: Hsl;
+    primarySoft: Hsl;
+    primarySolid: Hsl;
+    ring: Hsl;
+  };
+}
+
+export const ACCENT_PRESETS: readonly AccentPreset[] = [
+  {
+    id: 'cobalt',
+    label: 'Cobalt',
+    swatch: '#1674D6',
+    light: {
+      primary: hsl(208, 85, 43),
+      primaryStrong: hsl(208, 90, 30),
+      primarySoft: hsl(208, 100, 95),
+      primarySolid: hsl(208, 76, 43),
+      ring: hsl(208, 85, 43),
+    },
+    dark: {
+      primary: hsl(208, 88, 52),
+      primaryStrong: hsl(207, 89, 73),
+      primarySoft: hsl(210, 62, 10),
+      primarySolid: hsl(208, 76, 43),
+      ring: hsl(208, 88, 52),
+    },
+  },
+  {
+    id: 'emerald',
+    label: 'Emerald',
+    swatch: '#10B981',
+    light: {
+      primary: hsl(160, 78, 34),
+      primaryStrong: hsl(160, 84, 24),
+      primarySoft: hsl(156, 70, 93),
+      primarySolid: hsl(160, 78, 34),
+      ring: hsl(160, 78, 34),
+    },
+    dark: {
+      primary: hsl(158, 72, 48),
+      primaryStrong: hsl(156, 78, 68),
+      primarySoft: hsl(162, 58, 11),
+      primarySolid: hsl(160, 72, 38),
+      ring: hsl(158, 72, 48),
+    },
+  },
+  {
+    id: 'violet',
+    label: 'Indigo',
+    swatch: '#7C5CFF',
+    light: {
+      primary: hsl(252, 78, 54),
+      primaryStrong: hsl(252, 82, 38),
+      primarySoft: hsl(252, 95, 95),
+      primarySolid: hsl(252, 75, 52),
+      ring: hsl(252, 78, 54),
+    },
+    dark: {
+      primary: hsl(252, 88, 66),
+      primaryStrong: hsl(252, 92, 78),
+      primarySoft: hsl(252, 50, 14),
+      primarySolid: hsl(252, 74, 56),
+      ring: hsl(252, 88, 66),
+    },
+  },
+  {
+    id: 'teal',
+    label: 'Ocean',
+    swatch: '#06B6D4',
+    light: {
+      primary: hsl(188, 86, 34),
+      primaryStrong: hsl(188, 90, 24),
+      primarySoft: hsl(188, 92, 93),
+      primarySolid: hsl(188, 82, 36),
+      ring: hsl(188, 86, 34),
+    },
+    dark: {
+      primary: hsl(188, 86, 52),
+      primaryStrong: hsl(188, 90, 72),
+      primarySoft: hsl(190, 62, 11),
+      primarySolid: hsl(188, 78, 42),
+      ring: hsl(188, 86, 52),
+    },
+  },
+  {
+    id: 'amber',
+    label: 'Gold',
+    swatch: '#F59E0B',
+    light: {
+      primary: hsl(34, 92, 38),
+      primaryStrong: hsl(32, 96, 26),
+      primarySoft: hsl(40, 100, 93),
+      primarySolid: hsl(34, 88, 40),
+      ring: hsl(34, 92, 38),
+    },
+    dark: {
+      primary: hsl(38, 95, 54),
+      primaryStrong: hsl(42, 96, 72),
+      primarySoft: hsl(36, 58, 12),
+      primarySolid: hsl(36, 86, 44),
+      ring: hsl(38, 95, 54),
+    },
+  },
+  {
+    id: 'rose',
+    label: 'Coral',
+    swatch: '#F43F5E',
+    light: {
+      primary: hsl(346, 78, 46),
+      primaryStrong: hsl(346, 84, 34),
+      primarySoft: hsl(346, 95, 95),
+      primarySolid: hsl(346, 76, 46),
+      ring: hsl(346, 78, 46),
+    },
+    dark: {
+      primary: hsl(346, 86, 62),
+      primaryStrong: hsl(346, 92, 76),
+      primarySoft: hsl(346, 52, 13),
+      primarySolid: hsl(346, 74, 52),
+      ring: hsl(346, 86, 62),
+    },
+  },
+] as const;
+
+export function applyAccent(base: Colors, accentId: AccentId, themeName: ThemeName): Colors {
+  if (accentId === 'cobalt') return base;
+  const preset = ACCENT_PRESETS.find((item) => item.id === accentId);
+  if (!preset) return base;
+  const variant = themeName === 'light' ? preset.light : preset.dark;
+  return {
+    ...base,
+    primary: hex(variant.primary),
+    primaryStrong: hex(variant.primaryStrong),
+    primarySoft: hex(variant.primarySoft),
+    primarySolid: hex(variant.primarySolid),
+    ring: hex(variant.ring),
+  };
+}
+
 /** Lexend carries UI text, JetBrains Mono every figure. */
 export const fontFamily = {
   regular: 'Lexend_400Regular',

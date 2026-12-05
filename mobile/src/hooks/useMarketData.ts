@@ -113,3 +113,22 @@ export function useCachedMarketData() {
     },
   };
 }
+
+export interface SymbolProfile {
+  symbol: string;
+  name: string | null;
+  currency: string | null;
+  exchange: string | null;
+  instrumentType: string | null;
+  price: number | null;
+}
+
+export function useLookupSymbol() {
+  return useMutation({
+    mutationFn: async (symbol: string) => {
+      const cleaned = symbol.trim().toUpperCase();
+      const res = await api.get(`/price/lookup/${encodeURIComponent(cleaned)}`);
+      return res.data as SymbolProfile;
+    },
+  });
+}

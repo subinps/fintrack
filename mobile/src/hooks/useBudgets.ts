@@ -101,6 +101,19 @@ export interface Goal {
   createdAt: string;
 }
 
+export interface GoalHistoryEntry {
+  date: string;
+  amountPaise: string;
+  source: 'ledger' | 'manual' | 'opening';
+  label: string;
+}
+
+export interface GoalDetail extends Goal {
+  history: GoalHistoryEntry[];
+  series: { month: string; label: string; cumulativePaise: string }[];
+  untrackedPaise: string;
+}
+
 export interface BudgetTemplate {
   id: string;
   name: string;
@@ -189,6 +202,14 @@ export function useGoals() {
   return useQuery<Goal[]>({
     queryKey: ['goals'],
     queryFn: async () => ((await api.get('/goals')).data.data ?? []) as Goal[],
+  });
+}
+
+export function useGoalDetail(goalId: string | null) {
+  return useQuery<GoalDetail>({
+    queryKey: ['goals', 'detail', goalId],
+    enabled: Boolean(goalId),
+    queryFn: async () => (await api.get(`/goals/${goalId}`)).data.data as GoalDetail,
   });
 }
 

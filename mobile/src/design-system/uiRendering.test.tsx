@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import React, { useRef } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Vibration, View } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,6 +16,9 @@ import { SelectField } from './SelectField';
 import { TextField } from './TextField';
 import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollContext';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
+import { SwipeDeck } from './SwipeDeck';
+import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
+import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
@@ -390,5 +393,37 @@ describe('UI rendering and native interaction components', () => {
 
     addListenerSpy.mockRestore();
     View.prototype.measureInWindow = originalMeasure;
+  });
+
+  it('tracks child swipe lock in swipeCoordinator and renders SwipeDeck', () => {
+    lockParentSwipe(500);
+    expect(isParentSwipeLocked()).toBe(true);
+
+    const { getByText } = wrap(
+      <SwipeDeck onSwipeLeft={jest.fn()} onSwipeRight={jest.fn()}>
+        <Button label="Deck child" onPress={jest.fn()} />
+      </SwipeDeck>,
+    );
+    expect(getByText('Deck child')).toBeTruthy();
+  });
+
+  it('fires calibrated Android Vibration pulses for haptics and respects enable toggle', async () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    const vibrateSpy = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => {});
+
+    setHapticsEnabled(true);
+    await selectionHaptic();
+    await impactHaptic();
+    expect(vibrateSpy).toHaveBeenCalledTimes(2);
+
+    vibrateSpy.mockClear();
+    setHapticsEnabled(false);
+    await selectionHaptic();
+    expect(vibrateSpy).not.toHaveBeenCalled();
+
+    setHapticsEnabled(true);
+    vibrateSpy.mockRestore();
+    Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
   });
 });

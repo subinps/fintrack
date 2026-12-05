@@ -14,6 +14,7 @@ import {
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import { useAddInvestment } from '../src/hooks/useQueries';
+import { useLookupSymbol } from '../src/hooks/useMarketData';
 import { decimalToMinor, minorToDecimal } from '../src/lib/money';
 
 const TYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'] as const;
@@ -24,13 +25,42 @@ export default function AddInvestmentScreen() {
   const router = useRouter();
   const snackbar = useSnackbar();
   const addInvestment = useAddInvestment();
+  const lookupSymbol = useLookupSymbol();
 
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
   const [units, setUnits] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
   const [subType, setSubType] = useState<string>('stock');
+  const [lookupMeta, setLookupMeta] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleLookup = async () => {
+    const cleaned = symbol.trim().toUpperCase();
+    if (!cleaned) {
+      setError('Enter a ticker symbol first, e.g. RELIANCE.NS.');
+      return;
+    }
+    setError(null);
+    setLookupMeta(null);
+    try {
+      const profile = await lookupSymbol.mutateAsync(cleaned);
+      if (!name.trim() && profile.name) setName(profile.name);
+      if (!purchasePrice.trim() && profile.price !== null) setPurchasePrice(profile.price.toFixed(2));
+      const kind = (profile.instrumentType ?? '').toUpperCase();
+      if (kind === 'ETF') setSubType('etf');
+      else if (kind === 'MUTUALFUND') setSubType('mutual-fund');
+      else if (kind === 'CRYPTOCURRENCY') setSubType('crypto');
+      else if (kind === 'EQUITY') setSubType('stock');
+      const bits = [profile.exchange, profile.currency, profile.price !== null ? `Last ${profile.price.toFixed(2)}` : null].filter(Boolean);
+      setLookupMeta(bits.length > 0 ? bits.join(' · ') : `Resolved ${profile.symbol}`);
+    } catch (lookupError: unknown) {
+      const msg = (lookupError as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error
+        || (lookupError as Error)?.message
+        || `Could not find "${cleaned}".`;
+      snackbar.show({ message: msg, tone: 'expense' });
+    }
+  };
 
   const invested = useMemo(() => {
     const unitCount = Number.parseFloat(units);
@@ -99,14 +129,29 @@ export default function AddInvestmentScreen() {
           autoFocus
           error={error ?? undefined}
         />
-        <TextField
-          label="Symbol"
-          value={symbol}
-          onChangeText={(text) => setSymbol(text.toUpperCase())}
-          placeholder="e.g. RELIANCE.BSE"
-          autoCapitalize="characters"
-          hint="Optional. With a symbol, live prices update this holding."
-        />
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="Symbol"
+              value={symbol}
+              onChangeText={(text) => {
+                setSymbol(text.toUpperCase());
+                setLookupMeta(null);
+              }}
+              placeholder="e.g. RELIANCE.NS"
+              autoCapitalize="characters"
+              hint={lookupMeta ?? 'Optional. Look up or refresh live Yahoo Finance quotes.'}
+            />
+          </View>
+          <Button
+            label={lookupSymbol.isPending ? 'Looking…' : 'Lookup'}
+            variant="tonal"
+            size="sm"
+            loading={lookupSymbol.isPending}
+            onPress={() => void handleLookup()}
+            style={{ marginBottom: space.lg }}
+          />
+        </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
             <TextField label="Units" value={units} onChangeText={setUnits} keyboardType="decimal-pad" placeholder="0" />

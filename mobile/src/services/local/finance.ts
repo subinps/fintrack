@@ -855,34 +855,87 @@ export async function updateLoanTerms(accountId: number, body: Record<string, un
     });
 }
 
+const INVESTMENT_SUBTYPES = new Set(['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment']);
+
+const INVESTMENT_CLASS_LABELS: Record<string, string> = {
+    stock: 'Stocks',
+    'mutual-fund': 'Mutual funds',
+    crypto: 'Crypto',
+    bond: 'Bonds',
+    etf: 'ETFs',
+    'other-investment': 'Other',
+};
+
+function investmentClassLabel(subType: string | null | undefined) {
+    return INVESTMENT_CLASS_LABELS[(subType || '').toLowerCase()] || 'Other';
+}
+
 export async function portfolioAnalytics() {
     const data = await load();
-    const holdings = data.accounts
-        .filter((account) => account.type === 'ASSET' && !account.isArchived && account.units)
+    const rawHoldings = data.accounts
+        .filter((account) => account.type === 'ASSET' && !account.isArchived && (account.units || account.symbol || INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase())))
         .map((account) => {
-            const units = account.units ?? 0;
-            const averageCost = account.averageBuyPrice ?? 0;
-            const invested = Math.round(units * averageCost * 100);
-            const lastPrice = account.lastMarketPrice ?? averageCost;
-            const marketValue = Math.round(units * lastPrice * 100);
-            const total = holdingsValue(data);
+            const subType = (account.subType || 'other-investment').toLowerCase();
+            const tracksUnits = Boolean(account.units);
+            if (tracksUnits) {
+                const units = account.units ?? 0;
+                const averageCost = account.averageBuyPrice ?? account.lastMarketPrice ?? 0;
+                const invested = Math.round(units * averageCost * 100);
+                const lastPrice = account.lastMarketPrice ?? averageCost;
+                const marketValue = Math.round(units * lastPrice * 100);
+                return {
+                    accountId: account.id,
+                    name: account.name,
+                    symbol: account.symbol ?? null,
+                    subType,
+                    kind: 'units' as const,
+                    units,
+                    averageCost: averageCost.toFixed(2),
+                    invested: decimal(invested),
+                    lastPrice: lastPrice.toFixed(2),
+                    marketValue: decimal(marketValue),
+                    unrealised: decimal(marketValue - invested),
+                    unrealisedPercent: invested > 0 ? Math.round(((marketValue - invested) / invested) * 1000) / 10 : null,
+                    realised: '0.00',
+                    weightPercent: 0,
+                    firstBuy: null,
+                    xirrPercent: null,
+                    _marketPaise: marketValue,
+                };
+            }
+            const bal = accountBalance(data, account.id);
+            const marketValue = bal;
+            const invested = bal;
             return {
                 accountId: account.id,
                 name: account.name,
                 symbol: account.symbol ?? null,
-                units,
-                averageCost: averageCost.toFixed(2),
+                subType,
+                kind: 'balance' as const,
+                units: 0,
+                averageCost: '0.00',
                 invested: decimal(invested),
-                lastPrice: lastPrice.toFixed(2),
+                lastPrice: '0.00',
                 marketValue: decimal(marketValue),
-                unrealised: decimal(marketValue - invested),
-                unrealisedPercent: invested > 0 ? Math.round(((marketValue - invested) / invested) * 1000) / 10 : null,
+                unrealised: '0.00',
+                unrealisedPercent: null,
                 realised: '0.00',
-                weightPercent: total > 0 ? Math.round((marketValue / total) * 1000) / 10 : 0,
+                weightPercent: 0,
                 firstBuy: null,
                 xirrPercent: null,
+                _marketPaise: marketValue,
             };
-        });
+        })
+        .filter((row) => row._marketPaise !== 0 || Number(row.invested) !== 0);
+
+    const totalMarketPaise = rawHoldings.reduce((sum, row) => sum + row._marketPaise, 0);
+    const holdings = rawHoldings
+        .map(({ _marketPaise, ...rest }) => ({
+            ...rest,
+            weightPercent: totalMarketPaise > 0 ? Math.round((_marketPaise / totalMarketPaise) * 10000) / 100 : 0,
+        }))
+        .sort((a, b) => Number(b.marketValue) - Number(a.marketValue));
+
     const totals = holdings.reduce(
         (sum, row) => ({
             invested: sum.invested + Math.round(Number(row.invested) * 100),
@@ -892,23 +945,53 @@ export async function portfolioAnalytics() {
         }),
         { invested: 0, marketValue: 0, unrealised: 0, realised: 0 },
     );
-    const allocation = holdings
-        .map((row) => ({ name: row.name, value: row.marketValue, weightPercent: row.weightPercent }))
+    const allocation = holdings.map((row) => ({ name: row.name, value: row.marketValue, weightPercent: row.weightPercent }));
+
+    const byClass = new Map<string, { paise: number; holdings: number }>();
+    for (const holding of holdings) {
+        const bucket = byClass.get(holding.subType) ?? { paise: 0, holdings: 0 };
+        bucket.paise += Math.round(Number(holding.marketValue) * 100);
+        bucket.holdings += 1;
+        byClass.set(holding.subType, bucket);
+    }
+    const classes = [...byClass.entries()]
+        .map(([key, bucket]) => ({
+            key,
+            label: investmentClassLabel(key),
+            value: decimal(bucket.paise),
+            weightPercent: totalMarketPaise > 0 ? Math.round((bucket.paise / totalMarketPaise) * 10000) / 100 : 0,
+            holdings: bucket.holdings,
+        }))
         .sort((a, b) => b.weightPercent - a.weightPercent);
+
+    const topThreePercent = Math.round(holdings.slice(0, 3).reduce((sum, holding) => sum + holding.weightPercent, 0) * 100) / 100;
+    const hhi = Math.round(holdings.reduce((sum, holding) => sum + holding.weightPercent ** 2, 0));
+    const level: 'low' | 'moderate' | 'high' = topThreePercent <= 60 && hhi < 2500 ? 'low' : topThreePercent <= 80 && hhi < 5000 ? 'moderate' : 'high';
+    const flags = holdings.filter((holding) => holding.weightPercent >= 25).map((holding) => ({ name: holding.name, weightPercent: holding.weightPercent }));
+
     return {
         generatedAt: new Date().toISOString(),
         holdings,
-        totals: { invested: decimal(totals.invested), marketValue: decimal(totals.marketValue), unrealised: decimal(totals.unrealised), realised: decimal(totals.realised), xirrPercent: null },
+        totals: {
+            invested: decimal(totals.invested),
+            marketValue: decimal(totals.marketValue),
+            unrealised: decimal(totals.unrealised),
+            realised: decimal(totals.realised),
+            xirrPercent: null,
+            count: holdings.length,
+        },
         allocation,
-        concentration: allocation.slice(0, 5),
+        classes,
+        concentration: flags,
+        risk: {
+            topHolding: holdings[0] ? { name: holdings[0].name, weightPercent: holdings[0].weightPercent } : null,
+            topThreePercent,
+            hhi,
+            level,
+            flags,
+        },
         empty: holdings.length === 0,
     };
-}
-
-function holdingsValue(data: Db) {
-    return data.accounts
-        .filter((account) => account.type === 'ASSET' && !account.isArchived && account.units)
-        .reduce((sum, account) => sum + Math.round((account.units ?? 0) * (account.lastMarketPrice ?? account.averageBuyPrice ?? 0) * 100), 0);
 }
 
 export async function netWorthSnapshots() {
@@ -916,7 +999,9 @@ export async function netWorthSnapshots() {
     const accounts = data.accounts.filter((account) => !account.isArchived);
     const today = new Date().toISOString().slice(0, 10);
     const assets = accounts.filter((account) => account.type === 'ASSET').reduce((sum, account) => {
-        if (account.units && account.lastMarketPrice) return sum + Math.round(account.units * account.lastMarketPrice);
+        if (INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase()) && account.units && account.lastMarketPrice) {
+            return sum + Math.round(account.units * account.lastMarketPrice * 100);
+        }
         return sum + accountBalance(data, account.id);
     }, 0);
     const liabilities = accounts.filter((account) => account.type === 'LIABILITY').reduce((sum, account) => sum + Math.max(0, -accountBalance(data, account.id)), 0);
@@ -927,6 +1012,156 @@ export async function netWorthSnapshots() {
         rows.push({ date: today, netWorth: paise(assets - liabilities), assets: paise(assets), liabilities: paise(liabilities) });
     }
     return rows;
+}
+
+function monthKeyStr(date: Date) {
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function shiftMonthKey(month: string, delta: number) {
+    const [year, m] = month.split('-').map(Number);
+    const date = new Date(Date.UTC(year, m - 1 + delta, 1));
+    return monthKeyStr(date);
+}
+
+function monthShortLabel(month: string) {
+    const [year, m] = month.split('-').map(Number);
+    return new Date(Date.UTC(year, m - 1, 1)).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
+}
+
+function liveAccountValuationPaise(data: Db, account: Db['accounts'][number], ledgerPaise: number) {
+    const sub = (account.subType ?? '').toLowerCase();
+    if (account.type === 'ASSET' && INVESTMENT_SUBTYPES.has(sub) && account.units) {
+        const upper = account.symbol?.trim().toUpperCase();
+        const market = upper ? data.marketPrices.find((p) => p.symbol === upper)?.price : undefined;
+        const price = market ?? account.lastMarketPrice;
+        if (price && Number.isFinite(price)) {
+            return Math.round(account.units * price * 100);
+        }
+    }
+    return ledgerPaise;
+}
+
+export async function netWorthTimeline(months = 12) {
+    const windowSize = Math.min(24, Math.max(1, Math.round(months || 12)));
+    const data = await load();
+    const txById = new Map(data.transactions.map((tx) => [tx.id, tx]));
+    const byMonth = new Map<string, Map<number, number>>();
+    let firstMonth: string | null = null;
+
+    for (const split of data.splits) {
+        const tx = txById.get(split.transactionId);
+        if (!tx || tx.status !== 'COMPLETED') continue;
+        const parsed = new Date(tx.date);
+        if (Number.isNaN(parsed.getTime())) continue;
+        const key = monthKeyStr(parsed);
+        if (!firstMonth || key < firstMonth) firstMonth = key;
+        let bucket = byMonth.get(key);
+        if (!bucket) {
+            bucket = new Map();
+            byMonth.set(key, bucket);
+        }
+        bucket.set(split.accountId, (bucket.get(split.accountId) ?? 0) + split.amount);
+    }
+
+    const currentMonth = monthKeyStr(new Date());
+    const windowStart = shiftMonthKey(currentMonth, -(windowSize - 1));
+    const firstWalked = firstMonth && firstMonth > windowStart ? firstMonth : windowStart;
+
+    const balances = new Map<number, number>();
+    if (firstMonth && firstMonth < firstWalked) {
+        for (const [month, bucket] of byMonth.entries()) {
+            if (month < firstWalked) {
+                for (const [accountId, amount] of bucket.entries()) {
+                    balances.set(accountId, (balances.get(accountId) ?? 0) + amount);
+                }
+            }
+        }
+    }
+
+    const points: { month: string; label: string; assets: number; liabilities: number; netWorth: number }[] = [];
+    for (let month = firstWalked; month <= currentMonth; month = shiftMonthKey(month, 1)) {
+        const bucket = byMonth.get(month);
+        if (bucket) {
+            for (const [accountId, amount] of bucket.entries()) {
+                balances.set(accountId, (balances.get(accountId) ?? 0) + amount);
+            }
+        }
+        let assets = 0;
+        let liabilities = 0;
+        for (const account of data.accounts) {
+            const val = balances.get(account.id) ?? 0;
+            if (account.type === 'ASSET') assets += val;
+            else if (account.type === 'LIABILITY') liabilities += Math.abs(val);
+        }
+        points.push({
+            month,
+            label: monthShortLabel(month),
+            assets: Math.round(assets),
+            liabilities: Math.round(liabilities),
+            netWorth: Math.round(assets - liabilities),
+        });
+    }
+
+    if (firstMonth) {
+        let liveAssets = 0;
+        let liveLiabilities = 0;
+        for (const account of data.accounts) {
+            const val = liveAccountValuationPaise(data, account, balances.get(account.id) ?? 0);
+            if (account.type === 'ASSET') liveAssets += val;
+            else if (account.type === 'LIABILITY') liveLiabilities += Math.abs(val);
+        }
+        const live = {
+            assets: Math.round(liveAssets),
+            liabilities: Math.round(liveLiabilities),
+            netWorth: Math.round(liveAssets - liveLiabilities),
+        };
+        const current = points.find((point) => point.month === currentMonth);
+        if (current) Object.assign(current, live);
+        else points.push({ month: currentMonth, label: monthShortLabel(currentMonth), ...live });
+    }
+
+    const liveValuation = data.accounts.some(
+        (account) => account.type === 'ASSET' && INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase()) && Boolean(account.units),
+    );
+
+    return { points, liveValuation, firstMonth };
+}
+
+export async function netWorthBreakdown(date?: string) {
+    const data = await load();
+    const asOf = date ? new Date(`${date}T23:59:59.999Z`) : null;
+    if (date && Number.isNaN(asOf!.getTime())) {
+        throw new ApiError(400, 'date must be YYYY-MM-DD');
+    }
+
+    const txById = new Map(data.transactions.map((tx) => [tx.id, tx]));
+    const balances = new Map<number, number>();
+    for (const split of data.splits) {
+        const tx = txById.get(split.transactionId);
+        if (!tx || tx.status !== 'COMPLETED') continue;
+        if (asOf && new Date(tx.date).getTime() > asOf.getTime()) continue;
+        balances.set(split.accountId, (balances.get(split.accountId) ?? 0) + split.amount);
+    }
+
+    let assets = 0;
+    let liabilities = 0;
+    const accounts = data.accounts
+        .map((account) => {
+            const raw = balances.get(account.id) ?? 0;
+            const balance = Math.round(asOf ? raw : liveAccountValuationPaise(data, account, raw));
+            if (account.type === 'ASSET') assets += balance;
+            else if (account.type === 'LIABILITY') liabilities += Math.abs(balance);
+            return { id: account.id, name: account.name, type: account.type, subType: account.subType ?? null, balance };
+        })
+        .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+
+    return {
+        assets: Math.round(assets),
+        liabilities: Math.round(liabilities),
+        netWorth: Math.round(assets - liabilities),
+        accounts,
+    };
 }
 
 export async function reconcileLines(accountId: number, status: 'all' | 'cleared' | 'uncleared') {

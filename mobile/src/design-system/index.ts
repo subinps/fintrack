@@ -22,6 +22,8 @@ export * from './AppBar';
 export * from './SectionHeader';
 export * from './ListItem';
 export * from './SwipeableRow';
+export * from './SwipeDeck';
+export * from './swipeCoordinator';
 export * from './Fab';
 export * from './Money';
 export * from './Progress';

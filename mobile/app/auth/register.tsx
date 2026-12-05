@@ -8,6 +8,7 @@ import { Button, Text, TextField, useTheme } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import api from '../../src/lib/api';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
+import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../src/services/googleAuth';
 
 export default function Register() {
   const [name, setName] = useState('');
@@ -16,9 +17,11 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [resending, setResending] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; general?: string }>({});
+  const { signIn } = useAuth();
   const router = useRouter();
   const { showAlert } = useAlert();
   const { colors } = useTheme();
@@ -70,6 +73,20 @@ export default function Register() {
       showAlert('Error', error.response?.data?.error || 'Could not resend the email');
     } finally {
       setResending(false);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    setErrors({});
+    setGoogleLoading(true);
+    try {
+      const session = await signInWithGoogleBrowser();
+      await signIn(session.accessToken, session.refreshToken, session.user);
+    } catch (error: unknown) {
+      if (error instanceof GoogleAuthCancelledError) return;
+      setErrors({ general: (error as Error)?.message || 'Could not complete Google sign-in.' });
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -251,8 +268,19 @@ export default function Register() {
         size="lg"
         fullWidth
         loading={loading}
-        disabled={loading}
+        disabled={loading || googleLoading}
         onPress={() => void handleSignUp()}
+      />
+
+      <Button
+        label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+        variant="outline"
+        size="lg"
+        fullWidth
+        icon="logo-google"
+        loading={googleLoading}
+        disabled={loading || googleLoading}
+        onPress={() => void handleGoogleSignUp()}
       />
     </AuthScaffold>
   );

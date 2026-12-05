@@ -20,6 +20,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { SwipeDeck } from './SwipeDeck';
 import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { Text, screenFontScale } from './Text';
@@ -44,10 +45,16 @@ export interface ScreenProps {
   scrollProps?: ScrollViewProps;
   /** Horizontal padding override for edge-to-edge rows. */
   gutter?: number;
+  /** Left swipe handler (moving right across screens or sub-tabs). */
+  onSwipeLeft?: () => void;
+  /** Right swipe handler (moving left across screens, sub-tabs, or stack back). */
+  onSwipeRight?: () => void;
+  /** Disable default right-swipe back navigation on pushed stack screens. */
+  disableSwipeBack?: boolean;
 }
 
 const BAR = 64;
-const TAB_ROOTS = ['/', '/transactions', '/plan', '/investments', '/settings'];
+const TAB_ROOTS = ['/', '/transactions', '/plan', '/accounts', '/investments', '/debts', '/settings'];
 
 /**
  * Shared collapsing-header math: the title starts large in the content and folds into the 64dp app
@@ -55,7 +62,7 @@ const TAB_ROOTS = ['/', '/transactions', '/plan', '/investments', '/settings'];
  * they behave the same in the hand.
  */
 export function useScreenChrome() {
-  const { colors, wide } = useTheme();
+  const { colors, wide, density, screenWidth } = useTheme();
   const insets = useSafeAreaInsets();
   const y = useSharedValue(0);
 
@@ -77,7 +84,7 @@ export function useScreenChrome() {
     opacity: interpolate(y.value, [0, 8], [0, 1], Extrapolation.CLAMP),
   }));
 
-  return { colors, insets, wide, handler, y, largeStyle, pinnedStyle, ruleStyle };
+  return { colors, insets, wide, density, screenWidth, handler, y, largeStyle, pinnedStyle, ruleStyle };
 }
 
 function ScreenBackButton() {
@@ -202,8 +209,15 @@ export function Screen({
   headerExtra,
   scrollProps,
   gutter,
+  onSwipeLeft,
+  onSwipeRight,
+  disableSwipeBack = false,
 }: ScreenProps) {
-  const { colors, insets, wide, handler, y, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const router = useRouter();
+  const insideTab = useIsInsideTab();
+  const { colors, insets, wide, density, screenWidth, handler, y, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const effectiveSwipeRight =
+    onSwipeRight ?? (!insideTab && !disableSwipeBack && router.canGoBack() ? () => router.back() : undefined);
   const { contentContainerStyle: scrollContentStyle, ...scrollRest } = scrollProps ?? {};
   const scrollNodeRef = useRef<any>(null);
   const scrollProxyRef = useMemo(
@@ -222,8 +236,10 @@ export function Screen({
     getScrollY: () => y.value,
   });
 
-  const maxWidth = wide ? 760 : undefined;
-  const side = gutter ?? (wide ? space.xxl : space.lg);
+  const maxWidth = wide ? 880 : undefined;
+  const compactScreen = screenWidth < 360 || density === 'compact';
+  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.md : space.lg);
+  const sectionGap = density === 'compact' ? space.sm : space.md;
 
   const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 
@@ -238,55 +254,57 @@ export function Screen({
         ruleStyle={ruleStyle}
       />
 
-      {scroll ? (
-        <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
-          <KeyboardScrollProvider value={contextValue}>
-            <AnimatedScroll
-              ref={scrollNodeRef}
-              onScroll={handler}
-              scrollEventThrottle={16}
-              contentContainerStyle={[
-                { paddingBottom: insets.bottom + space.xxl + extraPaddingBottom },
-                scrollContentStyle,
-              ]}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-              automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                onRefresh ? (
-                  <RefreshControl
-                    refreshing={refreshing}
-                    onRefresh={onRefresh}
-                    tintColor={colors.primary}
-                    colors={[colors.primary]}
-                    progressBackgroundColor={colors.card}
-                  />
-                ) : undefined
-              }
-              {...scrollRest}
-            >
-              <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
-                <ScreenHeader {...chrome} />
-                <View style={[{ gap: space.md }, contentStyle]}>{children}</View>
-              </View>
-            </AnimatedScroll>
-          </KeyboardScrollProvider>
-        </View>
-      ) : (
-        <View
-          style={{
-            flex: 1,
-            width: '100%',
-            maxWidth,
-            alignSelf: 'center',
-            paddingHorizontal: side,
-          }}
-        >
-          <ScreenHeader {...chrome} />
-          <View style={[{ flex: 1, gap: space.md }, contentStyle]}>{children}</View>
-        </View>
-      )}
+      <SwipeDeck onSwipeLeft={onSwipeLeft} onSwipeRight={effectiveSwipeRight}>
+        {scroll ? (
+          <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
+            <KeyboardScrollProvider value={contextValue}>
+              <AnimatedScroll
+                ref={scrollNodeRef}
+                onScroll={handler}
+                scrollEventThrottle={16}
+                contentContainerStyle={[
+                  { paddingBottom: insets.bottom + space.xxl + extraPaddingBottom },
+                  scrollContentStyle,
+                ]}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                  onRefresh ? (
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={onRefresh}
+                      tintColor={colors.primary}
+                      colors={[colors.primary]}
+                      progressBackgroundColor={colors.card}
+                    />
+                  ) : undefined
+                }
+                {...scrollRest}
+              >
+                <View style={{ width: '100%', maxWidth, alignSelf: 'center', paddingHorizontal: side }}>
+                  <ScreenHeader {...chrome} />
+                  <View style={[{ gap: sectionGap }, contentStyle]}>{children}</View>
+                </View>
+              </AnimatedScroll>
+            </KeyboardScrollProvider>
+          </View>
+        ) : (
+          <View
+            style={{
+              flex: 1,
+              width: '100%',
+              maxWidth,
+              alignSelf: 'center',
+              paddingHorizontal: side,
+            }}
+          >
+            <ScreenHeader {...chrome} />
+            <View style={[{ flex: 1, gap: sectionGap }, contentStyle]}>{children}</View>
+          </View>
+        )}
+      </SwipeDeck>
     </View>
   );
 }

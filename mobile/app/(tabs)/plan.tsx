@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   Button,
   Card,
@@ -20,6 +19,7 @@ import {
   SegmentedControl,
   Sheet,
   SkeletonList,
+  SubTabScene,
   Text,
   paceColor,
   useSnackbar,
@@ -34,6 +34,7 @@ import {
   useBudgets,
   useBudgetTemplates,
   useDeleteGoal,
+  useGoalDetail,
   useGoals,
   useSafeToSpend,
 } from '../../src/hooks/useBudgets';
@@ -57,6 +58,7 @@ import {
 } from '../../src/features/plan/PlanSheets';
 
 type Tab = 'BUDGETS' | 'GOALS' | 'BILLS';
+const PLAN_TABS: readonly Tab[] = ['BUDGETS', 'GOALS', 'BILLS'];
 
 const PERIOD_LABEL: Record<string, string> = {
   WEEKLY: 'Every week',
@@ -84,6 +86,31 @@ function PlanScreenContent() {
   const snackbar = useSnackbar();
 
   const [tab, setTab] = useState<Tab>('BUDGETS');
+  const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
+
+  const selectTab = (next: Tab) => {
+    if (next === tab) return;
+    setTabDir(PLAN_TABS.indexOf(next) > PLAN_TABS.indexOf(tab) ? 'next' : 'prev');
+    setTab(next);
+  };
+
+  const swipeNextTab = () => {
+    const idx = PLAN_TABS.indexOf(tab);
+    if (idx < PLAN_TABS.length - 1) {
+      selectTab(PLAN_TABS[idx + 1]);
+    } else {
+      router.navigate('/(tabs)/accounts');
+    }
+  };
+
+  const swipePrevTab = () => {
+    const idx = PLAN_TABS.indexOf(tab);
+    if (idx > 0) {
+      selectTab(PLAN_TABS[idx - 1]);
+    } else {
+      router.navigate('/(tabs)/transactions');
+    }
+  };
   const [newPlanOpen, setNewPlanOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
@@ -96,6 +123,7 @@ function PlanScreenContent() {
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [fundGoal, setFundGoal] = useState<Goal | null>(null);
+  const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
 
   const accountsQuery = useGetAccounts();
@@ -105,6 +133,7 @@ function PlanScreenContent() {
   const budgets = useBudgets();
   const templatesQuery = useBudgetTemplates();
   const goals = useGoals();
+  const goalDetail = useGoalDetail(detailGoal?.id ?? null);
   const rules = useRecurringRules();
 
   const deletePlan = useDeletePlan();
@@ -177,6 +206,8 @@ function PlanScreenContent() {
       }
       refreshing={refreshing}
       onRefresh={onRefresh}
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
     >
       <Card padding={space.xl} style={{ gap: space.lg }}>
         <View style={styles.heroHead}>
@@ -222,7 +253,7 @@ function PlanScreenContent() {
           { value: 'BILLS', label: 'Bills', count: activeRules.length },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={selectTab}
         accessibilityLabel="Plan sections"
       />
 
@@ -232,11 +263,7 @@ function PlanScreenContent() {
           onRetry={onRefresh}
         />
       ) : tab === 'BUDGETS' ? (
-        <Animated.View
-          key="BUDGETS"
-          entering={reduceMotion ? undefined : FadeInDown.duration(200)}
-          style={{ gap: space.md }}
-        >
+        <SubTabScene tabKey="BUDGETS" direction={tabDir} style={{ gap: space.md }}>
           {plansQuery.isLoading || budgets.isLoading ? (
             <SkeletonList rows={3} />
           ) : (
@@ -443,13 +470,9 @@ function PlanScreenContent() {
               ) : null}
             </>
           )}
-        </Animated.View>
+        </SubTabScene>
       ) : tab === 'GOALS' ? (
-        <Animated.View
-          key="GOALS"
-          entering={reduceMotion ? undefined : FadeInDown.duration(200)}
-          style={{ gap: space.md }}
-        >
+        <SubTabScene tabKey="GOALS" direction={tabDir} style={{ gap: space.md }}>
           {goals.isLoading ? (
             <SkeletonList rows={3} />
           ) : (goals.data?.length ?? 0) === 0 ? (
@@ -470,6 +493,7 @@ function PlanScreenContent() {
               <GoalCard
                 key={goal.id}
                 goal={goal}
+                onOpen={() => setDetailGoal(goal)}
                 onFund={() => setFundGoal(goal)}
                 onEdit={() => {
                   setEditingGoal(goal);
@@ -479,13 +503,9 @@ function PlanScreenContent() {
               />
             ))
           )}
-        </Animated.View>
+        </SubTabScene>
       ) : (
-        <Animated.View
-          key="BILLS"
-          entering={reduceMotion ? undefined : FadeInDown.duration(200)}
-          style={{ gap: space.sm }}
-        >
+        <SubTabScene tabKey="BILLS" direction={tabDir} style={{ gap: space.sm }}>
           {rules.isLoading ? (
             <SkeletonList rows={4} />
           ) : activeRules.length === 0 ? (
@@ -532,7 +552,7 @@ function PlanScreenContent() {
               onPress={() => router.push('/recurring?create=1')}
             />
           </View>
-        </Animated.View>
+        </SubTabScene>
       )}
 
       <SectionHeader title="Shared and owed" hint="Split group balances and tax set-asides" />
@@ -626,6 +646,78 @@ function PlanScreenContent() {
         accounts={accounts}
         onClose={() => setFundGoal(null)}
       />
+
+      <Sheet
+        visible={detailGoal !== null}
+        onClose={() => setDetailGoal(null)}
+        title={detailGoal?.name ?? 'Goal progress'}
+      >
+        {goalDetail.isLoading ? (
+          <SkeletonList rows={3} />
+        ) : goalDetail.data ? (
+          <View style={{ gap: space.md }}>
+            <Card padding={space.lg} style={{ gap: space.sm }}>
+              <View style={styles.goalRow}>
+                <View style={{ gap: 2 }}>
+                  <Text variant="caption" tone="muted">
+                    Saved
+                  </Text>
+                  <Money value={minor(goalDetail.data.progressPaise)} size="h2" />
+                </View>
+                <View style={{ gap: 2, alignItems: 'flex-end' }}>
+                  <Text variant="caption" tone="muted">
+                    Remaining
+                  </Text>
+                  <Money value={minor(goalDetail.data.remainingPaise)} size="h2" />
+                </View>
+              </View>
+              <ProgressBar value={goalDetail.data.percentComplete / 100} tone={colors.primary} height={8} />
+              {minor(goalDetail.data.untrackedPaise) > 0n ? (
+                <Text variant="caption" tone="muted">
+                  Includes {fmt(minor(goalDetail.data.untrackedPaise))} recorded without dated entries.
+                </Text>
+              ) : null}
+            </Card>
+
+            {goalDetail.data.series.length > 0 ? (
+              <Card padding={space.lg} style={{ gap: space.sm }}>
+                <Text variant="eyebrow" tone="muted">
+                  MONTHLY CUMULATIVE
+                </Text>
+                {goalDetail.data.series.map((point) => (
+                  <View key={point.month} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text variant="body" tone="muted">
+                      {point.label} ({point.month})
+                    </Text>
+                    <Money value={minor(point.cumulativePaise)} size="body" />
+                  </View>
+                ))}
+              </Card>
+            ) : null}
+
+            <View style={{ gap: space.xs }}>
+              <SectionHeader title="Contribution history" />
+              {goalDetail.data.history.length === 0 ? (
+                <Text variant="caption" tone="muted">
+                  No dated transfers yet. Link a savings account to track automatic or manual goal transfers.
+                </Text>
+              ) : (
+                <Card padding={0}>
+                  {goalDetail.data.history.map((entry, idx) => (
+                    <ListItem
+                      key={`${entry.date}-${idx}`}
+                      title={entry.label}
+                      subtitle={shortDate(entry.date, locale) || entry.date}
+                      trailing={<Money value={minor(entry.amountPaise)} size="title" tone="income" />}
+                      divider={idx < goalDetail.data.history.length - 1}
+                    />
+                  ))}
+                </Card>
+              )}
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
 
       <Dialog
         visible={deletingPlan !== null}
@@ -762,11 +854,13 @@ function BudgetCard({ budget, onOpen }: { budget: BudgetStatus; onOpen: () => vo
 
 function GoalCard({
   goal,
+  onOpen,
   onFund,
   onEdit,
   onDelete,
 }: {
   goal: Goal;
+  onOpen: () => void;
   onFund: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -777,7 +871,7 @@ function GoalCard({
   const tone = done ? colors.income : goal.status === 'BEHIND' ? colors.warning : colors.primary;
 
   return (
-    <Card padding={space.xl} style={{ gap: space.md }}>
+    <Card padding={space.xl} onPress={onOpen} style={{ gap: space.md }}>
       <View style={styles.cardHead}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>

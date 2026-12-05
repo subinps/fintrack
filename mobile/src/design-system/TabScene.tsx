@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 
 const TabFocusContext = createContext<boolean>(true);
 const InsideTabContext = createContext<boolean>(false);
@@ -17,20 +18,25 @@ export function TabFocusProvider({ focused, children }: { focused: boolean; chil
 }
 
 /**
- * Marks a tab page's accessibility visibility inside the horizontal tab pager.
- * Unlike `display: 'none'`, keeping mounted pages laid out side-by-side lets the pager
- * track finger swipes 1:1 at 60/120fps without a jump.
+ * Marks a tab page's accessibility visibility inside the native tab navigator.
+ * Reads navigation focus when rendered inside React Navigation and falls back
+ * gracefully in isolated tests.
  */
 export function TabScene({ children }: { children: React.ReactNode }) {
-  const focused = useContext(TabFocusContext);
+  const ctxFocused = useContext(TabFocusContext);
+  const navigation = useContext(NavigationContext);
+  const focused = navigation ? navigation.isFocused() : ctxFocused;
+
   return (
-    <View
-      style={styles.root}
-      accessibilityElementsHidden={!focused}
-      importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
-    >
-      {children}
-    </View>
+    <InsideTabContext.Provider value>
+      <View
+        style={styles.root}
+        accessibilityElementsHidden={!focused}
+        importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
+      >
+        {children}
+      </View>
+    </InsideTabContext.Provider>
   );
 }
 

@@ -759,3 +759,59 @@ export async function setManualPrice(symbol: string, price: number) {
         return { symbol: upper, price, lastUpdated: now };
     });
 }
+
+export async function lookupSymbol(symbol: string) {
+    const upper = symbol.trim().toUpperCase();
+    if (!/^[A-Za-z0-9.\-^]{1,16}$/.test(upper)) {
+        throw new ApiError(400, 'That does not look like a Yahoo Finance ticker.');
+    }
+    const data = await load();
+    const stored = data.marketPrices.find((row) => row.symbol === upper);
+    const matched = data.accounts.find((account) => (account.symbol ?? '').toUpperCase() === upper);
+    if (stored || matched) {
+        return {
+            symbol: upper,
+            name: matched?.name ?? upper,
+            currency: 'INR',
+            exchange: null,
+            instrumentType: matched?.subType ?? null,
+            price: stored?.price ?? matched?.lastMarketPrice ?? null,
+        };
+    }
+
+    if (typeof fetch === 'function') {
+        try {
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+            const res = await fetch(
+                `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(upper)}?range=1d&interval=1d`,
+                controller ? { signal: controller.signal } : undefined,
+            );
+            if (timer) clearTimeout(timer);
+            if (res.ok) {
+                const payload = (await res.json()) as {
+                    chart?: { result?: { meta?: { longName?: string; shortName?: string; currency?: string; fullExchangeName?: string; exchangeName?: string; instrumentType?: string; regularMarketPrice?: number; chartPreviousClose?: number } }[] };
+                };
+                const meta = payload.chart?.result?.[0]?.meta;
+                if (meta && (meta.longName || meta.shortName || meta.regularMarketPrice !== undefined)) {
+                    return {
+                        symbol: upper,
+                        name: meta.longName || meta.shortName || null,
+                        currency: meta.currency ?? null,
+                        exchange: meta.fullExchangeName || meta.exchangeName || null,
+                        instrumentType: meta.instrumentType ?? null,
+                        price: typeof meta.regularMarketPrice === 'number'
+                            ? meta.regularMarketPrice
+                            : typeof meta.chartPreviousClose === 'number'
+                                ? meta.chartPreviousClose
+                                : null,
+                    };
+                }
+            }
+        } catch {
+            // Fall through to 404 when offline or symbol cannot be resolved.
+        }
+    }
+
+    throw new ApiError(404, `No cached or live price found for "${upper}". You can still save it and enter a price manually.`);
+}

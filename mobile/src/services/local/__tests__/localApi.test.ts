@@ -548,4 +548,69 @@ describe('local API: server-only surfaces', () => {
         const unread = ok<{ count: number }>(await call('get', '/notifications/unread-count'));
         expect(typeof unread.count).toBe('number');
     });
+
+    it('serves net worth timeline, breakdown, goal detail history, expanded portfolio analytics, and cached symbol lookup', async () => {
+        const { bank } = await bootstrap();
+        const fund = ok<{ id: number }>(
+            await call('post', '/accounts', {
+                name: 'Parag Parikh',
+                type: 'ASSET',
+                subType: 'mutual-fund',
+                symbol: 'PPFAS.BO',
+                units: 10,
+                openingBalance: '1000',
+            }),
+        );
+        ok(await call('post', `/investments/${fund.id}/price`, { price: 120 }));
+
+        const timeline = ok<{ points: { month: string; netWorth: number }[]; liveValuation: boolean; firstMonth: string | null }>(
+            await call('get', '/networth/timeline?months=3'),
+        );
+        expect(timeline.liveValuation).toBe(true);
+        expect(timeline.firstMonth).toBeTruthy();
+        expect(timeline.points.length).toBeGreaterThanOrEqual(1);
+
+        const breakdown = ok<{ assets: number; liabilities: number; netWorth: number; accounts: { id: number; balance: number }[] }>(
+            await call('get', '/networth/breakdown'),
+        );
+        expect(breakdown.accounts.some((a) => a.id === fund.id && a.balance === 120000)).toBe(true);
+
+        const analytics = ok<{
+            totals: { count: number };
+            classes: { key: string; holdings: number }[];
+            risk: { level: string; topHolding: { name: string } | null };
+        }>(await call('get', '/investments/analytics'));
+        expect(analytics.totals.count).toBe(1);
+        expect(analytics.classes[0]?.key).toBe('mutual-fund');
+        expect(analytics.risk.level).toBe('high');
+        expect(analytics.risk.topHolding?.name).toBe('Parag Parikh');
+
+        const lookup = ok<{ symbol: string; price: number | null }>(await call('get', '/price/lookup/PPFAS.BO'));
+        expect(lookup.symbol).toBe('PPFAS.BO');
+        expect(lookup.price).toBe(120);
+
+        const goalSavings = ok<{ id: number }>(
+            await call('post', '/accounts', {
+                name: 'Emergency Vault',
+                type: 'ASSET',
+                subType: 'bank',
+                openingBalance: '0',
+            }),
+        );
+        const goal = ok<{ data: { id: string } }>(
+            await call('post', '/goals', {
+                name: 'Emergency',
+                targetAmountPaise: '500000',
+                linkedAccountId: goalSavings.id,
+            }),
+        ).data;
+        ok(await call('post', `/goals/${goal.id}/contribute`, { amountPaise: '100000', fromAccountId: bank.id }));
+        const detail = ok<{ data: { history: { amountPaise: string }[]; series: { cumulativePaise: string }[]; untrackedPaise: string } }>(
+            await call('get', `/goals/${goal.id}`),
+        ).data;
+        expect(detail.history.length).toBe(1);
+        expect(detail.history[0]?.amountPaise).toBe('100000');
+        expect(detail.series.length).toBeGreaterThanOrEqual(1);
+        expect(detail.untrackedPaise).toBe('0');
+    });
 });

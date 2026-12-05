@@ -17,12 +17,14 @@ import { space } from '../../src/design-system/tokens';
 import api, { getApiBaseUrl, setApiBaseUrl } from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
+import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../src/services/googleAuth';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({});
   const [showSettings, setShowSettings] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
@@ -136,6 +138,20 @@ export default function Login() {
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setErrors({});
+    setGoogleLoading(true);
+    try {
+      const session = await signInWithGoogleBrowser();
+      await signIn(session.accessToken, session.refreshToken, session.user);
+    } catch (error: unknown) {
+      if (error instanceof GoogleAuthCancelledError) return;
+      setErrors({ general: (error as Error)?.message || 'Could not complete Google sign-in.' });
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <AuthScaffold
       title="Welcome back"
@@ -233,8 +249,19 @@ export default function Login() {
         size="lg"
         fullWidth
         loading={loading}
-        disabled={loading}
+        disabled={loading || googleLoading}
         onPress={() => void handleLogin()}
+      />
+
+      <Button
+        label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+        variant="outline"
+        size="lg"
+        fullWidth
+        icon="logo-google"
+        loading={googleLoading}
+        disabled={loading || googleLoading}
+        onPress={() => void handleGoogleSignIn()}
       />
 
       <Pressable

@@ -74,13 +74,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isLoading) return;
 
     const inAuthGroup = segments[0] === 'auth';
+    const onBootSplash = (segments as string[]).length === 0;
 
-    if (!user && !inAuthGroup) {
-      // Redirect to login if not authenticated and not in auth group
-      router.replace('/auth/login');
+    if (!user && !inAuthGroup && !onBootSplash) {
+      // Redirect unauthenticated users (or after sign out) to the onboarding showcase
+      router.replace('/auth/welcome');
     } else if (user && inAuthGroup) {
-      // Redirect to home if authenticated and in auth group
-      router.replace('/(tabs)');
+      void (async () => {
+        const storedStart = await SecureStore.getItemAsync('start_tab');
+        const routeMap: Record<string, '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts'> = {
+          index: '/(tabs)',
+          transactions: '/(tabs)/transactions',
+          plan: '/(tabs)/plan',
+          accounts: '/(tabs)/accounts',
+        };
+        router.replace(routeMap[storedStart ?? 'index'] ?? '/(tabs)');
+      })();
     }
   }, [user, segments, isLoading]);
 

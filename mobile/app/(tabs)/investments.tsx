@@ -18,11 +18,12 @@ import {
   Text,
   useTheme,
 } from '../../src/design-system';
+import { TabScene } from '../../src/design-system/TabScene';
 import { space } from '../../src/design-system/tokens';
 import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
+import { usePortfolioAnalytics } from '../../src/hooks/useFinance';
 import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
-import { minor, percentChange, sumPaise, type Paise } from '../../src/lib/money';
-import { formatPercent } from '../../src/lib/money';
+import { decimalToMinor, formatPercent, minor, percentChange, sumPaise, type Paise } from '../../src/lib/money';
 import { impactHaptic } from '../../src/lib/haptics';
 
 type Row = Account & { symbol?: string; units?: number; lastMarketPrice?: string | number };
@@ -47,10 +48,11 @@ function typeLabel(subType?: string) {
   return TYPE_LABELS[subType] ?? subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
-export default function InvestmentsScreen() {
+function InvestmentsScreenContent() {
   const router = useRouter();
   const { colors, locale } = useTheme();
   const { data: investments, isLoading, isRefetching, error, refetch } = useGetInvestments();
+  const portfolioAnalytics = usePortfolioAnalytics();
   const refreshAllPrices = useRefreshAllPrices();
   const { getPrice } = useCachedMarketData();
   const [busy, setBusy] = useState(false);
@@ -59,9 +61,9 @@ export default function InvestmentsScreen() {
   const valueOf = useCallback(
     (investment: Row): Paise => {
       const livePrice = investment.symbol ? getPrice(investment.symbol) : null;
-      if (livePrice && investment.units) return minor(livePrice * investment.units);
+      if (livePrice && investment.units) return decimalToMinor((livePrice * investment.units).toFixed(2));
       if (investment.lastMarketPrice && investment.units) {
-        return minor(Number(investment.lastMarketPrice) * investment.units);
+        return decimalToMinor((Number(investment.lastMarketPrice) * investment.units).toFixed(2));
       }
       return minor(investment.balance);
     },
@@ -143,6 +145,7 @@ export default function InvestmentsScreen() {
         right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
         refreshing={busy}
         onRefresh={onRefresh}
+        onSwipeRight={() => setSelectedType(null)}
         headerExtra={
           group ? (
             <Card padding={space.xl} style={{ gap: space.xs }}>
@@ -171,6 +174,8 @@ export default function InvestmentsScreen() {
       eyebrow="Investments"
       refreshing={busy}
       onRefresh={onRefresh}
+      onSwipeLeft={() => router.navigate('/(tabs)/debts')}
+      onSwipeRight={() => router.navigate('/(tabs)/accounts')}
       right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
       headerExtra={
         <View style={{ gap: space.md }}>
@@ -202,7 +207,31 @@ export default function InvestmentsScreen() {
                 <Money value={gain >= 0n ? gain : -gain} size="caption" tone={gain >= 0n ? 'income' : 'expense'} /> vs{' '}
                 <Money value={totalInvested} size="caption" tone="muted" /> invested
               </Text>
+              {portfolioAnalytics.data?.risk ? (
+                <Chip
+                  label={
+                    portfolioAnalytics.data.risk.level === 'high'
+                      ? 'Concentrated'
+                      : portfolioAnalytics.data.risk.level === 'moderate'
+                        ? 'Moderate mix'
+                        : 'Diversified'
+                  }
+                  compact
+                  tone={
+                    portfolioAnalytics.data.risk.level === 'high'
+                      ? colors.warning
+                      : portfolioAnalytics.data.risk.level === 'moderate'
+                        ? colors.info
+                        : colors.income
+                  }
+                />
+              ) : null}
             </View>
+            {portfolioAnalytics.data?.risk?.flags?.length ? (
+              <Text variant="caption" tone="muted">
+                Top holding {portfolioAnalytics.data.risk.topHolding?.name} is {portfolioAnalytics.data.risk.topHolding?.weightPercent.toFixed(1)}% of portfolio.
+              </Text>
+            ) : null}
           </Card>
         </View>
       }
@@ -267,5 +296,13 @@ export default function InvestmentsScreen() {
       )}
       <Fab label="Add investment" icon="add" onPress={() => router.push('/add-investment')} style={{ alignSelf: 'flex-start' }} />
     </Screen>
+  );
+}
+
+export default function InvestmentsScreen() {
+  return (
+    <TabScene>
+      <InvestmentsScreenContent />
+    </TabScene>
   );
 }

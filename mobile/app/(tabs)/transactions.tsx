@@ -21,6 +21,7 @@ import {
   Text,
   TextField,
   fontScaleFactor,
+  lockParentSwipe,
   parseLocalIsoDate,
   screenFontScale,
   useSnackbar,
@@ -204,6 +205,8 @@ function ActivityScreenContent() {
       subtitle={`${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · ${periodLabel}`}
       refreshing={feed.isRefetching}
       onRefresh={() => void feed.refetch()}
+      onSwipeLeft={() => router.navigate('/(tabs)/plan')}
+      onSwipeRight={() => router.navigate('/(tabs)')}
       scroll={false}
       right={
         <>
@@ -258,6 +261,7 @@ function ActivityScreenContent() {
         horizontal
         keyboardShouldPersistTaps="always"
         showsHorizontalScrollIndicator={false}
+        onScrollBeginDrag={() => lockParentSwipe(500)}
         style={styles.filterStripScroll}
         contentContainerStyle={styles.chipRow}
       >

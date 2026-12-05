@@ -1,7 +1,11 @@
 import {
+  balanceSheetAccounts,
   budgetPaceStatus,
   cashFlow,
   categoryTotals,
+  flowCategories,
+  flowEntries,
+  flowStats,
   monthlyCashFlow,
   netWorthTotals,
   trendBarHeight,
@@ -28,7 +32,7 @@ function account(id: number, name: string, type: string, balance: string, subTyp
 function transaction(
   id: number,
   date: string,
-  splits: { accountId: number; amount: string; type: 'ASSET' | 'EXPENSE' | 'INCOME' | 'LIABILITY' }[],
+  splits: { accountId: number; amount: string; type: 'ASSET' | 'EXPENSE' | 'INCOME' | 'LIABILITY'; name?: string }[],
 ): Transaction {
   return {
     id,
@@ -39,7 +43,7 @@ function transaction(
       id: id * 10 + index,
       accountId: split.accountId,
       amount: split.amount,
-      account: account(split.accountId, `a${split.accountId}`, split.type, '0'),
+      account: account(split.accountId, split.name ?? `a${split.accountId}`, split.type, '0'),
     })),
   };
 }
@@ -491,5 +495,37 @@ describe('trendBarHeight', () => {
     expect(trendBarHeight(500, 1000, 120)).toBe(60);
     expect(trendBarHeight(2000, 1000, 120)).toBe(120);
     expect(trendBarHeight(-250, 1000, 120)).toBe(30);
+  });
+});
+
+describe('balanceSheetAccounts and flow helpers', () => {
+  it('filters balance sheet accounts to positive ASSETs and LIABILITYs only', () => {
+    const result = balanceSheetAccounts([
+      account(1, 'Bank', 'ASSET', '250000', 'bank'),
+      account(2, 'Zero Asset', 'ASSET', '0', 'bank'),
+      account(3, 'Card', 'LIABILITY', '-50000', 'credit-card'),
+      account(4, 'Salary', 'INCOME', '-800000'),
+      account(5, 'Food', 'EXPENSE', '120000'),
+    ]);
+    expect(result.assets.map((a) => a.id)).toEqual([1]);
+    expect(result.liabilities.map((a) => a.id)).toEqual([3]);
+  });
+
+  it('aggregates income and expense flow stats by category', () => {
+    const rows = [
+      transaction(1, '2026-11-10T10:00:00Z', [
+        { accountId: 10, amount: '-500000', type: 'INCOME', name: 'Salary' },
+        { accountId: 1, amount: '500000', type: 'ASSET', name: 'Bank' },
+      ]),
+      transaction(2, '2026-11-12T10:00:00Z', [
+        { accountId: 20, amount: '120000', type: 'EXPENSE', name: 'Food' },
+        { accountId: 1, amount: '-120000', type: 'ASSET', name: 'Bank' },
+      ]),
+    ];
+    const incomeEntries = flowEntries(rows, 'income');
+    const expenseStats = flowStats(flowEntries(rows, 'expense'), 1, new Date('2026-11-20T12:00:00Z'));
+    expect(flowCategories(incomeEntries)[0]?.amount).toBe(500000);
+    expect(expenseStats.total).toBe(120000);
+    expect(expenseStats.categories[0]?.name).toBe('Food');
   });
 });

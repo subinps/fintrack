@@ -19,7 +19,7 @@ import { AlertProvider } from '../src/context/AlertContext';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
-import { LogBox, useColorScheme, View } from 'react-native';
+import { LogBox, Platform, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { COLORS, PortalHost, SnackbarProvider, ThemeProvider, useTheme } from '../src/design-system';
 
@@ -59,46 +59,74 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 function Shell() {
-  const { colors, dark } = useTheme();
+  const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
+  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_right';
+  const modalOptions = {
+    presentation: (Platform.OS === 'ios' ? 'modal' : 'card') as 'modal' | 'card',
+    animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_bottom') as
+      | 'none'
+      | 'default'
+      | 'slide_from_bottom',
+    animationDuration: 240,
+    gestureEnabled: true,
+  };
+  const fadeBottomOptions = {
+    animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
+    animationDuration: 220,
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <AppErrorBoundary onGoHome={() => router.replace('/(tabs)')}>
         <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.background },
-          animation: 'ios_from_right',
-          gestureEnabled: true,
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="trash" />
-        <Stack.Screen name="notifications" />
-        <Stack.Screen name="insights" />
-        <Stack.Screen name="reports" />
-        <Stack.Screen name="tax" />
-        <Stack.Screen name="recurring" />
-        <Stack.Screen name="shared" />
-        <Stack.Screen name="splits" />
-        <Stack.Screen name="splits/[id]" />
-        <Stack.Screen name="budget/[id]" />
-        <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="import" />
-        <Stack.Screen name="reconcile" />
-        <Stack.Screen name="connect-ai" />
-        <Stack.Screen name="design" />
-        <Stack.Screen name="auth/login" options={{ animation: 'fade' }} />
-        <Stack.Screen name="auth/register" />
-        <Stack.Screen name="auth/forgot-password" />
-        <Stack.Screen name="auth/local-setup" />
-        <Stack.Screen name="add-transaction" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="add-account" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="add-investment" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="edit-transaction/[id]" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="edit-account/[id]" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
-        <Stack.Screen name="edit-investment/[id]" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.background },
+            animation: defaultAnimation,
+            animationDuration: 240,
+            gestureEnabled: true,
+            fullScreenGestureEnabled: true,
+          }}
+        >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
+          <Stack.Screen name="trash" />
+          <Stack.Screen name="notifications" />
+          <Stack.Screen name="insights" />
+          <Stack.Screen name="reports" />
+          <Stack.Screen name="tax" />
+          <Stack.Screen name="recurring" />
+          <Stack.Screen name="splits" />
+          <Stack.Screen name="splits/[id]" />
+          <Stack.Screen name="budget/[id]" />
+          <Stack.Screen name="chart-of-accounts" />
+          <Stack.Screen name="analytics" />
+          <Stack.Screen name="account-details/[id]" />
+          <Stack.Screen name="account-history/[id]" />
+          <Stack.Screen name="ledger/[id]" />
+          <Stack.Screen name="automation/index" />
+          <Stack.Screen name="automation/settings" />
+          <Stack.Screen name="settings/automation-history" />
+          <Stack.Screen name="settings/categories" />
+          <Stack.Screen name="settings/sessions" />
+          <Stack.Screen name="search" options={fadeBottomOptions} />
+          <Stack.Screen name="import" />
+          <Stack.Screen name="reconcile" />
+          <Stack.Screen name="connect-ai" />
+          <Stack.Screen name="design" />
+          <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
+          <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
+          <Stack.Screen name="auth/register" />
+          <Stack.Screen name="auth/forgot-password" />
+          <Stack.Screen name="auth/local-setup" />
+          <Stack.Screen name="auth/google" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
+          <Stack.Screen name="add-transaction" options={modalOptions} />
+          <Stack.Screen name="add-account" options={modalOptions} />
+          <Stack.Screen name="add-investment" options={modalOptions} />
+          <Stack.Screen name="edit-transaction/[id]" options={modalOptions} />
+          <Stack.Screen name="edit-account/[id]" options={modalOptions} />
+          <Stack.Screen name="edit-investment/[id]" options={modalOptions} />
         </Stack>
       </AppErrorBoundary>
       <PortalHost />

@@ -15,7 +15,7 @@ import {
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import { useGetTransactions } from '../src/hooks/useQueries';
-import { decimalToMinor, sumPaise, type Paise } from '../src/lib/money';
+import { minor, sumPaise, type Paise } from '../src/lib/money';
 
 const MONTHS = 6;
 
@@ -43,14 +43,13 @@ export default function AnalyticsScreen() {
       const key = `${date.getFullYear()}-${date.getMonth()}`;
       const bucket = buckets.get(key);
       transaction.splits.forEach((split) => {
-        const amount = decimalToMinor(split.amount);
+        const amount = minor(split.amount);
         if (split.account?.type === 'INCOME') {
-          if (bucket) bucket.income += amount < 0n ? -amount : amount;
+          if (bucket) bucket.income -= amount;
         } else if (split.account?.type === 'EXPENSE') {
-          const spend = amount > 0n ? amount : -amount;
-          if (bucket) bucket.expense += spend;
+          if (bucket) bucket.expense += amount;
           const name = split.account?.name ?? 'Uncategorised';
-          categories.set(name, (categories.get(name) ?? 0n) + spend);
+          categories.set(name, (categories.get(name) ?? 0n) + amount);
         }
       });
     });
@@ -65,6 +64,7 @@ export default function AnalyticsScreen() {
         : { label: name, value });
     }
     const topCategories = [...merged.values()]
+      .filter((entry) => entry.value > 0n)
       .sort((a, b) => (b.value > a.value ? 1 : -1))
       .slice(0, 5)
       .map((entry, index) => ({

@@ -214,3 +214,172 @@ export function trendBarHeight(value: number, max: number, track: number, minimu
   const safeValue = Number.isFinite(value) ? Math.abs(value) : 0;
   return Math.min(safeTrack, Math.max(Math.min(minimum, safeTrack), (safeValue / safeMax) * safeTrack));
 }
+
+/**
+ * The two sides of the balance sheet for drill-ins, matching `netWorthTotals`:
+ * only `ASSET` accounts holding value (either positive balance or live investment valuation),
+ * and every `LIABILITY`. Income, expense, and equity accounts are excluded regardless of sign.
+ */
+export function balanceSheetAccounts(accounts: Account[]): { assets: Account[]; liabilities: Account[] } {
+  const assets: Account[] = [];
+  const liabilities: Account[] = [];
+  for (const account of accounts) {
+    if (account.type === 'ASSET') {
+      const sub = (account.subType ?? '').toLowerCase();
+      let balance = accountBalance(account);
+      if (INVEST_SUBTYPES.has(sub) && account.units && account.lastMarketPrice) {
+        const price = Number(account.lastMarketPrice);
+        if (Number.isFinite(price) && price > 0) {
+          balance = BigInt(Math.round(Number(account.units) * price * 100));
+        }
+      }
+      if (balance > 0n) assets.push(account);
+    } else if (account.type === 'LIABILITY') {
+      liabilities.push(account);
+    }
+  }
+  return { assets, liabilities };
+}
+
+export type FlowKind = 'income' | 'expense';
+
+export interface FlowEntry {
+  id: string;
+  txId: number;
+  date: string;
+  day: string;
+  month: string;
+  description: string;
+  category: string;
+  categoryId: number;
+  counterpart: string;
+  amount: number;
+}
+
+export interface FlowCategory {
+  name: string;
+  amount: number;
+  count: number;
+  share: number;
+  lastDate: string;
+}
+
+export interface FlowStats {
+  total: number;
+  count: number;
+  averagePerMonth: number;
+  averageTicket: number;
+  largest: FlowEntry | null;
+  topThreeShare: number;
+  monthOverMonthPct: number;
+  categories: FlowCategory[];
+}
+
+function dayKeyLocal(raw: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return String(raw).slice(0, 10);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function flowEntries(transactions: Transaction[], kind: FlowKind): FlowEntry[] {
+  const target = kind === 'income' ? 'INCOME' : 'EXPENSE';
+  const entries: FlowEntry[] = [];
+  for (const tx of transactions) {
+    const counterpart =
+      tx.splits?.find((split) => split.account?.type === 'ASSET' || split.account?.type === 'LIABILITY')?.account?.name ??
+      '—';
+    for (const split of tx.splits ?? []) {
+      if (split.account?.type !== target) continue;
+      const raw = Number(minor(split.amount));
+      const amount = kind === 'income' ? -raw : raw;
+      if (!amount) continue;
+      const day = dayKeyLocal(tx.date);
+      entries.push({
+        id: `${tx.id}:${split.id}`,
+        txId: tx.id,
+        date: tx.date,
+        day,
+        month: day.slice(0, 7),
+        description: tx.description,
+        category: split.account?.name ?? (kind === 'income' ? 'Other income' : 'Uncategorised'),
+        categoryId: split.accountId,
+        counterpart,
+        amount,
+      });
+    }
+  }
+  return entries.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
+export function flowWindow(entries: FlowEntry[], months: number, now = new Date()): FlowEntry[] {
+  if (months <= 0) return entries;
+  const oldest = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+  return entries.filter((entry) => {
+    const [y, m, d] = entry.day.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1) >= oldest;
+  });
+}
+
+export function flowCategories(entries: FlowEntry[]): FlowCategory[] {
+  const map = new Map<string, { amount: number; count: number; lastDate: string }>();
+  for (const entry of entries) {
+    const bucket = map.get(entry.category) ?? { amount: 0, count: 0, lastDate: entry.day };
+    bucket.amount += entry.amount;
+    bucket.count += 1;
+    if (entry.day > bucket.lastDate) bucket.lastDate = entry.day;
+    map.set(entry.category, bucket);
+  }
+  const rows = Array.from(map.entries())
+    .map(([name, bucket]) => ({ name, ...bucket }))
+    .sort((a, b) => b.amount - a.amount);
+  const total = rows.reduce((sum, row) => sum + Math.max(0, row.amount), 0);
+  return rows.map((row) => ({
+    ...row,
+    share: total > 0 ? (Math.max(0, row.amount) / total) * 100 : 0,
+  }));
+}
+
+export function flowMonthSeries(entries: FlowEntry[], months: number, now = new Date()) {
+  const series: { key: string; label: string; amount: number }[] = [];
+  for (let i = months - 1; i >= 0; i -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    series.push({
+      key,
+      label: date.toLocaleDateString('en-IN', { month: 'short' }),
+      amount: 0,
+    });
+  }
+  const byKey = new Map(series.map((point) => [point.key, point]));
+  for (const entry of entries) {
+    const point = byKey.get(entry.month);
+    if (point) point.amount += entry.amount;
+  }
+  return series;
+}
+
+export function flowStats(entries: FlowEntry[], months: number, now = new Date()): FlowStats {
+  const windowed = flowWindow(entries, months, now);
+  const positive = windowed.filter((entry) => entry.amount > 0);
+  const total = positive.reduce((sum, entry) => sum + entry.amount, 0);
+  const categories = flowCategories(windowed);
+  const monthsWithData = new Set(positive.map((entry) => entry.month)).size;
+  const monthly = flowMonthSeries(entries, Math.max(2, months || 2), now);
+  const current = monthly[monthly.length - 1]?.amount ?? 0;
+  const previous = monthly[monthly.length - 2]?.amount ?? 0;
+  const monthOverMonthPct = !previous ? (current === 0 ? 0 : 100) : ((current - previous) / Math.abs(previous)) * 100;
+
+  return {
+    total,
+    count: positive.length,
+    averagePerMonth: monthsWithData ? total / monthsWithData : 0,
+    averageTicket: positive.length ? total / positive.length : 0,
+    largest: positive.reduce<FlowEntry | null>((best, entry) => (!best || entry.amount > best.amount ? entry : best), null),
+    topThreeShare: categories.slice(0, 3).reduce((sum, category) => sum + category.share, 0),
+    monthOverMonthPct,
+    categories,
+  };
+}

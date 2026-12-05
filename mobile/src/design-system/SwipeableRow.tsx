@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { radius, space } from './tokens';
+import { lockParentSwipe } from './swipeCoordinator';
 
 export interface SwipeAction {
   label: string;
@@ -44,11 +45,12 @@ export function SwipeableRow({
     () =>
       Gesture.Pan()
         .enabled(enabled && actions.length > 0)
-        .activeOffsetX([-12, 12])
+        .activeOffsetX([-10, 10])
         .failOffsetY([-12, 12])
         .onStart(() => {
           'worklet';
           startX.value = translateX.value;
+          runOnJS(lockParentSwipe)(650);
           runOnJS(setRevealed)(true);
         })
         .onUpdate((event) => {
@@ -58,6 +60,7 @@ export function SwipeableRow({
         })
         .onEnd((event) => {
           'worklet';
+          runOnJS(lockParentSwipe)(350);
           const shouldOpen = startX.value < -width / 2 ? event.translationX < 40 : event.translationX < -40 || event.velocityX < -450;
           const target = shouldOpen ? -width : 0;
           if (reduceMotion) {

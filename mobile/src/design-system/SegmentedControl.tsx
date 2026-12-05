@@ -32,7 +32,7 @@ export function SegmentedControl<T extends string>({
   dense = false,
   accessibilityLabel,
 }: Props<T>) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
@@ -40,8 +40,13 @@ export function SegmentedControl<T extends string>({
   const segment = width > 0 ? (width - inset * 2) / options.length : 0;
 
   useEffect(() => {
-    offset.value = withSpring(index * segment, motion.softSpring);
-  }, [index, segment, offset]);
+    const target = index * segment;
+    if (reduceMotion) {
+      offset.value = target;
+    } else {
+      offset.value = withSpring(target, motion.softSpring);
+    }
+  }, [index, segment, offset, reduceMotion]);
 
   const indicator = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }],
@@ -102,6 +107,8 @@ export function SegmentedControl<T extends string>({
               variant={dense ? 'caption' : 'label'}
               color={active ? colors.foreground : colors.mutedForeground}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
             >
               {option.label}
             </Text>

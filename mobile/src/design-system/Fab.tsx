@@ -35,31 +35,33 @@ export function Fab({
   }));
 
   return (
-    <Animated.View entering={FadeInDown.duration(240)} style={[style, animStyle]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
-        onPressIn={() => {
-          if (!reduceMotion) scale.value = withSpring(0.95, { damping: 18, stiffness: 320 });
-        }}
-        onPressOut={() => {
-          if (!reduceMotion) scale.value = withSpring(1, { damping: 18, stiffness: 320 });
-        }}
-        onPress={() => {
-          void impactHaptic();
-          onPress();
-        }}
-        style={({ pressed }) => [
-          styles.fab,
-          { backgroundColor: tone ?? colors.primarySolid, opacity: pressed ? 0.94 : 1, ...shadow(2) },
-        ]}
-      >
-        <Ionicons name={icon} size={20} color={colors.onPrimary} />
-        <Text variant="label" color={colors.onPrimary}>
-          {label}
-        </Text>
-      </Pressable>
+    <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(240)} style={style}>
+      <Animated.View style={animStyle}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
+          onPressIn={() => {
+            if (!reduceMotion) scale.value = withSpring(0.95, { damping: 18, stiffness: 320 });
+          }}
+          onPressOut={() => {
+            if (!reduceMotion) scale.value = withSpring(1, { damping: 18, stiffness: 320 });
+          }}
+          onPress={() => {
+            void impactHaptic();
+            onPress();
+          }}
+          style={({ pressed }) => [
+            styles.fab,
+            { backgroundColor: tone ?? colors.primarySolid, opacity: pressed ? 0.94 : 1, ...shadow(2) },
+          ]}
+        >
+          <Ionicons name={icon} size={20} color={colors.onPrimary} />
+          <Text variant="label" color={colors.onPrimary}>
+            {label}
+          </Text>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }

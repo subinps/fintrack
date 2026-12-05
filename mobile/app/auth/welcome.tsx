@@ -1,0 +1,609 @@
+import React, { useRef, useState } from 'react';
+import {
+  Animated as RNAnimated,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
+import axios from 'axios';
+import {
+  Button,
+  Card,
+  Chip,
+  Dialog,
+  Text,
+  TextField,
+  useSnackbar,
+  useTheme,
+} from '../../src/design-system';
+import { alpha, radius, space } from '../../src/design-system/tokens';
+import api, { getApiBaseUrl, setApiBaseUrl } from '../../src/lib/api';
+import { useAuth } from '../../src/context/AuthContext';
+import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../src/services/googleAuth';
+import { selectionHaptic } from '../../src/lib/haptics';
+
+interface Slide {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  accentKey: 'primary' | 'income' | 'equity' | 'investments';
+}
+
+const SLIDES: Slide[] = [
+  {
+    id: 'ledger',
+    eyebrow: 'BUILT DIFFERENT',
+    title: 'Every rupee balanced to the paise',
+    subtitle: 'True double-entry accounting disguised as a fast everyday app. Bank, cash, cards and investments always agree.',
+    accentKey: 'primary',
+  },
+  {
+    id: 'budgets',
+    eyebrow: 'PLAN & SAVE',
+    title: 'Know what is safe to spend today',
+    subtitle: 'Envelope budgets, income splits and goal trackers calculate your real daily headroom after upcoming bills.',
+    accentKey: 'income',
+  },
+  {
+    id: 'ai',
+    eyebrow: 'LOCAL AI & PRIVACY',
+    title: 'Auto-capture receipts, even offline',
+    subtitle: 'Run a lightweight LLM right on your phone to turn bank & UPI notifications into clean entries with zero cloud lock-in.',
+    accentKey: 'equity',
+  },
+  {
+    id: 'wealth',
+    eyebrow: 'WEALTH & SPLITS',
+    title: 'Portfolios, debts & shared trips',
+    subtitle: 'Track mutual funds, stocks, loan schedules and group expense settlements from one calm pocket workspace.',
+    accentKey: 'investments',
+  },
+];
+
+function FeaturePreviewCard({ slideId }: { slideId: string }) {
+  const { colors } = useTheme();
+
+  if (slideId === 'ledger') {
+    return (
+      <Card padding={space.xl} style={[styles.previewCard, { borderColor: alpha(colors.primary, 0.32) }]}>
+        <View style={styles.previewRow}>
+          <View>
+            <Text variant="eyebrow" tone="muted">
+              NET WORTH
+            </Text>
+            <Text variant="h1" tabular>
+              ₹18,45,200
+            </Text>
+          </View>
+          <Chip label="+12.4%" icon="arrow-up" compact tone={colors.income} />
+        </View>
+        <Svg height={68} width="100%" viewBox="0 0 260 68" style={{ marginVertical: space.xs }}>
+          <Defs>
+            <SvgGradient id="welcomeLine" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={colors.primary} stopOpacity="0.32" />
+              <Stop offset="1" stopColor={colors.primary} stopOpacity="0" />
+            </SvgGradient>
+          </Defs>
+          <Path
+            d="M 4 54 C 48 48, 72 34, 118 38 C 160 42, 198 16, 256 10 L 256 66 L 4 66 Z"
+            fill="url(#welcomeLine)"
+          />
+          <Path
+            d="M 4 54 C 48 48, 72 34, 118 38 C 160 42, 198 16, 256 10"
+            stroke={colors.primary}
+            strokeWidth={3}
+            fill="none"
+            strokeLinecap="round"
+          />
+        </Svg>
+        <View style={styles.splitMetrics}>
+          <View style={styles.metricCol}>
+            <Text variant="caption" tone="muted">
+              Assets
+            </Text>
+            <Text variant="title" tabular color={colors.assets}>
+              ₹20,10,000
+            </Text>
+          </View>
+          <View style={styles.metricCol}>
+            <Text variant="caption" tone="muted">
+              Liabilities
+            </Text>
+            <Text variant="title" tabular color={colors.liabilities}>
+              ₹1,64,800
+            </Text>
+          </View>
+        </View>
+      </Card>
+    );
+  }
+
+  if (slideId === 'budgets') {
+    return (
+      <Card padding={space.xl} style={[styles.previewCard, { borderColor: alpha(colors.income, 0.32) }]}>
+        <View style={styles.previewRow}>
+          <View>
+            <Text variant="eyebrow" tone="muted">
+              SAFE DAILY SPEND
+            </Text>
+            <Text variant="h1" tabular color={colors.income}>
+              ₹1,420
+            </Text>
+          </View>
+          <Chip label="14 days left" compact tone={colors.income} />
+        </View>
+        {[
+          { name: 'Food & Dining', used: 0.62, text: '₹9,300 / ₹15,000', tone: colors.primary },
+          { name: 'Transport', used: 0.41, text: '₹2,460 / ₹6,000', tone: colors.income },
+          { name: 'Emergency Goal', used: 0.78, text: '₹1,56,000 / ₹2L', tone: colors.savings },
+        ].map((row) => (
+          <View key={row.name} style={{ gap: 5 }}>
+            <View style={styles.previewRow}>
+              <Text variant="label">{row.name}</Text>
+              <Text variant="caption" tabular tone="muted">
+                {row.text}
+              </Text>
+            </View>
+            <View style={[styles.miniTrack, { backgroundColor: colors.surfaceStrong }]}>
+              <View style={[styles.miniFill, { width: `${row.used * 100}%`, backgroundColor: row.tone }]} />
+            </View>
+          </View>
+        ))}
+      </Card>
+    );
+  }
+
+  if (slideId === 'ai') {
+    return (
+      <Card padding={space.xl} style={[styles.previewCard, { borderColor: alpha(colors.equity, 0.32) }]}>
+        <View style={[styles.notifMock, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
+          <View style={[styles.notifDot, { backgroundColor: colors.equity }]} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="caption" tone="muted">
+              BANK SMS · JUST NOW
+            </Text>
+            <Text variant="label" numberOfLines={2}>
+              Paid ₹340.00 to Swiggy via HDFC UPI *8421
+            </Text>
+          </View>
+        </View>
+        <View style={styles.arrowRow}>
+          <Ionicons name="sparkles" size={16} color={colors.equity} />
+          <Text variant="caption" color={colors.equity}>
+            Parsed cleanly on-device in milliseconds
+          </Text>
+        </View>
+        <View style={[styles.parsedEntry, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.previewRow}>
+            <Text variant="title">Swiggy</Text>
+            <Text variant="title" tabular color={colors.expense}>
+              -₹340.00
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+            <Chip label="Food & Dining" compact tone={colors.warning} />
+            <Chip label="HDFC Savings" compact tone={colors.primary} />
+            <Chip label="Local AI" icon="hardware-chip-outline" compact tone={colors.equity} />
+          </View>
+        </View>
+      </Card>
+    );
+  }
+
+  return (
+    <Card padding={space.xl} style={[styles.previewCard, { borderColor: alpha(colors.investments, 0.32) }]}>
+      <View style={[styles.parsedEntry, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.previewRow}>
+          <View>
+            <Text variant="eyebrow" tone="muted">
+              PORTFOLIO
+            </Text>
+            <Text variant="title">Parag Parikh Flexi Cap</Text>
+          </View>
+          <Chip label="+14.8%" icon="trending-up" compact tone={colors.income} />
+        </View>
+        <Text variant="caption" tone="muted">
+          124.5 units · Live NAV valuation · Risk: Diversified
+        </Text>
+      </View>
+      <View style={[styles.parsedEntry, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.previewRow}>
+          <View>
+            <Text variant="eyebrow" tone="muted">
+              TRIP SPLIT · GOA
+            </Text>
+            <Text variant="title">You are owed ₹2,450</Text>
+          </View>
+          <Chip label="2 transfers" compact tone={colors.investments} />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+export default function WelcomeScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const { colors, dark, wide } = useTheme();
+  const { signIn } = useAuth();
+  const snackbar = useSnackbar();
+
+  const scrollRef = useRef<ScrollView>(null);
+  const [page, setPage] = useState(0);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [showServerDialog, setShowServerDialog] = useState(false);
+  const [customUrl, setCustomUrl] = useState(api.defaults.baseURL || '');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
+  const scrollX = useRef(new RNAnimated.Value(0)).current;
+
+  const activeSlide = SLIDES[page] ?? SLIDES[0];
+  const slideAccent = colors[activeSlide.accentKey];
+  const pageWidth = Math.max(280, width);
+  const compactHeight = height < 700;
+
+  const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const idx = Math.round(event.nativeEvent.contentOffset.x / pageWidth);
+    if (idx >= 0 && idx < SLIDES.length && idx !== page) {
+      setPage(idx);
+      void selectionHaptic();
+    }
+  };
+
+  const goToPage = (next: number) => {
+    scrollRef.current?.scrollTo({ x: next * pageWidth, animated: true });
+    setPage(next);
+    void selectionHaptic();
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    try {
+      const session = await signInWithGoogleBrowser();
+      await signIn(session.accessToken, session.refreshToken, session.user);
+    } catch (error: unknown) {
+      if (error instanceof GoogleAuthCancelledError) return;
+      snackbar.show({
+        message: (error as Error)?.message || 'Google sign-in is not available right now.',
+        tone: 'expense',
+      });
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleSaveServerUrl = async () => {
+    try {
+      await setApiBaseUrl(customUrl || null);
+      setShowServerDialog(false);
+      snackbar.show({ message: 'Server URL saved', tone: 'income' });
+    } catch (err: unknown) {
+      snackbar.show({
+        message: (err as Error)?.message || 'Enter a valid http:// or https:// URL.',
+        tone: 'expense',
+      });
+    }
+  };
+
+  const handleTestUrl = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const trimmed = customUrl.trim().replace(/\/+$/, '');
+      const base = trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+      const res = await axios.get(`${base}/health`, { timeout: 5000 });
+      setTestResult(res.status === 200 ? 'success' : 'error');
+    } catch {
+      setTestResult('error');
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <LinearGradient
+        colors={
+          dark
+            ? [alpha(slideAccent, 0.24), alpha(colors.primary, 0.06), colors.background]
+            : [alpha(slideAccent, 0.16), alpha(colors.primary, 0.04), colors.background]
+        }
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.9, y: 0.65 }}
+        style={StyleSheet.absoluteFill}
+      />
+
+      {/* Top brand bar */}
+      <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
+        <View style={styles.brandRow}>
+          <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
+            <Ionicons name="wallet" size={18} color={colors.onPrimary} />
+          </View>
+          <Text variant="title" style={{ letterSpacing: -0.3 }}>
+            FinTrack
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Server settings"
+            onPress={async () => {
+              setCustomUrl((await getApiBaseUrl()) || api.defaults.baseURL || '');
+              setTestResult(null);
+              setShowServerDialog(true);
+            }}
+            hitSlop={8}
+            style={[styles.iconPill, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Ionicons name="server-outline" size={16} color={colors.mutedForeground} />
+          </Pressable>
+          {page < SLIDES.length - 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Skip tour"
+              onPress={() => goToPage(SLIDES.length - 1)}
+              style={[styles.skipBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text variant="label" tone="muted">
+                Skip
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {/* Feature showcase carousel */}
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={handleScrollEnd}
+        onScroll={RNAnimated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+          useNativeDriver: false,
+        })}
+        scrollEventThrottle={16}
+        style={{ flex: 1 }}
+      >
+        {SLIDES.map((slide) => (
+          <View
+            key={slide.id}
+            style={[
+              styles.slide,
+              { width: pageWidth, paddingHorizontal: wide ? space.giant : space.lg },
+            ]}
+          >
+            <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: compactHeight ? space.md : space.lg }}>
+              <FeaturePreviewCard slideId={slide.id} />
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" color={colors[slide.accentKey]}>
+                  {slide.eyebrow}
+                </Text>
+                <Text variant={compactHeight ? 'h2' : 'h1'} style={{ letterSpacing: -0.8 }}>
+                  {slide.title}
+                </Text>
+                <Text variant="body" tone="muted" numberOfLines={compactHeight ? 3 : 4}>
+                  {slide.subtitle}
+                </Text>
+              </View>
+            </View>
+          </View>
+        ))}
+      </ScrollView>
+
+      {/* Animated pagination pills */}
+      <View style={styles.dots}>
+        {SLIDES.map((slide, idx) => {
+          const inputRange = [(idx - 1) * pageWidth, idx * pageWidth, (idx + 1) * pageWidth];
+          const pillWidth = scrollX.interpolate({
+            inputRange,
+            outputRange: [8, 26, 8],
+            extrapolate: 'clamp',
+          });
+          const opacity = scrollX.interpolate({
+            inputRange,
+            outputRange: [0.35, 1, 0.35],
+            extrapolate: 'clamp',
+          });
+          return (
+            <Pressable key={slide.id} onPress={() => goToPage(idx)} hitSlop={8}>
+              <RNAnimated.View
+                style={[
+                  styles.dot,
+                  {
+                    width: pillWidth,
+                    opacity,
+                    backgroundColor: idx === page ? slideAccent : colors.mutedForeground,
+                  },
+                ]}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Bottom native auth action dock */}
+      <View
+        style={[
+          styles.dock,
+          {
+            paddingBottom: Math.max(insets.bottom, space.md) + space.xs,
+            backgroundColor: alpha(colors.card, 0.94),
+            borderTopColor: colors.border,
+          },
+        ]}
+      >
+        <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: space.sm }}>
+          <Button
+            label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+            icon="logo-google"
+            size="lg"
+            fullWidth
+            loading={googleLoading}
+            disabled={googleLoading}
+            onPress={() => void handleGoogleSignIn()}
+          />
+
+          <View style={styles.twoCol}>
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Use offline"
+                variant="tonal"
+                icon="phone-portrait-outline"
+                fullWidth
+                onPress={() => router.push('/auth/local-setup')}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Email sign in"
+                variant="outline"
+                icon="mail-outline"
+                fullWidth
+                onPress={() => router.push('/auth/login')}
+              />
+            </View>
+          </View>
+
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push('/auth/register')}
+            style={styles.createLink}
+          >
+            <Text variant="label" tone="muted">
+              New to FinTrack?{' '}
+              <Text variant="label" color={colors.primaryStrong}>
+                Create account
+              </Text>
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <Dialog
+        visible={showServerDialog}
+        title="Server settings"
+        message="Point the app at your self-hosted or hosted FinTrack server."
+        icon="server-outline"
+        onClose={() => setShowServerDialog(false)}
+        actions={[
+          { label: 'Cancel', variant: 'ghost', onPress: () => setShowServerDialog(false) },
+          { label: 'Save', variant: 'filled', onPress: () => void handleSaveServerUrl() },
+        ]}
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="API URL"
+            value={customUrl}
+            onChangeText={setCustomUrl}
+            placeholder="https://your-api.com/api"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+          />
+          <Button
+            label={testing ? 'Testing…' : 'Test connection'}
+            variant="tonal"
+            size="sm"
+            loading={testing}
+            onPress={() => void handleTestUrl()}
+          />
+          {testResult ? (
+            <Text variant="caption" tone={testResult === 'success' ? 'income' : 'expense'}>
+              {testResult === 'success' ? 'Server is reachable.' : 'Could not reach server.'}
+            </Text>
+          ) : null}
+        </View>
+      </Dialog>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.lg,
+    paddingBottom: space.xs,
+  },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  mark: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  iconPill: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipBtn: {
+    paddingHorizontal: space.md,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slide: {
+    justifyContent: 'center',
+    paddingVertical: space.sm,
+  },
+  previewCard: {
+    borderWidth: 1,
+    gap: space.md,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  splitMetrics: { flexDirection: 'row', gap: space.md },
+  metricCol: { flex: 1, gap: 2 },
+  miniTrack: { height: 7, borderRadius: radius.pill, overflow: 'hidden' },
+  miniFill: { height: 7, borderRadius: radius.pill },
+  notifMock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  notifDot: { width: 8, height: 8, borderRadius: 4 },
+  arrowRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingLeft: space.xs },
+  parsedEntry: {
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: space.sm,
+  },
+  dots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs,
+    paddingVertical: space.md,
+  },
+  dot: { height: 8, borderRadius: 4 },
+  dock: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  twoCol: { flexDirection: 'row', gap: space.sm },
+  createLink: { alignItems: 'center', paddingVertical: space.xs },
+});

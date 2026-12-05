@@ -1,8 +1,11 @@
 import React from 'react';
 import { Platform, RefreshControl, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useTheme } from './ThemeProvider';
+import { useIsInsideTab } from './TabScene';
+import { SwipeDeck } from './SwipeDeck';
 import { ScreenBar, ScreenHeader, useScreenChrome, type ScreenProps } from './Screen';
 import { space } from './tokens';
 
@@ -53,11 +56,19 @@ export function ScreenList<T>({
   onEndReached,
   refreshing,
   onRefresh,
+  onSwipeLeft,
+  onSwipeRight,
+  disableSwipeBack = false,
 }: ScreenListProps<T>) {
-  const { colors, insets, wide, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const router = useRouter();
+  const insideTab = useIsInsideTab();
+  const { colors, insets, wide, density, screenWidth, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const effectiveSwipeRight =
+    onSwipeRight ?? (!insideTab && !disableSwipeBack && router.canGoBack() ? () => router.back() : undefined);
 
-  const maxWidth = wide ? 760 : undefined;
-  const side = gutter ?? (wide ? space.xxl : space.lg);
+  const maxWidth = wide ? 880 : undefined;
+  const compactScreen = screenWidth < 360 || density === 'compact';
+  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.md : space.lg);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
@@ -69,8 +80,9 @@ export function ScreenList<T>({
         pinnedStyle={pinnedStyle}
         ruleStyle={ruleStyle}
       />
-      <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center' }}>
-        <AnimatedFlashList
+      <SwipeDeck onSwipeLeft={onSwipeLeft} onSwipeRight={effectiveSwipeRight}>
+        <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center' }}>
+          <AnimatedFlashList
           data={data as unknown[]}
           renderItem={({ item, index }: { item: T; index: number }) => renderItem(item, index)}
           keyExtractor={(item: T, index: number) => keyExtractor(item, index)}
@@ -117,7 +129,8 @@ export function ScreenList<T>({
             ) : undefined
           }
         />
-      </View>
+        </View>
+      </SwipeDeck>
     </View>
   );
 }
