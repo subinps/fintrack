@@ -193,6 +193,10 @@ export interface GoalDetail extends Goal {
   history: GoalHistoryEntry[];
   series: { month: string; label: string; cumulativePaise: string }[];
   untrackedPaise: string;
+  pacePaise: string;
+  paceWindowMonths: number;
+  projectedDate: string | null;
+  planDeltaMonths: number | null;
 }
 
 export function useGoalDetail(goalId: string | null) {

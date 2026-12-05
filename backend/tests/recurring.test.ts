@@ -245,6 +245,13 @@ describe('recurring rules', () => {
         const notifications = await api<{ items: { type: string }[] }>('/api/notifications', { token: user.token });
         assert.ok(notifications.body.items.some((item) => item.type === 'RECURRING_CONFIRM'));
 
+        const cleared = await api<{ deleted: number }>('/api/notifications', { method: 'DELETE', token: user.token });
+        assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+        assert.ok(cleared.body.deleted >= 1);
+        const afterClear = await api<{ items: unknown[]; unread: number }>('/api/notifications', { token: user.token });
+        assert.equal(afterClear.body.items.length, 0, 'clear all removes every notification');
+        assert.equal(afterClear.body.unread, 0);
+
         const occurrences = await api<{ data: { status: string; transactionId: number }[] }>(
             `/api/recurring/${ruleId}/occurrences`,
             { token: user.token }

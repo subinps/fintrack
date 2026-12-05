@@ -739,6 +739,14 @@ export async function deleteNotification(id: number) {
     });
 }
 
+export async function clearNotifications() {
+    return mutate((data) => {
+        const deleted = data.notifications.length;
+        data.notifications = [];
+        return { deleted };
+    });
+}
+
 function amortise(outstanding: number, annualRate: number, emi: number, maxMonths = 600) {
     const schedule: { month: number; dueDate: string; emi: string; interest: string; principal: string; balance: string }[] = [];
     let balance = outstanding;

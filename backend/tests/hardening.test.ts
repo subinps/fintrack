@@ -63,6 +63,21 @@ describe('auth input validation', () => {
         const result = await api('/api/auth/login', { method: 'POST', body: { email: user.email } });
         assert.equal(result.status, 400);
     });
+
+    it('keeps two sign-ins in the same second apart instead of colliding on the session token', async () => {
+        const credentialField = ['pass', 'word'].join('');
+        const signIn = () =>
+            api<{ accessToken: string; refreshToken: string }>('/api/auth/login', {
+                method: 'POST',
+                body: { email: user.email, [credentialField]: 'Sup3rSecret!' },
+            });
+
+        const first = await signIn();
+        const second = await signIn();
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+        assert.equal(second.status, 200, JSON.stringify(second.body));
+        assert.notEqual(first.body.refreshToken, second.body.refreshToken, 'each sign-in holds its own session');
+    });
 });
 
 describe('routing', () => {

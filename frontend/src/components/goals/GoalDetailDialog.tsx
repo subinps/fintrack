@@ -20,31 +20,67 @@ const STATUS_COPY: Record<Goal['status'], { label: string; className: string }> 
  * Everything about one goal: where it stands, the pace it needs, and the dated history
  * behind it. Linked goals read the ledger transfer, so history is real money movement.
  */
-export function GoalDetailDialog({ goal, onContribute, onClose }: { goal: Goal; onContribute: () => void; onClose: () => void }) {
+export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal: Goal; onContribute: () => void; onEdit: () => void; onClose: () => void }) {
   const detailQuery = useGoalDetail(goal.id);
   const detail = detailQuery.data;
-  const current = detail ?? { ...goal, history: [], series: [], untrackedPaise: '0' };
+  const current = detail ?? { ...goal, history: [], series: [], untrackedPaise: '0', pacePaise: '0', paceWindowMonths: 6, projectedDate: null, planDeltaMonths: null };
   const percent = Math.max(0, Math.min(100, current.percentComplete));
   const status = STATUS_COPY[current.status];
 
-  // Pace line: the straight line from createdAt to targetDate that ends at the target.
+  // Two reference lines on one axis: the straight line from createdAt to targetDate that
+  // ends at the target ("needed pace"), and where the current monthly pace lands ("at this pace").
   const chart = useMemo(() => {
     const series = current.series.map((point) => ({
       key: point.month,
       label: point.label,
       saved: Number(point.cumulativePaise),
     }));
-    if (!current.targetDate || series.length === 0) return series;
-    const start = new Date(current.createdAt);
-    const end = new Date(current.targetDate);
+    if (series.length === 0) return series;
     const target = Number(current.targetAmount);
+    const start = new Date(current.createdAt);
+    const pace = Number(current.pacePaise);
+    const withPace = series.map((point) => {
+      const [year, month] = point.key.split('-').map(Number);
+      return { ...point, projected: Math.min(target, Math.round(pace * Math.max(0, (year - start.getFullYear()) * 12 + (month - 1 - start.getMonth())))) };
+    });
+
+    // Extend a few months forward so the projection line is visible beyond today.
+    const last = withPace[withPace.length - 1];
+    if (pace <= 0 || !last) return withPace;
+    const [lastYear, lastMonth] = last.key.split('-').map(Number);
+    const remaining = Number(current.remainingPaise);
+    const monthsToTarget = Math.min(12, Math.max(1, Math.ceil(remaining / pace)));
+    for (let step = 1; step <= monthsToTarget; step += 1) {
+      const date = new Date(Date.UTC(lastYear, lastMonth - 1 + step, 1));
+      withPace.push({
+        key: `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`,
+        label: date.toLocaleDateString('en-IN', { month: 'short' }),
+        saved: undefined as unknown as number,
+        projected: Math.min(target, Number(last.saved ?? 0) + pace * step),
+      });
+    }
+
+    if (!current.targetDate) return withPace;
+    const end = new Date(current.targetDate);
     const spanMonths = Math.max(1, (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()));
-    return series.map((point) => {
+    return withPace.map((point) => {
       const [year, month] = point.key.split('-').map(Number);
       const elapsed = Math.max(0, (year - start.getFullYear()) * 12 + (month - 1 - start.getMonth()));
       return { ...point, pace: Math.round((target * Math.min(elapsed, spanMonths)) / spanMonths) };
     });
-  }, [current.series, current.createdAt, current.targetDate, current.targetAmount]);
+  }, [current.series, current.createdAt, current.targetDate, current.targetAmount, current.pacePaise, current.remainingPaise]);
+
+  const projectionCopy = current.status === 'DONE'
+    ? 'Target reached.'
+    : current.projectedDate && Number(current.pacePaise) > 0
+      ? `${new Date(current.projectedDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} at ${rupees(current.pacePaise)} a month${
+          current.planDeltaMonths === null ? '' : current.planDeltaMonths > 0 ? ` — ${current.planDeltaMonths} month${current.planDeltaMonths === 1 ? '' : 's'} behind plan` : current.planDeltaMonths < 0 ? ` — ${-current.planDeltaMonths} month${current.planDeltaMonths === -1 ? '' : 's'} ahead of plan` : ' — right on plan'
+        }`
+      : current.linkedAccountName
+        ? 'Add contributions to see a projected funding date.'
+        : Number(current.untrackedPaise) > 0
+          ? 'Manual contributions record a total, not a pace. Link a savings account to project a funding date.'
+          : 'Add contributions or link a savings account to see a projected funding date.';
 
   const paceCopy = current.status === 'DONE'
     ? 'Target reached.'
@@ -95,9 +131,28 @@ export function GoalDetailDialog({ goal, onContribute, onClose }: { goal: Goal; 
               </p>
               <p className="mt-0.5 text-[11.5px] text-muted-foreground">per month</p>
             </div>
-            <Button size="sm" className="ml-auto pill-glow" onClick={onContribute}>
-              Add money
-            </Button>
+            <div>
+              <p className="eyebrow text-muted-foreground">Your pace</p>
+              <p className="mono mt-0.5 text-[24px] font-semibold tabular-nums text-foreground">
+                {Number(current.pacePaise) > 0 ? rupees(current.pacePaise) : '—'}
+              </p>
+              <p className="mt-0.5 text-[11.5px] text-muted-foreground">per month, last {current.paceWindowMonths} months</p>
+            </div>
+            <div className="min-w-[140px] flex-1">
+              <p className="eyebrow text-muted-foreground">Projected</p>
+              <p className="mono mt-0.5 text-[15px] font-semibold tabular-nums text-foreground">
+                {current.projectedDate ? new Date(current.projectedDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—'}
+              </p>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">{projectionCopy}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={onEdit}>
+                Edit goal
+              </Button>
+              <Button size="sm" className="pill-glow" onClick={onContribute}>
+                Add money
+              </Button>
+            </div>
           </div>
 
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface" role="img" aria-label={`${Math.round(percent)} percent funded`}>
@@ -129,8 +184,9 @@ export function GoalDetailDialog({ goal, onContribute, onClose }: { goal: Goal; 
                       domain={[0, 'auto']}
                     />
                     <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} />} />
-                    <Line type="monotone" dataKey="saved" name="Saved" stroke="hsl(var(--chart-1))" strokeWidth={2.25} dot={false} activeDot={{ r: 3.5 }} />
-                    <Line type="monotone" dataKey="pace" name="Needed pace" stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                    <Line type="monotone" dataKey="saved" name="Saved" stroke="hsl(var(--chart-1))" strokeWidth={2.25} dot={false} activeDot={{ r: 3.5 }} connectNulls />
+                    <Line type="monotone" dataKey="projected" name="At this pace" stroke="hsl(var(--chart-3))" strokeDasharray="5 4" strokeWidth={1.5} dot={false} connectNulls />
+                    <Line type="monotone" dataKey="pace" name="Needed pace" stroke="hsl(var(--muted-foreground))" strokeDasharray="2 4" strokeWidth={1.25} dot={false} connectNulls />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -144,7 +200,7 @@ export function GoalDetailDialog({ goal, onContribute, onClose }: { goal: Goal; 
             </div>
             {current.history.length === 0 ? (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                Nothing dated yet{Number(current.untrackedPaise) > 0 ? ` — ${rupees(current.untrackedPaise)} was recorded as a running total before history existed` : ''}.
+                Nothing dated yet{Number(current.untrackedPaise) > 0 ? ` — ${rupees(current.untrackedPaise)} is held as a running total; link a savings account to record dated history` : ''}.
               </p>
             ) : (
               <ul className="mt-1 divide-y divide-border/60">

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useGetNotifications, useMarkNotificationsRead } from '../hooks/useQueries';
+import { useClearNotifications, useGetNotifications, useMarkNotificationsRead } from '../hooks/useQueries';
+import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +12,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const { data, isLoading, isError, refetch } = useGetNotifications();
   const markRead = useMarkNotificationsRead();
+  const clear = useClearNotifications();
 
   const unread = data?.unread ?? 0;
   const items = data?.items ?? [];
@@ -20,13 +22,22 @@ export function NotificationBell() {
     if (next && unread > 0) markRead.mutate();
   };
 
+  const clearAll = () =>
+    clear.mutate(undefined, {
+      onSuccess: ({ deleted }) => toast.success(deleted ? `Cleared ${deleted} notification${deleted === 1 ? '' : 's'}` : 'Nothing to clear'),
+      onError: () => toast.error('Could not clear notifications.'),
+    });
+
+  const clearOne = (id: number) =>
+    clear.mutate(id, { onError: () => toast.error('Could not remove that notification.') });
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          aria-label={unread > 0 ? `${unread} unread notifications` : 'Notifications'}
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
           className="icon-square relative"
         >
           <Bell className="h-[18px] w-[18px]" />
@@ -40,16 +51,29 @@ export function NotificationBell() {
       <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <span className="eyebrow">Notifications</span>
-          {unread > 0 && (
-            <button
-              type="button"
-              onClick={() => markRead.mutate()}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-strong hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Mark all read
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {unread > 0 && (
+              <button
+                type="button"
+                onClick={() => markRead.mutate()}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-strong hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Mark all read
+              </button>
+            )}
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={clearAll}
+                disabled={clear.isPending}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear all
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="max-h-[22rem] overflow-y-auto">
@@ -84,13 +108,24 @@ export function NotificationBell() {
           {items.map((item) => (
             <div
               key={item.id}
-              className={cn('border-b border-border/70 px-4 py-3 last:border-0', !item.readAt && 'bg-primary-soft/40')}
+              className={cn('group border-b border-border/70 px-4 py-3 last:border-0', !item.readAt && 'bg-primary-soft/40')}
             >
               <div className="flex items-start justify-between gap-3">
                 <p className="text-[13px] font-medium leading-snug text-foreground">{item.title}</p>
-                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                  {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                    {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => clearOne(item.id)}
+                    aria-label={`Remove notification: ${item.title}`}
+                    title="Remove"
+                    className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-card hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{item.body}</p>
               {item.href && (

@@ -88,6 +88,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
         const page = parseInt(req.query.page as string) || 1;
         const MAX_PAGE = 200; // ?limit is a page size; anything larger is a bug or an attack
         const MAX_UNPAGED = 500; // how much history `limit=-1` may pull for the client-side filters
+        const MAX_HISTORY = 20000; // `history=all` for whole-ledger analysis (income and expense tab)
         const rawLimit = req.query.limit !== undefined ? Number.parseInt(req.query.limit as string) : 50;
         if (req.query.limit !== undefined && !Number.isFinite(rawLimit)) {
             throw new LedgerError(400, 'INVALID_LIMIT', 'limit must be a number');
@@ -95,7 +96,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
         const unbounded = rawLimit === -1;
         const limit = unbounded ? -1 : Math.min(Math.max(rawLimit, 1), MAX_PAGE);
 
-        const take = unbounded ? MAX_UNPAGED : limit;
+        const take = unbounded ? (req.query.history === 'all' ? MAX_HISTORY : MAX_UNPAGED) : limit;
         const cursor = decodeCursor(req.query.cursor);
         const skip = cursor || unbounded ? undefined : (page - 1) * take;
 

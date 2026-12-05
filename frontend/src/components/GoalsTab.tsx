@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Coins, Flag, Plus, Trash2 } from 'lucide-react';
+import { Coins, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetAccounts } from '../hooks/useQueries';
-import { useAutoContribute, useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, type Goal } from '../hooks/useBudgets';
+import { useAutoContribute, useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal, type Goal } from '../hooks/useBudgets';
 import { formatINR } from '../lib/finance';
 import { cn } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
@@ -21,7 +21,7 @@ const toPaise = (value: string) => {
   return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
 };
 
-function GoalCard({ goal, onOpen, onContribute, onDelete }: { goal: Goal; onOpen: (goal: Goal) => void; onContribute: (goal: Goal) => void; onDelete: (goal: Goal) => void }) {
+function GoalCard({ goal, onOpen, onContribute, onEdit, onDelete }: { goal: Goal; onOpen: (goal: Goal) => void; onContribute: (goal: Goal) => void; onEdit: (goal: Goal) => void; onDelete: (goal: Goal) => void }) {
   const percent = Math.max(0, Math.min(100, goal.percentComplete));
   const circumference = 2 * Math.PI * 26;
   return (
@@ -72,6 +72,9 @@ function GoalCard({ goal, onOpen, onContribute, onDelete }: { goal: Goal; onOpen
           <Coins className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Add
         </Button>
+        <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-foreground" onClick={() => onEdit(goal)} aria-label={`Edit ${goal.name}`}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
         <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-rose-300" onClick={() => onDelete(goal)} aria-label={`Delete ${goal.name}`}>
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
@@ -80,30 +83,39 @@ function GoalCard({ goal, onOpen, onContribute, onDelete }: { goal: Goal; onOpen
   );
 }
 
-function GoalEditor({ onClose }: { onClose: () => void }) {
+function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   const { data: accounts = [] } = useGetAccounts();
   const createGoal = useCreateGoal();
-  const [name, setName] = useState('');
-  const [target, setTarget] = useState('');
-  const [targetDate, setTargetDate] = useState('');
-  const [accountId, setAccountId] = useState('none');
+  const updateGoal = useUpdateGoal();
+  const editing = Boolean(goal);
+  const [name, setName] = useState(goal?.name ?? '');
+  const [target, setTarget] = useState(goal ? String(Math.round(Number(goal.targetAmount) / 100)) : '');
+  const [targetDate, setTargetDate] = useState(goal?.targetDate ? goal.targetDate.slice(0, 10) : '');
+  const [accountId, setAccountId] = useState(goal?.linkedAccountId ? String(goal.linkedAccountId) : 'none');
+  const pending = createGoal.isPending || updateGoal.isPending;
 
   const save = async () => {
     if (!name.trim() || !target) {
       toast.error('Name the goal and set a target');
       return;
     }
+    const payload = {
+      name: name.trim(),
+      targetAmountPaise: toPaise(target),
+      targetDate: targetDate || null,
+      linkedAccountId: accountId === 'none' ? null : Number(accountId),
+    };
     try {
-      await createGoal.mutateAsync({
-        name: name.trim(),
-        targetAmountPaise: toPaise(target),
-        targetDate: targetDate || null,
-        linkedAccountId: accountId === 'none' ? null : Number(accountId),
-      });
-      toast.success('Goal created');
+      if (goal) {
+        await updateGoal.mutateAsync({ id: goal.id, ...payload });
+        toast.success('Goal updated');
+      } else {
+        await createGoal.mutateAsync(payload);
+        toast.success('Goal created');
+      }
       onClose();
     } catch {
-      toast.error('Could not create the goal');
+      toast.error(editing ? 'Could not update the goal' : 'Could not create the goal');
     }
   };
 
@@ -112,9 +124,11 @@ function GoalEditor({ onClose }: { onClose: () => void }) {
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <Flag className="h-4 w-4 text-primary" aria-hidden="true" />
-          New goal
+          {editing ? 'Edit goal' : 'New goal'}
         </DialogTitle>
-        <DialogDescription>Link a savings account and progress comes from its real balance.</DialogDescription>
+        <DialogDescription>
+          {editing ? 'Change the target, deadline or the account progress is read from.' : 'Link a savings account and progress comes from its real balance.'}
+        </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
         <div className="space-y-2">
@@ -154,8 +168,8 @@ function GoalEditor({ onClose }: { onClose: () => void }) {
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button onClick={save} disabled={createGoal.isPending}>
-          {createGoal.isPending ? 'Creating…' : 'Create goal'}
+        <Button onClick={save} disabled={pending}>
+          {pending ? (editing ? 'Saving…' : 'Creating…') : editing ? 'Save changes' : 'Create goal'}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -294,6 +308,7 @@ export function GoalsTab() {
   const [contributing, setContributing] = useState<Goal | null>(null);
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
   const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
 
   const goals = goalsQuery.data ?? [];
 
@@ -342,7 +357,7 @@ export function GoalsTab() {
       ) : (
         <section className="grid gap-3 md:grid-cols-2" aria-label="Goals">
           {goals.map((goal) => (
-            <GoalCard key={goal.id} goal={goal} onOpen={setDetailGoal} onContribute={setContributing} onDelete={setDeletingGoal} />
+            <GoalCard key={goal.id} goal={goal} onOpen={setDetailGoal} onContribute={setContributing} onEdit={setEditingGoal} onDelete={setDeletingGoal} />
           ))}
         </section>
       )}
@@ -350,6 +365,11 @@ export function GoalsTab() {
       {goalOpen ? (
         <Dialog open onOpenChange={(open) => !open && setGoalOpen(false)}>
           <GoalEditor onClose={() => setGoalOpen(false)} />
+        </Dialog>
+      ) : null}
+      {editingGoal ? (
+        <Dialog open onOpenChange={(open) => !open && setEditingGoal(null)}>
+          <GoalEditor goal={editingGoal} onClose={() => setEditingGoal(null)} />
         </Dialog>
       ) : null}
       {detailGoal ? (
@@ -360,6 +380,10 @@ export function GoalsTab() {
             onClose={() => setDetailGoal(null)}
             onContribute={() => {
               setContributing(detailGoal);
+              setDetailGoal(null);
+            }}
+            onEdit={() => {
+              setEditingGoal(detailGoal);
               setDetailGoal(null);
             }}
           />

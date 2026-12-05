@@ -701,3 +701,16 @@ export function useMarkNotificationsRead() {
     },
   });
 }
+
+export function useClearNotifications() {
+  const queryClient = useQueryClient();
+  return useMutation<{ deleted?: number }>({
+    mutationFn: async () => {
+      const res = await api.delete('/notifications');
+      return res.data ?? {};
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}

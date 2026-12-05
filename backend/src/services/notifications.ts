@@ -55,3 +55,11 @@ export async function markRead(userId: string, id?: number) {
     });
     return result.count;
 }
+
+/** Remove one notification, or every one when no id is given. */
+export async function clearNotifications(userId: string, id?: number) {
+    const result = await prisma.notification.deleteMany({
+        where: { userId, ...(id ? { id } : {}) },
+    });
+    return result.count;
+}

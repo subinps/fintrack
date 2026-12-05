@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { View } from 'react-native';
 import {
   Button,
   Card,
@@ -12,7 +13,8 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { useGetNotifications, useMarkNotificationsRead, type AppNotification } from '../src/hooks/useQueries';
+import { useGetNotifications, useMarkNotificationsRead, useClearNotifications, type AppNotification } from '../src/hooks/useQueries';
+import { useAlert } from '../src/context/AlertContext';
 
 const ICONS: Record<string, { icon: string; key: string }> = {
   NETWORTH: { icon: 'trending-up', key: 'networth' },
@@ -45,6 +47,21 @@ export default function NotificationsScreen() {
   const snackbar = useSnackbar();
   const { data, isLoading, refetch, isRefetching } = useGetNotifications();
   const markRead = useMarkNotificationsRead();
+  const clearAll = useClearNotifications();
+  const { showAlert } = useAlert();
+
+  const confirmClear = () => {
+    showAlert('Clear notifications', 'This removes every notification on this device. It cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear all',
+        style: 'destructive',
+        onPress: () => {
+          void clearAll.mutateAsync().then(() => snackbar.show({ message: 'Notifications cleared' }));
+        },
+      },
+    ]);
+  };
 
   const items: AppNotification[] = data?.items ?? [];
   const unread = data?.unread ?? 0;
@@ -79,17 +96,22 @@ export default function NotificationsScreen() {
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={
-        unread > 0 ? (
-          <Button
-            label="Mark all read"
-            variant="ghost"
-            size="sm"
-            icon="checkmark-done"
-            onPress={() => {
-              void markRead.mutateAsync();
-              snackbar.show({ message: 'Everything marked as read' });
-            }}
-          />
+        items.length > 0 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {unread > 0 ? (
+              <Button
+                label="Mark all read"
+                variant="ghost"
+                size="sm"
+                icon="checkmark-done"
+                onPress={() => {
+                  void markRead.mutateAsync();
+                  snackbar.show({ message: 'Everything marked as read' });
+                }}
+              />
+            ) : null}
+            <Button label="Clear" variant="ghost" size="sm" icon="trash-outline" onPress={confirmClear} />
+          </View>
         ) : undefined
       }
       data={isLoading ? [] : rows}

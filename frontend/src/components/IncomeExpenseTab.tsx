@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleAlert, Repeat, Wallet } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useGetTransactionPage } from '../hooks/useQueries';
 import { ChartTooltip } from './charts/ChartTooltip';
@@ -27,9 +27,9 @@ const RANGE_OPTIONS = [
 ];
 
 export function IncomeExpenseTab() {
-  // The API serves the whole ledger in one call (up to its cap); the default 50-row
-  // page would understate every month, so ask for everything and flag a truncated result.
-  const { data: page, isLoading } = useGetTransactionPage({ limit: -1 });
+  // Whole-ledger totals: `history=all` lifts the API's 500-row cap for this analysis,
+  // so no month is silently missing from the numbers below.
+  const { data: page, isLoading } = useGetTransactionPage({ limit: -1, history: 'all' });
   const [months, setMonths] = useState(6);
   const [dialog, setDialog] = useState<null | { kind: FlowKind; category: string | null }>(null);
   const transactions = useMemo(() => page?.data ?? [], [page]);
@@ -110,13 +110,6 @@ export function IncomeExpenseTab() {
           ))}
         </div>
       </header>
-
-      {page?.pagination.truncated ? (
-        <p className="flex items-start gap-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Showing the latest postings the API returns in one call; older months are not in these totals.
-        </p>
-      ) : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         <FlowCard

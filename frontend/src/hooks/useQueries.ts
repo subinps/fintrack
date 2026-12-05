@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import api from '../lib/api';
+import { CARD_KEYS, INVESTMENT_KEYS, RECEIVABLE_KEYS, isOneOf } from '../lib/categories';
 
 // New Types
 export interface Account {
@@ -96,10 +97,9 @@ export function useDeleteAccount() {
 // Helper hooks to maintain compatibility or ease of use
 export function useGetBankAccounts() {
   const { data: accounts, ...rest } = useGetAccounts();
-  const bankAccounts = accounts?.filter(a => {
-    const subType = (a.subType || '').toLowerCase();
-    const investmentTypes = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'];
-    return (a.type === 'ASSET' && !investmentTypes.includes(subType)) || (a.type === 'LIABILITY' && subType === 'credit-card');
+  const bankAccounts = accounts?.filter((a) => {
+    if (a.type === 'ASSET') return !isOneOf(a.subType, INVESTMENT_KEYS);
+    return a.type === 'LIABILITY' && isOneOf(a.subType, CARD_KEYS);
   }) || [];
   return { data: bankAccounts, ...rest };
 }
@@ -114,14 +114,14 @@ export function useGetReceivables() {
   const { data: accounts, ...rest } = useGetAccounts();
   // Receivables are Assets (money owed to us). 
   // We need a way to distinguish them. Maybe subType 'receivable'?
-  const receivables = accounts?.filter(a => a.type === 'ASSET' && (a.subType || '').toLowerCase() === 'receivable') || [];
+  const receivables = accounts?.filter(a => a.type === 'ASSET' && isOneOf(a.subType, RECEIVABLE_KEYS)) || [];
   return { data: receivables, ...rest };
 }
 
 export function useGetInvestments() {
   const { data: accounts, ...rest } = useGetAccounts();
   const investments = accounts?.filter(a =>
-    a.type === 'ASSET' && ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'].includes((a.subType || '').toLowerCase())
+    a.type === 'ASSET' && isOneOf(a.subType, INVESTMENT_KEYS)
   ) || [];
   return { data: investments, ...rest };
 }
@@ -149,13 +149,14 @@ export interface TransactionPage {
 }
 
 /** The list envelope, for callers that need to know the server capped the result. */
-export function useGetTransactionPage(params?: { limit?: number; page?: number }, options?: { enabled?: boolean }) {
+export function useGetTransactionPage(params?: { limit?: number; page?: number; history?: 'all' }, options?: { enabled?: boolean }) {
   return useQuery<TransactionPage>({
     queryKey: ['transactions', params],
     queryFn: async () => {
       const limit = params?.limit ?? -1;
       const page = params?.page ?? 1;
-      const res = await api.get(`/transactions?limit=${limit}&page=${page}`);
+      const history = params?.history === 'all' ? '&history=all' : '';
+      const res = await api.get(`/transactions?limit=${limit}&page=${page}${history}`);
       return res.data.data
         ? res.data
         : { data: res.data, pagination: { total: res.data.length ?? 0, page, limit, totalPages: 1 } };
@@ -339,6 +340,19 @@ export function useMarkNotificationsRead() {
     mutationFn: async () => {
       const res = await api.post('/notifications/read');
       return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useClearNotifications() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id?: number) => {
+      const res = id ? await api.delete(`/notifications/${id}`) : await api.delete('/notifications');
+      return res.data as { deleted: number };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });

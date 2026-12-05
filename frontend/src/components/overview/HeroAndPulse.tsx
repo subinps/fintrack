@@ -13,15 +13,19 @@ import { PAGE_HELP } from '@/lib/page-help';
 export function PageHeader({
   rangeControl,
   onNewTransaction,
+  greeting,
 }: {
   rangeControl: ReactNode;
   onNewTransaction: () => void;
+  greeting?: string;
 }) {
   return (
     <header className="flex flex-col gap-5 pb-1 lg:flex-row lg:items-end lg:justify-between">
       <div className="max-w-2xl">
         <p className="eyebrow flex items-center gap-2">
           <ToneDot tone="positive" />
+          {greeting ? <span className="text-muted-foreground">{greeting}</span> : null}
+          {greeting ? <span aria-hidden="true">·</span> : null}
           Net worth · this month
           <InfoButton
             label="Overview"

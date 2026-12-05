@@ -64,8 +64,12 @@ router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => 
     const body = req.body ?? {};
     try {
         const sections = Array.isArray(body.sections) ? body.sections.slice(0, 20) : [];
-        const rows = sections.reduce((total: number, section: { rows?: unknown[] }) => total + (Array.isArray(section.rows) ? Math.min(section.rows.length, 400) : 0), 0);
-        if (!sections.length || rows === 0) throw new LedgerError(400, 'EMPTY', 'Nothing to export.');
+        const grid = Array.isArray(body.rows)
+            ? (body.rows as unknown[][]).slice(0, 4000).map((row) => (Array.isArray(row) ? row.slice(0, 12).map((cell) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : String(cell ?? '').slice(0, 200))) : []))
+            : undefined;
+        const rows = sections.reduce((total: number, section: { rows?: unknown[] }) => total + (Array.isArray(section.rows) ? Math.min(section.rows.length, 400) : 0), 0) + (grid?.length ?? 0);
+        // The web client sends either statement sections or one plain grid of rows.
+        if (rows === 0) throw new LedgerError(400, 'EMPTY', 'Nothing to export.');
         if (rows > 4000) throw new LedgerError(400, 'TOO_LARGE', 'That report has too many lines to export at once.');
         const clean = sections.map((section: { label?: unknown; rows?: { label?: unknown; amount?: unknown }[]; totalLabel?: unknown; total?: unknown }) => ({
             label: String(section.label ?? '').slice(0, 120),
@@ -83,9 +87,7 @@ router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => 
                 sections: clean,
                 note: body.note ? String(body.note).slice(0, 200) : undefined,
             },
-            Array.isArray(body.rows)
-                ? (body.rows as unknown[][]).slice(0, 4000).map((row) => (Array.isArray(row) ? row.slice(0, 12).map((cell) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : String(cell ?? '').slice(0, 200))) : []))
-                : undefined,
+            grid,
         );
         const name = String(body.title ?? 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
