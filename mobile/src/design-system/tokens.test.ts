@@ -74,9 +74,11 @@ describe('palette parity with the web app', () => {
     expect(applyAccent(COLORS.light, 'cobalt', 'light')).toBe(COLORS.light);
   });
 
-  it('resolves font presets including DM Sans default, Jakarta, Inter, Lexend, and system', () => {
-    expect(FONT_PRESETS.length).toBe(5);
-    expect(FONT_PRESETS[0].id).toBe('dmsans');
+  it('resolves font presets including Poppins default, DM Sans, Jakarta, Inter, Lexend, and system', () => {
+    expect(FONT_PRESETS.length).toBe(6);
+    expect(FONT_PRESETS[0].id).toBe('poppins');
+    expect(resolveFontSet('poppins').regular).toBe('Poppins_400Regular');
+    expect(resolveFontSet('poppins').monoSemibold).toBe('Poppins_700Bold');
     expect(resolveFontSet('dmsans').regular).toBe('DMSans_400Regular');
     expect(resolveFontSet('dmsans').monoSemibold).toBe('DMSans_700Bold');
     expect(resolveFontSet('jakarta').regular).toBe('PlusJakartaSans_400Regular');

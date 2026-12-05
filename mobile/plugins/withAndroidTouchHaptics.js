@@ -2,12 +2,17 @@ const { withDangerousMod, withMainApplication } = require('@expo/config-plugins'
 const fs = require('fs');
 const path = require('path');
 
-function buildKotlinSource(pkg) {
+function buildKotlinSource(pkg, rawPkg) {
   return `package ${pkg}
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -26,6 +31,9 @@ import com.facebook.react.uimanager.ViewManager
 class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
+  @Volatile
+  private var bypassOsTouchMute: Boolean = true
+
   override fun getName(): String = "TouchHaptics"
 
   private fun getVibrator(): Vibrator? =
@@ -37,75 +45,168 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
       reactContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-  private fun vibrateTouchOneShot(durationMs: Long, amplitude: Int) {
+  private fun sysInt(name: String, fallback: Int): Int =
+    try {
+      Settings.System.getInt(reactContext.contentResolver, name, fallback)
+    } catch (_: Throwable) {
+      fallback
+    }
+
+  private fun isPowerSaveMode(): Boolean =
+    try {
+      val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isPowerSaveMode == true
+    } catch (_: Throwable) {
+      false
+    }
+
+  private fun isDndActive(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      try {
+        val nm = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+        filter != NotificationManager.INTERRUPTION_FILTER_ALL
+      } catch (_: Throwable) {
+        false
+      }
+    } else {
+      false
+    }
+
+  private fun ringerModeName(): String =
+    try {
+      val am = reactContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      when (am?.ringerMode) {
+        AudioManager.RINGER_MODE_SILENT -> "silent"
+        AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+        AudioManager.RINGER_MODE_NORMAL -> "normal"
+        else -> "unknown"
+      }
+    } catch (_: Throwable) {
+      "unknown"
+    }
+
+  private fun hasVibratePermission(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      reactContext.checkSelfPermission(Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED
+    } else {
+      true
+    }
+
+  private fun resolvedUsage(): String {
+    if (bypassOsTouchMute) {
+      val mediaInt = sysInt("media_vibration_intensity", -1)
+      return if (mediaInt == 0) "alarm" else "media"
+    }
+    val touchOff = sysInt(Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0 ||
+      sysInt("haptic_feedback_intensity", -1) == 0 ||
+      isPowerSaveMode()
+    return if (touchOff) "media" else "touch"
+  }
+
+  private fun fireOneShot(durationMs: Long, amplitude: Int, usage: String): String {
     val vibrator = getVibrator()
     if (vibrator == null || !vibrator.hasVibrator()) {
       performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
-      return
+      return "no-vibrator->view"
     }
-    try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
-        val effect = VibrationEffect.createOneShot(durationMs, amp)
-        val attrs = VibrationAttributes.Builder()
-          .setUsage(VibrationAttributes.USAGE_TOUCH)
-          .build()
-        vibrator.vibrate(effect, attrs)
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
-        val effect = VibrationEffect.createOneShot(durationMs, amp)
-        @Suppress("DEPRECATION")
-        val audioAttrs = AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-          .build()
-        @Suppress("DEPRECATION")
-        vibrator.vibrate(effect, audioAttrs)
-      } else {
-        @Suppress("DEPRECATION")
-        vibrator.vibrate(durationMs)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+      val effect = VibrationEffect.createOneShot(durationMs, amp)
+      val attrUsage = when (usage) {
+        "alarm" -> VibrationAttributes.USAGE_ALARM
+        "media" -> VibrationAttributes.USAGE_MEDIA
+        else -> VibrationAttributes.USAGE_TOUCH
       }
-    } catch (_: Throwable) {
-      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+      val attrs = VibrationAttributes.Builder().setUsage(attrUsage).build()
+      vibrator.vibrate(effect, attrs)
+      return "api33:$usage:\${durationMs}ms:amp=$amp"
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+      val effect = VibrationEffect.createOneShot(durationMs, amp)
+      val audioUsage = when (usage) {
+        "alarm" -> AudioAttributes.USAGE_ALARM
+        "media" -> AudioAttributes.USAGE_MEDIA
+        else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+      }
+      @Suppress("DEPRECATION")
+      val audioAttrs = AudioAttributes.Builder()
+        .setUsage(audioUsage)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+      @Suppress("DEPRECATION")
+      vibrator.vibrate(effect, audioAttrs)
+      return "api26:$usage:\${durationMs}ms:amp=$amp"
+    } else {
+      @Suppress("DEPRECATION")
+      vibrator.vibrate(durationMs)
+      return "legacy:\${durationMs}ms"
     }
   }
 
-  private fun vibrateTouchWaveform(timings: LongArray, amplitudes: IntArray) {
+  private fun fireWaveform(timings: LongArray, amplitudes: IntArray, usage: String): String {
     val vibrator = getVibrator()
     if (vibrator == null || !vibrator.hasVibrator()) {
       performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
-      return
+      return "no-vibrator->view"
     }
-    try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val effect = if (vibrator.hasAmplitudeControl()) {
-          VibrationEffect.createWaveform(timings, amplitudes, -1)
-        } else {
-          VibrationEffect.createWaveform(timings, -1)
-        }
-        val attrs = VibrationAttributes.Builder()
-          .setUsage(VibrationAttributes.USAGE_TOUCH)
-          .build()
-        vibrator.vibrate(effect, attrs)
-      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val effect = if (vibrator.hasAmplitudeControl()) {
-          VibrationEffect.createWaveform(timings, amplitudes, -1)
-        } else {
-          VibrationEffect.createWaveform(timings, -1)
-        }
-        @Suppress("DEPRECATION")
-        val audioAttrs = AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-          .build()
-        @Suppress("DEPRECATION")
-        vibrator.vibrate(effect, audioAttrs)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val effect = if (vibrator.hasAmplitudeControl()) {
+        VibrationEffect.createWaveform(timings, amplitudes, -1)
       } else {
-        @Suppress("DEPRECATION")
-        vibrator.vibrate(timings, -1)
+        VibrationEffect.createWaveform(timings, -1)
       }
-    } catch (_: Throwable) {
-      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+      val attrUsage = when (usage) {
+        "alarm" -> VibrationAttributes.USAGE_ALARM
+        "media" -> VibrationAttributes.USAGE_MEDIA
+        else -> VibrationAttributes.USAGE_TOUCH
+      }
+      val attrs = VibrationAttributes.Builder().setUsage(attrUsage).build()
+      vibrator.vibrate(effect, attrs)
+      return "api33:$usage:waveform"
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val effect = if (vibrator.hasAmplitudeControl()) {
+        VibrationEffect.createWaveform(timings, amplitudes, -1)
+      } else {
+        VibrationEffect.createWaveform(timings, -1)
+      }
+      val audioUsage = when (usage) {
+        "alarm" -> AudioAttributes.USAGE_ALARM
+        "media" -> AudioAttributes.USAGE_MEDIA
+        else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+      }
+      @Suppress("DEPRECATION")
+      val audioAttrs = AudioAttributes.Builder()
+        .setUsage(audioUsage)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+      @Suppress("DEPRECATION")
+      vibrator.vibrate(effect, audioAttrs)
+      return "api26:$usage:waveform"
+    } else {
+      @Suppress("DEPRECATION")
+      vibrator.vibrate(timings, -1)
+      return "legacy:waveform"
+    }
+  }
+
+  private fun firePredefinedClick(): String {
+    val vibrator = getVibrator() ?: return "no-vibrator"
+    if (!vibrator.hasVibrator()) return "no-vibrator"
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+      val attrs = VibrationAttributes.Builder()
+        .setUsage(if (bypassOsTouchMute) VibrationAttributes.USAGE_MEDIA else VibrationAttributes.USAGE_TOUCH)
+        .build()
+      vibrator.vibrate(effect, attrs)
+      "api33:predefined-click"
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+      @Suppress("DEPRECATION")
+      vibrator.vibrate(effect)
+      "api29:predefined-click"
+    } else {
+      fireOneShot(38L, 255, resolvedUsage())
     }
   }
 
@@ -119,22 +220,40 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun setBypassOsTouchMute(bypass: Boolean) {
+    bypassOsTouchMute = bypass
+  }
+
+  @ReactMethod
   fun selection() {
-    vibrateTouchOneShot(28L, 190)
+    try {
+      fireOneShot(34L, 240, resolvedUsage())
+    } catch (_: Throwable) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
   }
 
   @ReactMethod
   fun impact(style: String) {
-    when (style) {
-      "heavy", "rigid" -> vibrateTouchOneShot(55L, 255)
-      "light", "soft" -> vibrateTouchOneShot(24L, 170)
-      else -> vibrateTouchOneShot(38L, 225)
+    try {
+      val usage = resolvedUsage()
+      when (style) {
+        "heavy", "rigid" -> fireOneShot(60L, 255, usage)
+        "light", "soft" -> fireOneShot(30L, 220, usage)
+        else -> fireOneShot(44L, 255, usage)
+      }
+    } catch (_: Throwable) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
     }
   }
 
   @ReactMethod
   fun success() {
-    vibrateTouchWaveform(longArrayOf(0, 28, 52, 42), intArrayOf(0, 195, 0, 245))
+    try {
+      fireWaveform(longArrayOf(0, 32, 55, 48), intArrayOf(0, 235, 0, 255), resolvedUsage())
+    } catch (_: Throwable) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
   }
 
   @ReactMethod
@@ -147,16 +266,22 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
       } else {
         false
       }
-      val systemTouch = try {
-        Settings.System.getInt(reactContext.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
-      } catch (_: Throwable) {
-        true
-      }
+      val systemTouch = sysInt(Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
       val map = Arguments.createMap()
       map.putBoolean("nativeLoaded", true)
       map.putBoolean("hasVibrator", hasVibrator)
       map.putBoolean("hasAmplitudeControl", hasAmplitudeControl)
       map.putBoolean("systemHapticEnabled", systemTouch)
+      map.putInt("masterVibrateOn", sysInt("vibrate_on", -1))
+      map.putInt("touchIntensity", sysInt("haptic_feedback_intensity", -1))
+      map.putInt("mediaIntensity", sysInt("media_vibration_intensity", -1))
+      map.putInt("alarmIntensity", sysInt("alarm_vibration_intensity", -1))
+      map.putInt("notifIntensity", sysInt("notification_vibration_intensity", -1))
+      map.putBoolean("batterySaver", isPowerSaveMode())
+      map.putBoolean("dndActive", isDndActive())
+      map.putString("ringerMode", ringerModeName())
+      map.putBoolean("hasVibratePermission", hasVibratePermission())
+      map.putBoolean("bypassOsTouchMute", bypassOsTouchMute)
       map.putInt("sdkInt", Build.VERSION.SDK_INT)
       promise.resolve(map)
     } catch (t: Throwable) {
@@ -167,12 +292,18 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun testChannel(channel: String, promise: Promise) {
     try {
-      when (channel) {
-        "touchUsage" -> vibrateTouchOneShot(45L, 240)
-        "performHaptic" -> performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
-        else -> vibrateTouchOneShot(50L, 255)
+      val detail = when (channel) {
+        "touchUsage" -> fireOneShot(50L, 255, "touch")
+        "mediaUsage" -> fireOneShot(60L, 255, "media")
+        "alarmUsage" -> fireOneShot(160L, 255, "alarm")
+        "predefinedClick" -> firePredefinedClick()
+        "performHaptic" -> {
+          performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+          "decorView.performHapticFeedback(KEYBOARD_TAP)"
+        }
+        else -> fireOneShot(50L, 255, resolvedUsage())
       }
-      promise.resolve(channel)
+      promise.resolve(detail)
     } catch (t: Throwable) {
       promise.reject("HAPTIC_TEST_ERR", t.message, t)
     }
@@ -207,7 +338,17 @@ module.exports = function withAndroidTouchHaptics(config) {
         ...pkg.split('.'),
       );
       fs.mkdirSync(targetDir, { recursive: true });
-      fs.writeFileSync(path.join(targetDir, 'TouchHapticsPackage.kt'), buildKotlinSource(safePkg), 'utf8');
+      fs.writeFileSync(path.join(targetDir, 'TouchHapticsPackage.kt'), buildKotlinSource(safePkg, pkg), 'utf8');
+
+      const proguardPath = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
+      if (fs.existsSync(proguardPath)) {
+        const keepRule = `-keep class ${pkg}.TouchHaptics** { *; }`;
+        const current = fs.readFileSync(proguardPath, 'utf8');
+        if (!current.includes(keepRule)) {
+          const prefix = current.endsWith('\n') || current === '' ? '' : '\n';
+          fs.writeFileSync(proguardPath, `${current}${prefix}\n${keepRule}\n`, 'utf8');
+        }
+      }
       return modConfig;
     },
   ]);

@@ -141,7 +141,7 @@ export default function DesignGallery() {
 
       {segment === 'type' ? (
         <>
-          <SectionHeader title="Type scale" eyebrow="DM Sans" />
+          <SectionHeader title="Type scale" eyebrow="Poppins" />
           <View style={{ gap: space.md }}>
             <Text variant="display">1,24,500</Text>
             <Text variant="h1">Every signal</Text>

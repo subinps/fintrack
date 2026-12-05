@@ -28,6 +28,7 @@ interface TouchHapticsNative {
     selection?: () => void;
     impact?: (style: string) => void;
     success?: () => void;
+    setBypassOsTouchMute?: (bypass: boolean) => void;
     getDiagnostics?: () => Promise<HapticDiagnostics>;
     testChannel?: (channel: string) => Promise<string>;
 }
@@ -39,11 +40,30 @@ export interface HapticDiagnostics {
     hasVibrator: boolean | null;
     hasAmplitudeControl: boolean | null;
     systemHapticEnabled: boolean | null;
+    masterVibrateOn?: number | null;
+    touchIntensity?: number | null;
+    mediaIntensity?: number | null;
+    alarmIntensity?: number | null;
+    notifIntensity?: number | null;
+    batterySaver?: boolean | null;
+    dndActive?: boolean | null;
+    ringerMode?: string | null;
+    hasVibratePermission?: boolean | null;
+    bypassOsTouchMute?: boolean | null;
     sdkInt: number | null;
 }
 
 function nativeTouchHaptics(): TouchHapticsNative | undefined {
     return (NativeModules as { TouchHaptics?: TouchHapticsNative })?.TouchHaptics;
+}
+
+export function setBypassOsTouchMute(bypass: boolean) {
+    const touch = nativeTouchHaptics();
+    try {
+        touch?.setBypassOsTouchMute?.(bypass);
+    } catch {
+        // Ignore if older native build lacks method.
+    }
 }
 
 function vibrateAndroid(pattern: number | number[]) {
@@ -66,10 +86,10 @@ export function selectionHaptic() {
             touch.selection();
             return noop();
         }
-        if (vibrateAndroid(35)) return noop();
+        if (vibrateAndroid(42)) return noop();
     }
     return Promise.resolve(ExpoHaptics.selectionAsync?.()).catch(() => {
-        vibrateAndroid(35);
+        vibrateAndroid(42);
     });
 }
 
@@ -83,14 +103,14 @@ export function impactHaptic(style: ExpoHaptics.ImpactFeedbackStyle = ExpoHaptic
         }
         const ms =
             style === ExpoHaptics.ImpactFeedbackStyle.Heavy
-                ? 60
+                ? 65
                 : style === ExpoHaptics.ImpactFeedbackStyle.Light || style === ExpoHaptics.ImpactFeedbackStyle.Soft
-                  ? 32
-                  : 46;
+                  ? 34
+                  : 48;
         if (vibrateAndroid(ms)) return noop();
     }
     return Promise.resolve(ExpoHaptics.impactAsync?.(style)).catch(() => {
-        vibrateAndroid(46);
+        vibrateAndroid(48);
     });
 }
 
@@ -154,34 +174,58 @@ export async function getHapticDiagnostics(): Promise<HapticDiagnostics> {
     };
 }
 
-export async function testHapticChannel(
-    channel: 'selection' | 'impact' | 'success' | 'touchUsage' | 'performHaptic' | 'rawVibration' | 'expoHaptics',
-): Promise<string> {
+export type HapticTestChannel =
+    | 'selection'
+    | 'impact'
+    | 'success'
+    | 'touchUsage'
+    | 'mediaUsage'
+    | 'alarmUsage'
+    | 'predefinedClick'
+    | 'performHaptic'
+    | 'rawVibration'
+    | 'expoHaptics';
+
+export async function testHapticChannel(channel: HapticTestChannel): Promise<string> {
     if (isWeb()) return 'Haptics are unavailable on web';
     if (channel === 'selection') {
         await selectionHaptic();
-        return nativeTouchHaptics() ? 'Sent TouchHaptics.selection() (USAGE_TOUCH 28ms)' : 'Sent fallback Vibration(35ms)';
+        return nativeTouchHaptics()
+            ? 'Triggered TouchHaptics.selection()'
+            : 'Triggered JS Vibration(42ms) — TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'impact') {
         await impactHaptic(ExpoHaptics.ImpactFeedbackStyle.Medium);
-        return nativeTouchHaptics() ? 'Sent TouchHaptics.impact(medium) (38ms)' : 'Sent fallback Vibration(46ms)';
+        return nativeTouchHaptics()
+            ? 'Triggered TouchHaptics.impact(medium)'
+            : 'Triggered JS Vibration(48ms) — TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'success') {
         await successHaptic();
-        return nativeTouchHaptics() ? 'Sent TouchHaptics.success() (double click)' : 'Sent fallback pattern';
+        return nativeTouchHaptics()
+            ? 'Triggered TouchHaptics.success()'
+            : 'Triggered JS Vibration waveform — TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'rawVibration') {
-        vibrateAndroid(60);
-        return 'Sent Vibration.vibrate(60ms) via RN VibrationModule';
+        const ok = vibrateAndroid(80);
+        return ok ? 'Triggered RN Vibration.vibrate(80ms)' : 'Vibration.vibrate API unavailable';
     }
     if (channel === 'expoHaptics') {
-        await Promise.resolve(ExpoHaptics.impactAsync?.(ExpoHaptics.ImpactFeedbackStyle.Heavy));
-        return 'Sent ExpoHaptics.impactAsync(Heavy)';
+        try {
+            await Promise.resolve(ExpoHaptics.impactAsync?.(ExpoHaptics.ImpactFeedbackStyle.Heavy));
+            return 'Triggered ExpoHaptics.impactAsync(Heavy)';
+        } catch (err) {
+            return `ExpoHaptics error: ${err instanceof Error ? err.message : String(err)}`;
+        }
     }
     const touch = nativeTouchHaptics();
     if (!touch?.testChannel) {
-        return 'TouchHaptics native module is not in this APK build (needs Dev/Prod APK rebuild)';
+        return 'TouchHaptics native module is NOT in this APK (rebuild native APK after prebuild)';
     }
-    await touch.testChannel(channel);
-    return `Sent TouchHaptics.${channel}() directly`;
+    try {
+        const detail = await touch.testChannel(channel);
+        return `Native [${channel}] -> ${detail}`;
+    } catch (err) {
+        return `Native [${channel}] error: ${err instanceof Error ? err.message : String(err)}`;
+    }
 }

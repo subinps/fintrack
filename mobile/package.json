@@ -17,6 +17,7 @@
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
     "@expo-google-fonts/lexend": "^0.4.1",
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
+    "@expo-google-fonts/poppins": "^0.4.1",
     "@expo/metro-runtime": "~4.0.1",
     "@google/generative-ai": "^0.24.1",
     "@react-native-community/datetimepicker": "8.2.0",

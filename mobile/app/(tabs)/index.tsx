@@ -11,12 +11,13 @@ import {
   ChartDonut,
   ChartLegend,
   ChartLine,
+  ChartRing,
   ChartRingsRow,
+  Chip,
   DeltaChip,
   EmptyState,
   ErrorState,
   ListItem,
-  MeterRow,
   Money,
   ProgressBar,
   Screen,
@@ -333,143 +334,158 @@ function HomeScreenContent() {
       />
       {!activePlan && !firstBudget && (budgetPlans.isLoading || budgets.isLoading) ? (
         <SkeletonCard />
-      ) : activePlan ? (
-        <Card onPress={() => router.push('/(tabs)/plan')} style={{ gap: space.md }}>
-          <View style={styles.safeRow}>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text variant="eyebrow" tone="muted" numberOfLines={1}>
-                {activePlan.name} · {activePlan.monthKey}
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs, flexWrap: 'wrap' }}>
-                <Money value={minor(activePlan.totalSpentPaise)} size="h2" />
-                <Text variant="caption" tone="muted">
-                  of {formatPaise(minor(activePlan.totalTargetPaise), { currency, locale, compact: true })}
+      ) : activePlan ? (() => {
+        const topLines = activePlan.lines.filter((line) => !line.parentId).slice(0, 3);
+        const totalSpent = minor(activePlan.totalSpentPaise);
+        const totalTarget = minor(activePlan.totalTargetPaise);
+        const totalRemaining = minor(activePlan.totalRemainingPaise);
+        const dailySafe = safe
+          ? minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays))
+          : activePlan.daysLeft > 0
+            ? totalRemaining / BigInt(activePlan.daysLeft)
+            : totalRemaining;
+        const overallPct = totalTarget > 0n ? Math.min(1, Number(totalSpent) / Number(totalTarget)) : 0;
+        const planOver = totalSpent > totalTarget;
+        const planPaceColor = planOver ? colors.expense : overallPct > 0.85 ? colors.warning : colors.income;
+        return (
+          <Card onPress={() => router.push('/(tabs)/plan')} style={{ gap: space.lg }}>
+            <View style={styles.safeRow}>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+                  {activePlan.name} · {activePlan.daysLeft}d left
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
+                  <Money value={dailySafe} size="h1" animate />
+                  <Text variant="caption" tone="muted">
+                    /day
+                  </Text>
+                </View>
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
+                  {formatPaise(totalTarget, { currency, locale, compact: true })} ·{' '}
+                  <Text
+                    variant="caption"
+                    color={totalRemaining < 0n ? colors.expense : colors.income}
+                  >
+                    {totalRemaining < 0n
+                      ? `${formatPaise(-totalRemaining, { currency, locale, compact: true })} over`
+                      : `${formatPaise(totalRemaining, { currency, locale, compact: true })} left`}
+                  </Text>
                 </Text>
               </View>
+              {topLines.length > 0 ? (
+                <Chip
+                  label={planOver ? 'Over' : overallPct > 0.85 ? 'Watch' : `${Math.round(overallPct * 100)}% used`}
+                  tone={planPaceColor}
+                  compact
+                />
+              ) : (
+                <ChartRing progress={overallPct} size={68} thickness={6.5} color={planPaceColor} />
+              )}
             </View>
-            <View style={{ alignItems: 'flex-end', gap: 2 }}>
-              <Text variant="caption" tone="muted">
-                {activePlan.daysLeft}d left
-              </Text>
-              <Money
-                value={minor(activePlan.totalRemainingPaise)}
-                size="title"
-                tone={minor(activePlan.totalRemainingPaise) < 0n ? 'expense' : 'income'}
-              />
-            </View>
-          </View>
-          <ProgressBar
-            value={
-              minor(activePlan.totalTargetPaise) > 0n
-                ? Math.min(1, Number(activePlan.totalSpentPaise) / Number(activePlan.totalTargetPaise))
-                : 0
-            }
-            tone={minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise) ? colors.expense : colors.primary}
-            height={8}
-          />
-          {safe ? (
-            <Text variant="caption" tone="muted">
-              Safe to spend: {formatPaise(minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays)), { currency, locale, compact: true })}/day ({safe.horizonDays}d)
-            </Text>
-          ) : null}
-          {activePlan.lines.filter((line) => !line.parentId).length > 0 ? (
-            <View style={{ gap: space.md }}>
-              <ChartRingsRow
-                items={activePlan.lines
-                  .filter((line) => !line.parentId)
-                  .slice(0, 3)
-                  .map((line) => {
+
+            {topLines.length > 0 ? (
+              <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.lg }}>
+                <ChartRingsRow
+                  size={66}
+                  items={topLines.map((line) => {
                     const target = minor(line.effectiveTargetPaise);
                     const spent = minor(line.spentPaise);
+                    const rem = minor(line.remainingPaise);
                     const title = line.label ?? (line.accountNames.join(', ') || 'Line');
                     return {
                       key: String(line.id),
                       label: title,
-                      valueLabel: formatPaise(spent, { currency, locale, compact: true }),
+                      valueLabel: rem < 0n
+                        ? `${formatPaise(-rem, { currency, locale, compact: true })} over`
+                        : `${formatPaise(rem, { currency, locale, compact: true })} left`,
                       progress: target === 0n ? 0 : Math.min(1, Number(spent) / Number(target)),
                       color: paceColor(colors, line.pace),
                       onPress: () => router.push('/(tabs)/plan'),
                     };
                   })}
-              />
-              {activePlan.lines
-                .filter((line) => !line.parentId)
-                .slice(0, 3)
-                .map((line) => {
-                  const target = minor(line.effectiveTargetPaise);
-                  const spent = minor(line.spentPaise);
-                  const title = line.label ?? (line.accountNames.join(', ') || 'Line');
-                  return (
-                    <MeterRow
-                      key={line.id}
-                      label={title}
-                      valueLabel={`${formatPaise(spent, { currency, locale, compact: true })} / ${formatPaise(target, { currency, locale, compact: true })}`}
-                      caption={
-                        line.remainingPaise.startsWith('-')
-                          ? `${formatPaise(-minor(line.remainingPaise), { currency, locale })} over`
-                          : `${formatPaise(minor(line.remainingPaise), { currency, locale })} left`
-                      }
-                      value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
-                      tone={paceColor(colors, line.pace)}
-                    />
-                  );
-                })}
+                />
+              </View>
+            ) : (
+              <ProgressBar value={overallPct} tone={planPaceColor} height={8} />
+            )}
+          </Card>
+        );
+      })() : firstBudget ? (() => {
+        const topItems = firstBudget.items.slice(0, 3);
+        const totalSpent = minor(firstBudget.totalSpentPaise);
+        const totalLimit = minor(firstBudget.totalLimitPaise);
+        const totalRemaining = minor(firstBudget.totalRemainingPaise);
+        const dailySafe = safe
+          ? minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays))
+          : firstBudget.daysLeft > 0
+            ? totalRemaining / BigInt(firstBudget.daysLeft)
+            : totalRemaining;
+        const overallPct = Math.min(1, firstBudget.percentUsed / 100);
+        const budgetPaceColor =
+          firstBudget.pace === 'OVER' ? colors.expense : firstBudget.pace === 'WATCH' ? colors.warning : colors.income;
+        return (
+          <Card onPress={() => router.push(`/budget/${firstBudget.id}`)} style={{ gap: space.lg }}>
+            <View style={styles.safeRow}>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+                  {firstBudget.name} · {firstBudget.daysLeft}d left
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
+                  <Money value={dailySafe} size="h1" animate />
+                  <Text variant="caption" tone="muted">
+                    /day
+                  </Text>
+                </View>
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
+                  {formatPaise(totalLimit, { currency, locale, compact: true })} ·{' '}
+                  <Text
+                    variant="caption"
+                    color={totalRemaining < 0n ? colors.expense : colors.income}
+                  >
+                    {totalRemaining < 0n
+                      ? `${formatPaise(-totalRemaining, { currency, locale, compact: true })} over`
+                      : `${formatPaise(totalRemaining, { currency, locale, compact: true })} left`}
+                  </Text>
+                </Text>
+              </View>
+              {topItems.length > 0 ? (
+                <Chip
+                  label={firstBudget.pace.replace('_', ' ').toLowerCase()}
+                  tone={budgetPaceColor}
+                  compact
+                />
+              ) : (
+                <ChartRing progress={overallPct} size={68} thickness={6.5} color={budgetPaceColor} />
+              )}
             </View>
-          ) : null}
-        </Card>
-      ) : firstBudget ? (
-        <Card onPress={() => router.push(`/budget/${firstBudget.id}`)}>
-          <View style={styles.safeRow}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text variant="caption" tone="muted">
-                Per day for the next {safe?.horizonDays ?? firstBudget.daysLeft} days
-              </Text>
-              <Money
-                value={
-                  safe
-                    ? minor(safe.safeToSpendPaise) / BigInt(Math.max(1, safe.horizonDays))
-                    : minor(firstBudget.totalRemainingPaise) / BigInt(Math.max(1, firstBudget.daysLeft))
-                }
-                size="h1"
-                animate
-              />
-            </View>
-            <View style={[styles.paceDot, { backgroundColor: firstBudget.pace === 'OVER' ? colors.expense : firstBudget.pace === 'WATCH' ? colors.warning : colors.income }]}>
-              <Text variant="caption" color={colors.background}>
-                {firstBudget.pace.replace('_', ' ').toLowerCase()}
-              </Text>
-            </View>
-          </View>
-          <View style={{ gap: space.lg, marginTop: space.lg }}>
-            {firstBudget.items.length > 0 ? (
-              <ChartRingsRow
-                items={firstBudget.items.slice(0, 3).map((item) => ({
-                  key: String(item.id),
-                  label: item.name,
-                  valueLabel: formatPaise(minor(item.spentPaise), { currency, locale, compact: true }),
-                  progress: Math.min(1, item.percentUsed / 100),
-                  color: item.pace === 'OVER' ? colors.expense : item.pace === 'WATCH' ? colors.warning : colors.income,
-                  onPress: () => router.push(`/budget/${firstBudget.id}`),
-                }))}
-              />
-            ) : null}
-            {firstBudget.items.slice(0, 3).map((item) => (
-              <MeterRow
-                key={item.id}
-                label={item.name}
-                valueLabel={`${formatPaise(minor(item.spentPaise), { currency, locale, compact: true })} / ${formatPaise(minor(item.limitPaise), { currency, locale, compact: true })}`}
-                caption={
-                  item.remainingPaise.startsWith('-')
-                    ? `${formatPaise(-minor(item.remainingPaise), { currency, locale })} over`
-                    : `${formatPaise(minor(item.remainingPaise), { currency, locale })} left`
-                }
-                value={Math.min(1, item.percentUsed / 100)}
-                tone={item.pace === 'OVER' ? colors.expense : item.pace === 'WATCH' ? colors.warning : colors.income}
-              />
-            ))}
-          </View>
-        </Card>
-      ) : (
+
+            {topItems.length > 0 ? (
+              <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.lg }}>
+                <ChartRingsRow
+                  size={66}
+                  items={topItems.map((item) => {
+                    const rem = minor(item.remainingPaise);
+                    return {
+                      key: String(item.id),
+                      label: item.name,
+                      valueLabel: rem < 0n
+                        ? `${formatPaise(-rem, { currency, locale, compact: true })} over`
+                        : `${formatPaise(rem, { currency, locale, compact: true })} left`,
+                      progress: Math.min(1, item.percentUsed / 100),
+                      color: item.pace === 'OVER' ? colors.expense : item.pace === 'WATCH' ? colors.warning : colors.income,
+                      onPress: () => router.push(`/budget/${firstBudget.id}`),
+                    };
+                  })}
+                />
+              </View>
+            ) : (
+              <ProgressBar value={overallPct} tone={budgetPaceColor} height={8} />
+            )}
+          </Card>
+        );
+      })() : (
         <Card>
           <EmptyState
             compact
@@ -494,34 +510,40 @@ function HomeScreenContent() {
               <Text variant="label" color={colors.primaryStrong}>All goals</Text>
             </Pressable>
           } />
-          <Card>
-            <View style={{ gap: space.lg }}>
+          <Card onPress={() => router.push('/(tabs)/plan')}>
+            {goalList.length === 1 ? (
+              <View style={styles.safeRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text variant="title" numberOfLines={1}>
+                    {goalList[0].name}
+                  </Text>
+                  <Money value={minor(goalList[0].remainingPaise)} size="h2" color={colors.savings} />
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {goalList[0].requiredMonthlyPaise
+                      ? `${formatPaise(minor(goalList[0].requiredMonthlyPaise), { currency, locale, compact: true })}/mo to land on time`
+                      : `${formatPercent(goalList[0].percentComplete)} saved`}
+                  </Text>
+                </View>
+                <ChartRing
+                  progress={Math.min(1, goalList[0].percentComplete / 100)}
+                  size={68}
+                  thickness={6.5}
+                  color={colors.savings}
+                />
+              </View>
+            ) : (
               <ChartRingsRow
+                size={66}
                 items={goalList.slice(0, 3).map((goal) => ({
                   key: String(goal.id),
                   label: goal.name,
-                  valueLabel: formatPercent(goal.percentComplete),
+                  valueLabel: `${formatPaise(minor(goal.remainingPaise), { currency, locale, compact: true })} left`,
                   progress: Math.min(1, goal.percentComplete / 100),
                   color: colors.savings,
-                  icon: 'flag-outline',
                   onPress: () => router.push('/(tabs)/plan'),
                 }))}
               />
-              {goalList.slice(0, 2).map((goal) => (
-                <MeterRow
-                  key={goal.id}
-                  label={goal.name}
-                  valueLabel={formatPercent(goal.percentComplete)}
-                  caption={
-                    goal.requiredMonthlyPaise
-                      ? `${formatPaise(minor(goal.requiredMonthlyPaise), { currency, locale })} a month to land on time`
-                      : `${formatPaise(minor(goal.remainingPaise), { currency, locale })} to go`
-                  }
-                  value={Math.min(1, goal.percentComplete / 100)}
-                  tone={colors.savings}
-                />
-              ))}
-            </View>
+            )}
           </Card>
         </>
       ) : null}

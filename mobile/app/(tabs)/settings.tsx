@@ -50,6 +50,7 @@ import {
   selectionHaptic,
   testHapticChannel,
   type HapticDiagnostics,
+  type HapticTestChannel,
 } from '../../src/lib/haptics';
 
 type SettingsTab = 'STYLE' | 'TOOLS' | 'SECURITY' | 'ACCOUNT';
@@ -139,9 +140,7 @@ function SettingsScreenContent() {
     void getHapticDiagnostics().then(setHapticDiag).catch(() => undefined);
   }, [hapticsEnabled]);
 
-  const runHapticTest = async (
-    channel: 'selection' | 'impact' | 'success' | 'touchUsage' | 'performHaptic' | 'rawVibration' | 'expoHaptics',
-  ) => {
+  const runHapticTest = async (channel: HapticTestChannel) => {
     const result = await testHapticChannel(channel);
     setHapticTestNote(result);
     void getHapticDiagnostics().then(setHapticDiag).catch(() => undefined);
@@ -677,7 +676,7 @@ function SettingsScreenContent() {
             <Card padding={space.lg} style={{ gap: space.md }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                 <Chip
-                  label={hapticDiag?.nativeLoaded ? 'Native TouchHaptics: Loaded' : 'Native TouchHaptics: Rebuild APK'}
+                  label={hapticDiag?.nativeLoaded ? 'Native: Loaded' : 'Native: Rebuild APK'}
                   compact
                   tone={hapticDiag?.nativeLoaded ? colors.income : colors.warning}
                 />
@@ -688,23 +687,66 @@ function SettingsScreenContent() {
                     tone={hapticDiag.hasVibrator ? colors.income : colors.expense}
                   />
                 ) : null}
-                {hapticDiag?.systemHapticEnabled !== null && hapticDiag?.systemHapticEnabled !== undefined ? (
+                {typeof hapticDiag?.masterVibrateOn === 'number' && hapticDiag.masterVibrateOn >= 0 ? (
                   <Chip
-                    label={`OS Touch: ${hapticDiag.systemHapticEnabled ? 'On' : 'Off'}`}
+                    label={`Master Vib: ${hapticDiag.masterVibrateOn === 1 ? 'On' : 'OFF'}`}
                     compact
-                    tone={hapticDiag.systemHapticEnabled ? colors.income : colors.warning}
+                    tone={hapticDiag.masterVibrateOn === 1 ? colors.income : colors.expense}
                   />
+                ) : null}
+                {typeof hapticDiag?.touchIntensity === 'number' && hapticDiag.touchIntensity >= 0 ? (
+                  <Chip
+                    label={`Touch Int: ${hapticDiag.touchIntensity}`}
+                    compact
+                    tone={hapticDiag.touchIntensity > 0 ? colors.income : colors.warning}
+                  />
+                ) : null}
+                {typeof hapticDiag?.mediaIntensity === 'number' && hapticDiag.mediaIntensity >= 0 ? (
+                  <Chip
+                    label={`Media Int: ${hapticDiag.mediaIntensity}`}
+                    compact
+                    tone={hapticDiag.mediaIntensity > 0 ? colors.income : colors.warning}
+                  />
+                ) : null}
+                {hapticDiag?.batterySaver !== null && hapticDiag?.batterySaver !== undefined ? (
+                  <Chip
+                    label={`Battery Saver: ${hapticDiag.batterySaver ? 'ON' : 'Off'}`}
+                    compact
+                    tone={hapticDiag.batterySaver ? colors.warning : colors.income}
+                  />
+                ) : null}
+                {hapticDiag?.ringerMode ? (
+                  <Chip label={`Ringer: ${hapticDiag.ringerMode}`} compact />
+                ) : null}
+                {hapticDiag?.hasVibratePermission === false ? (
+                  <Chip label="VIBRATE Perm: Missing" compact tone={colors.expense} />
                 ) : null}
                 {hapticDiag?.sdkInt ? (
                   <Chip label={`Android API ${hapticDiag.sdkInt}`} compact />
                 ) : null}
               </View>
+              {hapticDiag?.masterVibrateOn === 0 ? (
+                <Text variant="caption" color={colors.expense}>
+                  Android master "Vibration & haptics" switch is OFF in phone Settings — Android blocks all app vibrations until turned ON.
+                </Text>
+              ) : hapticDiag?.hasVibrator === false ? (
+                <Text variant="caption" color={colors.expense}>
+                  Android reports no vibrator motor on this device.
+                </Text>
+              ) : hapticDiag?.batterySaver ? (
+                <Text variant="caption" color={colors.warning}>
+                  Battery Saver is ON: Android suppresses Touch Usage haptics; "Media 60ms" or "Alarm 160ms" bypasses it.
+                </Text>
+              ) : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                 <Button label="Tap" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('selection')} />
                 <Button label="Impact" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('impact')} />
                 <Button label="Success" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('success')} />
-                <Button label="60ms Buzz" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('rawVibration')} />
+                <Button label="Media 60ms" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('mediaUsage')} />
+                <Button label="Alarm 160ms" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('alarmUsage')} />
+                <Button label="OS Click" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('predefinedClick')} />
                 <Button label="Touch Usage" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('touchUsage')} />
+                <Button label="80ms Buzz" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('rawVibration')} />
                 <Button label="View Haptic" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('performHaptic')} />
               </View>
               {hapticTestNote ? (

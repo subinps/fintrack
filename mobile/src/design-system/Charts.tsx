@@ -782,12 +782,12 @@ export function ChartRing({
         )}
       </View>
       {label ? (
-        <Text variant="caption" tone="muted" numberOfLines={1} style={{ maxWidth: size + 24, textAlign: 'center' }}>
+        <Text variant="caption" numberOfLines={1} style={{ maxWidth: size + 30, textAlign: 'center', color: colors.foreground }}>
           {label}
         </Text>
       ) : null}
       {valueLabel ? (
-        <Text variant="caption" tabular numberOfLines={1} style={{ maxWidth: size + 24, textAlign: 'center' }}>
+        <Text variant="caption" tone="muted" tabular numberOfLines={1} style={{ maxWidth: size + 30, textAlign: 'center' }}>
           {valueLabel}
         </Text>
       ) : null}
@@ -828,7 +828,7 @@ export function ChartRingsRow({
 }) {
   if (items.length === 0) return null;
   return (
-    <View style={styles.ringsRow}>
+    <View style={[styles.ringsRow, { justifyContent: items.length < 3 ? 'space-around' : 'space-between' }]}>
       {items.map((item) => (
         <View key={item.key} style={styles.ringCell}>
           <ChartRing

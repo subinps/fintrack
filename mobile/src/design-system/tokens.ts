@@ -366,17 +366,17 @@ export function applyAccent(base: Colors, accentId: AccentId, themeName: ThemeNa
   };
 }
 
-/** DM Sans carries UI text & crisp KPI figures by default. */
+/** Poppins carries UI text & crisp KPI figures by default. */
 export const fontFamily = {
-  regular: 'DMSans_400Regular',
-  medium: 'DMSans_500Medium',
-  semibold: 'DMSans_600SemiBold',
-  bold: 'DMSans_700Bold',
-  mono: 'DMSans_600SemiBold',
-  monoSemibold: 'DMSans_700Bold',
+  regular: 'Poppins_400Regular',
+  medium: 'Poppins_500Medium',
+  semibold: 'Poppins_600SemiBold',
+  bold: 'Poppins_700Bold',
+  mono: 'Poppins_600SemiBold',
+  monoSemibold: 'Poppins_700Bold',
 } as const;
 
-export type FontPreset = 'dmsans' | 'jakarta' | 'inter' | 'lexend' | 'system';
+export type FontPreset = 'poppins' | 'dmsans' | 'jakarta' | 'inter' | 'lexend' | 'system';
 
 export interface FontSet {
   regular?: string;
@@ -393,6 +393,19 @@ export const FONT_PRESETS: readonly {
   tagline: string;
   set: FontSet;
 }[] = [
+  {
+    id: 'poppins',
+    label: 'Poppins',
+    tagline: 'Friendly geometric sans with crisp rounded figures',
+    set: {
+      regular: 'Poppins_400Regular',
+      medium: 'Poppins_500Medium',
+      semibold: 'Poppins_600SemiBold',
+      bold: 'Poppins_700Bold',
+      mono: 'Poppins_600SemiBold',
+      monoSemibold: 'Poppins_700Bold',
+    },
+  },
   {
     id: 'dmsans',
     label: 'DM Sans',
