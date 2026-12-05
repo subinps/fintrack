@@ -8,6 +8,8 @@ import ExcelJS from 'exceljs';
 import { LedgerError, postTransaction } from '../services/ledger';
 import { emitLedgerEvent } from '../lib/events';
 import { serializeAccount } from '../lib/serialize';
+import { recordSubType } from '../lib/category-store';
+import { openingBalanceAccount } from '../lib/opening-balance';
 
 const router = express.Router();
 
@@ -181,21 +183,14 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         const openingPaise = toPaise(openingBalance);
 
         const account = await prisma.$transaction(async (tx) => {
-            // Auto-create category if it doesn't exist
-            if (subType) {
-                const existingCategory = await tx.category.findFirst({
-                    where: { userId: req.user!.id, type, name: subType },
-                });
-                if (!existingCategory) {
-                    await tx.category.create({ data: { userId: req.user!.id, type, name: subType } });
-                }
-            }
+            // One category per canonical key, whether it arrived as "mutual-fund" or "Mutual Fund".
+            const canonical = await recordSubType(tx, { userId: req.user!.id, type, subType });
 
             const created = await tx.account.create({
                 data: {
                     name,
                     type,
-                    subType: subType ?? null,
+                    subType: canonical,
                     interestRate: interestRate ?? null,
                     dueDate: dueDate ? new Date(dueDate) : null,
                     symbol: symbol ?? null,
@@ -207,14 +202,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
 
             // Handle Opening Balance in the same transaction as the account itself.
             if (openingPaise !== 0n) {
-                let equityAccount = await tx.account.findFirst({
-                    where: { userId: req.user!.id, name: 'Opening Balance Equity', type: 'EQUITY' },
-                });
-                if (!equityAccount) {
-                    equityAccount = await tx.account.create({
-                        data: { name: 'Opening Balance Equity', type: 'EQUITY', userId: req.user!.id },
-                    });
-                }
+                const equityAccount = await openingBalanceAccount(tx, { userId: req.user!.id, excludeAccountId: created.id });
 
                 // ASSET/EXPENSE rise on the debit side; LIABILITY/INCOME/EQUITY on the credit side.
                 const debit = type === 'ASSET' || type === 'EXPENSE';
@@ -260,39 +248,30 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const patch = parsed.data;
         const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice } = patch;
 
-        // Auto-create category if it doesn't exist
-        if (subType) {
-            const existingCategory = await prisma.category.findFirst({
-                where: {
-                    userId: req.user!.id,
-                    type,
-                    name: subType
-                }
-            });
-
-            if (!existingCategory && type) {
-                await prisma.category.create({
-                    data: {
-                        userId: req.user!.id,
-                        type,
-                        name: subType
-                    }
-                });
+        const account = await prisma.$transaction(async (tx) => {
+            const existing = await tx.account.findFirst({ where: { id: parseInt(id), userId: req.user!.id } });
+            if (!existing) {
+                throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
             }
-        }
+            const effectiveType = type ?? existing.type;
+            const canonical =
+                subType === undefined
+                    ? undefined
+                    : await recordSubType(tx, { userId: req.user!.id, type: effectiveType, subType });
 
-        const account = await prisma.account.update({
-            where: { id: parseInt(id), userId: req.user!.id },
-            data: {
-                ...(name !== undefined ? { name } : {}),
-                ...(type !== undefined ? { type } : {}),
-                ...(subType !== undefined ? { subType } : {}),
-                interestRate: interestRate ?? null,
-                dueDate: dueDate ? new Date(dueDate) : null,
-                symbol: symbol ?? null,
-                units: units ?? null,
-                lastMarketPrice: lastMarketPrice ?? null,
-            },
+            return tx.account.update({
+                where: { id: existing.id },
+                data: {
+                    ...(name !== undefined ? { name } : {}),
+                    ...(type !== undefined ? { type } : {}),
+                    ...(subType !== undefined ? { subType: canonical } : {}),
+                    interestRate: interestRate ?? null,
+                    dueDate: dueDate ? new Date(dueDate) : null,
+                    symbol: symbol ?? null,
+                    units: units ?? null,
+                    lastMarketPrice: lastMarketPrice ?? null,
+                },
+            });
         });
 
         // Fetch balance

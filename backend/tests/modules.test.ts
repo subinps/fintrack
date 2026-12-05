@@ -1,6 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    accountBalance,
     api,
     chartOfAccounts,
     createAccount,
@@ -170,7 +171,7 @@ describe('categories', () => {
 
         const accounts = await api('/api/accounts', { token: user.token });
         const account = accounts.body.find((a: any) => a.id === accountId);
-        assert.equal(account.subType, 'Food & Groceries', 'accounts should follow the rename');
+        assert.equal(account.subType, 'food-groceries', 'accounts follow the rename to its new key');
     });
 
     it('does not resurrect a renamed or deleted default on later reads', async () => {
@@ -190,6 +191,97 @@ describe('categories', () => {
             body: { name: food.name },
         });
         assert.equal(res.status, 409);
+    });
+
+    it('keeps one mutual fund category however the investment was added', async () => {
+        const fromInvestments = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Nippon Growth', type: 'ASSET', subType: 'mutual-fund', units: 10, purchasePrice: 100 },
+        });
+        assert.equal(fromInvestments.status, 200, JSON.stringify(fromInvestments.body));
+        const fromChart = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'HDFC Flexi Cap', type: 'ASSET', subType: 'Mutual Fund', units: 5, purchasePrice: 200 },
+        });
+        assert.equal(fromChart.status, 200, JSON.stringify(fromChart.body));
+
+        const categories = await api('/api/categories', { token: user.token });
+        const funds = categories.body.filter((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund');
+        assert.equal(funds.length, 1, 'a second spelling must not create a second mutual fund category');
+        assert.equal(funds[0].name, 'Mutual Fund');
+        assert.equal(funds[0].isSystem, true, 'investments read this key, so it is locked');
+        assert.equal(fromInvestments.body.subType, 'mutual-fund');
+        assert.equal(fromChart.body.subType, 'mutual-fund', 'both spellings store the canonical key');
+    });
+
+    it('posts every opening balance to one equity account, whatever it is called', async () => {
+        const first = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'ICICI Savings', type: 'ASSET', subType: 'Bank', openingBalance: '5000' },
+        });
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+
+        const created = await prisma.account.findMany({ where: { userId: user.id, type: 'EQUITY' } });
+        assert.equal(created.length, 1, 'one equity account holds the opening balance');
+        const [equity] = created;
+        assert.equal(equity.name, 'Opening Balance Equity');
+        assert.equal(equity.subType, 'opening-balance', 'the posting target carries the canonical key');
+
+        // An account an older build named "Opening Balances" (or one renamed by hand,
+        // which drops the key) must still be found instead of a second one appearing.
+        await prisma.account.update({ where: { id: equity.id }, data: { name: 'Opening Balances', subType: null } });
+        const second = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Cash Tin', type: 'ASSET', subType: 'Cash', openingBalance: '1500' },
+        });
+        assert.equal(second.status, 200, JSON.stringify(second.body));
+
+        const after = await prisma.account.findMany({ where: { userId: user.id, type: 'EQUITY' } });
+        assert.equal(after.length, 1, 'renaming the equity account must not create another one');
+        assert.equal(after[0].id, equity.id, 'both openings post to the row that already holds them');
+        assert.equal(after[0].subType, 'opening-balance', 'the key is repaired on that row');
+        assert.equal(await accountBalance(user, equity.id), -650000n, 'the equity side carries both openings');
+    });
+
+    it('locks the opening balance category features post to', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const opening = categories.body.find((c: any) => c.type === 'EQUITY' && c.key === 'opening-balance');
+        assert.ok(opening, 'the catalog seeds the opening balance category');
+        assert.equal(opening.isSystem, true);
+
+        const renamed = await api(`/api/categories/${opening.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Start of books' },
+        });
+        assert.equal(renamed.status, 409);
+        assert.equal(renamed.body.code, 'CATEGORY_LOCKED');
+
+        const deleted = await api(`/api/categories/${opening.id}`, { method: 'DELETE', token: user.token });
+        assert.equal(deleted.status, 409);
+        assert.equal(deleted.body.code, 'CATEGORY_LOCKED');
+    });
+
+    it('refuses to rename or delete a category a feature reads', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const fund = categories.body.find((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund');
+        const renamed = await api(`/api/categories/${fund.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Funds' },
+        });
+        assert.equal(renamed.status, 409);
+        assert.equal(renamed.body.code, 'CATEGORY_LOCKED');
+
+        const deleted = await api(`/api/categories/${fund.id}`, { method: 'DELETE', token: user.token });
+        assert.equal(deleted.status, 409);
+
+        const stillThere = await api('/api/categories', { token: user.token });
+        assert.equal(stillThere.body.filter((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund').length, 1);
     });
 });
 
@@ -364,6 +456,24 @@ describe('report spreadsheet export', () => {
         });
         assert.equal(exported.status, 200);
         assert.match(String(exported.body), /PK/);
+    });
+
+    it('accepts a plain grid of rows, which is what the web client sends', async () => {
+        const exported = await api('/api/reports/export-xlsx', {
+            method: 'POST',
+            token: user.token,
+            body: { title: 'Profit and loss', rows: [['Account', 'Amount (INR)'], ['Salary', 1000]] },
+        });
+        assert.equal(exported.status, 200, 'the Excel button posts rows, not sections');
+        assert.match(String(exported.body), /PK/);
+
+        const csv = await api('/api/reports/export-csv', {
+            method: 'POST',
+            token: user.token,
+            body: { rows: [['Account', 'Amount (INR)'], ['Salary', 1000]] },
+        });
+        assert.equal(csv.status, 200);
+        assert.match(String(csv.body), /Salary/);
     });
 });
 
@@ -647,6 +757,35 @@ describe('goal detail', () => {
         const stored = await prisma.goal.findUnique({ where: { id: goalId }, select: { savedPaise: true } });
         assert.equal(stored?.savedPaise, 120000n, 'the saved total is persisted, not computed in the response');
     });
+
+    it('refuses a dated contribution on a goal with no linked account instead of dropping the date', async () => {
+        const created = await api('/api/goals', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Camera fund', targetAmountPaise: '3000000' },
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const goalId = created.body.data.id;
+
+        const refused = await api(`/api/goals/${goalId}/contribute`, {
+            method: 'POST',
+            token: user.token,
+            body: { amountPaise: '90000', date: '2026-11-05' },
+        });
+        assert.equal(refused.status, 400, JSON.stringify(refused.body));
+        assert.equal(refused.body.code, 'GOAL_NOT_LINKED');
+
+        const untouched = await prisma.goal.findUnique({ where: { id: goalId }, select: { savedPaise: true } });
+        assert.equal(untouched?.savedPaise, 0n, 'a refused contribution must not move the total');
+
+        const plain = await api(`/api/goals/${goalId}/contribute`, {
+            method: 'POST',
+            token: user.token,
+            body: { amountPaise: '90000' },
+        });
+        assert.equal(plain.status, 200, JSON.stringify(plain.body));
+        assert.equal(plain.body.data.savedPaise, '90000', 'an undated contribution still updates the running total');
+    });
 });
 
 describe('portfolio analytics across investment types', () => {
@@ -706,5 +845,81 @@ describe('portfolio analytics across investment types', () => {
         assert.ok(classKeys.includes('other-investment'), 'allocation groups whole-value holdings');
         const weight = analytics.body.holdings.reduce((sum: number, holding: { weightPercent: number }) => sum + holding.weightPercent, 0);
         assert.ok(Math.abs(weight - 100) < 0.1, `weights must add up, got ${weight}`);
+    });
+
+    it('reads a mutual fund account saved with a display-label sub type (old database)', async () => {
+        const account = await prisma.account.create({
+            data: {
+                userId: user.id,
+                name: 'ICICI Value Discovery',
+                type: 'ASSET',
+                subType: 'Mutual Fund',
+            },
+        });
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                date: new Date(),
+                description: 'Opening balance',
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: account.id, amount: 2500000n },
+                        { accountId: user.accounts.bank, amount: -2500000n },
+                    ],
+                },
+            },
+        });
+
+        const analytics = await api('/api/investments/analytics', { token: user.token });
+        assert.equal(analytics.status, 200, JSON.stringify(analytics.body));
+        const fund = analytics.body.holdings.find((holding: { name: string }) => holding.name === 'ICICI Value Discovery');
+        assert.ok(fund, 'a mutual fund saved as "Mutual Fund" must be part of the allocation');
+        assert.equal(fund.subType, 'mutual-fund', 'the display label is canonicalised to the catalog key');
+        const keys = analytics.body.classes.map((group: { key: string }) => group.key);
+        assert.ok(keys.includes('mutual-fund'), 'allocation lists mutual funds');
+    });
+
+    it('reports the realised gain on a sale as proceeds minus the cost of the units sold', async () => {
+        const account = await prisma.account.create({
+            data: { userId: user.id, name: 'Sula Vineyards', type: 'ASSET', subType: 'stock', symbol: 'SULA' },
+        });
+        // Buy 10 units for ₹1,000, then sell 5 of them for ₹700: cost 5 × ₹100 = ₹500, so the gain is ₹200.
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                date: new Date('2026-01-05'),
+                description: 'Buy SULA',
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: account.id, amount: 100000n, units: 10 },
+                        { accountId: user.accounts.bank, amount: -100000n },
+                    ],
+                },
+            },
+        });
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                date: new Date('2026-06-05'),
+                description: 'Sell SULA',
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: account.id, amount: -70000n, units: -5 },
+                        { accountId: user.accounts.bank, amount: 70000n },
+                    ],
+                },
+            },
+        });
+
+        const analytics = await api('/api/investments/analytics', { token: user.token });
+        assert.equal(analytics.status, 200, JSON.stringify(analytics.body));
+        const holding = analytics.body.holdings.find((row: { name: string }) => row.name === 'Sula Vineyards');
+        assert.ok(holding, 'the holding is part of the portfolio');
+        assert.equal(holding.units, 5);
+        assert.equal(holding.invested, '500.00', 'the remaining cost is half the original buy');
+        assert.equal(holding.realised, '200.00', 'proceeds ₹700 minus cost ₹500');
     });
 });

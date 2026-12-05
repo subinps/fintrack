@@ -102,10 +102,8 @@ async function main() {
   const opening = new Date(start);
   opening.setDate(3);
   const openingSplits = [
-    { accountId: bank.id, amount: 95000000n },
+    { accountId: bank.id, amount: 150000000n },
     { accountId: cash.id, amount: 1200000n },
-    { accountId: ppfcf.id, amount: 55000000n },
-    { accountId: nifty.id, amount: 30000000n },
     { accountId: homeLoan.id, amount: -220000000n },
     { accountId: carLoan.id, amount: -62000000n },
   ];
@@ -154,18 +152,18 @@ async function main() {
       { accountId: carLoan.id, amount: 1140000n },
       { accountId: bank.id, amount: -1140000n },
     ]);
-    await spend(d(12), 'SIP - Nifty 50 Index', nifty, 4500000);
+    await invest(d(12), 'SIP - Nifty 50 Index', nifty.id, [{ amount: 4500000n, units: 166 }]);
     // Fund purchases and one partial redemption with units, so the Tax tab
     // shows a lot-wise FIFO capital gains statement. The 14-month-old tranche
     // crosses 365 days by the sale, the later one does not.
     if (m === 15) {
-      await invest(d(20), 'Parag Parikh Flexi Cap - lumpsum', ppfcf.id, [{ amount: -12000000n, units: 150 }]);
+      await invest(d(20), 'Parag Parikh Flexi Cap - lumpsum', ppfcf.id, [{ amount: 12000000n, units: 150 }]);
     }
     if (m === 6) {
-      await invest(d(20), 'Parag Parikh Flexi Cap - lumpsum', ppfcf.id, [{ amount: -9000000n, units: 100 }]);
+      await invest(d(20), 'Parag Parikh Flexi Cap - lumpsum', ppfcf.id, [{ amount: 9000000n, units: 100 }]);
     }
     if (m === 2) {
-      await invest(d(20), 'Parag Parikh Flexi Cap - redemption', ppfcf.id, [{ amount: 11000000n, units: -80 }]);
+      await invest(d(20), 'Parag Parikh Flexi Cap - redemption', ppfcf.id, [{ amount: -6769600n, units: -80 }]);
     }
     // The Food budget line groups two ledgers, so the demo posts to both on day one.
     await spend(d(1), 'BigBasket monthly groceries', expenseCats.Groceries, 412000);

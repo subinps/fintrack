@@ -1,6 +1,7 @@
 import {
     AccountDoc,
     AccountType,
+    CategoryDoc,
     Db,
     SplitDoc,
     TransactionDoc,
@@ -10,6 +11,7 @@ import {
     paise,
     load,
 } from './store';
+import { canonicalSubType, defaultCategoryRows, featureFor, findCategoryDef, OPENING_BALANCE_ACCOUNT, OPENING_BALANCE_KEY, slugify } from '../../lib/categories';
 
 export class ApiError extends Error {
     status: number;
@@ -21,16 +23,25 @@ export class ApiError extends Error {
 
 const TYPE_VALUES: AccountType[] = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'];
 
-export function defaultCategories(): { name: string; type: AccountType }[] {
-    const names: Record<AccountType, string[]> = {
-        ASSET: ['Savings', 'Current', 'Wallet', 'Cash', 'Stock', 'Mutual Fund', 'Crypto', 'ETF', 'Bond', 'Other Investment', 'Receivable', 'Property', 'Vehicle', 'Gold', 'Other Asset'],
-        LIABILITY: ['Credit Card', 'Loan', 'Mortgage', 'Payable', 'Overdraft', 'Other Liability'],
-        INCOME: ['Salary', 'Freelance', 'Business', 'Dividend', 'Interest', 'Rental', 'Refund', 'Gift', 'Bonus', 'Grant', 'Other Income'],
-        EXPENSE: ['Food', 'Groceries', 'Rent', 'Utilities', 'Transportation', 'Entertainment', 'Health', 'Shopping', 'Travel', 'Education', 'Insurance', 'Tax', 'Donation', 'Subscriptions', 'Personal Care', 'Home', 'Kids', 'Pets', 'Other Expense'],
-        EQUITY: ['Opening Balance', 'Capital', 'Retained Earnings'],
-    };
-    return (Object.keys(names) as AccountType[]).flatMap((type) => names[type].map((name) => ({ name, type })));
+export function defaultCategories(): { key: string; name: string; type: AccountType; isSystem: boolean }[] {
+    return defaultCategoryRows().map((row) => ({ ...row, type: row.type as AccountType }));
 }
+
+/** Stored key wins; older rows only have a label, so their label is canonicalised. */
+const categoryKeyOf = (category: CategoryDoc): string =>
+    category.key ?? canonicalSubType(category.type, category.name) ?? slugify(category.name);
+
+const serializeCategory = (category: CategoryDoc) => {
+    const key = categoryKeyOf(category);
+    const def = findCategoryDef(category.type, key);
+    return {
+        id: category.id,
+        name: def?.name ?? category.name,
+        type: category.type,
+        key,
+        isSystem: Boolean(category.isSystem) || Boolean(def?.feature),
+    };
+};
 
 export function accountBalance(data: Db, accountId: number): number {
     const voided = new Set(data.transactions.filter((transaction) => transaction.status === 'VOIDED').map((transaction) => transaction.id));
@@ -115,20 +126,38 @@ function nameOf(value: unknown): string {
     return name;
 }
 
-function findSystemAccount(data: Db, name: string, type: AccountType): AccountDoc {
-    const existing = data.accounts.find((account) => account.type === type && account.name.toLowerCase() === name.toLowerCase());
-    if (existing) return existing;
-    const account: AccountDoc = {
-        id: nextId(data, 'account'),
-        name,
-        type,
-        subType: type === 'EQUITY' ? 'Opening Balance' : null,
-        currency: 'INR',
-        isArchived: false,
-        createdAt: new Date().toISOString(),
-    };
-    data.accounts.push(account);
-    return account;
+/** One equity account for every opening balance, matched on its canonical key.
+ *
+ *  Older builds looked it up by the name "Opening Balances", so a rename (or a
+ *  chart of accounts synced from the server) produced a second equity account and
+ *  split the balance across both. Match the key, keep the row holding the postings.
+ */
+function openingBalanceAccount(data: Db, excludeAccountId?: number): AccountDoc {
+    const legacy = ['opening balance equity', 'opening balances', 'opening balance'];
+    const candidates = data.accounts.filter(
+        (account) =>
+            account.id !== excludeAccountId &&
+            account.type === 'EQUITY' &&
+            (canonicalSubType('EQUITY', account.subType ?? null) === OPENING_BALANCE_KEY ||
+                legacy.includes(account.name.trim().toLowerCase())),
+    );
+    if (candidates.length === 0) {
+        const account: AccountDoc = {
+            id: nextId(data, 'account'),
+            name: OPENING_BALANCE_ACCOUNT,
+            type: 'EQUITY',
+            subType: OPENING_BALANCE_KEY,
+            currency: 'INR',
+            isArchived: false,
+            createdAt: new Date().toISOString(),
+        };
+        data.accounts.push(account);
+        return account;
+    }
+    const postings = (id: number) => data.splits.filter((split) => split.accountId === id).length;
+    const primary = [...candidates].sort((a, b) => postings(b.id) - postings(a.id) || a.id - b.id)[0];
+    primary.subType = OPENING_BALANCE_KEY;
+    return primary;
 }
 
 function postTransaction(
@@ -186,7 +215,7 @@ export async function createAccount(body: Record<string, unknown>) {
             id: nextId(data, 'account'),
             name,
             type,
-            subType: body.subType ? String(body.subType) : null,
+            subType: canonicalSubType(type, body.subType ? String(body.subType) : null),
             currency: String(body.currency ?? 'INR'),
             isArchived: false,
             interestRate: body.interestRate === undefined ? null : Number(body.interestRate),
@@ -203,7 +232,7 @@ export async function createAccount(body: Record<string, unknown>) {
 
         if (opening !== 0) {
             if (type === 'ASSET' || type === 'EXPENSE') {
-                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
@@ -213,7 +242,7 @@ export async function createAccount(body: Record<string, unknown>) {
                     ],
                 );
             } else if (type === 'LIABILITY') {
-                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
@@ -234,7 +263,7 @@ export async function updateAccount(id: number, body: Record<string, unknown>) {
         if (!account) throw new ApiError(404, 'Account not found');
         if (body.name !== undefined) account.name = nameOf(body.name);
         if (body.type !== undefined) account.type = ensureType(body.type);
-        if (body.subType !== undefined) account.subType = body.subType ? String(body.subType) : null;
+        if (body.subType !== undefined) account.subType = canonicalSubType(account.type, body.subType ? String(body.subType) : null);
         if (body.currency !== undefined) account.currency = String(body.currency);
         if (body.isArchived !== undefined) account.isArchived = Boolean(body.isArchived);
         if (body.interestRate !== undefined) account.interestRate = body.interestRate === '' || body.interestRate === null ? null : Number(body.interestRate);
@@ -624,19 +653,30 @@ export async function transactionHistory(id: number) {
 
 export async function listCategories() {
     const data = await load();
-    return data.categories.map((category) => ({ id: category.id, name: category.name, type: category.type }));
+    return data.categories.map(serializeCategory);
 }
 
 export async function createCategory(body: Record<string, unknown>) {
-    const name = String(body.name ?? '').trim();
-    if (!name) throw new ApiError(400, 'Category name is required');
+    const typed = String(body.name ?? '').trim();
+    if (!typed) throw new ApiError(400, 'Category name is required');
     const type = ensureType(body.type);
+    // "Mutual Fund" typed on any screen is the one catalog row, never a second copy.
+    const def = findCategoryDef(type, typed);
+    const key = def?.key ?? slugify(typed);
+    const name = def?.name ?? typed;
     return mutate((data) => {
-        const duplicate = data.categories.find((category) => category.type === type && category.name.toLowerCase() === name.toLowerCase());
+        const duplicate = data.categories.find((category) => categoryKeyOf(category) === key && category.type === type);
         if (duplicate) throw new ApiError(409, 'That category already exists');
-        const category = { id: nextId(data, 'category'), name, type, color: null };
+        const category: CategoryDoc = {
+            id: nextId(data, 'category'),
+            name,
+            type,
+            key,
+            isSystem: Boolean(def?.feature),
+            color: null,
+        };
         data.categories.push(category);
-        return { id: category.id, name: category.name, type: category.type };
+        return serializeCategory(category);
     });
 }
 
@@ -669,6 +709,8 @@ export async function deleteCategory(id: number) {
     return mutate((data) => {
         const category = data.categories.find((row) => row.id === id);
         if (!category) throw new ApiError(404, 'Category not found');
+        const feature = featureFor(category.type, categoryKeyOf(category));
+        if (feature) throw new ApiError(409, `${category.name} is used by ${feature}. Rename or remove it there instead.`);
         data.categories = data.categories.filter((row) => row.id !== id);
         return { success: true };
     });
@@ -678,7 +720,14 @@ export async function ensureSeedCategories() {
     return mutate((data) => {
         if (data.categories.length > 0) return;
         for (const category of defaultCategories()) {
-            data.categories.push({ id: nextId(data, 'category'), name: category.name, type: category.type, color: null });
+            data.categories.push({
+                id: nextId(data, 'category'),
+                name: category.name,
+                type: category.type,
+                key: category.key,
+                isSystem: category.isSystem,
+                color: null,
+            });
         }
     });
 }

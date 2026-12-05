@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetAccounts, useAddAccount, useEditAccount, useDeleteAccount } from '../hooks/useQueries';
-import { Plus, Edit, Trash2, TrendingUp, TrendingDown, Check, ChevronsUpDown, Download, FileSpreadsheet, Search, FileText, Landmark, CreditCard, Scale, Upload } from 'lucide-react';
+import { Plus, Edit, Trash2, TrendingUp, TrendingDown, Check, ChevronsUpDown, Download, FileSpreadsheet, Search, FileText, Landmark, CreditCard, Scale, Upload, Lock } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
@@ -24,6 +24,7 @@ import { formatINR } from '@/lib/finance';
 import type { LucideIcon } from 'lucide-react';
 import api from '../lib/api';
 import { useImportAccounts } from '../hooks/useFinance';
+import { categoryKey, categoryLabel, defaultCategoryNames, featureFor } from '@/lib/categories';
 
 function CategoryManager() {
     const { data: categories, isLoading } = useGetCategories();
@@ -43,8 +44,8 @@ function CategoryManager() {
             await addCategory.mutateAsync({ name: newCategory.trim(), type: selectedType });
             setNewCategory('');
             toast.success('Category added');
-        } catch (error) {
-            toast.error('Failed to add category');
+        } catch (error: any) {
+            toast.error(error?.response?.data?.error || 'Failed to add category');
         }
     };
 
@@ -52,8 +53,8 @@ function CategoryManager() {
         try {
             await deleteCategory.mutateAsync(id);
             toast.success('Category deleted');
-        } catch (error) {
-            toast.error('Failed to delete category');
+        } catch (error: any) {
+            toast.error(error?.response?.data?.error || 'Failed to delete category');
         }
     };
 
@@ -73,19 +74,23 @@ function CategoryManager() {
         }
     };
 
+    // Accounts store the canonical key, categories may carry an older label; count by key.
     const usage = useMemo(() => {
         const counts = new Map<string, number>();
         for (const account of accounts || []) {
             if (!account.subType) continue;
-            const key = `${account.type}:${account.subType}`;
+            const key = `${account.type}:${categoryKey(account.subType)}`;
             counts.set(key, (counts.get(key) || 0) + 1);
         }
         return counts;
     }, [accounts]);
 
-    const filteredCategories = (categories || []).filter(
-        (c) => c.type === selectedType && (!search.trim() || c.name.toLowerCase().includes(search.trim().toLowerCase())),
-    );
+    const filteredCategories = (categories || []).filter((c) => {
+        if (c.type !== selectedType) return false;
+        const term = search.trim().toLowerCase();
+        if (!term) return true;
+        return categoryLabel(c.key ?? c.name).toLowerCase().includes(term) || c.name.toLowerCase().includes(term);
+    });
 
     return (
         <div className="flex h-full flex-col gap-4">
@@ -128,8 +133,12 @@ function CategoryManager() {
                     ) : (
                         <ul className="divide-y">
                             {filteredCategories.map(cat => {
-                                const used = usage.get(`${cat.type}:${cat.name}`) || 0;
-                                const isEditing = editingId === cat.id;
+                                const key = cat.key ?? categoryKey(cat.name);
+                                const label = categoryLabel(key || cat.name);
+                                const feature = featureFor(cat.type, key);
+                                const locked = Boolean(cat.isSystem) || Boolean(feature);
+                                const used = usage.get(`${cat.type}:${key}`) || 0;
+                                const isEditing = editingId === cat.id && !locked;
                                 return (
                                     <li key={cat.id} className="flex min-h-11 items-center gap-2 px-3 py-1.5">
                                         {isEditing ? (
@@ -152,33 +161,51 @@ function CategoryManager() {
                                             </>
                                         ) : (
                                             <>
-                                                <span className="min-w-0 flex-1 truncate text-sm">{cat.name}</span>
+                                                <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
                                                 <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
                                                     {used > 0 ? `${used} account${used === 1 ? '' : 's'}` : 'unused'}
                                                 </span>
+                                                {locked ? (
+                                                    <span
+                                                        className="flex shrink-0 items-center gap-1 rounded-full bg-surface-strong px-2 py-0.5 text-[11px] text-muted-foreground"
+                                                        title={
+                                                            feature
+                                                                ? `Fixed: ${feature} reads this category, so renaming or deleting it would break that screen.`
+                                                                : 'Fixed: a feature reads this category.'
+                                                        }
+                                                    >
+                                                        <Lock className="h-3 w-3" aria-hidden="true" />
+                                                        {feature ?? 'Fixed'}
+                                                        <span className="sr-only">
+                                                            {`Locked. ${feature ?? 'A feature'} reads this category, so it cannot be renamed or deleted.`}
+                                                        </span>
+                                                    </span>
+                                                ) : (
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
                                                     className="h-9 w-9 shrink-0"
-                                                    aria-label={`Edit ${cat.name}`}
+                                                    aria-label={`Edit ${label}`}
                                                     onClick={() => startEdit(cat.id, cat.name)}
                                                 >
                                                     <Edit className="h-4 w-4" />
                                                 </Button>
+                                                )}
+                                                {!locked && (
                                                 <AlertDialog>
                                                     <AlertDialogTrigger asChild>
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
                                                             className="h-9 w-9 shrink-0 text-destructive"
-                                                            aria-label={`Delete ${cat.name}`}
+                                                            aria-label={`Delete ${label}`}
                                                         >
                                                             <Trash2 className="h-4 w-4" />
                                                         </Button>
                                                     </AlertDialogTrigger>
                                                     <AlertDialogContent>
                                                         <AlertDialogHeader>
-                                                            <AlertDialogTitle>Delete "{cat.name}"?</AlertDialogTitle>
+                                                            <AlertDialogTitle>Delete "{label}"?</AlertDialogTitle>
                                                             <AlertDialogDescription>
                                                                 It disappears from pickers, filters and reports.
                                                                 {used > 0
@@ -197,6 +224,7 @@ function CategoryManager() {
                                                         </AlertDialogFooter>
                                                     </AlertDialogContent>
                                                 </AlertDialog>
+                                                )}
                                             </>
                                         )}
                                     </li>
@@ -212,25 +240,6 @@ function CategoryManager() {
         </div>
     );
 }
-
-const DEFAULT_CATEGORIES = {
-    'ASSET': [
-        'Savings', 'Current', 'Wallet', 'Cash',
-        'Stock', 'Mutual Fund', 'Crypto', 'ETF', 'Bond', 'Other Investment',
-        'Receivable', 'Property', 'Vehicle', 'Gold', 'Other Asset'
-    ],
-    'LIABILITY': [
-        'Credit Card', 'Loan', 'Mortgage', 'Payable', 'Overdraft', 'Other Liability'
-    ],
-    'INCOME': [
-        'Salary', 'Freelance', 'Business', 'Dividend', 'Interest', 'Rental', 'Refund', 'Gift', 'Bonus', 'Grant', 'Other Income'
-    ],
-    'EXPENSE': [
-        'Food', 'Groceries', 'Rent', 'Utilities', 'Transportation', 'Entertainment', 'Health', 'Shopping', 'Travel',
-        'Education', 'Insurance', 'Tax', 'Donation', 'Subscriptions', 'Personal Care', 'Home', 'Kids', 'Pets', 'Other Expense'
-    ],
-    'EQUITY': ['Opening Balance', 'Capital', 'Retained Earnings'],
-};
 
 /** One icon and colour per account type, shared by the type switcher and the rows. */
 const TYPE_META: Record<string, { tone: BadgeTone; icon: LucideIcon; label: string; blurb: string }> = {
@@ -427,10 +436,10 @@ export function ChartOfAccountsTab() {
 
     // Get unique subTypes for the current selected type in the form
     const existingSubTypes = useMemo(() => Array.from(new Set([
-        ...(DEFAULT_CATEGORIES[formData.type as keyof typeof DEFAULT_CATEGORIES] || []),
+        ...defaultCategoryNames(formData.type),
         ...(accounts
             ?.filter(a => a.type === formData.type)
-            .map(a => a.subType)
+            .map(a => categoryLabel(a.subType))
             .filter(Boolean) as string[] || []),
         ...(dynamicCategories
             ?.filter(c => c.type === formData.type)
@@ -441,24 +450,28 @@ export function ChartOfAccountsTab() {
 
     // Grouping Logic
     const getGroupedAccounts = (type: string) => {
+        const term = searchQuery.trim().toLowerCase();
         const filtered = accounts?.filter(a =>
             a.type === type &&
-            (a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                (a.subType || '').toLowerCase().includes(searchQuery.toLowerCase()))
+            (!term ||
+                a.name.toLowerCase().includes(term) ||
+                (a.subType || '').toLowerCase().includes(term) ||
+                categoryLabel(a.subType).toLowerCase().includes(term))
         ) || [];
 
-        const grouped: Record<string, { accounts: Account[], total: number }> = {};
+        // Accounts hold the canonical key; the group heading shows its human label.
+        const grouped: Record<string, { label: string; accounts: Account[], total: number }> = {};
 
         filtered.forEach(acc => {
-            const subType = acc.subType || 'Uncategorized';
-            if (!grouped[subType]) {
-                grouped[subType] = { accounts: [], total: 0 };
+            const key = acc.subType ? categoryKey(acc.subType) : 'uncategorised';
+            if (!grouped[key]) {
+                grouped[key] = { label: acc.subType ? categoryLabel(key) : 'Uncategorised', accounts: [], total: 0 };
             }
-            grouped[subType].accounts.push(acc);
-            grouped[subType].total += Number(acc.balance);
+            grouped[key].accounts.push(acc);
+            grouped[key].total += Number(acc.balance);
         });
 
-        return Object.entries(grouped).sort((a, b) => a[0].localeCompare(b[0]));
+        return Object.entries(grouped).sort((a, b) => a[1].label.localeCompare(b[1].label));
     };
 
     /** Counts and balances per account type, shown on the type switcher. */
@@ -533,7 +546,8 @@ export function ChartOfAccountsTab() {
                             <DialogHeader>
                                 <DialogTitle>Manage Categories</DialogTitle>
                                 <DialogDescription>
-                                    Every category your accounts, budgets and transactions can use. Renaming one renames the accounts that use it.
+                                    Every category your accounts, budgets and transactions can use. Renaming one renames the accounts that use it. Rows marked
+                                    with a lock are read by a feature, so they stay fixed.
                                 </DialogDescription>
                             </DialogHeader>
                             <CategoryManager />
@@ -731,13 +745,13 @@ export function ChartOfAccountsTab() {
                                     )}
                                 </div>
                             ) : (
-                                <Accordion type="multiple" defaultValue={groupedAccounts.map(([subType]) => subType)} className="w-full space-y-3">
-                                    {groupedAccounts.map(([subType, { accounts: groupAccounts, total }]) => (
-                                        <AccordionItem key={subType} value={subType} className="panel overflow-hidden px-1">
+                                <Accordion type="multiple" defaultValue={groupedAccounts.map(([groupKey]) => groupKey)} className="w-full space-y-3">
+                                    {groupedAccounts.map(([groupKey, { label: groupLabel, accounts: groupAccounts, total }]) => (
+                                        <AccordionItem key={groupKey} value={groupKey} className="panel overflow-hidden px-1">
                                             <AccordionTrigger className="px-4 py-4 hover:no-underline">
                                                 <div className="flex w-full items-center justify-between gap-3 pr-2">
                                                     <div className="flex min-w-0 items-center gap-2">
-                                                        <span className="truncate text-body font-semibold capitalize text-foreground">{subType}</span>
+                                                        <span className="truncate text-body font-semibold text-foreground">{groupLabel}</span>
                                                         <span className="shrink-0 rounded-full bg-surface-strong px-2 py-0.5 text-caption tabular-nums text-muted-foreground">
                                                             {groupAccounts.length}
                                                         </span>
@@ -760,7 +774,7 @@ export function ChartOfAccountsTab() {
                                                                 <div className="min-w-0">
                                                                     <div className="truncate text-small font-medium text-foreground">{account.name}</div>
                                                                     <div className="truncate text-caption text-muted-foreground">
-                                                                        {account.symbol || account.subType || 'Ledger account'}
+                                                                        {account.symbol || (account.subType ? categoryLabel(account.subType) : 'Ledger account')}
                                                                     </div>
                                                                 </div>
                                                             </div>

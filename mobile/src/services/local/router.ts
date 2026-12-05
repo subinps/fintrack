@@ -300,6 +300,7 @@ get('/notifications/unread-count', () => finance.unreadNotificationCount());
 post('/notifications/read', () => finance.markAllNotificationsRead());
 post('/notifications/[^/]+/read', ({ params }) => finance.markNotificationRead(Number(params[1])));
 del('/notifications/[^/]+', ({ params }) => finance.deleteNotification(Number(params[1])));
+del('/notifications', () => finance.clearNotifications());
 
 // --- price -----------------------------------------------------------------
 get('/price/lookup/[^/]+', ({ params }) => ledger.lookupSymbol(decodeURIComponent(params[1])));

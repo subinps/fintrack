@@ -26,6 +26,10 @@ const serialiseGoal = (goal: GoalProgress): Record<string, unknown> => ({
 const serialiseGoalDetail = (goal: GoalDetail): Record<string, unknown> => ({
     ...serialiseGoal(goal),
     untrackedPaise: goal.untrackedPaise.toString(),
+    pacePaise: goal.pacePaise.toString(),
+    paceWindowMonths: goal.paceWindowMonths,
+    projectedDate: goal.projectedDate ? goal.projectedDate.toISOString() : null,
+    planDeltaMonths: goal.planDeltaMonths,
     history: goal.history.map((entry) => ({ ...entry, amountPaise: entry.amountPaise.toString() })),
     series: goal.series.map((point) => ({ ...point, cumulativePaise: point.cumulativePaise.toString() })),
 });
@@ -130,6 +134,13 @@ router.post('/:id/contribute', writeLimiter, async (req: AuthRequest, res) => {
     if (amount <= 0n) return badRequest(res, 'A contribution must be more than zero');
 
     if (!goal.linkedAccountId) {
+        if (parsed.data.date) {
+            return badRequest(
+                res,
+                'A dated contribution needs a linked savings account; link one, or contribute without a date to update the total',
+                'GOAL_NOT_LINKED'
+            );
+        }
         const updated = await prisma.goal.update({
             where: { id: goal.id },
             data: { savedPaise: { increment: amount } },

@@ -242,7 +242,7 @@ async function issueSessionForUser(
         { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
     );
     const refreshToken = jwt.sign(
-        { id: user.id, email: user.email, type: 'refresh' },
+        { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
         REFRESH_SECRET,
         { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
     );
@@ -970,7 +970,7 @@ router.post('/refresh', async (req, res) => {
 
         // Browser path: rotate the refresh token and revoke the old session.
         const rotatedRefreshToken = jwt.sign(
-            { id: user.id, email: user.email, type: 'refresh' },
+            { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
             REFRESH_SECRET,
             { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );

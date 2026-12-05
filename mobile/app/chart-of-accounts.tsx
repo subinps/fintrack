@@ -19,6 +19,7 @@ import { space } from '../src/design-system/tokens';
 import { useDeleteAccount, useGetAccounts, type Account } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { minor, sumPaise } from '../src/lib/money';
+import { categoryLabel } from '../src/lib/categories';
 
 const TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
 type AccountType = (typeof TYPES)[number];
@@ -31,10 +32,7 @@ const LABELS: Record<AccountType, string> = {
   EXPENSE: 'Expenses',
 };
 
-const kindLabel = (subType?: string) => {
-  if (!subType) return '';
-  return subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-};
+const kindLabel = (subType?: string) => (subType ? categoryLabel(subType) : '');
 
 type Row =
   | { kind: 'section'; key: string; label: string; total: bigint }

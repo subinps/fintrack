@@ -18,6 +18,7 @@ import {
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useAddCategory, useDeleteCategory, useGetCategories } from '../../src/hooks/useQueries';
+import { featureFor } from '../../src/lib/categories';
 
 const TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE'] as const;
 type CategoryType = (typeof TYPES)[number];
@@ -33,7 +34,15 @@ export default function CategoriesScreen() {
   const [draft, setDraft] = useState('');
 
   const rows = useMemo(
-    () => (categories ?? []).filter((category) => category.type === type).sort((a, b) => a.name.localeCompare(b.name)),
+    () =>
+      (categories ?? [])
+        .filter((category) => category.type === type)
+        .map((category) => {
+          const key = category.key ?? category.name;
+          const feature = featureFor(category.type, key);
+          return { ...category, key, feature, locked: Boolean(category.isSystem) || Boolean(feature) };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [categories, type],
   );
 
@@ -44,7 +53,17 @@ export default function CategoriesScreen() {
       setDraft('');
       snackbar.show({ message: `${draft.trim()} added` });
     } catch (error) {
-      snackbar.show({ message: 'Could not add that category', tone: 'expense' });
+      const message = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      snackbar.show({ message: message || 'Could not add that category', tone: 'expense' });
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    try {
+      await deleteCategory.mutateAsync(id);
+    } catch (error) {
+      const message = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      snackbar.show({ message: message || 'Could not remove that category', tone: 'expense' });
     }
   };
 
@@ -87,40 +106,51 @@ export default function CategoriesScreen() {
         />
       ) : (
         <View style={{ gap: space.sm }}>
-          <SectionHeader title={`${type[0]}${type.slice(1).toLowerCase()}`} hint="Swipe left to remove" />
+          <SectionHeader
+            title={`${type[0]}${type.slice(1).toLowerCase()}`}
+            hint={rows.some((row) => row.locked) ? 'Swipe to remove; fixed rows belong to a feature' : 'Swipe left to remove'}
+          />
           <Card padding={0}>
             {rows.map((category, index) => (
               <SwipeableRow
                 key={category.id}
+                enabled={!category.locked}
                 actions={[
                   {
                     label: 'Delete',
                     icon: 'trash-outline',
                     tone: colors.expense,
-                    onPress: () => deleteCategory.mutate(category.id),
+                    onPress: () => void handleDelete(category.id),
                   },
                 ]}
               >
                 <ListItem
                   title={category.name}
-                  icon="pricetag-outline"
+                  icon={category.locked ? 'lock-closed-outline' : 'pricetag-outline'}
                   iconTone={colors.mutedForeground}
                   divider={index < rows.length - 1}
                   trailing={
-                    <Button
-                      label="Remove"
-                      variant="ghost"
-                      size="sm"
-                      accent={colors.expense}
-                      onPress={() => deleteCategory.mutate(category.id)}
-                    />
+                    category.locked ? (
+                      <Text variant="caption" tone="muted">
+                        {category.feature ?? 'Fixed'}
+                      </Text>
+                    ) : (
+                      <Button
+                        label="Remove"
+                        variant="ghost"
+                        size="sm"
+                        accent={colors.expense}
+                        onPress={() => void handleDelete(category.id)}
+                      />
+                    )
                   }
                 />
               </SwipeableRow>
             ))}
           </Card>
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Removing a category leaves the transactions that already used it untouched.
+            Removing a category leaves the transactions that already used it untouched. Fixed rows are read by a feature
+            such as Investments or Credit cards, so they stay put.
           </Text>
         </View>
       )}

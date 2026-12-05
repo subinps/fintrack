@@ -1,5 +1,85 @@
 # Changelog — FinTrack
 
+## Unreleased — goals, investments, notifications and reports polished
+
+### Added
+
+- **Clear notifications.** The bell's panel and the phone's notifications screen now have a "Clear all"
+  action (`DELETE /api/notifications`, `clearNotifications()` in `mobile/src/services/local/finance.ts`
+  with a matching local route), with a toast naming how many were cleared.
+- **Goal detail: pace, projection and edit.** `GET /api/goals/:id` returns the contribution history, a
+  month-end series, savings per month over the last six months and the projected funding date;
+  `PATCH /api/goals/:id` edits name, target, date and link. The web goal dialog draws the progress
+  series, reads "will land in <month> at ₹X a month — N months behind plan", and edits in place.
+
+### Fixed
+
+- **Realised gains on a sale were inflated.** `backend/src/services/investments.ts` added the sold units'
+  cost to the proceeds instead of subtracting it, so selling 5 units bought at ₹100 for ₹700 reported
+  ₹1,200 instead of ₹200. Pinned by "reports the realised gain on a sale as proceeds minus the cost of
+  the units sold" in `backend/tests/modules.test.ts`.
+- **Holdings saved with a display-label sub-type were left out of allocation.** A fund stored as
+  "Mutual Fund" rather than the `mutual-fund` key now resolves through the category catalog, so older
+  databases list every fund in holdings, allocation and concentration.
+- **Reports export refused every request.** The Excel route required `sections` that the client never
+  sends, so every export answered `400 EMPTY`. It now accepts the `rows` grid the client posts; a real
+  export returns a 7 KB `.xlsx`.
+- **The demo seed booked fund purchases backwards.** Purchases credited the holding and debited the
+  bank, the SIP was booked as an expense with no units, and the fund carried an opening balance with no
+  units — three ways to make a healthy portfolio read as a loss with a −53% XIRR.
+- **A goal without a linked account invented dated history.** Such a goal reports its running total as
+  untracked and seeds the chart from it, instead of a synthetic "opening" entry.
+- **The goal dialog contradicted itself for manual goals.** With only a running total it still asked you
+  to "add contributions" after contributions were added, read "per month, last 6" with no unit, and said
+  the money was "recorded as a running total before history existed" for cash added today. The copy now
+  names the untracked total and points to linking a savings account.
+- **A dated contribution to an unlinked goal was accepted and its date dropped.** `POST /api/goals/:id/contribute`
+  now answers `400 GOAL_NOT_LINKED` when a `date` arrives without a linked account, instead of silently
+  booking an undated top-up.
+- **Two sign-ins in the same second returned 500.** The refresh token was identical for both (same payload, same second), so the second session collided with the first on the unique token. Each token now carries a random `jti`; pinned in `backend/tests/hardening.test.ts`.
+- **The allocation donut was six unlabelled images to a screen reader.** Recharts marks every pie sector `role="img"`; the chart is now decorative (`aria-hidden` + `inert`) because the category list beside it already carries the numbers.
+- **The bell's accessible name changed shape with the unread count** ("Notifications" at zero,
+  "1 unread notifications" after), so anything matching the name broke the moment a notification arrived.
+  It is now "Notifications" or "Notifications, 1 unread".
+
+## Unreleased — opening balances post to one equity account
+
+### Fixed
+
+- **Opening balances could split across several equity accounts.** The ledger found its posting target
+  by name — "Opening Balance Equity" on the server, "Opening Balances" in the phone's local ledger — so a
+  rename or a second client silently created another equity account. `backend/src/lib/opening-balance.ts`
+  now resolves one account from the canonical `opening-balance` key (with the old names still recognised),
+  repairs the key on the row that already holds the postings, and creates the account only when none
+  exists; `backend/src/routes/accounts.ts`, `backend/src/routes/imports.ts` and the mobile local ledger
+  (`mobile/src/services/local/ledger.ts`) all use it.
+- **"Opening Balance" was editable and deletable.** It is now a system category owned by "Opening
+  balances" like the investment, credit-card, loan, liquid-cash and receivable keys, so renaming or
+  deleting it returns `409 CATEGORY_LOCKED` and the category manager shows the lock chip instead of
+  edit/delete.
+- **The phone listed credit cards as loans.** `mobile/src/services/local/finance.ts` compared the
+  sub-type against the display label `"credit card"`, which never matches the stored `credit-card` key,
+  so cards appeared under loans and never under cards. Both lists now read the owning feature from the
+  catalog.
+
+## Unreleased — feature categories locked and de-duplicated
+
+### Fixed
+
+- **Categories that features read on were editable, and some existed twice.** Investments, credit cards,
+  loans, liquid cash and receivables are identified by category, so renaming or deleting one broke the
+  screen that reads it, and creating "Mutual Fund" from the investment form produced a second row beside
+  the seeded one. `backend/src/lib/categories.ts` now holds one catalog (key, label, owning feature);
+  `Category.key` and `Category.isSystem` are stored, a migration merges the duplicates by key, and every
+  write path — accounts, investments, imports, user-data import, MCP — stores the key. Renaming or
+  deleting a locked row returns `409 CATEGORY_LOCKED` naming the feature, and creating a duplicate
+  returns `409`.
+- **The Chart of Accounts category manager showed a lock nobody could see the reason for.** Locked rows
+  now carry a chip naming the owning feature instead of edit and delete buttons (web
+  `ChartOfAccountsTab.tsx`, mobile `app/chart-of-accounts.tsx` and `app/settings/categories.tsx`), usage
+  is counted by key, and keys render as human labels. The mobile local API canonicalises sub-types,
+  folds existing duplicates on load, and answers the same 409s offline.
+
 ## Unreleased — documentation rewritten, configuration defaults corrected
 
 ### Added

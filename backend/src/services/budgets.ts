@@ -4,6 +4,10 @@ import { createNotification } from './notifications';
 import { dayKey, startOfUtcDay } from './recurring';
 import { calendarDay } from '../lib/dates';
 import { formatPaise } from '../lib/money';
+import { featureKeys, matchesAnyKey } from '../lib/categories';
+
+/** Accounts every "safe to spend" figure treats as spendable cash. */
+const LIQUID_KEYS = featureKeys('Liquid cash');
 
 export type BudgetPeriod = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'CUSTOM';
 export type BudgetType = 'FIXED' | 'PERCENT_INCOME' | 'ZERO_BASED' | 'ENVELOPE';
@@ -506,7 +510,9 @@ export interface SafeToSpend {
 
 export async function safeToSpend(userId: string, horizonDays = 30, now: Date = new Date()): Promise<SafeToSpend> {
     const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, type: true, subType: true } });
-    const liquidIds = accounts.filter((account) => account.type === 'ASSET' && ['Bank', 'Cash', 'Wallet'].includes(account.subType ?? '')).map((account) => account.id);
+    const liquidIds = accounts
+        .filter((account) => account.type === 'ASSET' && matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
+        .map((account) => account.id);
 
     const [liquidAgg, budgets, occurrences, liabilities] = await Promise.all([
         prisma.transactionSplit.aggregate({

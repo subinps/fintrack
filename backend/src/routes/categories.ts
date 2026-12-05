@@ -1,7 +1,8 @@
 import express from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { CATEGORY_TYPES, DEFAULT_CATEGORIES } from '../lib/default-categories';
+import { CATEGORY_TYPES } from '../lib/default-categories';
+import { canonicalSubType, defaultCategoryRows, isSystemCategory, slug, systemFeature } from '../lib/categories';
 
 const router = express.Router();
 
@@ -15,11 +16,17 @@ async function seedDefaultsOnce(userId: string) {
     });
     if (claimed.count === 0) return;
 
-    const rows = CATEGORY_TYPES.flatMap((type) =>
-        DEFAULT_CATEGORIES[type].map((name) => ({ userId, type, name }))
-    );
+    const rows = defaultCategoryRows().map((row) => ({ ...row, userId }));
     await prisma.category.createMany({ data: rows, skipDuplicates: true });
 }
+
+const locked = (type: string, key: string) => isSystemCategory(type, key);
+const lockMessage = (type: string, key: string) => {
+    const plural = type === 'ASSET' || type === 'LIABILITY';
+    return `${plural ? 'These categories power' : 'This category powers'} ${systemFeature(type, key)}. ${
+        'Rename or remove it there instead.'
+    }`;
+};
 
 // Get all categories (defaults included)
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
@@ -48,10 +55,18 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
             return res.status(400).json({ error: `Type must be one of ${CATEGORY_TYPES.join(', ')}` });
         }
 
+        const label = String(name).trim();
+        const key = canonicalSubType(type, label);
+        if (!key) {
+            return res.status(400).json({ error: 'Name is required' });
+        }
+
         const category = await prisma.category.create({
             data: {
-                name: String(name).trim(),
+                name: label,
+                key,
                 type,
+                isSystem: locked(type, key),
                 userId: req.user!.id,
             },
         });
@@ -86,21 +101,32 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
             return res.status(400).json({ error: `Type must be one of ${CATEGORY_TYPES.join(', ')}` });
         }
 
+        if (existing.isSystem || locked(existing.type, existing.key)) {
+            const renaming = nextName !== existing.name;
+            const retyping = nextType !== existing.type;
+            if (renaming || retyping) {
+                return res.status(409).json({ error: lockMessage(existing.type, existing.key), code: 'CATEGORY_LOCKED' });
+            }
+        }
+
+        const nextKey = canonicalSubType(nextType, nextName) ?? slug(nextName);
+
         const updated = await prisma.$transaction(async (tx) => {
             const category = await tx.category.update({
                 where: { id },
-                data: { name: nextName, type: nextType },
+                data: { name: nextName, key: nextKey, type: nextType, isSystem: locked(nextType, nextKey) },
             });
 
             // Keep accounts (and the pickers built from them) in step with the rename.
-            if (nextName !== existing.name) {
+            const previous = [...new Set([existing.key, existing.name, slug(existing.name)])];
+            if (nextName !== existing.name || nextKey !== existing.key) {
                 await tx.account.updateMany({
-                    where: { userId, type: existing.type, subType: existing.name },
-                    data: { subType: nextName, ...(nextType !== existing.type ? { type: nextType } : {}) },
+                    where: { userId, type: existing.type, subType: { in: previous } },
+                    data: { subType: nextKey, ...(nextType !== existing.type ? { type: nextType } : {}) },
                 });
             } else if (nextType !== existing.type) {
                 await tx.account.updateMany({
-                    where: { userId, type: existing.type, subType: existing.name },
+                    where: { userId, type: existing.type, subType: { in: previous } },
                     data: { type: nextType },
                 });
             }
@@ -122,9 +148,14 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const { id } = req.params;
-        await prisma.category.delete({
-            where: { id: parseInt(id), userId: req.user!.id },
-        });
+        const category = await prisma.category.findFirst({ where: { id: parseInt(id), userId: req.user!.id } });
+        if (!category) {
+            return res.status(404).json({ error: 'Category not found' });
+        }
+        if (category.isSystem || locked(category.type, category.key)) {
+            return res.status(409).json({ error: lockMessage(category.type, category.key), code: 'CATEGORY_LOCKED' });
+        }
+        await prisma.category.delete({ where: { id: category.id } });
         res.json({ message: 'Category deleted' });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });

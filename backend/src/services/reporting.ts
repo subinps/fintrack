@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { formatPaise, rupeesToPaise } from '../lib/money';
+import { featureKeys, matchesAnyKey } from '../lib/categories';
 
 /**
  * Phase 6: financial statements. Everything is derived from TransactionSplit,
@@ -246,7 +247,7 @@ export interface CashFlow {
     financing: CashFlowSection;
 }
 
-const CASH_SUBTYPES = new Set(['cash', 'bank', 'savings', 'checking', 'wallet', 'cashbox']);
+const LIQUID_KEYS = featureKeys('Liquid cash');
 
 /** Cash accounts: liquid assets. Anything with units (investments) is excluded. */
 export async function cashAccounts(userId: string): Promise<number[]> {
@@ -256,7 +257,7 @@ export async function cashAccounts(userId: string): Promise<number[]> {
     });
     return accounts
         .filter((account) => !account.units && !account.symbol)
-        .filter((account) => !account.subType || CASH_SUBTYPES.has(account.subType.toLowerCase()) || account.subType === 'BANK')
+        .filter((account) => !account.subType || matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
         .map((account) => account.id);
 }
 

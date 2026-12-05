@@ -141,6 +141,10 @@ export interface Category {
   id: number;
   name: string;
   type: string;
+  /** Canonical key a feature matches on; `name` is only its label. */
+  key?: string | null;
+  /** A feature owns this row: renaming or deleting it would break that screen. */
+  isSystem?: boolean;
 }
 
 export function useGetCategories() {
@@ -740,6 +744,19 @@ export function useMarkNotificationsRead() {
     mutationFn: async () => {
       const res = await api.post('/notifications/read');
       return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useClearNotifications() {
+  const queryClient = useQueryClient();
+  return useMutation<{ deleted?: number }>({
+    mutationFn: async () => {
+      const res = await api.delete('/notifications');
+      return res.data ?? {};
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });

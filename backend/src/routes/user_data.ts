@@ -1,6 +1,7 @@
 import express from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { canonicalLabel, canonicalSubType, isSystemCategory } from '../lib/categories';
 import multer from 'multer';
 
 const router = express.Router();
@@ -71,22 +72,21 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             // 1. Import Categories
             if (data.categories) {
                 for (const cat of data.categories) {
-                    // Try to find existing category by name/type to avoid duplicates
+                    // One row per canonical key, whatever spelling the backup used.
+                    const key = canonicalSubType(cat.type, cat.name) ?? String(cat.name).trim();
                     let category = await tx.category.findFirst({
-                        where: {
-                            userId,
-                            name: cat.name,
-                            type: cat.type
-                        }
+                        where: { userId, key, type: cat.type },
                     });
 
                     if (!category) {
                         category = await tx.category.create({
                             data: {
-                                name: cat.name,
+                                name: canonicalLabel(cat.type, cat.name) ?? String(cat.name).trim(),
+                                key,
                                 type: cat.type,
-                                userId
-                            }
+                                isSystem: isSystemCategory(cat.type, key),
+                                userId,
+                            },
                         });
                     }
                     categoryIdMap.set(cat.id, category.id);

@@ -304,7 +304,7 @@ describe('linked split groups', () => {
 
         const account = await prisma.account.findUnique({ where: { id: aditi.accountId } });
         assert.equal(account?.type, 'ASSET');
-        assert.equal(account?.subType, 'Receivable');
+        assert.equal(account?.subType, 'receivable');
 
         const me = created.body.data.members.find((member: any) => member.isMe);
         const added = await api(`/api/splits/groups/${groupId}/expenses`, {

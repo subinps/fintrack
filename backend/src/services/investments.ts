@@ -1,9 +1,10 @@
 import { prisma } from '../lib/prisma';
 import { formatPaise, rupeesToPaise } from '../lib/money';
+import { canonicalSubType, featureKeys, matchesAnyKey } from '../lib/categories';
 
 /** Phase 7: investment analytics over the existing Account/TransactionSplit data. */
 
-const INVESTMENT_SUBTYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'];
+const INVESTMENT_KEYS = featureKeys('Investments');
 
 const CLASS_LABELS: Record<string, string> = {
     stock: 'Stocks',
@@ -11,11 +12,12 @@ const CLASS_LABELS: Record<string, string> = {
     crypto: 'Crypto',
     bond: 'Bonds',
     etf: 'ETFs',
+    gold: 'Gold',
     'other-investment': 'Other',
 };
 
 export const investmentClassLabel = (subType: string | null | undefined) =>
-    CLASS_LABELS[(subType || '').toLowerCase()] || 'Other';
+    CLASS_LABELS[canonicalSubType('ASSET', subType) ?? 'other-investment'] || 'Other';
 
 export interface Holding {
     accountId: number;
@@ -125,19 +127,20 @@ const emptyConcentration: Concentration = { topHolding: null, topThreePercent: 0
  * use their ledger balance, so allocation and concentration cover the whole portfolio.
  */
 export async function investmentAnalytics(userId: string, asOf = new Date()): Promise<InvestmentAnalytics> {
-    const accounts = await prisma.account.findMany({
-        where: {
-            userId,
-            type: 'ASSET',
-            OR: [
-                { subType: { in: INVESTMENT_SUBTYPES } },
-                { symbol: { not: null } },
-                { units: { not: null } },
-            ],
-        },
+    // Every ASSET account is inspected once: rows created before the category keys
+    // existed carry the display label ("Mutual Fund"), which a case-sensitive SQL
+    // filter would miss, so the check below canonicalises in JavaScript.
+    const assetAccounts = await prisma.account.findMany({
+        where: { userId, type: 'ASSET' },
         select: { id: true, name: true, symbol: true, subType: true, units: true, lastMarketPrice: true },
         orderBy: { name: 'asc' },
     });
+    const accounts = assetAccounts.filter(
+        (account) =>
+            matchesAnyKey('ASSET', account.subType, INVESTMENT_KEYS) ||
+            (account.symbol !== null && account.symbol !== '') ||
+            account.units !== null,
+    );
 
     if (accounts.length === 0) {
         return {
@@ -170,7 +173,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
     for (const account of accounts) {
         const accountLegs = legs.filter((leg) => leg.accountId === account.id);
         const tracksUnits = account.units !== null || accountLegs.some((leg) => leg.units !== null);
-        const subType = (account.subType || 'other-investment').toLowerCase();
+        const subType = canonicalSubType('ASSET', account.subType) ?? 'other-investment';
 
         let units = 0;
         let invested = 0n;
@@ -190,7 +193,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
                 } else if (unitsDelta < 0) {
                     const averageCost = units > 0 ? Number(invested) / units : 0;
                     // Proceeds come back as a credit (negative amount) minus the cost of the units sold.
-                    realised += BigInt(Math.round(Number(-leg.amount) - unitsDelta * averageCost));
+                    realised += BigInt(Math.round(Number(-leg.amount) + unitsDelta * averageCost));
                     units += unitsDelta;
                     invested = BigInt(Math.round(Number(invested) + unitsDelta * averageCost));
                 }

@@ -386,6 +386,9 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     if (historyQuery.isError) void historyQuery.refetch();
   };
 
+  const firstName = user?.name?.split(' ')[0];
+  const greeting = firstName ? `Welcome back, ${firstName}` : 'Welcome back';
+
   const header = (
     <PageHeader
       rangeControl={<RangeControl value={range} onChange={setRange} />}
@@ -407,7 +410,6 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   }
 
   if (accounts.length === 0) {
-    const firstName = user?.name?.split(' ')[0];
     return (
       <div className="space-y-5">
         <PageHeader
@@ -470,6 +472,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
       <PageHeader
         rangeControl={<RangeControl value={range} onChange={setRange} />}
         onNewTransaction={startNewTransaction}
+        greeting={greeting}
       />
 
       {historyTruncated && (

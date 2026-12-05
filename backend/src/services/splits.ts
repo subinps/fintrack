@@ -413,7 +413,7 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
     if (member.accountId) return member.accountId;
 
     const account = await prisma.account.create({
-        data: { userId: ownerId, name: member.name, type: 'ASSET', subType: 'Receivable' },
+        data: { userId: ownerId, name: member.name, type: 'ASSET', subType: 'receivable' },
         select: { id: true },
     });
     // Two postings at once must not create two accounts: the loser keeps the winner's.

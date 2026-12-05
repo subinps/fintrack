@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { subTypesFor } from '../lib/categories';
 
 export type AccountSummary = {
     id: number;
@@ -43,7 +44,7 @@ async function loadAccounts(userId: string, options: ResolveOptions): Promise<Ac
         where: {
             userId,
             ...(types ? { type: { in: types } } : {}),
-            ...(options.subType ? { subType: options.subType } : {}),
+            ...(options.subType ? { subType: { in: subTypesFor(options.subType) } } : {}),
         },
         select: { id: true, name: true, type: true, subType: true },
         orderBy: { name: 'asc' },

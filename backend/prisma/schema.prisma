@@ -491,13 +491,18 @@ model NetWorthSnapshot {
 }
 
 model Category {
-  id     Int    @id @default(autoincrement())
-  name   String
-  type   String // ASSET, LIABILITY, INCOME, EXPENSE, EQUITY
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id       Int     @id @default(autoincrement())
+  name     String
+  /// Canonical slug features match on ("mutual-fund"). One row per user/type/key.
+  key      String
+  type     String // ASSET, LIABILITY, INCOME, EXPENSE, EQUITY
+  /// A feature reads this category, so it cannot be renamed or deleted.
+  isSystem Boolean @default(false)
+  userId   String
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, type, name])
+  @@unique([userId, type, key])
+  @@index([userId, type])
 }
 
 model RecurringRule {

@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount } from '../hooks/useQueries';
-import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ChevronRight } from 'lucide-react';
+import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetTransactionPage } from '../hooks/useQueries';
+import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { formatINR, monthLabel } from '../lib/finance';
+import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
@@ -31,6 +34,36 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
     openingBalance: '',
   });
   const [selectedType, setSelectedType] = useState<string | null>(initialType ?? null);
+
+  // Six months of real money in and out of the liquid accounts, from the whole ledger.
+  const { data: ledger } = useGetTransactionPage({ limit: -1, history: 'all' });
+  const liquidIds = useMemo(() => new Set((accounts ?? []).filter((a: Account) => a.type === 'ASSET').map((a: Account) => a.id)), [accounts]);
+  const cashflow = useMemo(() => {
+    const now = new Date();
+    const buckets = new Map<string, { key: string; label: string; inflow: number; outflow: number }>();
+    for (let index = 5; index >= 0; index -= 1) {
+      const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1));
+      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+      buckets.set(key, { key, label: monthLabel(date), inflow: 0, outflow: 0 });
+    }
+    for (const transaction of ledger?.data ?? []) {
+      if (transaction.status !== 'COMPLETED') continue;
+      const bucket = buckets.get(transaction.date.slice(0, 7));
+      if (!bucket) continue;
+      for (const split of transaction.splits ?? []) {
+        if (!liquidIds.has(split.accountId)) continue;
+        const amount = Number(split.amount);
+        if (amount > 0) bucket.inflow += amount;
+        else bucket.outflow += Math.abs(amount);
+      }
+    }
+    return [...buckets.values()];
+  }, [ledger, liquidIds]);
+
+  const liquidTotal = (accounts ?? []).filter((a: Account) => a.type === 'ASSET').reduce((sum: number, a: Account) => sum + Number(a.balance), 0);
+  const cardOwed = (accounts ?? []).filter((a: Account) => a.type === 'LIABILITY').reduce((sum: number, a: Account) => sum + Math.abs(Number(a.balance)), 0);
+  const sixMonthIn = cashflow.reduce((sum, point) => sum + point.inflow, 0);
+  const sixMonthOut = cashflow.reduce((sum, point) => sum + point.outflow, 0);
 
   useEffect(() => {
     if (initialType) setSelectedType(initialType);
@@ -142,8 +175,6 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
     );
   }
 
-  const totalBalance = accounts?.reduce((sum: number, acc: Account) => sum + Number(acc.balance), 0) || 0;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -230,20 +261,74 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
         </Dialog>
       </div>
 
-      <Card className="glass-card border-0">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Total Liquid Assets
-          </CardTitle>
-          <Wallet className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">{formatCurrency(totalBalance)}</div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Across {accounts?.length || 0} accounts
-          </p>
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="glass-card border-0">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Liquid balance</CardTitle>
+            <Wallet className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="mono text-2xl font-bold tabular-nums">{formatINR(liquidTotal)}</div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Across {(accounts ?? []).filter((a: Account) => a.type === 'ASSET').length} accounts
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="glass-card border-0">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Owed on cards</CardTitle>
+            <CreditCard className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className={cn('mono text-2xl font-bold tabular-nums', cardOwed > 0 && 'text-expense')}>{formatINR(cardOwed)}</div>
+            <p className="mt-1 text-xs text-muted-foreground">Net liquid {formatINR(liquidTotal - cardOwed)}</p>
+          </CardContent>
+        </Card>
+        <Card className="glass-card border-0">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">In, last 6 months</CardTitle>
+            <ArrowDownRight className="h-4 w-4 text-income" />
+          </CardHeader>
+          <CardContent>
+            <div className="mono text-2xl font-bold tabular-nums text-income">{formatINR(sixMonthIn, { compact: true })}</div>
+            <p className="mt-1 text-xs text-muted-foreground">{formatINR(Math.round(sixMonthIn / 6), { compact: true })} a month</p>
+          </CardContent>
+        </Card>
+        <Card className="glass-card border-0">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Out, last 6 months</CardTitle>
+            <ArrowUpRight className="h-4 w-4 text-expense" />
+          </CardHeader>
+          <CardContent>
+            <div className="mono text-2xl font-bold tabular-nums text-expense">{formatINR(sixMonthOut, { compact: true })}</div>
+            <p className="mt-1 text-xs text-muted-foreground">Net {formatINR(sixMonthIn - sixMonthOut, { compact: true, signed: true })}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {sixMonthIn + sixMonthOut > 0 ? (
+        <Card className="glass-card border-0">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Money through your bank and cash accounts</CardTitle>
+          </CardHeader>
+          <CardContent className="h-[220px] pl-1">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2}>
+                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 4" />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
+                <YAxis tickLine={false} axisLine={false} width={52} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(value: number) => formatINR(value, { compact: true })} />
+                <Tooltip
+                  cursor={{ fill: 'hsl(var(--surface))' }}
+                  contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 12, fontSize: 12 }}
+                  formatter={(value: number, name: string) => [formatINR(value), name]}
+                />
+                <Bar dataKey="inflow" name="In" fill="hsl(var(--income))" radius={[4, 4, 0, 0]} maxBarSize={26} />
+                <Bar dataKey="outflow" name="Out" fill="hsl(var(--expense))" radius={[4, 4, 0, 0]} maxBarSize={26} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {accounts && accounts.length > 0 ? (
         <div className="space-y-4">

@@ -5,6 +5,7 @@ import { postTransaction, updateTransaction } from '../services/ledger';
 import { resolveAccount } from '../services/account-resolver';
 import { planOverview } from '../services/budget-plans';
 import { safeToSpend, monthlySummary } from '../services/budgets';
+import { liquidSubTypes } from '../lib/categories';
 import {
     balanceSheet,
     cashFlow,
@@ -93,7 +94,7 @@ async function resolveOrThrow(userId: string, query: string, type?: string | str
 
 async function defaultCashAccount(userId: string) {
     const account = await prisma.account.findFirst({
-        where: { userId, type: 'ASSET', subType: { in: ['Bank', 'Cash', 'Wallet'] } },
+        where: { userId, type: 'ASSET', subType: { in: liquidSubTypes() } },
         orderBy: { name: 'asc' },
     });
     if (!account) throw new Error('No bank or cash account exists yet. Create one in FinTrack first.');

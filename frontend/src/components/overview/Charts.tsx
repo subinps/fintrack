@@ -399,26 +399,34 @@ export function SpendingDonutCard({
       />
       <div className="mt-2 flex flex-col items-center gap-4 sm:flex-row sm:items-center">
         <div className="relative h-[168px] w-[168px] shrink-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={data}
-                dataKey="total"
-                nameKey="name"
-                innerRadius={58}
-                outerRadius={80}
-                paddingAngle={2}
-                strokeWidth={0}
-                startAngle={90}
-                endAngle={-270}
-              >
-                {data.map((entry, index) => (
-                  <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} hideLabel />} />
-            </PieChart>
-          </ResponsiveContainer>
+          <div
+            aria-hidden="true"
+            className="h-full w-full"
+            ref={(node) => {
+              node?.setAttribute('inert', '');
+            }}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart accessibilityLayer={false}>
+                <Pie
+                  data={data}
+                  dataKey="total"
+                  nameKey="name"
+                  innerRadius={58}
+                  outerRadius={80}
+                  paddingAngle={2}
+                  strokeWidth={0}
+                  startAngle={90}
+                  endAngle={-270}
+                >
+                  {data.map((entry, index) => (
+                    <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} hideLabel />} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <span className="eyebrow">Spent</span>
             <span className="stat-value mt-1 text-[20px] text-foreground">{formatINR(total, { compact: true })}</span>

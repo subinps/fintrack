@@ -56,7 +56,14 @@ export async function seedLocalData() {
     return mutate((data) => {
         if (data.categories.length === 0) {
             for (const category of defaultCategories()) {
-                data.categories.push({ id: nextId(data, 'category'), name: category.name, type: category.type, color: null });
+                data.categories.push({
+                    id: nextId(data, 'category'),
+                    name: category.name,
+                    type: category.type,
+                    key: category.key,
+                    isSystem: category.isSystem,
+                    color: null,
+                });
             }
         }
         return { success: true };
@@ -74,7 +81,14 @@ export async function resetData() {
         data.meta = { userName: name ?? 'Local User', createdAt: new Date().toISOString() };
         data.taxProfile = null;
         for (const category of defaultCategories()) {
-            data.categories.push({ id: nextId(data, 'category'), name: category.name, type: category.type, color: null });
+            data.categories.push({
+                id: nextId(data, 'category'),
+                name: category.name,
+                type: category.type,
+                key: category.key,
+                isSystem: category.isSystem,
+                color: null,
+            });
         }
         return { success: true };
     });
