@@ -53,6 +53,8 @@
       "./plugins/withAndroidSplits",
       "./plugins/withAndroidSigning",
       "./plugins/withAndroidEdgeToEdgeOptOut",
+      "./plugins/withAndroidProguardLlama",
+      "llama.rn",
       "expo-router",
       "expo-secure-store",
       "expo-local-authentication",

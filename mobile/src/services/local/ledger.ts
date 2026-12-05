@@ -249,6 +249,45 @@ export async function updateAccount(id: number, body: Record<string, unknown>) {
     });
 }
 
+export async function updateAccountPrice(id: number, price: number) {
+    if (!Number.isFinite(price) || price <= 0) throw new ApiError(400, 'Enter a price greater than zero');
+    return mutate((data) => {
+        const account = data.accounts.find((row) => row.id === id);
+        if (!account) throw new ApiError(404, 'Holding not found');
+        const now = new Date().toISOString();
+        account.lastMarketPrice = price;
+        account.lastMarketUpdate = now;
+        if (account.symbol) {
+            const upper = account.symbol.trim().toUpperCase();
+            const existing = data.marketPrices.find((row) => row.symbol === upper);
+            if (existing) {
+                existing.price = price;
+                existing.lastUpdated = now;
+            } else {
+                data.marketPrices.push({ symbol: upper, price, lastUpdated: now });
+            }
+        }
+        return {
+            id: account.id,
+            name: account.name,
+            lastMarketPrice: account.lastMarketPrice,
+            lastMarketUpdate: account.lastMarketUpdate,
+        };
+    });
+}
+
+export async function exportAccountCsv(accountId: number) {
+    const entries = await accountLedger(accountId, {});
+    const header = 'Date,Description,Counterparty,Debit,Credit,Balance';
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = entries.map((e) =>
+        [e.date.slice(0, 10), e.description, e.accountInvolved ?? '', e.debit ?? '', e.credit ?? '', e.balance.toFixed(2)]
+            .map(esc)
+            .join(','),
+    );
+    return [header, ...rows].join('\n');
+}
+
 export async function deleteAccount(id: number) {
     return mutate((data) => {
         const account = data.accounts.find((row) => row.id === id);
@@ -386,13 +425,38 @@ export function matchesStatus(transaction: TransactionDoc, status: string) {
     return transaction.status === status;
 }
 
-export async function listTransactions(params: { status?: string; limit?: number; tag?: string; cursor?: string }) {
+export async function listTransactions(params: {
+    status?: string;
+    limit?: number;
+    tag?: string;
+    cursor?: string;
+    accountId?: number;
+    q?: string;
+    startDate?: string;
+    endDate?: string;
+}) {
     const data = await load();
     const limit = params.limit ?? 50;
     const unbounded = limit === -1;
     const status = params.status ?? 'COMPLETED';
     let rows = data.transactions.filter((transaction) => matchesStatus(transaction, status));
     if (params.tag) rows = rows.filter((transaction) => (transaction.tags ?? []).includes(params.tag as string));
+    if (params.startDate) {
+        const start = new Date(params.startDate).getTime();
+        rows = rows.filter((transaction) => new Date(transaction.date).getTime() >= start);
+    }
+    if (params.endDate) {
+        const end = new Date(`${params.endDate.slice(0, 10)}T23:59:59.999Z`).getTime();
+        rows = rows.filter((transaction) => new Date(transaction.date).getTime() <= end);
+    }
+    if (params.accountId) {
+        const txIds = new Set(data.splits.filter((s) => s.accountId === params.accountId).map((s) => s.transactionId));
+        rows = rows.filter((transaction) => txIds.has(transaction.id));
+    }
+    if (params.q && params.q.trim()) {
+        const needle = params.q.trim().toLowerCase();
+        rows = rows.filter((transaction) => transaction.description.toLowerCase().includes(needle));
+    }
     rows = rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id - a.id);
 
     const offset = Math.max(0, Number(params.cursor ?? 0) || 0);
@@ -572,6 +636,31 @@ export async function createCategory(body: Record<string, unknown>) {
         if (duplicate) throw new ApiError(409, 'That category already exists');
         const category = { id: nextId(data, 'category'), name, type, color: null };
         data.categories.push(category);
+        return { id: category.id, name: category.name, type: category.type };
+    });
+}
+
+export async function transactionDates() {
+    const data = await load();
+    const dates = new Set<string>();
+    for (const tx of data.transactions) {
+        if (tx.status !== 'VOIDED' && tx.date) {
+            dates.add(tx.date.slice(0, 10));
+        }
+    }
+    return [...dates].sort((a, b) => b.localeCompare(a));
+}
+
+export async function updateCategory(id: number, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const category = data.categories.find((row) => row.id === id);
+        if (!category) throw new ApiError(404, 'Category not found');
+        if (body.name !== undefined) {
+            const name = String(body.name).trim();
+            if (!name) throw new ApiError(400, 'Category name is required');
+            category.name = name;
+        }
+        if (body.type !== undefined) category.type = ensureType(body.type);
         return { id: category.id, name: category.name, type: category.type };
     });
 }

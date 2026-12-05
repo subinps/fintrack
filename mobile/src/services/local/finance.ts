@@ -234,6 +234,18 @@ function slabTax(taxable: number, slabs: { upTo: number; rate: number }[]) {
 
 export const TAX_DISCLAIMER = 'An estimate from your own ledger only: it ignores salary structure, exemptions outside this app and surcharge. Confirm with a tax professional.';
 
+export async function getTaxProfile() {
+    const data = await load();
+    return (
+        data.taxProfile ?? {
+            regime: 'NEW',
+            fiscalYearStartMonth: 4,
+            deductions: [],
+            notes: null,
+        }
+    );
+}
+
 export async function taxSummary() {
     const data = await load();
     const profile = data.taxProfile ?? { regime: 'NEW', fiscalYearStartMonth: 4, deductions: [], notes: null };
@@ -781,6 +793,28 @@ export async function listLoans() {
         });
 }
 
+export async function loanSchedule(accountId: number, extraRupees = 0) {
+    const data = await load();
+    const account = data.accounts.find((row) => row.id === accountId && row.type === 'LIABILITY');
+    if (!account) throw new ApiError(404, 'Loan not found');
+    const outstanding = Math.max(0, -accountBalance(data, account.id));
+    const principal = Math.max(outstanding, account.creditLimit ?? 0);
+    const rate = account.interestRate ?? 0;
+    const emi = Math.max(account.minimumDue ?? 0, Math.round(extraRupees * 100)) + (account.minimumDue ?? 0 ? Math.round(extraRupees * 100) : 0);
+    const schedule = rate > 0 && emi > 0 ? amortise(outstanding, rate, emi) : [];
+    const totalInterest = schedule.reduce((sum, row) => sum + Math.round(Number(row.interest) * 100), 0);
+    return {
+        accountId,
+        outstanding: decimal(outstanding),
+        principal: decimal(principal),
+        interestRate: rate,
+        tenureMonths: schedule.length || 12,
+        extraPayment: decimal(Math.round(extraRupees * 100)),
+        totalInterest: decimal(totalInterest),
+        schedule: schedule.slice(0, 60),
+    };
+}
+
 export async function listCards() {
     const data = await load();
     const now = Date.now();
@@ -977,6 +1011,43 @@ export async function undoReconcile(accountId: number, body: Record<string, unkn
         data.reconciled = data.reconciled.filter((row) => !ids.includes(row.splitId));
         return { success: true };
     });
+}
+
+export async function reconcileAdjustment(accountId: number, statementBalance?: string) {
+    const summary = await reconcileSummary(accountId);
+    const statementPaise = statementBalance ? Math.round(Number(statementBalance) * 100) : 0;
+    const clearedPaise = Math.round(Number(summary.clearedBalance) * 100);
+    return {
+        accountId,
+        statementBalance: decimal(statementPaise),
+        clearedBalance: summary.clearedBalance,
+        difference: decimal(statementPaise - clearedPaise),
+    };
+}
+
+export async function exportReportCsv(body: Record<string, unknown>) {
+    const type = String(body.type ?? 'pnl');
+    const from = String(body.from ?? '');
+    const to = String(body.to ?? '');
+    const asOf = String(body.asOf ?? new Date().toISOString().slice(0, 10));
+    if (type === 'balance-sheet') {
+        const sheet = await balanceSheet(asOf);
+        const lines = ['Section,Name,Balance'];
+        for (const r of sheet.assets) lines.push(`Asset,"${r.name}",${r.amount}`);
+        for (const r of sheet.liabilities) lines.push(`Liability,"${r.name}",${r.amount}`);
+        for (const r of sheet.equity) lines.push(`Equity,"${r.name}",${r.amount}`);
+        return lines.join('\n');
+    }
+    const pnl = await profitAndLoss(from, to, false);
+    const lines = ['Section,Name,Amount'];
+    for (const r of pnl.income) lines.push(`Income,"${r.name}",${r.amount}`);
+    for (const r of pnl.expenses) lines.push(`Expense,"${r.name}",${r.amount}`);
+    return lines.join('\n');
+}
+
+export async function unreadNotificationCount() {
+    const data = await load();
+    return { count: data.notifications.filter((n) => !n.readAt).length };
 }
 
 export async function ensureNotification(data: Db, input: { type: string; title: string; body: string; href?: string | null }) {

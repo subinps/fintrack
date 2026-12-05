@@ -91,10 +91,17 @@ const offlineSignIn = (): never => {
 post('/auth/login', offlineSignIn);
 post('/auth/register', offlineSignIn);
 
+// --- health ----------------------------------------------------------------
+get('/health', () => ({ ok: true, mode: 'local' }));
+get('/health/live', () => ({ ok: true, mode: 'local' }));
+get('/health/ready', () => ({ ok: true, mode: 'local' }));
+
 // --- accounts --------------------------------------------------------------
 get('/accounts', () => ledger.listAccounts());
 post('/accounts', ({ body: input }) => ledger.createAccount(input));
 get('/accounts/[^/]+/ledger', ({ params, query }) => ledger.accountLedger(Number(params[1]), { startDate: query.get('startDate') ?? undefined, endDate: query.get('endDate') ?? undefined }));
+get('/accounts/[^/]+/export', ({ params }) => ledger.exportAccountCsv(Number(params[1])));
+patch('/accounts/[^/]+/price', ({ params, body: input }) => ledger.updateAccountPrice(Number(params[1]), Number(input.price)));
 get('/accounts/[^/]+', ({ params }) => ledger.getAccount(Number(params[1])));
 put('/accounts/[^/]+', ({ params, body: input }) => ledger.updateAccount(Number(params[1]), input));
 patch('/accounts/[^/]+', ({ params, body: input }) => ledger.updateAccount(Number(params[1]), input));
@@ -106,6 +113,8 @@ get('/categories', categories);
 get('/settings/categories', categories);
 post('/categories', ({ body: input }) => ledger.createCategory(input));
 post('/settings/categories', ({ body: input }) => ledger.createCategory(input));
+patch('/categories/[^/]+', ({ params, body: input }) => ledger.updateCategory(Number(params[1]), input));
+patch('/settings/categories/[^/]+', ({ params, body: input }) => ledger.updateCategory(Number(params[1]), input));
 del('/categories/[^/]+', ({ params }) => ledger.deleteCategory(Number(params[1])));
 del('/settings/categories/[^/]+', ({ params }) => ledger.deleteCategory(Number(params[1])));
 
@@ -116,10 +125,15 @@ get('/transactions', ({ query }) =>
         limit: numberParam(query.get('limit'), 50),
         tag: query.get('tag') ?? undefined,
         cursor: query.get('cursor') ?? undefined,
+        accountId: query.get('accountId') ? Number(query.get('accountId')) : undefined,
+        q: query.get('q') ?? undefined,
+        startDate: query.get('startDate') ?? undefined,
+        endDate: query.get('endDate') ?? undefined,
     }),
 );
 post('/transactions', ({ body: input }) => ledger.createTransaction(input));
 get('/transactions/tags', () => ledger.listTransactionTags());
+get('/transactions/dates', () => ledger.transactionDates());
 post('/transactions/bulk', ({ body: input }) => ledger.bulkTransactionAction(input));
 get('/transactions/[^/]+/history', ({ params }) => ledger.transactionHistory(Number(params[1])));
 put('/transactions/[^/]+/approve', ({ params }) => ledger.approveTransaction(Number(params[1])));
@@ -134,6 +148,7 @@ del('/transactions/[^/]+', ({ params }) => ledger.voidTransaction(Number(params[
 get('/analytics/net-worth-history', () => ledger.netWorthHistory());
 get('/analytics/balance-history/[^/]+', ({ params, query }) => ledger.balanceHistory(Number(params[1]), query.get('period') === 'month' ? 'month' : 'day'));
 get('/networth', () => finance.netWorthSnapshots());
+post('/networth/recompute', () => finance.netWorthSnapshots());
 
 // --- budgets ---------------------------------------------------------------
 const budgetList = async () => ({ data: await budgets.listBudgets() });
@@ -150,6 +165,7 @@ post('/budgets/[^/]+/items', async ({ params, body: input }) => ({ data: await b
 put('/budgets/[^/]+/items/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudgetItem(params[1], params[2], input) }));
 patch('/budgets/[^/]+/items/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudgetItem(params[1], params[2], input) }));
 del('/budgets/[^/]+/items/[^/]+', async ({ params }) => ({ data: await budgets.deleteBudgetItem(params[1], params[2]) }));
+post('/budgets/[^/]+/check-alerts', async ({ params }) => ({ data: await budgets.checkBudgetAlerts(params[1]) }));
 get('/budgets/[^/]+', async ({ params }) => ({ data: await budgets.getBudget(params[1]) }));
 put('/budgets/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudget(params[1], input) }));
 patch('/budgets/[^/]+', async ({ params, body: input }) => ({ data: await budgets.updateBudget(params[1], input) }));
@@ -157,18 +173,26 @@ del('/budgets/[^/]+', ({ params }) => budgets.deleteBudget(params[1]));
 
 // --- budget-plans ----------------------------------------------------------
 get('/budget-plans/categories', () => budgetPlans.planCategories());
+get('/budget-plans/billing/overview', () => budgetPlans.billingOverview());
+get('/budget-plans/legacy/summary', () => budgetPlans.legacySummary());
 get('/budget-plans', ({ query }) => budgetPlans.listPlans(query.get('month') ?? undefined));
 post('/budget-plans', ({ body: input }) => budgetPlans.createPlan(input));
 get('/budget-plans/[^/]+/weekly', ({ params, query }) => budgetPlans.listPlanWeeks(params[1], query.get('month') ?? undefined));
 put('/budget-plans/[^/]+/weekly/[^/]+', ({ params, body: input }) => budgetPlans.savePlanWeeks(params[1], params[3], input));
 post('/budget-plans/[^/]+/warnings/[^/]+/acknowledge', ({ params }) => budgetPlans.acknowledgeWarning(params[1], params[3]));
+post('/budget-plans/[^/]+/check-warnings', ({ params }) => budgetPlans.checkPlanWarnings(params[1]));
+get('/budget-plans/[^/]+/summary', ({ params }) => budgetPlans.planSummary(params[1]));
 put('/budget-plans/[^/]+/lines', ({ params, body: input }) => budgetPlans.savePlanLines(params[1], input));
+post('/budget-plans/[^/]+/lines', ({ params, body: input }) => budgetPlans.addPlanLine(params[1], input));
+patch('/budget-plans/[^/]+/lines/[^/]+', ({ params, body: input }) => budgetPlans.updatePlanLine(params[1], params[2], input));
+del('/budget-plans/[^/]+/lines/[^/]+', ({ params }) => budgetPlans.deletePlanLine(params[1], params[2]));
 get('/budget-plans/[^/]+', ({ params }) => budgetPlans.getPlan(params[1]));
 patch('/budget-plans/[^/]+', ({ params, body: input }) => budgetPlans.updatePlan(params[1], input));
 del('/budget-plans/[^/]+', ({ params }) => budgetPlans.deletePlan(params[1]));
 
 // --- goals -----------------------------------------------------------------
 get('/goals', async () => ({ data: await budgets.listGoals() }));
+get('/goals/[^/]+', async ({ params }) => ({ data: await budgets.getGoal(params[1]) }));
 post('/goals', async ({ body: input }) => ({ data: await budgets.createGoal(input) }));
 post('/goals/[^/]+/contribute', async ({ params, body: input }) => ({ data: await budgets.contributeToGoal(params[1], input) }));
 post('/goals/[^/]+/auto-contribute', async ({ params, body: input }) => ({ data: await budgets.autoContributeToGoal(params[1], input) }));
@@ -182,10 +206,12 @@ get('/recurring/suggestions', async () => ({ data: await recurring.recurringSugg
 post('/recurring/preview', async ({ body: input }) => ({ data: await recurring.previewRecurring(input) }));
 post('/recurring/estimate', async ({ body: input }) => ({ data: await recurring.estimateRecurring(input) }));
 post('/recurring/from-transaction/[^/]+', async ({ params, body: input }) => ({ data: await recurring.ruleFromTransaction(Number(params[2]), input) }));
+patch('/recurring/occurrences/[^/]+', async ({ params, body: input }) => ({ data: await recurring.updateRecurringOccurrence(params[1], input) }));
 get('/recurring/[^/]+/occurrences', async ({ params }) => ({ data: await recurring.recurringOccurrences(params[1]) }));
 post('/recurring/[^/]+/[^/]+', ({ params }) => recurring.recurringAction(params[1], params[2]));
 get('/recurring', () => recurring.listRecurring());
 post('/recurring', ({ body: input }) => recurring.createRecurringRule(input));
+get('/recurring/[^/]+', async ({ params }) => ({ data: await recurring.getRecurringRule(params[1]) }));
 put('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
 patch('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
 del('/recurring/[^/]+', ({ params }) => recurring.deleteRecurringRule(params[1]));
@@ -202,6 +228,7 @@ post('/splits/groups/[^/]+/expenses', ({ params, body: input }) => splits.addExp
 del('/splits/groups/[^/]+/expenses/[^/]+', ({ params }) => splits.deleteExpense(params[1], params[2]));
 post('/splits/groups/[^/]+/settlements', ({ params, body: input }) => splits.addSettlement(params[1], input));
 get('/splits/groups/[^/]+', ({ params }) => splits.getGroup(params[1]));
+patch('/splits/groups/[^/]+', ({ params, body: input }) => splits.updateGroup(params[1], input));
 del('/splits/groups/[^/]+', ({ params }) => splits.deleteGroup(params[1]));
 get('/splits', () => splits.listGroups());
 
@@ -210,9 +237,11 @@ get('/reports/pnl', ({ query }) => finance.profitAndLoss(query.get('from') ?? ''
 get('/reports/balance-sheet', ({ query }) => finance.balanceSheet(query.get('asOf') ?? new Date().toISOString().slice(0, 10)));
 get('/reports/cash-flow', ({ query }) => finance.cashFlow(query.get('from') ?? '', query.get('to') ?? ''));
 get('/reports/trial-balance', ({ query }) => finance.trialBalance(query.get('asOf') ?? new Date().toISOString().slice(0, 10)));
+post('/reports/export-csv', ({ body: input }) => finance.exportReportCsv(input));
 get('/chart-of-accounts', () => extra.chartOfAccounts());
 
 // --- tax, insights, search -------------------------------------------------
+get('/tax/profile', () => finance.getTaxProfile());
 get('/tax/summary', () => finance.taxSummary());
 get('/tax/capital-gains', ({ query }) => finance.capitalGainsStatement(query.get('from') ?? undefined, query.get('to') ?? undefined));
 put('/tax/profile', ({ body: input }) => finance.updateTaxProfile(input));
@@ -224,7 +253,9 @@ get('/search', ({ query }) => finance.search(query.get('q') ?? ''));
 
 // --- investments, loans ----------------------------------------------------
 get('/investments/analytics', () => finance.portfolioAnalytics());
+post('/investments/[^/]+/price', ({ params, body: input }) => ledger.updateAccountPrice(Number(params[1]), Number(input.price)));
 get('/loans/cards', () => finance.listCards());
+get('/loans/[^/]+/schedule', ({ params, query }) => finance.loanSchedule(Number(params[1]), Number(query.get('extra') ?? 0)));
 get('/loans', () => finance.listLoans());
 patch('/loans/[^/]+', ({ params, body: input }) => finance.updateLoanTerms(Number(params[1]), input));
 put('/loans/[^/]+', ({ params, body: input }) => finance.updateLoanTerms(Number(params[1]), input));
@@ -232,6 +263,7 @@ put('/loans/[^/]+', ({ params, body: input }) => finance.updateLoanTerms(Number(
 // --- reconciliation --------------------------------------------------------
 get('/reconciliation/[^/]+/lines', ({ params, query }) => finance.reconcileLines(Number(params[1]), (query.get('status') as 'all' | 'cleared' | 'uncleared') ?? 'all'));
 get('/reconciliation/[^/]+/summary', ({ params }) => finance.reconcileSummary(Number(params[1])));
+get('/reconciliation/[^/]+/adjustment', ({ params, query }) => finance.reconcileAdjustment(Number(params[1]), query.get('statementBalance') ?? undefined));
 post('/reconciliation/[^/]+/complete', ({ params, body: input }) => finance.completeReconcile(Number(params[1]), input));
 post('/reconciliation/[^/]+/undo', ({ params, body: input }) => finance.undoReconcile(Number(params[1]), input));
 
@@ -247,13 +279,20 @@ post('/import/commit', ({ body: input }) => {
     const request = body(input);
     return imports.commitImport(Number(request.accountId), (request.rows ?? []) as { date: string; description: string; amount: string }[]);
 });
+post('/import/rules/test', ({ body: input }) => imports.testImportRules(input));
 get('/import/rules', () => imports.listImportRules());
 post('/import/rules', ({ body: input }) => imports.createImportRule(input));
 put('/import/rules/[^/]+', ({ params, body: input }) => imports.updateImportRule(params[1], input));
+patch('/import/rules/[^/]+', ({ params, body: input }) => imports.updateImportRule(params[1], input));
 del('/import/rules/[^/]+', ({ params }) => imports.deleteImportRule(params[1]));
+get('/import/views', () => imports.listImportViews());
+post('/import/views', ({ body: input }) => imports.createImportView(input));
+patch('/import/views/[^/]+', ({ params, body: input }) => imports.updateImportView(params[1], input));
+del('/import/views/[^/]+', ({ params }) => imports.deleteImportView(params[1]));
 
 // --- notifications ---------------------------------------------------------
 get('/notifications', () => finance.listNotifications());
+get('/notifications/unread-count', () => finance.unreadNotificationCount());
 post('/notifications/read', () => finance.markAllNotificationsRead());
 post('/notifications/[^/]+/read', ({ params }) => finance.markNotificationRead(Number(params[1])));
 del('/notifications/[^/]+', ({ params }) => finance.deleteNotification(Number(params[1])));

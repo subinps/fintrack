@@ -129,6 +129,7 @@ export interface AccountPickerSheetProps {
   excludeIds?: number[];
   recentIds?: number[];
   types?: string[];
+  defaultFilter?: string;
   onClose: () => void;
   onPick: (account: Account) => void;
   onCreate: (input: { name: string; type: string; subType?: string }) => Promise<Account | null>;
@@ -147,6 +148,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   excludeIds = [],
   recentIds = [],
   types,
+  defaultFilter,
   onClose,
   onPick,
   onCreate,
@@ -167,14 +169,16 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   useEffect(() => {
     if (!visible) return;
     setQuery('');
-    setTypeFilter('ALL');
+    const hasFilter =
+      defaultFilter && defaultFilter !== 'ALL' && accounts.some((a) => a.type === defaultFilter);
+    setTypeFilter(hasFilter ? defaultFilter : 'ALL');
     setStep('list');
     setNewName('');
     setCatQuery('');
-    const defaultType = types?.[0] ?? 'EXPENSE';
+    const defaultType = (hasFilter ? defaultFilter : undefined) ?? types?.[0] ?? 'EXPENSE';
     setNewType(defaultType);
     setNewSubType(DEFAULT_SUBTYPES[defaultType]?.[0] ?? 'Other');
-  }, [visible, types]);
+  }, [visible, types, defaultFilter, accounts]);
 
   useEffect(() => {
     if (!visible || step !== 'list') return;

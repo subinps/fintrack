@@ -251,6 +251,20 @@ export async function createGroup(body: Record<string, unknown>) {
     });
 }
 
+export async function updateGroup(id: string, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const group = data.splitGroups.find((row) => row.id === id);
+        if (!group) throw new ApiError(404, 'Group not found');
+        if (body.name !== undefined) group.name = String(body.name).trim() || group.name;
+        if (body.emoji !== undefined) group.emoji = body.emoji ? String(body.emoji) : null;
+        if (body.postingMode !== undefined) {
+            group.postingMode =
+                body.postingMode === 'AUTO' || body.postingMode === 'APPROVE' ? body.postingMode : 'DRAFT';
+        }
+        return groupDetail(data, group.id);
+    });
+}
+
 export async function addMember(groupId: string, body: Record<string, unknown>) {
     const name = String(body.name ?? '').trim();
     if (!name) throw new ApiError(400, 'Name is required');

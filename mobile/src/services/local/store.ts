@@ -223,6 +223,14 @@ export interface ImportRuleDoc {
     active: boolean;
 }
 
+export interface ImportViewDoc {
+    id: string;
+    name: string;
+    columns: Record<string, string>;
+    dateFormat?: string | null;
+    createdAt: string;
+}
+
 export interface ReconciledDoc {
     splitId: number;
     reconciledAt: string;
@@ -302,6 +310,7 @@ export interface Db {
     history: HistoryDoc[];
     taxProfile: TaxProfileDoc | null;
     importRules: ImportRuleDoc[];
+    importViews?: ImportViewDoc[];
     reconciled: ReconciledDoc[];
     sequences: Record<string, number>;
     meta: Record<string, string>;
@@ -319,6 +328,10 @@ const emptyDb = (): Db => ({
     marketPrices: [],
     budgets: [],
     budgetItems: [],
+    budgetPlans: [],
+    budgetLines: [],
+    planWeeks: [],
+    planWarnings: [],
     goals: [],
     recurringRules: [],
     recurringOccurrences: [],
@@ -331,6 +344,7 @@ const emptyDb = (): Db => ({
     history: [],
     taxProfile: null,
     importRules: [],
+    importViews: [],
     reconciled: [],
     sequences: {},
     meta: {},

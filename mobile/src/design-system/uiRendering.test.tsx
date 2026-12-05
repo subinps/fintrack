@@ -235,6 +235,10 @@ describe('UI rendering and native interaction components', () => {
 
     await waitFor(() => expect(getByPlaceholderText('0.00')).toBeTruthy());
     expect(queryByLabelText('Delete last digit')).toBeNull();
+    expect(getByText('Expense')).toBeTruthy();
+    expect(getByText('Income')).toBeTruthy();
+    expect(getByText('Transfer')).toBeTruthy();
+    expect(getByText('+ Tags')).toBeTruthy();
     expect(getByRole('button', { name: 'Save & another' })).toBeTruthy();
     expect(getByRole('button', { name: 'Record entry' })).toBeTruthy();
 

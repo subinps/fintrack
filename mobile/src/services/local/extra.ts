@@ -9,6 +9,10 @@ const COLLECTIONS = [
     'marketPrices',
     'budgets',
     'budgetItems',
+    'budgetPlans',
+    'budgetLines',
+    'planWeeks',
+    'planWarnings',
     'goals',
     'recurringRules',
     'recurringOccurrences',
@@ -20,6 +24,7 @@ const COLLECTIONS = [
     'notifications',
     'history',
     'importRules',
+    'importViews',
     'reconciled',
 ] as const;
 
@@ -110,6 +115,10 @@ export async function exportData() {
             marketPrices: data.marketPrices,
             budgets: data.budgets,
             budgetItems: data.budgetItems,
+            budgetPlans: data.budgetPlans ?? [],
+            budgetLines: data.budgetLines ?? [],
+            planWeeks: data.planWeeks ?? [],
+            planWarnings: data.planWarnings ?? [],
             goals: data.goals,
             recurringRules: data.recurringRules,
             recurringOccurrences: data.recurringOccurrences,
@@ -122,6 +131,7 @@ export async function exportData() {
             history: data.history,
             taxProfile: data.taxProfile,
             importRules: data.importRules,
+            importViews: data.importViews ?? [],
             reconciled: data.reconciled,
             sequences: data.sequences,
             meta: data.meta,
@@ -167,6 +177,10 @@ export async function importData(input: Record<string, unknown>) {
         assign('marketPrices', assertArray(payload.marketPrices, 'prices') as Db['marketPrices']);
         assign('budgets', assertArray(payload.budgets, 'budgets') as Db['budgets']);
         assign('budgetItems', assertArray(payload.budgetItems, 'budget items') as Db['budgetItems']);
+        assign('budgetPlans', assertArray(payload.budgetPlans, 'budget plans') as NonNullable<Db['budgetPlans']>);
+        assign('budgetLines', assertArray(payload.budgetLines, 'budget lines') as NonNullable<Db['budgetLines']>);
+        assign('planWeeks', assertArray(payload.planWeeks, 'plan weeks') as NonNullable<Db['planWeeks']>);
+        assign('planWarnings', assertArray(payload.planWarnings, 'plan warnings') as NonNullable<Db['planWarnings']>);
         assign('goals', assertArray(payload.goals, 'goals') as Db['goals']);
         assign('recurringRules', assertArray(payload.recurringRules, 'recurring rules') as Db['recurringRules']);
         assign('recurringOccurrences', assertArray(payload.recurringOccurrences, 'recurring runs') as Db['recurringOccurrences']);
@@ -176,6 +190,7 @@ export async function importData(input: Record<string, unknown>) {
         assign('splitShares', assertArray(payload.splitShares, 'group shares') as Db['splitShares']);
         assign('splitSettlements', assertArray(payload.splitSettlements, 'settlements') as Db['splitSettlements']);
         assign('importRules', assertArray(payload.importRules, 'import rules') as Db['importRules']);
+        assign('importViews', assertArray(payload.importViews, 'import views') as NonNullable<Db['importViews']>);
         assign('reconciled', assertArray(payload.reconciled, 'reconciliation') as Db['reconciled']);
         assign('notifications', assertArray(payload.notifications, 'notifications') as Db['notifications']);
         assign('history', assertArray(payload.history, 'history') as Db['history']);

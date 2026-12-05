@@ -443,4 +443,89 @@ describe('local API: server-only surfaces', () => {
         expect(Number.isNaN(Date.parse(sessions[0].lastActive))).toBe(false);
         expect(sessions[0].ip.length).toBeGreaterThan(0);
     });
+
+    it('tracks mid-month calendar budgets, budget plans, safe-to-spend, and server parity routes', async () => {
+        const { food, salary, bank } = await bootstrap();
+        const now = new Date();
+        const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const earlierDay = `${monthPrefix}-01`;
+
+        ok(
+            await call('post', '/transactions', {
+                description: 'Salary credit',
+                date: earlierDay,
+                splits: [
+                    { accountId: bank.id, amount: '500000' },
+                    { accountId: salary.id, amount: '-500000' },
+                ],
+            }),
+        );
+        ok(
+            await call('post', '/transactions', {
+                description: 'Lunch earlier this month',
+                date: earlierDay,
+                splits: [
+                    { accountId: food.id, amount: '60000' },
+                    { accountId: bank.id, amount: '-60000' },
+                ],
+            }),
+        );
+        ok(
+            await call('post', '/transactions', {
+                description: 'Draft expense should not count',
+                date: earlierDay,
+                status: 'DRAFT',
+                splits: [
+                    { accountId: food.id, amount: '90000' },
+                    { accountId: bank.id, amount: '-90000' },
+                ],
+            }),
+        );
+
+        const futureDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-20`;
+        ok(
+            await call('post', '/budgets', {
+                name: 'Monthly Food',
+                period: 'MONTHLY',
+                type: 'FIXED',
+                startDate: futureDate,
+                items: [{ accountId: food.id, amountPaise: '100000' }],
+            }),
+        );
+        const budgets = ok<{ data: { totalSpentPaise: string; items: { name: string; spentPaise: string }[] }[] }>(
+            await call('get', '/budgets'),
+        );
+        expect(budgets.data[0].items[0].name).toBe('Food');
+        expect(budgets.data[0].totalSpentPaise).toBe('60000');
+
+        const createdPlan = ok<{ plan: { id: string; version: number } }>(
+            await call('post', '/budget-plans', {
+                name: 'Monthly Plan',
+                period: 'MONTHLY',
+                mode: 'PERCENT',
+                anchorMonth: monthPrefix,
+            }),
+        );
+        const savedPlan = ok<{ plan: { totalTargetPaise: string; totalSpentPaise: string; warnings: { level: string }[] } }>(
+            await call('put', `/budget-plans/${createdPlan.plan.id}/lines`, {
+                version: createdPlan.plan.version,
+                lines: [{ accountIds: [food.id], label: 'Food', percent: 10 }],
+            }),
+        );
+        expect(savedPlan.plan.totalTargetPaise).toBe('50000');
+        expect(savedPlan.plan.totalSpentPaise).toBe('60000');
+        expect(savedPlan.plan.warnings.some((w) => w.level === 'HARD')).toBe(true);
+
+        const exported = ok<{ data: { budgetPlans: unknown[] } }>(await call('get', '/user/export'));
+        expect(exported.data.budgetPlans).toHaveLength(1);
+
+        const health = ok<{ ok: boolean }>(await call('get', '/health'));
+        expect(health.ok).toBe(true);
+        const dates = ok<string[]>(await call('get', '/transactions/dates'));
+        expect(dates).toContain(earlierDay);
+        const profile = ok<{ fiscalYearStartMonth: number }>(await call('get', '/tax/profile'));
+        expect(profile.fiscalYearStartMonth).toBe(4);
+        const unread = ok<{ count: number }>(await call('get', '/notifications/unread-count'));
+        expect(typeof unread.count).toBe('number');
+    });
 });

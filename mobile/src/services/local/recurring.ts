@@ -125,8 +125,15 @@ function amountFor(data: Db, rule: RecurringRuleDoc): number {
     return Math.abs(rule.template.lines.reduce((sum, line) => sum + Math.abs(money(line.amountPaise)), 0) / 2);
 }
 
-function postRule(data: Db, rule: RecurringRuleDoc) {
+function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number) {
     const lines = rule.template.lines.map((line) => ({ accountId: line.accountId, amount: money(line.amountPaise) }));
+    if (overrideAmount && overrideAmount > 0 && lines.length >= 2) {
+        const baseAbs = Math.max(1, Math.abs(lines[0].amount));
+        for (const line of lines) {
+            const sign = line.amount >= 0 ? 1 : -1;
+            line.amount = sign * Math.round((Math.abs(line.amount) / baseAbs) * overrideAmount);
+        }
+    }
     const total = lines.reduce((sum, line) => sum + line.amount, 0);
     if (total !== 0) {
         const first = lines[0];
@@ -252,6 +259,37 @@ export async function createRecurringRule(body: Record<string, unknown>) {
         data.recurringRules.push(rule);
         runDueRules(data);
         return serializeRule(rule);
+    });
+}
+
+export async function getRecurringRule(id: string) {
+    const data = await load();
+    const rule = data.recurringRules.find((row) => row.id === id);
+    if (!rule) throw new ApiError(404, 'Rule not found');
+    return serializeRule(rule);
+}
+
+export async function updateRecurringOccurrence(occurrenceId: string, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const occ = data.recurringOccurrences.find((row) => row.id === occurrenceId);
+        if (!occ) throw new ApiError(404, 'Occurrence not found');
+        const action = String(body.action ?? '').toLowerCase();
+        if (action === 'skip' || body.status === 'SKIPPED') {
+            occ.status = 'SKIPPED';
+            occ.note = body.note ? String(body.note) : 'Skipped';
+            return occ;
+        }
+        const rule = data.recurringRules.find((r) => r.id === occ.ruleId);
+        if (!rule) throw new ApiError(404, 'Rule not found');
+        if (occ.status === 'PENDING' && (action === 'post' || action === 'confirm' || body.status === 'POSTED')) {
+            const tx = postRule(data, rule, body.amountPaise ? money(body.amountPaise as string) : undefined);
+            occ.status = 'POSTED';
+            occ.transactionId = tx.id;
+            occ.postedAt = new Date().toISOString();
+            rule.runCount += 1;
+            rule.lastRunAt = occ.postedAt;
+        }
+        return occ;
     });
 }
 

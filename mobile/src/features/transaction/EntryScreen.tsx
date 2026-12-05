@@ -79,6 +79,7 @@ export interface EntryScreenProps {
 }
 
 type Tab = 'simple' | 'advanced';
+type EntryIntent = 'EXPENSE' | 'INCOME' | 'TRANSFER';
 
 interface Row {
   key: string;
@@ -156,6 +157,7 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const [tab, setTab] = useState<Tab>(
     mode === 'edit' || duplicateId ? 'advanced' : initialTab ?? 'simple',
   );
+  const [intent, setIntent] = useState<EntryIntent>('EXPENSE');
   const [fromId, setFromId] = useState<number | null>(null);
   const [toId, setToId] = useState<number | null>(null);
   const [amount, setAmount] = useState('');
@@ -165,6 +167,8 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const [date, setDate] = useState(todayIso);
   const [tagList, setTagList] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
+  const [showTags, setShowTags] = useState(false);
+  const [showJournal, setShowJournal] = useState(false);
 
   const [recentFromIds, setRecentFromIds] = useState<number[]>([]);
   const [recentToIds, setRecentToIds] = useState<number[]>([]);
@@ -283,7 +287,9 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
     if (seeded || !transaction) return;
     setDescription(transaction.description ?? '');
     setDate(mode === 'edit' ? (transaction.date ?? todayIso()).slice(0, 10) : todayIso());
-    setTagList(Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : []);
+    const loadedTags = Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : [];
+    setTagList(loadedTags);
+    if (loadedTags.length > 0) setShowTags(true);
     const seededRows: Row[] = transaction.splits.map((split) => {
       const value = minor(split.amount);
       const row = newRow();
@@ -401,12 +407,88 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
       if (dr && cr && entryAmount(dr.debit, currency) === entryAmount(cr.credit, currency)) {
         setToId(dr.accountId);
         setFromId(cr.accountId);
+        const drAcc = dr.accountId !== null ? accountById.get(dr.accountId) : undefined;
+        const crAcc = cr.accountId !== null ? accountById.get(cr.accountId) : undefined;
+        if (crAcc?.type === 'INCOME') setIntent('INCOME');
+        else if (drAcc?.type === 'EXPENSE') setIntent('EXPENSE');
+        else setIntent('TRANSFER');
         commitAmountNow(dr.debit);
         commitUnitsNow(dr.units || cr.units);
       }
     }
     setTab(next);
   };
+
+  const quickAccountsFor = useCallback(
+    (allowedTypes: string[], recentIds: number[], excludeId: number | null, limit = 4) => {
+      const candidates = accounts.filter((a) => allowedTypes.includes(a.type) && a.id !== excludeId);
+      const byId = new Map(candidates.map((a) => [a.id, a]));
+      const ordered: Account[] = [];
+      for (const id of recentIds) {
+        const match = byId.get(id);
+        if (match && !ordered.some((x) => x.id === match.id)) ordered.push(match);
+      }
+      for (const a of candidates) {
+        if (!ordered.some((x) => x.id === a.id)) ordered.push(a);
+      }
+      return ordered.slice(0, limit);
+    },
+    [accounts],
+  );
+
+  const switchIntent = useCallback(
+    (next: EntryIntent) => {
+      if (next === intent) return;
+      void selectionHaptic();
+      setIntent(next);
+      setAttempted(false);
+
+      const curFrom = fromId !== null ? accountById.get(fromId) : undefined;
+      const curTo = toId !== null ? accountById.get(toId) : undefined;
+      const liquidList = quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, null, 2);
+      const primaryAsset = liquidList[0] ?? null;
+
+      if (next === 'EXPENSE') {
+        const nextFrom =
+          curFrom && (curFrom.type === 'ASSET' || curFrom.type === 'LIABILITY')
+            ? curFrom.id
+            : curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY')
+              ? curTo.id
+              : primaryAsset?.id ?? null;
+        const nextTo =
+          curTo && curTo.type === 'EXPENSE'
+            ? curTo.id
+            : quickAccountsFor(['EXPENSE'], recentToIds, nextFrom, 1)[0]?.id ?? null;
+        setFromId(nextFrom);
+        setToId(nextTo);
+      } else if (next === 'INCOME') {
+        const nextTo =
+          curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY')
+            ? curTo.id
+            : curFrom && (curFrom.type === 'ASSET' || curFrom.type === 'LIABILITY')
+              ? curFrom.id
+              : primaryAsset?.id ?? null;
+        const nextFrom =
+          curFrom && curFrom.type === 'INCOME'
+            ? curFrom.id
+            : quickAccountsFor(['INCOME'], recentFromIds, nextTo, 1)[0]?.id ?? null;
+        setFromId(nextFrom);
+        setToId(nextTo);
+      } else {
+        const nextFrom =
+          curFrom && (curFrom.type === 'ASSET' || curFrom.type === 'LIABILITY')
+            ? curFrom.id
+            : primaryAsset?.id ?? null;
+        const nextTo =
+          curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY') && curTo.id !== nextFrom
+            ? curTo.id
+            : quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, nextFrom, 1)[0]?.id ?? null;
+        setFromId(nextFrom);
+        setToId(nextTo);
+      }
+    },
+    [intent, fromId, toId, accountById, quickAccountsFor, recentFromIds, recentToIds],
+  );
 
   // Matches web `applyRemainder`: finds a posting without an amount (or last opposite row) and fills the gap.
   const balanceRemainderInfo = useMemo(() => {
@@ -444,9 +526,21 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
     const liveRows = liveRowsRef.current;
 
     if (tab === 'simple') {
-      if (fromId === null) return 'Pick the account money leaves';
-      if (toId === null) return 'Pick the account money lands in';
-      if (fromId === toId) return 'From and To must be different accounts';
+      if (fromId === null) {
+        return intent === 'INCOME'
+          ? 'Pick the income source'
+          : intent === 'EXPENSE'
+            ? 'Pick which account paid'
+            : 'Pick the source account';
+      }
+      if (toId === null) {
+        return intent === 'EXPENSE'
+          ? 'Pick an expense category'
+          : intent === 'INCOME'
+            ? 'Pick which account received it'
+            : 'Pick the destination account';
+      }
+      if (fromId === toId) return 'Both accounts must be different';
       if (liveAmountValue <= 0n) return 'Enter an amount above zero';
       return { problem: null as string | null, liveSplits: buildSplits(liveAmountValue, liveUnitsValue, liveRows) };
     }
@@ -467,9 +561,21 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const problem = useMemo(() => {
     if (!attempted) return null;
     if (tab === 'simple') {
-      if (fromId === null) return 'Pick the account money leaves';
-      if (toId === null) return 'Pick the account money lands in';
-      if (fromId === toId) return 'From and To must be different accounts';
+      if (fromId === null) {
+        return intent === 'INCOME'
+          ? 'Pick the income source'
+          : intent === 'EXPENSE'
+            ? 'Pick which account paid'
+            : 'Pick the source account';
+      }
+      if (toId === null) {
+        return intent === 'EXPENSE'
+          ? 'Pick an expense category'
+          : intent === 'INCOME'
+            ? 'Pick which account received it'
+            : 'Pick the destination account';
+      }
+      if (fromId === toId) return 'Both accounts must be different';
       if (amountValue <= 0n) return 'Enter an amount above zero';
       return null;
     }
@@ -483,7 +589,7 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
       return `Debits and credits are off by ${formatPaise(abs(journal.difference), { currency, locale })}`;
     }
     return null;
-  }, [attempted, tab, fromId, toId, amountValue, rows, journal, currency, locale]);
+  }, [attempted, tab, intent, fromId, toId, amountValue, rows, journal, currency, locale]);
 
   const saving = addTransaction.isPending || editTransaction.isPending;
 
@@ -534,8 +640,19 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
       }
     }
 
+    const fallbackDesc =
+      tab === 'simple'
+        ? intent === 'EXPENSE'
+          ? toAccount?.name || 'Expense'
+          : intent === 'INCOME'
+            ? fromAccount?.name || 'Income'
+            : fromAccount && toAccount
+              ? `${fromAccount.name} → ${toAccount.name}`
+              : 'Transfer'
+        : 'Transaction';
+
     const body = {
-      description: description.trim() || 'Transaction',
+      description: description.trim() || fallbackDesc,
       date,
       tags: finalTags,
       splits: posted.map((split) => ({
@@ -647,6 +764,62 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const toAccount = accountById.get(toId ?? -1);
   const showSimpleUnits = isInvestmentAccount(fromAccount) || isInvestmentAccount(toAccount);
 
+  const simpleFromMeta = useMemo(() => {
+    if (intent === 'INCOME') {
+      return {
+        eyebrow: 'RECEIVED FROM',
+        placeholder: 'Salary, freelance, refund…',
+        pickerTitle: 'Income source',
+        defaultFilter: 'INCOME',
+        quick: quickAccountsFor(['INCOME'], recentFromIds, toId, 4),
+      };
+    }
+    if (intent === 'TRANSFER') {
+      return {
+        eyebrow: 'FROM ACCOUNT',
+        placeholder: 'Pick source account',
+        pickerTitle: 'Transfer from',
+        defaultFilter: 'ASSET',
+        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
+      };
+    }
+    return {
+      eyebrow: 'PAID WITH',
+      placeholder: 'Bank, cash or card',
+      pickerTitle: 'Paid from account',
+      defaultFilter: 'ASSET',
+      quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
+    };
+  }, [intent, quickAccountsFor, recentFromIds, toId]);
+
+  const simpleToMeta = useMemo(() => {
+    if (intent === 'INCOME') {
+      return {
+        eyebrow: 'INTO ACCOUNT',
+        placeholder: 'Bank, cash or wallet',
+        pickerTitle: 'Deposit into account',
+        defaultFilter: 'ASSET',
+        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
+      };
+    }
+    if (intent === 'TRANSFER') {
+      return {
+        eyebrow: 'TO ACCOUNT',
+        placeholder: 'Pick destination account',
+        pickerTitle: 'Transfer to',
+        defaultFilter: 'ASSET',
+        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
+      };
+    }
+    return {
+      eyebrow: 'CATEGORY',
+      placeholder: 'Food, rent, groceries…',
+      pickerTitle: 'Expense category',
+      defaultFilter: 'EXPENSE',
+      quick: quickAccountsFor(['EXPENSE'], recentToIds, fromId, 5),
+    };
+  }, [intent, quickAccountsFor, recentToIds, fromId]);
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}
@@ -732,127 +905,177 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
             {tab === 'simple' ? (
               <Animated.View key="simple-panel" entering={reduceMotion ? undefined : FadeInDown.duration(180)}>
                 <Card padding={space.lg} style={styles.sectionCard}>
-                <TextField
-                  ref={amountInputRef}
-                  label="Amount"
-                  prefix={symbol}
-                  placeholder="0.00"
-                  value={amount}
-                  onChangeText={(text) => {
-                    const clean = sanitizeAmountInput(text);
-                    liveAmountRef.current = clean;
-                    if (isTestEnv) {
-                      setAttempted(false);
-                      setAmount(clean);
-                      return;
-                    }
-                    if (attempted) setAttempted(false);
-                    if (amountTimerRef.current) clearTimeout(amountTimerRef.current);
-                    amountTimerRef.current = setTimeout(() => {
-                      amountTimerRef.current = null;
-                      setAmount(liveAmountRef.current);
-                    }, 450);
-                  }}
-                  onBlur={flushPendingNumericEdits}
-                  keyboardType="decimal-pad"
-                  returnKeyType="next"
-                  amount
-                  autoFocus={mode === 'create' && !duplicateId}
-                />
-
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                  {quickChips.map((chip) => (
-                    <Chip
-                      key={chip.value}
-                      label={chip.label}
-                      compact
-                      onPress={() => {
-                        setAttempted(false);
-                        const current = Number(liveAmountRef.current || '0');
-                        const next = Number.isFinite(current) ? current + chip.value : chip.value;
-                        commitAmountNow(String(next));
-                      }}
-                    />
-                  ))}
-                  {amount ? (
-                    <Chip
-                      label="Clear"
-                      icon="close"
-                      compact
-                      onPress={() => {
-                        setAttempted(false);
-                        commitAmountNow('');
-                      }}
-                    />
-                  ) : null}
-                </ScrollView>
-
-                <View style={styles.transferStack}>
-                  <AccountTrigger
-                    eyebrow="MONEY LEAVES (CREDIT)"
-                    account={fromAccount}
-                    placeholder="Pick source account"
-                    icon="arrow-up-circle-outline"
-                    accent={colors.expense}
-                    onPress={() => openPicker('from')}
+                  <SegmentedControl<EntryIntent>
+                    dense
+                    options={[
+                      { value: 'EXPENSE', label: 'Expense' },
+                      { value: 'INCOME', label: 'Income' },
+                      { value: 'TRANSFER', label: 'Transfer' },
+                    ]}
+                    value={intent}
+                    onChange={switchIntent}
+                    accessibilityLabel="Transaction type"
                   />
-                  <View style={styles.swapRow}>
-                    <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Swap From and To accounts"
-                      onPress={swapAccounts}
-                      android_ripple={{ color: colors.borderStrong }}
-                      style={({ pressed }) => [
-                        styles.swapPill,
-                        {
-                          backgroundColor: colors.surfaceStrong,
-                          borderColor: colors.borderStrong,
-                          opacity: pressed ? 0.75 : 1,
-                        },
-                      ]}
-                    >
-                      <Ionicons name="swap-vertical" size={16} color={colors.primaryStrong} />
-                      <Text variant="caption" color={colors.primaryStrong}>
-                        Swap
-                      </Text>
-                    </Pressable>
-                    <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-                  </View>
-                  <AccountTrigger
-                    eyebrow="MONEY LANDS IN (DEBIT)"
-                    account={toAccount}
-                    placeholder="Pick destination account"
-                    icon="arrow-down-circle-outline"
-                    accent={colors.income}
-                    onPress={() => openPicker('to')}
-                  />
-                </View>
 
-                {showSimpleUnits ? (
                   <TextField
-                    label="Units bought or sold (optional)"
-                    placeholder="0.0000"
-                    value={units}
-                    onChangeText={(t) => {
-                      const clean = t.replace(/[^\d.]/g, '');
-                      liveUnitsRef.current = clean;
+                    ref={amountInputRef}
+                    label="Amount"
+                    prefix={symbol}
+                    placeholder="0.00"
+                    value={amount}
+                    onChangeText={(text) => {
+                      const clean = sanitizeAmountInput(text);
+                      liveAmountRef.current = clean;
                       if (isTestEnv) {
-                        setUnits(clean);
+                        setAttempted(false);
+                        setAmount(clean);
                         return;
                       }
-                      if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
-                      unitsTimerRef.current = setTimeout(() => {
-                        unitsTimerRef.current = null;
-                        setUnits(liveUnitsRef.current);
+                      if (attempted) setAttempted(false);
+                      if (amountTimerRef.current) clearTimeout(amountTimerRef.current);
+                      amountTimerRef.current = setTimeout(() => {
+                        amountTimerRef.current = null;
+                        setAmount(liveAmountRef.current);
                       }, 450);
                     }}
                     onBlur={flushPendingNumericEdits}
                     keyboardType="decimal-pad"
-                    hint="Updates average cost and calculates realized gain or loss."
-                    icon="layers-outline"
+                    returnKeyType="next"
+                    amount
+                    autoFocus={mode === 'create' && !duplicateId}
                   />
-                ) : null}
+
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    {quickChips.map((chip) => (
+                      <Chip
+                        key={chip.value}
+                        label={chip.label}
+                        compact
+                        onPress={() => {
+                          setAttempted(false);
+                          const current = Number(liveAmountRef.current || '0');
+                          const next = Number.isFinite(current) ? current + chip.value : chip.value;
+                          commitAmountNow(String(next));
+                        }}
+                      />
+                    ))}
+                    {amount ? (
+                      <Chip
+                        label="Clear"
+                        icon="close"
+                        compact
+                        onPress={() => {
+                          setAttempted(false);
+                          commitAmountNow('');
+                        }}
+                      />
+                    ) : null}
+                  </ScrollView>
+
+                  <View style={styles.transferStack}>
+                    <AccountTrigger
+                      eyebrow={simpleFromMeta.eyebrow}
+                      account={fromAccount}
+                      placeholder={simpleFromMeta.placeholder}
+                      icon={intent === 'INCOME' ? 'trending-up-outline' : 'wallet-outline'}
+                      accent={intent === 'INCOME' ? colors.income : colors.expense}
+                      onPress={() => openPicker('from')}
+                    />
+                    {simpleFromMeta.quick.length > 0 ? (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                        {simpleFromMeta.quick.map((acc) => (
+                          <Chip
+                            key={`qf-${acc.id}`}
+                            label={acc.name}
+                            compact
+                            selected={fromId === acc.id}
+                            onPress={() => {
+                              void selectionHaptic();
+                              setAttempted(false);
+                              setFromId(acc.id);
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    ) : null}
+
+                    {intent === 'TRANSFER' ? (
+                      <View style={styles.swapRow}>
+                        <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Swap From and To accounts"
+                          onPress={swapAccounts}
+                          android_ripple={{ color: colors.borderStrong }}
+                          style={({ pressed }) => [
+                            styles.swapPill,
+                            {
+                              backgroundColor: colors.surfaceStrong,
+                              borderColor: colors.borderStrong,
+                              opacity: pressed ? 0.75 : 1,
+                            },
+                          ]}
+                        >
+                          <Ionicons name="swap-vertical" size={16} color={colors.primaryStrong} />
+                          <Text variant="caption" color={colors.primaryStrong}>
+                            Swap
+                          </Text>
+                        </Pressable>
+                        <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
+                      </View>
+                    ) : null}
+
+                    <AccountTrigger
+                      eyebrow={simpleToMeta.eyebrow}
+                      account={toAccount}
+                      placeholder={simpleToMeta.placeholder}
+                      icon={intent === 'EXPENSE' ? 'pricetag-outline' : 'arrow-down-circle-outline'}
+                      accent={intent === 'EXPENSE' ? colors.expense : colors.income}
+                      onPress={() => openPicker('to')}
+                    />
+                    {simpleToMeta.quick.length > 0 ? (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                        {simpleToMeta.quick.map((acc) => (
+                          <Chip
+                            key={`qt-${acc.id}`}
+                            label={acc.name}
+                            compact
+                            selected={toId === acc.id}
+                            onPress={() => {
+                              void selectionHaptic();
+                              setAttempted(false);
+                              setToId(acc.id);
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    ) : null}
+                  </View>
+
+                  {showSimpleUnits ? (
+                    <TextField
+                      label="Units bought or sold (optional)"
+                      placeholder="0.0000"
+                      value={units}
+                      onChangeText={(t) => {
+                        const clean = t.replace(/[^\d.]/g, '');
+                        liveUnitsRef.current = clean;
+                        if (isTestEnv) {
+                          setUnits(clean);
+                          return;
+                        }
+                        if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
+                        unitsTimerRef.current = setTimeout(() => {
+                          unitsTimerRef.current = null;
+                          setUnits(liveUnitsRef.current);
+                        }, 450);
+                      }}
+                      onBlur={flushPendingNumericEdits}
+                      keyboardType="decimal-pad"
+                      hint="Updates average cost and calculates realized gain or loss."
+                      icon="layers-outline"
+                    />
+                  ) : null}
                 </Card>
               </Animated.View>
             ) : (
@@ -1085,82 +1308,105 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
               </View>
 
               <TextField
-                label="Description"
-                placeholder="What is this entry for?"
+                label="Note (optional)"
+                placeholder="Coffee, groceries, rent…"
                 value={description}
                 onChangeText={setDescription}
                 icon="create-outline"
                 returnKeyType="done"
               />
 
-              <View style={styles.tagSection}>
-                <TextField
-                  label="Tags"
-                  placeholder="Add a tag (e.g. rent, travel)"
-                  value={tagDraft}
-                  onChangeText={(text) => {
-                    if (text.includes(',')) {
-                      commitDraftTag(text);
-                    } else {
-                      setTagDraft(text);
-                    }
-                  }}
-                  onSubmitEditing={() => commitDraftTag(tagDraft)}
-                  returnKeyType="done"
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                <Chip
+                  label={tagList.length > 0 ? `Tags (${tagList.length})` : '+ Tags'}
                   icon="pricetags-outline"
-                  trailing={
-                    tagDraft.trim() ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Add tag"
-                        onPress={() => commitDraftTag(tagDraft)}
-                        hitSlop={8}
-                      >
-                        <Ionicons name="add-circle" size={22} color={colors.primaryStrong} />
-                      </Pressable>
-                    ) : null
-                  }
+                  compact
+                  selected={showTags || tagList.length > 0}
+                  onPress={() => setShowTags((v) => !v)}
                 />
-
-                {tagList.length > 0 ? (
-                  <View style={styles.tagWrap}>
-                    {tagList.map((tag) => (
-                      <Chip
-                        key={tag}
-                        label={tag}
-                        icon="close"
-                        compact
-                        selected
-                        onPress={() => setTagList((list) => list.filter((t) => t !== tag))}
-                      />
-                    ))}
-                  </View>
+                {tab === 'simple' ? (
+                  <Chip
+                    label={showJournal ? 'Hide journal' : 'Journal preview'}
+                    icon="book-outline"
+                    compact
+                    selected={showJournal}
+                    onPress={() => setShowJournal((v) => !v)}
+                  />
                 ) : null}
+              </ScrollView>
 
-                {suggestedTags.length > 0 ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                    {suggestedTags.map((tag) => (
-                      <Chip
-                        key={`sug-${tag}`}
-                        label={`+ ${tag}`}
-                        compact
-                        onPress={() => setTagList((list) => (list.includes(tag) ? list : [...list, tag]))}
-                      />
-                    ))}
-                  </ScrollView>
-                ) : null}
-              </View>
+              {showTags || tagList.length > 0 ? (
+                <View style={styles.tagSection}>
+                  <TextField
+                    label="Tags"
+                    placeholder="Add a tag (e.g. rent, travel)"
+                    value={tagDraft}
+                    onChangeText={(text) => {
+                      if (text.includes(',')) {
+                        commitDraftTag(text);
+                      } else {
+                        setTagDraft(text);
+                      }
+                    }}
+                    onSubmitEditing={() => commitDraftTag(tagDraft)}
+                    returnKeyType="done"
+                    icon="pricetags-outline"
+                    trailing={
+                      tagDraft.trim() ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Add tag"
+                          onPress={() => commitDraftTag(tagDraft)}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="add-circle" size={22} color={colors.primaryStrong} />
+                        </Pressable>
+                      ) : null
+                    }
+                  />
+
+                  {tagList.length > 0 ? (
+                    <View style={styles.tagWrap}>
+                      {tagList.map((tag) => (
+                        <Chip
+                          key={tag}
+                          label={tag}
+                          icon="close"
+                          compact
+                          selected
+                          onPress={() => setTagList((list) => list.filter((t) => t !== tag))}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {suggestedTags.length > 0 ? (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                      {suggestedTags.map((tag) => (
+                        <Chip
+                          key={`sug-${tag}`}
+                          label={`+ ${tag}`}
+                          compact
+                          onPress={() => setTagList((list) => (list.includes(tag) ? list : [...list, tag]))}
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                </View>
+              ) : null}
             </Card>
 
-            <Card padding={0} variant="outline" style={{ overflow: 'hidden' }}>
-              <JournalView
-                journal={journal}
-                nameOf={nameOf}
-                currency={currency}
-                locale={locale}
-                emptyLabel="Enter an amount and accounts to preview the double-entry journal"
-              />
-            </Card>
+            {tab === 'advanced' || showJournal ? (
+              <Card padding={0} variant="outline" style={{ overflow: 'hidden' }}>
+                <JournalView
+                  journal={journal}
+                  nameOf={nameOf}
+                  currency={currency}
+                  locale={locale}
+                  emptyLabel="Enter an amount and accounts to preview the double-entry journal"
+                />
+              </Card>
+            ) : null}
 
             {errorText ? (
               <View style={styles.errorRow}>
@@ -1211,10 +1457,17 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
         accounts={accounts}
         title={
           picker?.target === 'from'
-            ? 'Money leaves (Credit)'
+            ? simpleFromMeta.pickerTitle
             : picker?.target === 'to'
-              ? 'Money lands in (Debit)'
+              ? simpleToMeta.pickerTitle
               : 'Posting account'
+        }
+        defaultFilter={
+          picker?.target === 'from'
+            ? simpleFromMeta.defaultFilter
+            : picker?.target === 'to'
+              ? simpleToMeta.defaultFilter
+              : 'ALL'
         }
         selectedId={
           picker?.target === 'from'

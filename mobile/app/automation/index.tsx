@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Button,
   Card,
@@ -18,7 +18,11 @@ import {
 import { space } from '../../src/design-system/tokens';
 import { NotificationStore, type PendingNotification } from '../../src/services/notificationStore';
 import { AutomationHistoryService, type AutomationLog } from '../../src/services/automationHistory';
-import { getGeminiApiKey, processBatchNotifications } from '../../src/services/gemini';
+import {
+  getActiveAiParserInfo,
+  processNotificationsWithActiveAi,
+  type ActiveAiParserInfo,
+} from '../../src/services/aiParser';
 import api from '../../src/lib/api';
 import { useAlert } from '../../src/context/AlertContext';
 
@@ -39,6 +43,8 @@ export default function AutomationHubScreen() {
   const [tab, setTab] = useState<Tab>('PENDING');
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
+  const [parserInfo, setParserInfo] = useState<ActiveAiParserInfo | null>(null);
   const [pending, setPending] = useState<PendingNotification[]>([]);
   const [history, setHistory] = useState<AutomationLog[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -46,12 +52,14 @@ export default function AutomationHubScreen() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pendingRows, logs] = await Promise.all([
+      const [pendingRows, logs, activeAi] = await Promise.all([
         NotificationStore.getPending(),
         AutomationHistoryService.getLogs(),
+        getActiveAiParserInfo(),
       ]);
       setPending(pendingRows);
       setHistory(logs);
+      setParserInfo(activeAi);
     } catch (error) {
       snackbar.show({ message: 'Could not read captured notifications', tone: 'expense' });
     } finally {
@@ -62,6 +70,12 @@ export default function AutomationHubScreen() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void getActiveAiParserInfo().then(setParserInfo).catch(() => undefined);
+    }, []),
+  );
 
   const toggle = (id: string) => {
     const next = new Set(selected);
@@ -78,10 +92,12 @@ export default function AutomationHubScreen() {
       return;
     }
     setProcessing(true);
+    setProgressLabel(null);
     try {
-      const apiKey = await getGeminiApiKey();
-      if (!apiKey) {
-        snackbar.show({ message: 'Add a Gemini API key in Automation settings', tone: 'expense' });
+      const activeAi = await getActiveAiParserInfo();
+      setParserInfo(activeAi);
+      if (!activeAi.ready) {
+        snackbar.show({ message: activeAi.setupHint, tone: 'expense' });
         return;
       }
 
@@ -98,15 +114,20 @@ export default function AutomationHubScreen() {
       const suspenseId = suspense!.id;
 
       const toProcess = pending.filter((entry) => selected.has(entry.id));
-      const parsed = await processBatchNotifications(
+      const { transactions: parsed } = await processNotificationsWithActiveAi(
         toProcess.map((entry) => ({
           id: entry.id,
+          title: entry.title,
           text: entry.text,
           timestamp: entry.timestamp,
           appName: entry.appName,
         })),
-        apiKey,
         accountNames,
+        (completed, total) => {
+          setProgressLabel(
+            completed < total ? `Parsing ${completed + 1}/${total} on device…` : 'Finalizing drafts…',
+          );
+        },
       );
 
       if (parsed.length === 0) {
@@ -174,9 +195,14 @@ export default function AutomationHubScreen() {
       });
       await loadData();
     } catch (error) {
-      snackbar.show({ message: 'Processing failed. Check the API key and connection.', tone: 'expense' });
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Processing failed. Check AI parser settings.';
+      snackbar.show({ message, tone: 'expense' });
     } finally {
       setProcessing(false);
+      setProgressLabel(null);
     }
   };
 
@@ -256,17 +282,30 @@ export default function AutomationHubScreen() {
               { value: 'HISTORY', label: 'History', count: history.length },
             ]}
           />
-          {tab === 'PENDING' && pendingCount > 0 ? (
+          {tab === 'PENDING' && (pendingCount > 0 || parserInfo) ? (
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Chip
-                label={allSelected ? 'Clear selection' : 'Select all'}
-                selected={allSelected}
-                onPress={() =>
-                  setSelected(allSelected ? new Set() : new Set(pending.map((entry) => entry.id)))
-                }
-              />
-              <Chip label={`${selected.size} selected`} />
-              <Chip label="Discard queue" onPress={clearPending} tone={colors.expense} toneText={colors.surface} />
+              {parserInfo ? (
+                <Chip
+                  label={parserInfo.label}
+                  selected={parserInfo.ready}
+                  tone={parserInfo.ready ? undefined : colors.expense}
+                  toneText={parserInfo.ready ? undefined : colors.surface}
+                  onPress={() => router.push('/automation/settings')}
+                />
+              ) : null}
+              {pendingCount > 0 ? (
+                <>
+                  <Chip
+                    label={allSelected ? 'Clear selection' : 'Select all'}
+                    selected={allSelected}
+                    onPress={() =>
+                      setSelected(allSelected ? new Set() : new Set(pending.map((entry) => entry.id)))
+                    }
+                  />
+                  <Chip label={`${selected.size} selected`} />
+                  <Chip label="Discard queue" onPress={clearPending} tone={colors.expense} toneText={colors.surface} />
+                </>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -309,7 +348,7 @@ export default function AutomationHubScreen() {
               ))}
             </Card>
             <Button
-              label={processing ? 'Parsing…' : `Create drafts from ${selected.size || 0}`}
+              label={processing ? (progressLabel ?? 'Parsing…') : `Create drafts from ${selected.size || 0}`}
               fullWidth
               size="lg"
               icon="sparkles-outline"

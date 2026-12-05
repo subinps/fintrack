@@ -58,78 +58,142 @@ export const BUDGET_TEMPLATES = [
     },
 ];
 
-function addPeriod(start: Date, period: BudgetDoc['period']): Date {
-    const next = new Date(start.getTime());
-    if (period === 'WEEKLY') next.setDate(next.getDate() + 7);
-    else if (period === 'MONTHLY') next.setMonth(next.getMonth() + 1);
-    else if (period === 'QUARTERLY') next.setMonth(next.getMonth() + 3);
-    else if (period === 'YEARLY') next.setFullYear(next.getFullYear() + 1);
-    else next.setMonth(next.getMonth() + 1);
-    return next;
+function utcDayStart(value: Date | string): Date {
+    const parsed = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(parsed.getTime())) {
+        const now = new Date();
+        return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    }
+    return new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()));
+}
+
+function localCalendarUtcDay(now = new Date()): Date {
+    return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 }
 
 export function periodBounds(budget: BudgetDoc, now = new Date()) {
-    let start = new Date(budget.startDate);
-    if (Number.isNaN(start.getTime())) start = new Date();
-    if (budget.period === 'CUSTOM' || !budget.endDate) {
-        if (budget.period !== 'CUSTOM') {
-            let guard = 0;
-            while (addPeriod(start, budget.period) <= now && guard < 600) {
-                start = addPeriod(start, budget.period);
-                guard += 1;
-            }
-            return { start, end: new Date(addPeriod(start, budget.period).getTime() - 1), previousStart: addPeriod(start, budget.period) };
+    const day = localCalendarUtcDay(now);
+    let start: Date;
+    let endExclusive: Date;
+
+    switch (budget.period) {
+        case 'WEEKLY': {
+            const offset = (day.getUTCDay() + 6) % 7;
+            start = new Date(day.getTime() - offset * DAY);
+            endExclusive = new Date(start.getTime() + 7 * DAY);
+            break;
         }
-        const end = budget.endDate ? new Date(budget.endDate) : new Date(now);
-        return { start, end, previousStart: start };
+        case 'QUARTERLY': {
+            const qMonth = Math.floor(day.getUTCMonth() / 3) * 3;
+            start = new Date(Date.UTC(day.getUTCFullYear(), qMonth, 1));
+            endExclusive = new Date(Date.UTC(day.getUTCFullYear(), qMonth + 3, 1));
+            break;
+        }
+        case 'YEARLY': {
+            start = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));
+            endExclusive = new Date(Date.UTC(day.getUTCFullYear() + 1, 0, 1));
+            break;
+        }
+        case 'CUSTOM': {
+            start = utcDayStart(budget.startDate);
+            const rawEnd = budget.endDate ? utcDayStart(budget.endDate) : new Date(start.getTime() + 30 * DAY);
+            endExclusive = rawEnd.getTime() > start.getTime() ? rawEnd : new Date(start.getTime() + DAY);
+            break;
+        }
+        case 'MONTHLY':
+        default: {
+            start = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+            endExclusive = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1));
+            break;
+        }
     }
-    return { start, end: new Date(budget.endDate), previousStart: start };
+
+    return {
+        start,
+        end: new Date(endExclusive.getTime() - 1),
+        endExclusive,
+        previousStart: start,
+    };
 }
 
-function txInRange(transaction: TransactionDoc, start: Date, end: Date) {
+function txInRange(transaction: TransactionDoc, start: Date, endOrExclusive: Date, exclusive = false) {
+    if (transaction.status !== 'COMPLETED') return false;
     const time = new Date(transaction.date).getTime();
-    return transaction.status !== 'VOIDED' && time >= start.getTime() && time <= end.getTime();
+    return exclusive
+        ? time >= start.getTime() && time < endOrExclusive.getTime()
+        : time >= start.getTime() && time <= endOrExclusive.getTime();
 }
 
-export function expenseFor(data: Db, range: { start: Date; end: Date }, filter: { accountId?: number | null; tag?: string | null }) {
+export function expenseFor(
+    data: Db,
+    range: { start: Date; end: Date; endExclusive?: Date },
+    filter: { accountId?: number | null; tag?: string | null },
+) {
     const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+    const bound = range.endExclusive ?? range.end;
+    const exclusive = Boolean(range.endExclusive);
+
     return data.splits.reduce((total, split) => {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
-        if (!transaction || !account || account.type !== 'EXPENSE') return total;
-        if (filter.accountId && account.id !== filter.accountId) return total;
+        if (!transaction || !account) return total;
+        if (filter.accountId) {
+            if (account.id !== filter.accountId) return total;
+        } else if (account.type !== 'EXPENSE') {
+            return total;
+        }
         if (filter.tag && !(transaction.tags ?? []).includes(filter.tag)) return total;
-        if (!txInRange(transaction, range.start, range.end)) return total;
+        if (!txInRange(transaction, range.start, bound, exclusive)) return total;
+        return total + (account.type !== 'EXPENSE' ? -split.amount : split.amount);
+    }, 0);
+}
+
+/** Net debit movement on an account (`COMPLETED` txns), matching backend `budget-plans.spendInWindow`. */
+export function netAccountMovement(
+    data: Db,
+    range: { start: Date; end: Date; endExclusive?: Date },
+    accountId: number,
+) {
+    const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
+    const bound = range.endExclusive ?? range.end;
+    const exclusive = Boolean(range.endExclusive);
+    return data.splits.reduce((total, split) => {
+        if (split.accountId !== accountId) return total;
+        const transaction = txById.get(split.transactionId);
+        if (!transaction || !txInRange(transaction, range.start, bound, exclusive)) return total;
         return total + split.amount;
     }, 0);
 }
 
-export function incomeFor(data: Db, range: { start: Date; end: Date }) {
+export function incomeFor(data: Db, range: { start: Date; end: Date; endExclusive?: Date }) {
     const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+    const bound = range.endExclusive ?? range.end;
+    const exclusive = Boolean(range.endExclusive);
     return data.splits.reduce((total, split) => {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
         if (!transaction || !account || account.type !== 'INCOME') return total;
-        if (!txInRange(transaction, range.start, range.end)) return total;
+        if (!txInRange(transaction, range.start, bound, exclusive)) return total;
         return total - split.amount;
     }, 0);
 }
 
-function itemLimit(data: Db, item: BudgetItemDoc, budget: BudgetDoc, income: number) {
+function itemLimit(_data: Db, item: BudgetItemDoc, budget: BudgetDoc, income: number) {
     if (budget.type === 'PERCENT_INCOME' && item.percent !== null && item.percent !== undefined) {
         return Math.round((income * item.percent) / 100);
     }
     return money(item.amountPaise);
 }
 
-function upcomingFor(data: Db, item: BudgetItemDoc, range: { start: Date; end: Date }) {
+function upcomingFor(data: Db, item: BudgetItemDoc, range: { start: Date; end: Date; endExclusive?: Date }) {
     let total = 0;
+    const bound = range.endExclusive?.getTime() ?? range.end.getTime();
     for (const occurrence of data.recurringOccurrences) {
         if (occurrence.status !== 'PENDING') continue;
         const due = new Date(occurrence.dueDate).getTime();
-        if (due < range.start.getTime() || due > range.end.getTime()) continue;
+        if (due < range.start.getTime() || due > bound) continue;
         const rule = data.recurringRules.find((row) => row.id === occurrence.ruleId);
         if (!rule) continue;
         if (item.accountId && rule.template.lines.some((line) => line.accountId === item.accountId)) {
@@ -140,17 +204,24 @@ function upcomingFor(data: Db, item: BudgetItemDoc, range: { start: Date; end: D
 }
 
 function rolloverFor(data: Db, item: BudgetItemDoc, budget: BudgetDoc, bounds: { start: Date }, limit: number) {
-    if (!budget.rollover) return 0;
+    if (!budget.rollover || budget.period === 'CUSTOM') return 0;
     const cap = budget.rolloverCapPaise ? money(budget.rolloverCapPaise) : Infinity;
-    let cursor = new Date(budget.startDate);
+    const minStart = utcDayStart(budget.startDate).getTime();
+    let cursorEnd = bounds.start;
+    const priorWindows: { start: Date; endExclusive: Date; end: Date }[] = [];
+    for (let guard = 0; guard < 24; guard += 1) {
+        if (cursorEnd.getTime() <= minStart) break;
+        const prev = periodBounds(budget, new Date(cursorEnd.getTime() - DAY));
+        if (prev.start.getTime() >= cursorEnd.getTime()) break;
+        priorWindows.push({ start: prev.start, endExclusive: cursorEnd, end: new Date(cursorEnd.getTime() - 1) });
+        cursorEnd = prev.start;
+    }
     let total = 0;
-    let guard = 0;
-    while (addPeriod(cursor, budget.period) <= bounds.start && guard < 60) {
-        const previousEnd = new Date(addPeriod(cursor, budget.period).getTime() - 1);
-        const spent = expenseFor(data, { start: cursor, end: previousEnd }, { accountId: item.accountId, tag: item.tag });
-        total += limit - spent;
-        cursor = addPeriod(cursor, budget.period);
-        guard += 1;
+    for (const win of priorWindows.reverse()) {
+        const windowIncome = budget.type === 'PERCENT_INCOME' ? incomeFor(data, win) : 0;
+        const windowLimit = itemLimit(data, item, budget, windowIncome);
+        const spent = expenseFor(data, win, { accountId: item.accountId, tag: item.tag });
+        total = Math.min(cap, Math.max(0, total + (windowLimit || limit) - spent));
     }
     return Math.min(total, cap);
 }
@@ -288,24 +359,23 @@ function validateBudgetBody(body: Record<string, unknown>) {
 }
 
 function addItem(data: Db, budgetId: string, payload: Record<string, unknown>) {
-    const name = String(payload.name ?? '').trim();
-    if (!name) throw new ApiError(400, 'Give the item a name');
     const accountId = payload.accountId === undefined || payload.accountId === null || payload.accountId === '' ? null : Number(payload.accountId);
-    if (accountId !== null) {
-        const account = data.accounts.find((row) => row.id === accountId);
-        if (!account) throw new ApiError(400, 'Unknown account');
-        if (account.type !== 'EXPENSE' && account.type !== 'INCOME') throw new ApiError(400, 'Budget items track an expense or income category');
-    }
+    const linked = accountId !== null ? data.accounts.find((row) => row.id === accountId) : null;
+    if (accountId !== null && !linked) throw new ApiError(400, 'Unknown account');
+    const tag = payload.tag ? String(payload.tag).replace(/^#/, '').trim() : null;
+    const rawName = String(payload.name ?? '').trim();
+    const name = rawName || linked?.name || (tag ? `#${tag}` : '');
+    if (!name) throw new ApiError(400, 'Give the item a name or link a category');
     const item: BudgetItemDoc = {
         id: nextKey('bi'),
         budgetId,
         name,
         accountId,
-        tag: payload.tag ? String(payload.tag).replace(/^#/, '') : null,
+        tag: tag || null,
         amountPaise: payload.amountPaise === undefined || payload.amountPaise === null ? '0' : paise(payload.amountPaise as string),
         percent: payload.percent === undefined || payload.percent === null || payload.percent === '' ? null : Number(payload.percent),
         parentId: payload.parentId ? String(payload.parentId) : null,
-        alertAt: Array.isArray(payload.alertAt) ? (payload.alertAt as number[]).map(Number).filter((value) => value > 0 && value <= 100) : [80, 100],
+        alertAt: Array.isArray(payload.alertAt) ? (payload.alertAt as number[]).map(Number).filter((value) => value > 0 && value <= 200) : [50, 80, 100],
         createdAt: new Date().toISOString(),
     };
     data.budgetItems.push(item);
@@ -424,14 +494,14 @@ export async function budgetFromTemplate(body: Record<string, unknown>) {
 export async function budgetSummary() {
     const data = await load();
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    const previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const previousEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    const monthStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
+    const monthEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1));
+    const previousStart = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 1));
+    const previousEnd = monthStart;
 
-    const income = incomeFor(data, { start: monthStart, end: monthEnd });
-    const expense = expenseFor(data, { start: monthStart, end: monthEnd }, {});
-    const previousExpense = expenseFor(data, { start: previousStart, end: previousEnd }, {});
+    const income = incomeFor(data, { start: monthStart, end: monthEnd, endExclusive: monthEnd });
+    const expense = expenseFor(data, { start: monthStart, end: monthEnd, endExclusive: monthEnd }, {});
+    const previousExpense = expenseFor(data, { start: previousStart, end: previousEnd, endExclusive: previousEnd }, {});
     const savings = income - expense;
 
     const perAccount = new Map<number, number>();
@@ -441,7 +511,7 @@ export async function budgetSummary() {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
         if (!transaction || !account || account.type !== 'EXPENSE') continue;
-        if (!txInRange(transaction, monthStart, monthEnd)) continue;
+        if (!txInRange(transaction, monthStart, monthEnd, true)) continue;
         perAccount.set(account.id, (perAccount.get(account.id) ?? 0) + split.amount);
     }
 
@@ -472,10 +542,41 @@ export async function safeToSpend(horizonDays = 30) {
         .filter((account) => account.type === 'ASSET' && !account.isArchived && liquidTypes.includes((account.subType ?? '').toLowerCase()))
         .reduce((sum, account) => sum + accountBalance(data, account.id), 0);
 
-    const reserved = data.budgets.reduce((sum, budget) => {
+    const reservedBudgets = data.budgets.reduce((sum, budget) => {
         const status = budgetStatus(data, budget);
         return sum + Math.max(0, money(status.totalRemainingPaise));
     }, 0);
+
+    const day = localCalendarUtcDay();
+    const planStart = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1));
+    const planEnd = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1));
+    const activePlans = (data.budgetPlans ?? []).filter((plan) => !plan.deletedAt);
+    const reservedPlans = activePlans.reduce((sum, plan) => {
+        const monthKey = `${planStart.getUTCFullYear()}-${String(planStart.getUTCMonth() + 1).padStart(2, '0')}`;
+        const weekIncome = (data.planWeeks ?? [])
+            .filter((week) => week.planId === plan.id && week.monthKey === monthKey)
+            .reduce((acc, week) => acc + money(week.incomePaise), 0);
+        const income = weekIncome > 0 ? weekIncome : incomeFor(data, { start: planStart, end: planEnd, endExclusive: planEnd });
+        const rootLines = (data.budgetLines ?? []).filter((line) => line.planId === plan.id && !line.parentId);
+        const target = rootLines.reduce((acc, line) => {
+            if (plan.mode !== 'FIXED' && line.percent != null) {
+                const pct = Math.round((income * line.percent) / 100);
+                return acc + (pct > 0 ? pct : money(line.targetPaise));
+            }
+            return acc + money(line.targetPaise);
+        }, 0);
+        const spent = rootLines.reduce(
+            (acc, line) =>
+                acc +
+                (line.accountIds ?? []).reduce(
+                    (lineSum, id) => lineSum + netAccountMovement(data, { start: planStart, end: planEnd, endExclusive: planEnd }, id),
+                    0,
+                ),
+            0,
+        );
+        return sum + Math.max(0, target - spent);
+    }, 0);
+    const reserved = reservedBudgets + reservedPlans;
 
     const now = Date.now();
     const horizon = now + horizonDays * DAY;
@@ -570,6 +671,28 @@ function goalStatus(data: Db, goal: GoalDoc) {
 export async function listGoals() {
     const data = await load();
     return data.goals.map((goal) => goalStatus(data, goal));
+}
+
+export async function getGoal(id: string) {
+    const data = await load();
+    const goal = data.goals.find((row) => row.id === id);
+    if (!goal) throw new ApiError(404, 'Goal not found');
+    return goalStatus(data, goal);
+}
+
+export async function checkBudgetAlerts(budgetId: string) {
+    const data = await load();
+    const budget = data.budgets.find((row) => row.id === budgetId);
+    if (!budget) throw new ApiError(404, 'Budget not found');
+    const status = budgetStatus(data, budget);
+    let sent = 0;
+    for (const item of status.items) {
+        if (money(item.limitPaise) <= 0) continue;
+        for (const threshold of item.alertAt ?? [50, 80, 100]) {
+            if (item.percentUsed >= threshold) sent += 1;
+        }
+    }
+    return { sent };
 }
 
 export async function createGoal(body: Record<string, unknown>) {

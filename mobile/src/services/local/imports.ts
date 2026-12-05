@@ -1,4 +1,4 @@
-import { Db, ImportRuleDoc, money, mutate, nextId, nextKey, paise, load } from './store';
+import { Db, ImportRuleDoc, ImportViewDoc, money, mutate, nextId, nextKey, paise, load } from './store';
 import { ApiError, postLines } from './ledger';
 
 export interface ParsedRow {
@@ -354,6 +354,67 @@ export async function deleteImportRule(id: string) {
         const before = data.importRules.length;
         data.importRules = data.importRules.filter((rule) => rule.id !== id);
         if (data.importRules.length === before) throw new ApiError(404, 'Rule not found');
+        return { success: true };
+    });
+}
+
+export async function testImportRules(body: Record<string, unknown>) {
+    const data = await load();
+    const samples = Array.isArray(body.descriptions)
+        ? body.descriptions.map(String)
+        : body.description
+          ? [String(body.description)]
+          : [];
+    return samples.map((description) => {
+        const matched = ruleFor(data, description);
+        return {
+            description,
+            matched: Boolean(matched),
+            rule: matched ? serializeRule(data, matched) : null,
+        };
+    });
+}
+
+export async function listImportViews() {
+    const data = await load();
+    return data.importViews ?? [];
+}
+
+export async function createImportView(body: Record<string, unknown>) {
+    const name = String(body.name ?? '').trim();
+    if (!name) throw new ApiError(400, 'View name is required');
+    return mutate((data) => {
+        if (!data.importViews) data.importViews = [];
+        const view: ImportViewDoc = {
+            id: nextKey('iv'),
+            name,
+            columns: (body.columns as Record<string, string>) ?? {},
+            dateFormat: body.dateFormat ? String(body.dateFormat) : null,
+            createdAt: new Date().toISOString(),
+        };
+        data.importViews.push(view);
+        return view;
+    });
+}
+
+export async function updateImportView(id: string, body: Record<string, unknown>) {
+    return mutate((data) => {
+        if (!data.importViews) data.importViews = [];
+        const view = data.importViews.find((v) => v.id === id);
+        if (!view) throw new ApiError(404, 'Saved view not found');
+        if (body.name !== undefined) view.name = String(body.name).trim() || view.name;
+        if (body.columns !== undefined) view.columns = (body.columns as Record<string, string>) ?? {};
+        if (body.dateFormat !== undefined) view.dateFormat = body.dateFormat ? String(body.dateFormat) : null;
+        return view;
+    });
+}
+
+export async function deleteImportView(id: string) {
+    return mutate((data) => {
+        if (!data.importViews) data.importViews = [];
+        const before = data.importViews.length;
+        data.importViews = data.importViews.filter((v) => v.id !== id);
+        if (data.importViews.length === before) throw new ApiError(404, 'Saved view not found');
         return { success: true };
     });
 }

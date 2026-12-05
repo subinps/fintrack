@@ -6,13 +6,13 @@ export const parseSMSWithGemini = async (smsBody: string, apiKey: string, accoun
     return processBatchNotifications([{ id: '1', text: smsBody, timestamp: new Date().toISOString() } as any], apiKey, accountNames).then(res => res[0] || null);
 };
 
-export const processBatchNotifications = async (notifications: { id: string, text: string, timestamp: string, appName?: string }[], apiKey: string, accountNames: string[] = []) => {
+export const processBatchNotifications = async (notifications: { id: string, title?: string, text: string, timestamp: string, appName?: string }[], apiKey: string, accountNames: string[] = []) => {
     try {
         const genAI = new GoogleGenerativeAI(apiKey);
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" }); // Use flash for speed/cost
 
         const notificationsText = notifications.map(n =>
-            `ID: ${n.id}\nApp: ${n.appName || 'Unknown'}\nTime: ${n.timestamp}\nText: "${n.text}"`
+            `ID: ${n.id}\nApp: ${n.appName || 'Unknown'}${n.title ? `\nTitle: ${n.title}` : ''}\nTime: ${n.timestamp}\nText: "${n.text}"`
         ).join('\n---\n');
 
         const prompt = `
