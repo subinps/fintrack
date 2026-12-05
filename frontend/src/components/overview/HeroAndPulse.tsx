@@ -6,6 +6,7 @@ import { formatINR } from '@/lib/finance';
 import type { CashflowPoint, HealthScore } from '@/lib/finance';
 import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline, ToneDot } from './primitives';
 import { Money } from '@/components/system/Money';
+import { DatePicker } from '@/components/system/DatePicker';
 import { InfoButton } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 
@@ -53,6 +54,8 @@ export function NetWorthHero({
   netWorth,
   changePct,
   changeValue,
+  changeLabel = 'vs last month',
+  windowLabel = 'in 30 days',
   assets,
   liabilities,
   series,
@@ -66,6 +69,8 @@ export function NetWorthHero({
   netWorth: number;
   changePct: number;
   changeValue: number;
+  changeLabel?: string;
+  windowLabel?: string | null;
   assets: number;
   liabilities: number;
   series: number[];
@@ -78,9 +83,9 @@ export function NetWorthHero({
 }) {
   const debtShare = assets + liabilities > 0 ? (liabilities / (assets + liabilities)) * 100 : 0;
   return (
-    <section className="glow-balance panel relative overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
+    <section className="glow-balance panel relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
       <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
-      <div className="relative">
+      <div className="relative flex flex-1 flex-col justify-between gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-card/80">
@@ -90,17 +95,14 @@ export function NetWorthHero({
               Net worth · every account
             </h2>
           </div>
-          <label className="mono flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground focus-within:border-primary/50">
-            as of
-            <input
-              type="date"
-              value={asOf}
-              max={maxAsOf}
-              onChange={(event) => onAsOfChange(event.target.value)}
-              aria-label="Net worth as of date"
-              className="w-[7.6rem] cursor-pointer rounded-sm bg-transparent text-[10px] uppercase tracking-[0.08em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
+          <DatePicker
+            variant="pill"
+            prefix="as of"
+            label="Net worth as of date"
+            value={asOf}
+            max={maxAsOf}
+            onChange={onAsOfChange}
+          />
         </div>
 
         <div className="mt-5 flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -108,10 +110,16 @@ export function NetWorthHero({
             <Money paise={netWorth} animate />
           </p>
           <div className="flex flex-col gap-1.5 pb-1">
-            <DeltaChip value={changePct} suffix="vs last month" />
-            <span className="mono text-[11px] text-muted-foreground">
-              {formatINR(changeValue, { signed: true })} in 30 days
-            </span>
+            {windowLabel ? (
+              <>
+                <DeltaChip value={changePct} suffix={changeLabel} />
+                <span className="mono text-[11px] text-muted-foreground">
+                  {formatINR(changeValue, { signed: true })} {windowLabel}
+                </span>
+              </>
+            ) : (
+              <span className="mono text-[11px] text-muted-foreground">No earlier history in this range</span>
+            )}
           </div>
         </div>
 
@@ -166,7 +174,7 @@ export function NetWorthHero({
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
           <Button variant="outline" size="sm" onClick={onOpenAccounts} className="gap-1.5">
             Open accounts
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -188,14 +196,14 @@ export function HealthCompass({
   onSelect?: (part: 'savings' | 'debt' | 'cash') => void;
 }) {
   return (
-    <section className="panel mt-4 flex h-full flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
+    <section className="panel mt-4 flex flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
       <SectionHeading
         eyebrow="Compass"
         title="Financial health"
         description="A weighted read on savings, debt and cash buffer."
         action={<InfoButton id="compass" label="Financial health" summary="Score = 40% savings rate + 30% debt-to-asset + 30% months of cash, on a 0–100 band. It moves with your ledger, not a credit bureau." steps={['Savings rate: (income − spend) ÷ income over the last six months.', 'Debt load: liabilities ÷ (assets + liabilities), lower is better.', 'Cash buffer: months of spending covered by liquid accounts.']} shortcut="?" />}
       />
-      <div className="mt-2 flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row lg:flex-col xl:flex-row">
+      <div className="mt-2 flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row lg:flex-col">
         <CompassGauge score={health.score} band={health.band} />
         <div className="w-full flex-1 space-y-2">
           {([
@@ -310,7 +318,7 @@ export function PulseGrid({
   const pct = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
   const rates = cashflow.map((month) => (month.income ? ((month.income - month.expense) / month.income) * 100 : 0));
   return (
-    <div className="stagger grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div className="stagger grid grid-cols-2 gap-3 xl:grid-cols-2">
       <PulseCard
         tone="in"
         value={formatINR(current?.income ?? 0, { compact: true })}

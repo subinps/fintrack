@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AlertTriangle, LineChart, PieChart } from 'lucide-react';
+import { AlertTriangle, Layers, LineChart, PieChart } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePortfolioAnalytics } from '../hooks/useFinance';
 
@@ -20,8 +21,15 @@ const signedMoney = (value: string | number | null | undefined) => {
 
 const pct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`);
 
+const LEVEL_COPY = {
+  low: { label: 'Spread out', className: 'border-income/30 bg-income/10 text-income' },
+  moderate: { label: 'Moderate', className: 'border-warning/30 bg-warning/10 text-warning' },
+  high: { label: 'Concentrated', className: 'border-expense/30 bg-expense/10 text-expense' },
+} as const;
+
 export function PortfolioPanel() {
   const { data, isLoading, isError, refetch } = usePortfolioAnalytics();
+  const [allocationView, setAllocationView] = useState<'class' | 'holding'>('class');
 
   if (isLoading) {
     return (
@@ -51,7 +59,11 @@ export function PortfolioPanel() {
   if (!data || data.empty) return null;
 
   const unrealised = Number(data.totals.unrealised);
-  const concentration = data.concentration;
+  const risk = data.risk;
+  const level = LEVEL_COPY[risk.level];
+  const slices = allocationView === 'class'
+    ? data.classes.map((slice) => ({ name: slice.label, weight: slice.weightPercent, detail: `${slice.holdings} holding${slice.holdings === 1 ? '' : 's'}` }))
+    : data.allocation.map((slice) => ({ name: slice.name, weight: slice.weightPercent, detail: money(slice.value) }));
 
   return (
     <section aria-labelledby="portfolio-heading" className="space-y-3">
@@ -63,13 +75,13 @@ export function PortfolioPanel() {
           </h2>
         </div>
         <Badge variant="outline" className="text-[10px] uppercase tracking-[0.12em]">
-          <LineChart className="mr-1 h-3 w-3" aria-hidden="true" /> XIRR, not guesswork
+          <LineChart className="mr-1 h-3 w-3" aria-hidden="true" /> every holding type
         </Badge>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Invested" value={money(data.totals.invested)} hint={`${data.holdings.length} holdings`} />
-        <Metric label="Market value" value={money(data.totals.marketValue)} hint="at the last known price" />
+        <Metric label="Invested" value={money(data.totals.invested)} hint={`${data.totals.count} holdings`} />
+        <Metric label="Market value" value={money(data.totals.marketValue)} hint="last price, or ledger balance" />
         <Metric
           label="Unrealised"
           value={signedMoney(data.totals.unrealised)}
@@ -86,62 +98,98 @@ export function PortfolioPanel() {
 
       <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Allocation</CardTitle>
-            <CardDescription>Share of market value held in each position.</CardDescription>
+          <CardHeader className="flex-row items-start justify-between gap-3 space-y-0 pb-2">
+            <div>
+              <CardTitle className="text-base">Allocation</CardTitle>
+              <CardDescription>
+                {allocationView === 'class' ? 'Share of value by asset class — funds, crypto, bonds and fixed deposits included.' : 'Share of value held in each position.'}
+              </CardDescription>
+            </div>
+            <div className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface p-0.5" role="group" aria-label="Allocation view">
+              {(['class', 'holding'] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  onClick={() => setAllocationView(view)}
+                  aria-pressed={allocationView === view}
+                  className={cn(
+                    'rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors',
+                    allocationView === view ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {view === 'class' ? 'By class' : 'By holding'}
+                </button>
+              ))}
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface" role="img" aria-label="Allocation by holding">
-              {data.allocation.map((slice, index) => (
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface" role="img" aria-label={`Allocation by ${allocationView}`}>
+              {slices.map((slice, index) => (
                 <span
                   key={slice.name}
-                  title={`${slice.name} ${slice.weightPercent}%`}
+                  title={`${slice.name} ${slice.weight.toFixed(1)}%`}
                   className="h-full"
                   style={{
-                    width: `${Math.max(slice.weightPercent, 1.5)}%`,
-                    backgroundColor: `hsl(var(--chart-${(index % 5) + 1}))`,
+                    width: `${Math.max(slice.weight, 1.5)}%`,
+                    backgroundColor: `hsl(var(--chart-${(index % 8) + 1}))`,
                   }}
                 />
               ))}
             </div>
             <ul className="space-y-1.5">
-              {data.allocation.slice(0, 6).map((slice, index) => (
+              {slices.slice(0, 7).map((slice, index) => (
                 <li key={slice.name} className="flex items-center gap-2 text-[12px]">
                   <span
                     className="h-2 w-2 shrink-0 rounded-sm"
-                    style={{ backgroundColor: `hsl(var(--chart-${(index % 5) + 1}))` }}
+                    style={{ backgroundColor: `hsl(var(--chart-${(index % 8) + 1}))` }}
                     aria-hidden="true"
                   />
                   <span className="truncate text-foreground">{slice.name}</span>
-                  <span className="ml-auto font-mono tabular-nums text-muted-foreground">{slice.weightPercent.toFixed(1)}%</span>
+                  <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">{slice.detail}</span>
+                  <span className="w-12 shrink-0 text-right font-mono tabular-nums text-muted-foreground">{slice.weight.toFixed(1)}%</span>
                 </li>
               ))}
             </ul>
           </CardContent>
         </Card>
 
-        <Card className={cn(concentration.length > 0 ? 'border-warning/30' : 'border-border')}>
+        <Card className={cn(risk.level === 'high' ? 'border-expense/30' : risk.level === 'moderate' ? 'border-warning/30' : 'border-border')}>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <PieChart className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Concentration
+              <span className={cn('ml-auto rounded-full border px-2 py-0.5 text-[10px] font-medium', level.className)}>{level.label}</span>
             </CardTitle>
-            <CardDescription>A single position over a quarter of the portfolio is worth a second look.</CardDescription>
+            <CardDescription>Across every holding, priced or not.</CardDescription>
           </CardHeader>
-          <CardContent>
-            {concentration.length === 0 ? (
-              <p className="rounded-control border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                Nicely spread — no holding is above 25%.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {concentration.map((item) => (
-                  <li key={item.name} className="flex items-center justify-between gap-2 rounded-control border border-warning/25 bg-warning-soft/20 px-3 py-2 text-[12px]">
+          <CardContent className="space-y-2.5">
+            <div className="flex items-baseline justify-between text-[12px]">
+              <span className="text-muted-foreground">Top three holdings</span>
+              <span className="font-mono tabular-nums text-foreground">{risk.topThreePercent.toFixed(1)}%</span>
+            </div>
+            <div className="flex items-baseline justify-between text-[12px]">
+              <span className="text-muted-foreground">Herfindahl index</span>
+              <span className="font-mono tabular-nums text-foreground">{risk.hhi.toLocaleString('en-IN')}</span>
+            </div>
+            {risk.topHolding ? (
+              <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                <span className="truncate text-muted-foreground">Largest · {risk.topHolding.name}</span>
+                <span className="shrink-0 font-mono tabular-nums text-foreground">{risk.topHolding.weightPercent.toFixed(1)}%</span>
+              </div>
+            ) : null}
+            {risk.flags.length > 0 ? (
+              <ul className="space-y-1.5 pt-1">
+                {risk.flags.map((item) => (
+                  <li key={item.name} className="flex items-center justify-between gap-2 rounded-control border border-warning/25 bg-warning/5 px-3 py-2 text-[12px]">
                     <span className="truncate text-foreground">{item.name}</span>
                     <span className="shrink-0 font-mono tabular-nums text-warning">{item.weightPercent.toFixed(1)}%</span>
                   </li>
                 ))}
               </ul>
+            ) : (
+              <p className="rounded-control border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                Nicely spread — no holding is above 25%.
+              </p>
             )}
           </CardContent>
         </Card>
@@ -149,15 +197,19 @@ export function PortfolioPanel() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Holdings</CardTitle>
-          <CardDescription>Average cost, current value and the return on money actually invested.</CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Layers className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Holdings
+          </CardTitle>
+          <CardDescription>Stocks, funds, crypto, bonds and whole-value holdings such as deposits.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto rounded-control border border-border">
-            <table className="w-full min-w-[46rem] text-left text-sm">
+            <table className="w-full min-w-[52rem] text-left text-sm">
               <thead className="bg-surface text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Holding</th>
+                  <th className="px-3 py-2 font-medium">Type</th>
                   <th className="px-3 py-2 text-right font-medium">Units</th>
                   <th className="px-3 py-2 text-right font-medium">Avg cost</th>
                   <th className="px-3 py-2 text-right font-medium">Value</th>
@@ -172,16 +224,23 @@ export function PortfolioPanel() {
                     <td className="px-3 py-2">
                       <p className="truncate font-medium text-foreground">{holding.name}</p>
                       <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                        {holding.symbol ?? 'unlisted'} · since {holding.firstBuy ?? '—'}
+                        {holding.symbol ?? 'no ticker'} · since {holding.firstBuy ?? '—'}
                       </p>
                     </td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">{holding.units}</td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">{money(holding.averageCost)}</td>
+                    <td className="px-3 py-2 text-[11.5px] text-muted-foreground">
+                      {data.classes.find((group) => group.key === holding.subType)?.label ?? holding.subType}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                      {holding.kind === 'units' ? holding.units : <span className="text-[10px] uppercase tracking-[0.1em]">balance</span>}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
+                      {holding.kind === 'units' ? money(holding.averageCost) : '—'}
+                    </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{money(holding.marketValue)}</td>
                     <td className={cn('px-3 py-2 text-right font-mono tabular-nums', Number(holding.unrealised) >= 0 ? 'text-success' : 'text-warning')}>
                       {signedMoney(holding.unrealised)}
-                      {holding.unrealisedPercent !== null && (
-                        <span className="ml-1 text-[10px] text-muted-foreground">{pct(holding.unrealisedPercent)}</span>
+                      {holding.unrealisedPercent !== null && Number(holding.unrealised) !== 0 && (
+                        <span className="ml-1.5 text-[10px] text-muted-foreground">{pct(holding.unrealisedPercent)}</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">{holding.weightPercent.toFixed(1)}%</td>

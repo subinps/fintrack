@@ -11,6 +11,8 @@ import { useGetAccounts } from '../hooks/useQueries';
 import { useAutoContribute, useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, type Goal } from '../hooks/useBudgets';
 import { formatINR } from '../lib/finance';
 import { cn } from '@/lib/utils';
+import { DatePicker } from '@/components/system/DatePicker';
+import { GoalDetailDialog } from './goals/GoalDetailDialog';
 import { SectionHeading, SkeletonBlock } from './overview/primitives';
 
 const rupees = (paise: string | number | null | undefined) => formatINR(Number(paise ?? 0));
@@ -19,45 +21,52 @@ const toPaise = (value: string) => {
   return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
 };
 
-function GoalCard({ goal, onContribute, onDelete }: { goal: Goal; onContribute: (goal: Goal) => void; onDelete: (goal: Goal) => void }) {
+function GoalCard({ goal, onOpen, onContribute, onDelete }: { goal: Goal; onOpen: (goal: Goal) => void; onContribute: (goal: Goal) => void; onDelete: (goal: Goal) => void }) {
   const percent = Math.max(0, Math.min(100, goal.percentComplete));
   const circumference = 2 * Math.PI * 26;
   return (
     <article className="panel flex items-center gap-4 p-4">
-      <div className="relative h-[68px] w-[68px] shrink-0">
-        <svg viewBox="0 0 64 64" className="h-full w-full -rotate-90" aria-hidden="true">
-          <circle cx="32" cy="32" r="26" fill="none" stroke="hsl(var(--muted))" strokeWidth="5" />
-          <circle
-            cx="32"
-            cy="32"
-            r="26"
-            fill="none"
-            stroke={goal.status === 'DONE' ? 'hsl(var(--success))' : 'hsl(var(--primary))'}
-            strokeWidth="5"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - percent / 100)}
-            className="motion-safe:transition-[stroke-dashoffset] duration-700 ease-out"
-          />
-        </svg>
-        <span className="mono absolute inset-0 flex items-center justify-center text-[12px] font-medium tabular-nums text-foreground">
-          {Math.round(percent)}%
+      <button
+        type="button"
+        onClick={() => onOpen(goal)}
+        aria-label={`Open ${goal.name} details`}
+        className="flex min-w-0 flex-1 items-center gap-4 rounded-control text-left transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="relative block h-[68px] w-[68px] shrink-0">
+          <svg viewBox="0 0 64 64" className="h-full w-full -rotate-90" aria-hidden="true">
+            <circle cx="32" cy="32" r="26" fill="none" stroke="hsl(var(--muted))" strokeWidth="5" />
+            <circle
+              cx="32"
+              cy="32"
+              r="26"
+              fill="none"
+              stroke={goal.status === 'DONE' ? 'hsl(var(--success))' : 'hsl(var(--primary))'}
+              strokeWidth="5"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - percent / 100)}
+              className="motion-safe:transition-[stroke-dashoffset] duration-700 ease-out"
+            />
+          </svg>
+          <span className="mono absolute inset-0 flex items-center justify-center text-[12px] font-medium tabular-nums text-foreground">
+            {Math.round(percent)}%
+          </span>
         </span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h3 className="truncate text-[13.5px] font-semibold text-foreground">{goal.name}</h3>
-          {goal.recurringRuleId ? (
-            <span className="mono rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-primary-strong">auto</span>
-          ) : null}
-        </div>
-        <p className="mono mt-1 text-[11px] tabular-nums text-muted-foreground">
-          {rupees(goal.progressPaise)} <span className="opacity-60">of</span> {rupees(goal.targetAmount)}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          {goal.status === 'DONE' ? 'Fully funded' : goal.targetDate ? `${rupees(goal.requiredMonthlyPaise)}/mo to be on time` : `${rupees(goal.remainingPaise)} to go`}
-        </p>
-      </div>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-[13.5px] font-semibold text-foreground">{goal.name}</span>
+            {goal.recurringRuleId ? (
+              <span className="mono rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-primary-strong">auto</span>
+            ) : null}
+          </span>
+          <span className="mono mt-1 block text-[11px] tabular-nums text-muted-foreground">
+            {rupees(goal.progressPaise)} <span className="opacity-60">of</span> {rupees(goal.targetAmount)}
+          </span>
+          <span className="mt-1 block text-[11px] text-muted-foreground">
+            {goal.status === 'DONE' ? 'Fully funded' : goal.targetDate ? `${rupees(goal.requiredMonthlyPaise)}/mo to be on time` : `${rupees(goal.remainingPaise)} to go`}
+          </span>
+        </span>
+      </button>
       <div className="flex shrink-0 gap-1">
         <Button variant="outline" size="sm" onClick={() => onContribute(goal)} aria-label={`Contribute to ${goal.name}`}>
           <Coins className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -119,7 +128,7 @@ function GoalEditor({ onClose }: { onClose: () => void }) {
           </div>
           <div className="space-y-2">
             <Label htmlFor="goal-date">Target date</Label>
-            <Input id="goal-date" type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} />
+            <DatePicker id="goal-date" label="Target date" value={targetDate} onChange={setTargetDate} />
           </div>
         </div>
         <div className="space-y-2">
@@ -284,6 +293,7 @@ export function GoalsTab() {
   const [goalOpen, setGoalOpen] = useState(false);
   const [contributing, setContributing] = useState<Goal | null>(null);
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
+  const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
 
   const goals = goalsQuery.data ?? [];
 
@@ -332,7 +342,7 @@ export function GoalsTab() {
       ) : (
         <section className="grid gap-3 md:grid-cols-2" aria-label="Goals">
           {goals.map((goal) => (
-            <GoalCard key={goal.id} goal={goal} onContribute={setContributing} onDelete={setDeletingGoal} />
+            <GoalCard key={goal.id} goal={goal} onOpen={setDetailGoal} onContribute={setContributing} onDelete={setDeletingGoal} />
           ))}
         </section>
       )}
@@ -340,6 +350,19 @@ export function GoalsTab() {
       {goalOpen ? (
         <Dialog open onOpenChange={(open) => !open && setGoalOpen(false)}>
           <GoalEditor onClose={() => setGoalOpen(false)} />
+        </Dialog>
+      ) : null}
+      {detailGoal ? (
+        <Dialog open onOpenChange={(open) => !open && setDetailGoal(null)}>
+          <GoalDetailDialog
+            key={detailGoal.id}
+            goal={detailGoal}
+            onClose={() => setDetailGoal(null)}
+            onContribute={() => {
+              setContributing(detailGoal);
+              setDetailGoal(null);
+            }}
+          />
         </Dialog>
       ) : null}
       {contributing ? (

@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, isoDateSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { postTransaction } from '../services/ledger';
-import { goalList, goalProgress, type GoalProgress } from '../services/goals';
+import { goalDetail, goalList, goalProgress, type GoalDetail, type GoalProgress } from '../services/goals';
 import { startOfUtcDay } from '../services/recurring';
 
 const router = Router();
@@ -21,6 +21,13 @@ const serialiseGoal = (goal: GoalProgress): Record<string, unknown> => ({
     requiredMonthlyPaise: goal.requiredMonthlyPaise?.toString() ?? null,
     targetDate: goal.targetDate ? goal.targetDate.toISOString() : null,
     createdAt: goal.createdAt.toISOString(),
+});
+
+const serialiseGoalDetail = (goal: GoalDetail): Record<string, unknown> => ({
+    ...serialiseGoal(goal),
+    untrackedPaise: goal.untrackedPaise.toString(),
+    history: goal.history.map((entry) => ({ ...entry, amountPaise: entry.amountPaise.toString() })),
+    series: goal.series.map((point) => ({ ...point, cumulativePaise: point.cumulativePaise.toString() })),
 });
 
 const goalSchema = z.object({
@@ -43,7 +50,7 @@ router.get('/', readLimiter, async (req: AuthRequest, res) => {
 router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
     const goal = await findGoal(req.user!.id, req.params.id);
     if (!goal) return res.status(404).json({ error: 'Goal not found', code: 'GOAL_NOT_FOUND' });
-    res.json({ data: serialiseGoal(await goalProgress(goal)) });
+    res.json({ data: serialiseGoalDetail(await goalDetail(goal)) });
 });
 
 router.post('/', writeLimiter, async (req: AuthRequest, res) => {

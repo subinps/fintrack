@@ -11,6 +11,7 @@ import api from '../lib/api';
 import { useBalanceSheet, useCashFlow, useProfitAndLoss, useTrialBalance, type PnlLine, type StatementGroup } from '../hooks/useFinance';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { calendarDay } from '@/lib/utils';
+import { DatePicker } from '@/components/system/DatePicker';
 
 const money = (value: string | number | null | undefined) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
@@ -122,23 +123,21 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <input
-                type="date"
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <DatePicker
+                label="Period start"
                 value={from}
-                onChange={(event) => { setFrom(event.target.value); setPreset('custom'); }}
-                className="h-9 rounded-control border border-border bg-card px-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="Period start"
+                onChange={(next) => { setFrom(next); setPreset('custom'); }}
+                className="h-9 w-[7.5rem] px-2.5 text-[11px]"
               />
               →
-              <input
-                type="date"
+              <DatePicker
+                label="Period end"
                 value={to}
-                onChange={(event) => { setTo(event.target.value); setPreset('custom'); }}
-                className="h-9 rounded-control border border-border bg-card px-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="Period end"
+                onChange={(next) => { setTo(next); setPreset('custom'); }}
+                className="h-9 w-[7.5rem] px-2.5 text-[11px]"
               />
-            </label>
+            </div>
             <Button variant="outline" size="sm" onClick={() => window.print()} className="hidden sm:inline-flex">
               <Printer className="mr-1.5 h-3.5 w-3.5" /> Print
             </Button>

@@ -17,6 +17,7 @@ import type { Account } from '../hooks/useQueries';
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { liabilityCycle, describeCycle } from '../lib/liability-due';
 import { PageGuide } from '@/components/system/PageGuide';
+import { DatePicker } from '@/components/system/DatePicker';
 import { PAGE_HELP } from '@/lib/page-help';
 import { LoansPanel } from './LoansPanel';
 
@@ -350,11 +351,12 @@ export function DebtsTab() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="dueDate">Due Date (Optional)</Label>
-                  <Input
+                  <DatePicker
                     id="dueDate"
-                    type="date"
+                    label="Due date"
+                    placeholder="Optional"
                     value={formData.dueDate}
-                    onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
+                    onChange={(next) => setFormData({ ...formData, dueDate: next })}
                   />
                 </div>
               </div>

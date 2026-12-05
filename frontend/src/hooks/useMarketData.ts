@@ -95,6 +95,25 @@ export function useRefreshAllPrices() {
   });
 }
 
+// Hook to resolve a Yahoo Finance ticker before it is saved
+export interface SymbolProfile {
+  symbol: string;
+  name: string | null;
+  currency: string | null;
+  exchange: string | null;
+  instrumentType: string | null;
+  price: number | null;
+}
+
+export function useLookupSymbol() {
+  return useMutation({
+    mutationFn: async (symbol: string) => {
+      const res = await api.get(`/price/lookup/${encodeURIComponent(symbol)}`);
+      return res.data as SymbolProfile;
+    },
+  });
+}
+
 // Hook to get cached market data
 export function useCachedMarketData() {
   const queryClient = useQueryClient();

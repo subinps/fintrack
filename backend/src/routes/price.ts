@@ -1,13 +1,34 @@
 import express from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
-import { fetchLastClosingPrice } from '../lib/market-price';
+import { fetchLastClosingPrice, lookupSymbol } from '../lib/market-price';
 
 const router = express.Router();
 
 const SYMBOL_PATTERN = /^[A-Za-z0-9.\-^]{1,16}$/;
 const MAX_BATCH_SYMBOLS = 50;
 const PRICE_FETCH_CONCURRENCY = 4;
+
+// GET /api/price/lookup/:symbol — resolve a Yahoo Finance ticker before it is saved.
+// Declared before '/:symbol' so "lookup" is never treated as a ticker.
+router.get('/lookup/:symbol', authenticateToken, async (req, res) => {
+    try {
+        const { symbol } = req.params;
+        if (!SYMBOL_PATTERN.test(symbol)) {
+            return res.status(400).json({ error: 'That does not look like a Yahoo Finance ticker.' });
+        }
+        const profile = await lookupSymbol(symbol.toUpperCase());
+        if (!profile.name && profile.price === null && !profile.currency) {
+            return res.status(404).json({ error: `Yahoo Finance has no ticker "${symbol.toUpperCase()}".` });
+        }
+        res.json(profile);
+    } catch (error) {
+        console.error('Error looking up symbol:', error);
+        res.status(404).json({
+            error: `Yahoo Finance has no ticker "${String(req.params.symbol).toUpperCase()}". Check the exchange suffix — RELIANCE.NS, BTC-USD, 0P0000YWL1.BO.`,
+        });
+    }
+});
 
 router.get('/:symbol', authenticateToken, async (req, res) => {
     try {

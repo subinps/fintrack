@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A real date picker instead of the browser's native one.** `system/DatePicker.tsx` wraps the shadcn
+  calendar in a popover: Monday-first month grid, 40×44 px day cells, disabled future days, a Today/Latest
+  shortcut, and a compact `pill` variant for the net worth "as of" chip. It replaces every
+  `<input type="date">` in the web app — transactions filter, reports period, budget week start, goal
+  target date, recurring rule start/end, debt due date, split expense date and the overview as-of chip.
 - **README rewritten for the whole product**, not just the mobile app: what the app is and who it is for,
   a feature tour of all 18 dashboard panels, architecture diagram, five-minute quick start, one
   configuration table per package with the five variables the API requires to boot, an API overview of
@@ -16,6 +21,20 @@
 
 ### Fixed
 
+- **The 1M / 3M / 6M / 1Y switch looked dead.** It already scoped the cash-flow and trajectory windows but
+  the hero's change chip was hard-coded to "vs last month" and compared against the previous snapshot
+  whatever the range. It now compares against the snapshot at the start of the selected window, names it
+  ("vs 3 months ago", "in the last 6 months"), shortens the hero sparkline to the same window, and reads
+  "No earlier history in this range" on a ledger younger than the window.
+- **The overview's left column left a tall empty block under the net worth card.** The hero was stretched
+  to the height of the financial-health rail, so its contents sat at the top of a card several hundred
+  pixels too tall. The hero now takes its natural height and the four pulse tiles (cash in, cash out, net
+  flow, savings rate) moved into the same column beneath it, so the column ends level with the rail.
+- **Net worth "as of" a date now drives the insights, not just the headline.** `GET /api/networth/breakdown`
+  (new, `?date=YYYY-MM-DD`) rebuilds every account balance from completed splits up to that day;
+  picking a date recomputes the hero total, the assets and liabilities tiles and both drill-in lists from
+  that breakdown. A date before the first posting now reads ₹0 across the card instead of showing today's
+  balances next to it.
 - **Net worth drill-ins listed the wrong accounts.** Clicking Liabilities in the overview insight sheet
   showed every account with a negative balance, including income accounts, and the Assets list picked up
   expense accounts. Both sides now come from `balanceSheetAccounts()` in `frontend/src/lib/finance.ts`:

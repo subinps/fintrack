@@ -96,3 +96,79 @@ export async function goalList(userId: string, now: Date = new Date()): Promise<
     for (const goal of goals) result.push(await goalProgress(goal, now));
     return result;
 }
+
+export interface GoalHistoryEntry {
+    date: string;
+    amountPaise: bigint;
+    /** ledger for a linked account, manual for a logged contribution, opening for an untracked balance */
+    source: 'ledger' | 'manual' | 'opening';
+    label: string;
+}
+
+export interface GoalDetail extends GoalProgress {
+    history: GoalHistoryEntry[];
+    /** Cumulative saved at each month end, oldest first, ending with today. */
+    series: { month: string; label: string; cumulativePaise: bigint }[];
+    /** Saved before history was recorded (older goals with only a running total). */
+    untrackedPaise: bigint;
+}
+
+const monthKey = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+/**
+ * A goal plus its contribution history. Linked goals read the ledger transfer that really
+ * moved the money; unlinked goals read the dated rows recorded when a contribution is logged.
+ */
+export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<GoalDetail> {
+    const progress = await goalProgress(goal, now);
+    let history: GoalHistoryEntry[] = [];
+
+    if (goal.linkedAccountId) {
+        const entries = await prisma.transaction.findMany({
+            where: {
+                userId: goal.userId,
+                description: `Goal · ${goal.name}`,
+                status: 'COMPLETED',
+                deletedAt: null,
+            },
+            select: { date: true, splits: { where: { accountId: goal.linkedAccountId }, select: { amount: true } } },
+            orderBy: { date: 'asc' },
+        });
+        history = entries
+            .map((entry) => ({
+                date: entry.date.toISOString().slice(0, 10),
+                amountPaise: entry.splits.reduce((sum, split) => sum + split.amount, 0n),
+                source: 'ledger' as const,
+                label: 'Transfer to goal',
+            }))
+            .filter((entry) => entry.amountPaise !== 0n);
+    } else {
+        // A goal without a linked account only keeps a running total: there are no dated
+        // rows to read, so the balance is reported as untracked instead of invented.
+        history = [];
+    }
+
+    const tracked = history.reduce((sum, entry) => sum + entry.amountPaise, 0n);
+    const untrackedPaise = !goal.linkedAccountId && progress.savedPaise > tracked ? progress.savedPaise - tracked : 0n;
+
+    // Month-end cumulative series, from the first recorded contribution to now.
+    const byMonth = new Map<string, bigint>();
+    for (const entry of history) {
+        const key = entry.date.slice(0, 7);
+        byMonth.set(key, (byMonth.get(key) ?? 0n) + entry.amountPaise);
+    }
+    const currentMonth = monthKey(now);
+    if (byMonth.size > 0 && !byMonth.has(currentMonth)) byMonth.set(currentMonth, 0n);
+    const series: GoalDetail['series'] = [];
+    let cumulative = 0n;
+    for (const [month, delta] of [...byMonth.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+        cumulative += delta;
+        series.push({
+            month,
+            label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
+            cumulativePaise: cumulative,
+        });
+    }
+
+    return { ...progress, history, series, untrackedPaise };
+}

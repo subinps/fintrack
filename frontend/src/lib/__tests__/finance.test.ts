@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { balanceSheetAccounts, detectRecurring, summarizeAccounts, trendBarHeight, type CashflowPoint } from '../finance';
+import { balanceSheetAccounts, buildSignals, detectRecurring, flowCategories, flowEntries, flowStats, flowWindow, summarizeAccounts, trendBarHeight, type AccountSummary, type CashflowPoint, type HealthScore, type RecurringPayment, type SignalTab } from '../finance';
 import { rootPercentTotal, toPlanLinesPayload, type EditableBudgetLine } from '../budget-lines';
 import { calendarDay, dayKey } from '../utils';
-import type { Account } from '../../hooks/useQueries';
+import type { Account, Transaction } from '../../hooks/useQueries';
 
 const point = (key: string, expense: number): CashflowPoint => ({
   key,
@@ -212,5 +212,149 @@ describe('trendBarHeight', () => {
   it('handles a track that has not been measured yet', () => {
     expect(trendBarHeight(50, 100, 0)).toBe(0);
     expect(trendBarHeight(50, 100, Number.NaN)).toBe(0);
+  });
+});
+
+describe('buildSignals navigation', () => {
+  const subscriptions: RecurringPayment = {
+    id: 'netflix',
+    merchant: 'Netflix',
+    category: 'Subscriptions',
+    amount: 649_00,
+    previousAmount: 649_00,
+    occurrences: 4,
+    lastDate: '2026-11-28',
+    nextDate: '2026-12-28',
+    cadence: 'monthly',
+  };
+  const summary: AccountSummary = {
+    assets: 0,
+    liabilities: 0,
+    netWorth: 0,
+    liquid: 0,
+    invested: 0,
+    monthlyBurn: 0,
+    bufferMonths: 0,
+  };
+  const health: HealthScore = {
+    score: 50,
+    band: 'Steady',
+    savingsRate: 0.2,
+    debtRatio: 0.1,
+    bufferMonths: 3,
+    parts: [],
+  };
+  const movement: Transaction = {
+    id: 1,
+    date: new Date().toISOString(),
+    description: 'Big purchase',
+    splits: [
+      { id: 1, amount: '500000', accountId: 2, account: { id: 2, name: 'Shopping', type: 'EXPENSE', subType: 'shopping', balance: '0' } },
+      { id: 2, amount: '-500000', accountId: 1, account: { id: 1, name: 'Savings', type: 'ASSET', subType: 'bank', balance: '9000000' } },
+    ],
+  };
+  const signals = buildSignals({
+    accounts: [account('9000000')],
+    transactions: [movement],
+    cashflow: [point('2026-12', 500_000)],
+    recurring: [subscriptions],
+    categories: [],
+    summary,
+    health,
+  });
+
+  it('links every signal to a tab that exists and is not the current one', () => {
+    const valid: SignalTab[] = ['transactions', 'income-expense', 'recurring', 'debts', 'accounts'];
+    for (const signal of signals) {
+      expect(valid, signal.id).toContain(signal.action.tab);
+    }
+  });
+
+  it('sends the recurring-spend signal to the recurring tab', () => {
+    const recurringSignal = signals.find((signal) => signal.icon === 'repeat');
+    expect(recurringSignal?.action.tab).toBe('recurring');
+  });
+});
+
+describe('flow drill-downs', () => {
+  const bank = { id: 1, name: 'HDFC Savings', type: 'ASSET', subType: 'bank', balance: '10000000' };
+  const salary = { id: 10, name: 'Salary', type: 'INCOME', subType: 'salary', balance: '0' };
+  const food = { id: 20, name: 'Food', type: 'EXPENSE', subType: 'food', balance: '0' };
+  const refund = { id: 21, name: 'Refunds', type: 'EXPENSE', subType: 'refund', balance: '0' };
+
+  const postings: Transaction[] = [
+    {
+      id: 1,
+      date: '2026-11-01T04:00:00.000Z',
+      description: 'October salary',
+      splits: [
+        { id: 1, amount: '9000000', accountId: 1, account: bank },
+        { id: 2, amount: '-9000000', accountId: 10, account: salary },
+      ],
+    },
+    {
+      id: 2,
+      date: '2026-11-04T04:00:00.000Z',
+      description: 'Groceries',
+      splits: [
+        { id: 3, amount: '250000', accountId: 20, account: food },
+        { id: 4, amount: '-250000', accountId: 1, account: bank },
+      ],
+    },
+    {
+      id: 3,
+      date: '2026-11-09T04:00:00.000Z',
+      description: 'Dinner out',
+      splits: [
+        { id: 5, amount: '150000', accountId: 20, account: food },
+        { id: 6, amount: '-150000', accountId: 1, account: bank },
+      ],
+    },
+    {
+      id: 4,
+      date: '2026-11-12T04:00:00.000Z',
+      description: 'Refund from grocer',
+      splits: [
+        { id: 7, amount: '-50000', accountId: 21, account: refund },
+        { id: 8, amount: '50000', accountId: 1, account: bank },
+      ],
+    },
+  ];
+
+  it('reads income from the income leg and expenses from the expense leg', () => {
+    const income = flowEntries(postings, 'income');
+    const expense = flowEntries(postings, 'expense');
+
+    expect(income).toHaveLength(1);
+    expect(income[0]).toMatchObject({ category: 'Salary', counterpart: 'HDFC Savings', amount: 9_000_000 });
+    // Food 2,500 + 1,500 spends against a 500 refund.
+    expect(expense).toHaveLength(3);
+    expect(expense.reduce((sum, entry) => sum + entry.amount, 0)).toBe(350_000);
+  });
+
+  it('nets refunds inside their category and totals the shares to 100', () => {
+    const categories = flowCategories(flowEntries(postings, 'expense'));
+    expect(categories.map((row) => [row.name, row.amount])).toEqual([
+      ['Food', 400_000],
+      ['Refunds', -50_000],
+    ]);
+    const shares = categories.reduce((sum, row) => sum + row.share, 0);
+    expect(Math.round(shares)).toBe(100);
+  });
+
+  it('reports average ticket, largest spend and the top-three share', () => {
+    const stats = flowStats(flowEntries(postings, 'expense'), 12, new Date('2026-11-20T12:00:00.000Z'));
+    expect(stats.count).toBe(2);
+    expect(stats.total).toBe(400_000);
+    expect(stats.averageTicket).toBe(200_000);
+    expect(stats.largest?.description).toBe('Groceries');
+    expect(stats.topThreeShare).toBe(100);
+  });
+
+  it('keeps only the last month when the window is one month', () => {
+    const expense = flowEntries(postings, 'expense');
+    const windowed = flowWindow(expense, 1, new Date('2026-12-03T12:00:00.000Z'));
+    expect(windowed).toHaveLength(0);
+    expect(flowWindow(expense, 2, new Date('2026-12-03T12:00:00.000Z'))).toHaveLength(3);
   });
 });

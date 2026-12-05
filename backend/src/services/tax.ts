@@ -68,7 +68,17 @@ const fiscalRange = (startMonth: number, today = new Date(), timeZone = 'Asia/Ko
 export async function getProfile(userId: string) {
     // Upsert, not find-then-create: the tax screen fires summary, profile and
     // capital-gains together, and the loser of a create race used to 500.
-    return prisma.taxProfile.upsert({ where: { userId }, update: {}, create: { userId } });
+    // Postgres can still surface a unique violation from a concurrent upsert, so
+    // the loser reads the row the winner just wrote.
+    try {
+        return await prisma.taxProfile.upsert({ where: { userId }, update: {}, create: { userId } });
+    } catch (error) {
+        if ((error as { code?: string }).code === 'P2002') {
+            const existing = await prisma.taxProfile.findUnique({ where: { userId } });
+            if (existing) return existing;
+        }
+        throw error;
+    }
 }
 
 export async function taxSummary(userId: string): Promise<TaxSummary> {

@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { DatePicker } from '@/components/system/DatePicker';
 import { useGetAccounts } from '../hooks/useQueries';
 import {
   useAddSplitExpense,
@@ -649,7 +650,7 @@ function GroupExpenseDialog({
               <Label htmlFor="split-expense-date" className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
                 Date
               </Label>
-              <Input id="split-expense-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+              <DatePicker id="split-expense-date" label="Expense date" value={date} onChange={setDate} />
             </div>
             <div className="space-y-2">
               <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Paid from</Label>

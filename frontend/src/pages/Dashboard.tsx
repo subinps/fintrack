@@ -541,7 +541,9 @@ export function Dashboard() {
               >
                 <Suspense fallback={<TabLoading />}>
                   <ErrorBoundary key={activeTab}>
-                  {activeTab === 'overview' && <OverviewTab onNavigate={(tab) => { if (tab === 'transactions') { setEntryReturnTab('overview'); setPendingTransaction(true); } setActiveTab(tab); }} />}
+                  {activeTab === 'overview' && (
+                    <OverviewTab onNavigate={setActiveTab} onNewTransaction={openNewTransaction} />
+                  )}
                   {activeTab === 'investments' && <InvestmentsTab />}
                   {activeTab === 'accounts' && <BankAccountsTab initialType={pendingAccountType} />}
                   {activeTab === 'chart-of-accounts' && <ChartOfAccountsTab />}

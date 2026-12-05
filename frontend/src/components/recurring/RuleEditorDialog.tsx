@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatINR } from '@/lib/finance';
+import { DatePicker } from '@/components/system/DatePicker';
 import { toast } from 'sonner';
 import {
   useCreateRecurringRule,
@@ -1032,11 +1033,17 @@ export function RuleEditorDialog({
               <div className="grid gap-3 @[480px]:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="rule-start" className="text-[11px] text-muted-foreground">Starts</Label>
-                  <Input id="rule-start" type="date" value={state.startDate} onChange={(event) => setState({ ...state, startDate: event.target.value })} />
+                  <DatePicker id="rule-start" label="Rule start date" value={state.startDate} onChange={(next) => setState({ ...state, startDate: next })} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="rule-end" className="text-[11px] text-muted-foreground">Ends (optional)</Label>
-                  <Input id="rule-end" type="date" value={state.endDate} onChange={(event) => setState({ ...state, endDate: event.target.value })} />
+                  <DatePicker
+                    id="rule-end"
+                    label="Rule end date"
+                    placeholder="Optional"
+                    value={state.endDate}
+                    onChange={(next) => setState({ ...state, endDate: next })}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="rule-max" className="text-[11px] text-muted-foreground">Max runs</Label>

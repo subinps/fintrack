@@ -1,356 +1,381 @@
-import { useState, useMemo } from 'react';
-import { useGetTransactionPage, useGetAccounts } from '../hooks/useQueries';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
-import { TrendingUp, TrendingDown, DollarSign, ArrowLeft, Calendar } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { InteractiveBarChart } from './charts/InteractiveBarChart';
-import { InteractivePieChart } from './charts/InteractivePieChart';
-import { format } from 'date-fns';
-import { TransactionDialog } from './TransactionDialog';
+import { useMemo, useState } from 'react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleAlert, Repeat, Wallet } from 'lucide-react';
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useGetTransactionPage } from '../hooks/useQueries';
+import { ChartTooltip } from './charts/ChartTooltip';
 import { PageHelpButton } from '@/components/system/PageGuide';
-import { calendarDay } from '@/lib/utils';
+import { PAGE_HELP } from '@/lib/page-help';
+import { cn } from '@/lib/utils';
+import {
+  buildCashflow,
+  flowEntries,
+  flowStats,
+  flowWindow,
+  formatINR,
+  formatPct,
+  monthLabel,
+  type FlowKind,
+} from '@/lib/finance';
+import { FlowDetailDialog } from './income-expense/FlowDetailDialog';
 
-
-type ViewLevel = 'monthly' | 'category' | 'transactions';
+const RANGE_OPTIONS = [
+  { months: 1, label: '1M' },
+  { months: 3, label: '3M' },
+  { months: 6, label: '6M' },
+  { months: 12, label: '1Y' },
+  { months: 0, label: 'All' },
+];
 
 export function IncomeExpenseTab() {
-    // Monthly totals and the drill-downs below need the whole history the API can
-    // serve; the default list page is 50 rows and would understate every month.
-    const { data: transactionPage, isLoading: transactionsLoading } = useGetTransactionPage({ limit: -1 });
-    const { data: accounts, isLoading: accountsLoading } = useGetAccounts();
-    const transactions = transactionPage?.data;
-    const historyTruncated = transactionPage?.pagination.truncated === true;
+  // The API serves the whole ledger in one call (up to its cap); the default 50-row
+  // page would understate every month, so ask for everything and flag a truncated result.
+  const { data: page, isLoading } = useGetTransactionPage({ limit: -1 });
+  const [months, setMonths] = useState(6);
+  const [dialog, setDialog] = useState<null | { kind: FlowKind; category: string | null }>(null);
+  const transactions = useMemo(() => page?.data ?? [], [page]);
 
-    const [viewLevel, setViewLevel] = useState<ViewLevel>('monthly');
-    const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
-    const [selectedType, setSelectedType] = useState<'income' | 'expense' | null>(null);
-    const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-    const [editingTransaction, setEditingTransaction] = useState<any | null>(null);
-    const [transactionDialogOpen, setTransactionDialogOpen] = useState(false);
+  const income = useMemo(() => flowEntries(transactions, 'income'), [transactions]);
+  const expense = useMemo(() => flowEntries(transactions, 'expense'), [transactions]);
+  const incomeStats = useMemo(() => flowStats(income, months), [income, months]);
+  const expenseStats = useMemo(() => flowStats(expense, months), [expense, months]);
+  const cashflow = useMemo(() => buildCashflow(transactions, months <= 0 ? 12 : months), [transactions, months]);
+  const kept = incomeStats.total - expenseStats.total;
+  const savingsRate = incomeStats.total > 0 ? (kept / incomeStats.total) * 100 : 0;
 
-    // Helper to format currency
-    const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value);
-    };
-
-    // Process Data
-    const processedData = useMemo(() => {
-        if (!transactions || !accounts) return null;
-
-        const incomeAccounts = accounts.filter(a => a.type === 'INCOME').map(a => a.id.toString());
-        const expenseAccounts = accounts.filter(a => a.type === 'EXPENSE').map(a => a.id.toString());
-
-        const monthlyData: Record<string, { name: string; income: number; expense: number; date: Date }> = {};
-        const transactionsByMonth: Record<string, any[]> = {};
-
-        transactions.forEach(t => {
-            const date = calendarDay(t.date);
-            const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; // YYYY-MM
-            const monthName = date.toLocaleString('default', { month: 'short', year: '2-digit' });
-
-            if (!monthlyData[monthKey]) {
-                monthlyData[monthKey] = { name: monthName, income: 0, expense: 0, date };
-                transactionsByMonth[monthKey] = [];
-            }
-            transactionsByMonth[monthKey].push(t);
-
-            t.splits.forEach(split => {
-                const amount = Number(split.amount) / 100;
-                if (incomeAccounts.includes(split.accountId.toString())) {
-                    if (amount < 0) monthlyData[monthKey].income += Math.abs(amount);
-                    else monthlyData[monthKey].income -= amount;
-                } else if (expenseAccounts.includes(split.accountId.toString())) {
-                    if (amount > 0) monthlyData[monthKey].expense += amount;
-                    else monthlyData[monthKey].expense -= Math.abs(amount);
-                }
-            });
-        });
-
-        const sortedKeys = Object.keys(monthlyData).sort();
-        const chartData = sortedKeys.map(key => ({ ...monthlyData[key], key }));
-
-        const totalIncome = chartData.reduce((sum, d) => sum + d.income, 0);
-        const totalExpense = chartData.reduce((sum, d) => sum + d.expense, 0);
-
-        return { chartData, transactionsByMonth, totalIncome, totalExpense, incomeAccounts, expenseAccounts };
-    }, [transactions, accounts]);
-
-    if (transactionsLoading || accountsLoading || !processedData) {
-        return <Skeleton className="h-[500px] w-full" />;
+  const expenseWindow = useMemo(() => flowWindow(expense, months), [expense, months]);
+  const movers = useMemo(() => {
+    const now = new Date();
+    const thisKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevKey = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+    const totals = new Map<string, { current: number; previous: number }>();
+    for (const entry of expenseWindow) {
+      const bucket = totals.get(entry.category) ?? { current: 0, previous: 0 };
+      if (entry.month === thisKey) bucket.current += entry.amount;
+      if (entry.month === prevKey) bucket.previous += entry.amount;
+      totals.set(entry.category, bucket);
     }
+    return [...totals.entries()]
+      .map(([name, bucket]) => ({ name, ...bucket, delta: bucket.current - bucket.previous }))
+      .filter((row) => row.current > 0 || row.previous > 0)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+      .slice(0, 5);
+  }, [expenseWindow]);
 
-    const { chartData, transactionsByMonth, totalIncome, totalExpense, incomeAccounts, expenseAccounts } = processedData;
-    const netSavings = totalIncome - totalExpense;
+  const topExpenses = useMemo(() => expenseStats.categories.filter((row) => row.amount > 0).slice(0, 6), [expenseStats]);
+  const topIncome = useMemo(() => incomeStats.categories.filter((row) => row.amount > 0).slice(0, 4), [incomeStats]);
+  const open = dialog !== null;
 
-    // Drill-down Logic
-    const handleMonthClick = (data: any) => {
-        setSelectedMonth(data.key);
-        setViewLevel('category');
-    };
-
-    const handleCategoryClick = (data: any, type: 'income' | 'expense') => {
-        setSelectedType(type);
-        setSelectedCategory(data.name);
-        setViewLevel('transactions');
-    };
-
-    const handleBack = () => {
-        if (viewLevel === 'transactions') {
-            setViewLevel('category');
-            setSelectedCategory(null);
-            setSelectedType(null);
-        } else if (viewLevel === 'category') {
-            setViewLevel('monthly');
-            setSelectedMonth(null);
-        }
-    };
-
-    // Level 1: Category Data for Selected Month
-    const getCategoryData = () => {
-        if (!selectedMonth) return { income: [], expense: [] };
-
-        const monthTransactions = transactionsByMonth[selectedMonth] || [];
-        const incomeMap: Record<string, number> = {};
-        const expenseMap: Record<string, number> = {};
-
-        monthTransactions.forEach(t => {
-            t.splits.forEach((split: any) => {
-                const amount = Number(split.amount) / 100;
-                const account = accounts?.find(a => a.id === split.accountId);
-                if (!account) return;
-
-                if (incomeAccounts.includes(account.id.toString())) {
-                    const val = amount < 0 ? Math.abs(amount) : -amount;
-                    if (val > 0) incomeMap[account.name] = (incomeMap[account.name] || 0) + val;
-                } else if (expenseAccounts.includes(account.id.toString())) {
-                    const val = amount > 0 ? amount : -Math.abs(amount);
-                    if (val > 0) expenseMap[account.name] = (expenseMap[account.name] || 0) + val;
-                }
-            });
-        });
-
-        return {
-            income: Object.entries(incomeMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
-            expense: Object.entries(expenseMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
-        };
-    };
-
-    // Level 2: Transactions for Selected Category
-    const getFilteredTransactions = () => {
-        if (!selectedMonth || !selectedCategory || !selectedType) return [];
-
-        const monthTransactions = transactionsByMonth[selectedMonth] || [];
-        return monthTransactions.filter(t => {
-            return t.splits.some((split: any) => {
-                const account = accounts?.find(a => a.id === split.accountId);
-                if (!account) return false;
-
-                const isCorrectType = selectedType === 'income' ? incomeAccounts.includes(account.id.toString()) : expenseAccounts.includes(account.id.toString());
-                return isCorrectType && account.name === selectedCategory;
-            });
-        });
-    };
-
-    const categoryData = getCategoryData();
-    const filteredTransactions = getFilteredTransactions();
-
+  if (isLoading) {
     return (
-        <div className="space-y-6">
-            {viewLevel === 'monthly' && (
-                <header className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <p className="eyebrow mb-2">Cash flow</p>
-                        <h1 className="mt-3 text-headline text-balance text-foreground">Income &amp; expenses</h1>
-                        <p className="mt-1.5 text-sm text-muted-foreground">What came in, what went out, and which category moved the most.</p>
-                    </div>
-                    <PageHelpButton pageKey="income-expense" label="Income & expenses" className="mt-1" />
-                </header>
-            )}
-
-            {/* Summary Cards - Only show on top level */}
-            {viewLevel === 'monthly' && (
-                <div className="grid gap-4 md:grid-cols-3">
-                    <Card className="glass-card border-0">
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Total Income</CardTitle>
-                            <TrendingUp className="h-4 w-4 text-success" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-success">{formatCurrency(totalIncome)}</div>
-                        </CardContent>
-                    </Card>
-                    <Card className="glass-card border-0">
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Total Expenses</CardTitle>
-                            <TrendingDown className="h-4 w-4 text-destructive" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-bold text-destructive">{formatCurrency(totalExpense)}</div>
-                        </CardContent>
-                    </Card>
-                    <Card className="glass-card border-0">
-                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Net Savings</CardTitle>
-                            <DollarSign className="h-4 w-4 text-primary" />
-                        </CardHeader>
-                        <CardContent>
-                            <div className={`text-2xl font-bold ${netSavings >= 0 ? 'text-primary' : 'text-warning'}`}>
-                                {formatCurrency(netSavings)}
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-            )}
-
-            {historyTruncated && (
-                <p className="text-xs text-muted-foreground">
-                    Totals cover your latest {transactions?.length.toLocaleString('en-IN') ?? 0} transactions;
-                    older history is not included.
-                </p>
-            )}
-
-            {/* Header with Back Button */}
-            {viewLevel !== 'monthly' && (
-                <div className="flex items-center gap-4">
-                    <Button variant="outline" size="sm" onClick={handleBack} className="hover:bg-primary/10 hover:text-primary border-primary/20">
-                        <ArrowLeft className="mr-2 h-4 w-4" /> Back
-                    </Button>
-                    <h2 className="text-xl font-semibold">
-                        {viewLevel === 'category' && format(calendarDay(selectedMonth + '-01'), 'MMMM yyyy')}
-                        {viewLevel === 'transactions' && `${selectedCategory} (${format(calendarDay(selectedMonth + '-01'), 'MMM yyyy')})`}
-                    </h2>
-                </div>
-            )}
-
-            {/* Level 0: Monthly Bar Chart */}
-            {viewLevel === 'monthly' && (
-                <Card className="glass-card border-0">
-                    <CardHeader>
-                        <CardTitle>Income vs Expenses (Monthly)</CardTitle>
-                        <CardDescription>Click on a bar to view category breakdown for that month.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <InteractiveBarChart
-                            data={chartData}
-                            bars={[
-                                { key: 'income', name: 'Income', color: 'hsl(var(--success))' },
-                                { key: 'expense', name: 'Expenses', color: 'hsl(var(--destructive))' }
-                            ]}
-                            formatter={formatCurrency}
-                            onBarClick={handleMonthClick}
-                        />
-                    </CardContent>
-                </Card>
-            )}
-
-            {/* Level 1: Category Pie Charts */}
-            {viewLevel === 'category' && (
-                <div className="grid gap-6 md:grid-cols-2">
-                    <Card className="glass-card border-0">
-                        <CardHeader>
-                            <CardTitle>Income Breakdown</CardTitle>
-                            <CardDescription>Click a slice to view transactions.</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            {categoryData.income.length > 0 ? (
-                                <InteractivePieChart
-                                    data={categoryData.income}
-                                    formatter={formatCurrency}
-                                    onSliceClick={(data) => handleCategoryClick(data, 'income')}
-                                    centerText={{
-                                        title: 'Total Income',
-                                        value: formatCurrency(categoryData.income.reduce((a, b) => a + b.value, 0))
-                                    }}
-                                />
-                            ) : (
-                                <div className="h-[300px] flex items-center justify-center text-muted-foreground">No income this month</div>
-                            )}
-                        </CardContent>
-                    </Card>
-                    <Card className="glass-card border-0">
-                        <CardHeader>
-                            <CardTitle>Expense Breakdown</CardTitle>
-                            <CardDescription>Click a slice to view transactions.</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            {categoryData.expense.length > 0 ? (
-                                <InteractivePieChart
-                                    data={categoryData.expense}
-                                    formatter={formatCurrency}
-                                    onSliceClick={(data) => handleCategoryClick(data, 'expense')}
-                                    centerText={{
-                                        title: 'Total Expense',
-                                        value: formatCurrency(categoryData.expense.reduce((a, b) => a + b.value, 0))
-                                    }}
-                                />
-                            ) : (
-                                <div className="h-[300px] flex items-center justify-center text-muted-foreground">No expenses this month</div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </div>
-            )}
-
-            {/* Level 2: Transactions List */}
-            {viewLevel === 'transactions' && (
-                <Card className="glass-card border-0">
-                    <CardHeader>
-                        <CardTitle>Transactions</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="space-y-4">
-                            {filteredTransactions.map(t => {
-                                // Calculate amount for the selected category
-                                const relevantSplit = t.splits.find((split: any) => {
-                                    const account = accounts?.find(a => a.id === split.accountId);
-                                    return account && account.name === selectedCategory;
-                                });
-                                const amount = relevantSplit ? Math.abs(Number(relevantSplit.amount)) : 0;
-
-                                return (
-                                    <div
-                                        key={t.id}
-                                        className="group flex cursor-pointer items-center justify-between gap-3 rounded-control border border-border bg-card px-4 py-3 transition-colors hover:bg-surface"
-                                        onClick={() => {
-                                            setEditingTransaction(t);
-                                            setTransactionDialogOpen(true);
-                                        }}
-                                    >
-                                        <div className="flex items-center gap-4">
-                                            <div className="p-2 rounded-full bg-primary/10 group-hover:scale-110 transition-transform duration-300">
-                                                <Calendar className="h-4 w-4 text-primary" />
-                                            </div>
-                                            <div>
-                                                <p className="font-medium">{t.description}</p>
-                                                <p className="text-sm text-muted-foreground">{format(calendarDay(t.date), 'dd MMM yyyy')}</p>
-                                            </div>
-                                        </div>
-                                        <div className={`font-bold ${selectedType === 'income' ? 'text-success' : 'text-destructive'}`}>
-                                            {formatCurrency(amount / 100)}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </CardContent>
-                </Card>
-            )}
-
-            <TransactionDialog
-                open={transactionDialogOpen}
-                onOpenChange={setTransactionDialogOpen}
-                transaction={editingTransaction}
-                onSuccess={() => {
-                    setEditingTransaction(null);
-                    // In a real app, we might need to refetch or update local state
-                    // React Query handles refetching automatically if we invalidate queries
-                }}
-            />
+      <div className="space-y-4">
+        <div className="h-8 w-52 animate-pulse rounded-control bg-surface" />
+        <div className="grid gap-4 md:grid-cols-2">
+          {[0, 1].map((key) => (
+            <div key={key} className="panel h-[184px] animate-pulse" />
+          ))}
         </div>
+        <div className="panel h-[300px] animate-pulse" />
+      </div>
     );
+  }
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow text-muted-foreground">Cash flow</p>
+          <h1 className="mt-0.5 flex items-center gap-2 text-[20px] font-semibold tracking-tight text-foreground">
+            Income &amp; expenses
+            <PageHelpButton pageKey="income-expense" label={PAGE_HELP['income-expense'].title} />
+          </h1>
+          <p className="mt-1 max-w-[62ch] text-[12.5px] leading-relaxed text-muted-foreground">
+            What came in, what went out, and which sources carry each side. Tap either card for the full breakdown.
+          </p>
+        </div>
+        <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-0.5" role="group" aria-label="Period">
+          {RANGE_OPTIONS.map((option) => (
+            <button
+              key={option.label}
+              type="button"
+              onClick={() => setMonths(option.months)}
+              aria-pressed={months === option.months}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                months === option.months ? 'bg-card text-foreground' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {page?.pagination.truncated ? (
+        <p className="flex items-start gap-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
+          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Showing the latest postings the API returns in one call; older months are not in these totals.
+        </p>
+      ) : null}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <FlowCard
+          kind="income"
+          title="Income"
+          amount={incomeStats.total}
+          count={incomeStats.count}
+          average={incomeStats.averagePerMonth}
+          changePct={incomeStats.monthOverMonthPct}
+          top={topIncome}
+          onOpen={() => setDialog({ kind: 'income', category: null })}
+        />
+        <FlowCard
+          kind="expense"
+          title="Expenses"
+          amount={expenseStats.total}
+          count={expenseStats.count}
+          average={expenseStats.averagePerMonth}
+          changePct={expenseStats.monthOverMonthPct}
+          top={topExpenses.slice(0, 4)}
+          onOpen={() => setDialog({ kind: 'expense', category: null })}
+        />
+      </div>
+
+      <section className="panel p-4">
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+          <div>
+            <p className="eyebrow text-muted-foreground">Kept</p>
+            <p className={cn('mono mt-0.5 text-[20px] font-semibold tabular-nums', kept >= 0 ? 'text-income' : 'text-expense')}>
+              {formatINR(kept, { signed: true })}
+            </p>
+          </div>
+          <div>
+            <p className="eyebrow text-muted-foreground">Savings rate</p>
+            <p className="mono mt-0.5 text-[20px] font-semibold tabular-nums text-foreground">{savingsRate.toFixed(0)}%</p>
+          </div>
+          <div>
+            <p className="eyebrow text-muted-foreground">Avg monthly spend</p>
+            <p className="mono mt-0.5 text-[20px] font-semibold tabular-nums text-foreground">{formatINR(expenseStats.averagePerMonth, { compact: true })}</p>
+          </div>
+          <p className="ml-auto max-w-[38ch] text-[11.5px] leading-relaxed text-muted-foreground">
+            {incomeStats.total === 0
+              ? 'No income recorded in this period yet.'
+              : savingsRate >= 20
+                ? 'Above the 20% line most households aim for.'
+                : 'Below the 20% line — the expense breakdown shows where it goes.'}
+          </p>
+        </div>
+      </section>
+
+      <section className="panel p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="eyebrow text-muted-foreground">Month by month</p>
+            <h2 className="mt-0.5 text-[15px] font-semibold text-foreground">Income against expenses</h2>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[hsl(var(--income))]" aria-hidden="true" />Income</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[hsl(var(--expense))]" aria-hidden="true" />Expenses</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[hsl(var(--chart-3))]" aria-hidden="true" />Net</span>
+          </div>
+        </div>
+        <div className="mt-3 h-[260px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="2 6" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                width={52}
+                tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                tickFormatter={(value: number) => formatINR(value, { compact: true })}
+              />
+              <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} />} cursor={{ fill: 'hsl(var(--surface))' }} />
+              <Bar dataKey="income" name="Income" radius={[3, 3, 0, 0]} fill="hsl(var(--income))" maxBarSize={26} />
+              <Bar dataKey="expense" name="Expenses" radius={[3, 3, 0, 0]} fill="hsl(var(--expense))" maxBarSize={26} />
+              <Line type="monotone" dataKey="net" name="Net" stroke="hsl(var(--chart-3))" strokeWidth={2} dot={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="panel p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="eyebrow text-muted-foreground">Analysis</p>
+              <h2 className="mt-0.5 text-[15px] font-semibold text-foreground">Where expenses go</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDialog({ kind: 'expense', category: null })}
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary hover:text-primary-strong"
+            >
+              Open breakdown
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {topExpenses.length === 0 ? (
+            <p className="mt-6 text-[12.5px] text-muted-foreground">No expenses in this period.</p>
+          ) : (
+            <>
+              <ul className="mt-4 space-y-3">
+                {topExpenses.map((category, index) => (
+                  <li key={category.name}>
+                    <button
+                      type="button"
+                      onClick={() => setDialog({ kind: 'expense', category: category.name })}
+                      className="group block w-full rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[12.5px] font-medium text-foreground group-hover:text-primary">{category.name}</span>
+                        <span className="mono shrink-0 text-[12px] tabular-nums text-foreground">{formatINR(category.amount)}</span>
+                      </span>
+                      <span className="mt-1 flex items-center gap-2">
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{ width: `${Math.max(2, category.share)}%`, background: `hsl(var(--chart-${(index % 8) + 1}))` }}
+                          />
+                        </span>
+                        <span className="mono w-10 shrink-0 text-right text-[10.5px] tabular-nums text-muted-foreground">{Math.round(category.share)}%</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 border-t border-border/70 pt-3 text-[11.5px] leading-relaxed text-muted-foreground">
+                Top three categories are {Math.round(expenseStats.topThreeShare)}% of spend over{' '}
+                {months === 0 ? 'all time' : months === 1 ? 'this month' : `the last ${months} months`}.
+                {expenseStats.largest ? ` The biggest single spend was ${expenseStats.largest.description} at ${formatINR(expenseStats.largest.amount)}.` : ''}
+              </p>
+            </>
+          )}
+        </section>
+
+        <section className="panel p-5">
+          <div>
+            <p className="eyebrow text-muted-foreground">Vs last month</p>
+            <h2 className="mt-0.5 text-[15px] font-semibold text-foreground">What changed</h2>
+          </div>
+          {movers.length === 0 ? (
+            <p className="mt-6 text-[12.5px] text-muted-foreground">No spend in this month or the previous one.</p>
+          ) : (
+            <ul className="mt-4 divide-y divide-border/60">
+              {movers.map((mover) => {
+                const up = mover.delta > 0;
+                return (
+                  <li key={mover.name} className="flex items-center gap-3 py-2.5">
+                    <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full', up ? 'bg-expense/10 text-expense' : 'bg-income/10 text-income')}>
+                      {up ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12.5px] font-medium text-foreground">{mover.name}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatINR(mover.previous, { compact: true })} → {formatINR(mover.current, { compact: true })} this month
+                      </p>
+                    </div>
+                    <span className={cn('mono shrink-0 text-[12px] font-medium tabular-nums', up ? 'text-expense' : 'text-income')}>
+                      {formatINR(mover.delta, { signed: true })}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-3 text-[11.5px] leading-relaxed text-muted-foreground">
+            Compared with {monthLabel(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1), true)}. A refund shows as a
+            negative line so the total stays honest.
+          </p>
+        </section>
+      </div>
+
+      {open ? (
+        <FlowDetailDialog
+          key={`${dialog.kind}-${dialog.category ?? 'all'}`}
+          kind={dialog.kind}
+          open={open}
+          onOpenChange={(next) => (next ? undefined : setDialog(null))}
+          entries={dialog.kind === 'income' ? income : expense}
+          months={months}
+          onMonthsChange={setMonths}
+          initialCategory={dialog.category}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function FlowCard({
+  kind,
+  title,
+  amount,
+  count,
+  average,
+  changePct: change,
+  top,
+  onOpen,
+}: {
+  kind: FlowKind;
+  title: string;
+  amount: number;
+  count: number;
+  average: number;
+  changePct: number;
+  top: { name: string; amount: number; share: number }[];
+  onOpen: () => void;
+}) {
+  const isIncome = kind === 'income';
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Open ${title.toLowerCase()} breakdown`}
+      className="panel group relative overflow-hidden p-5 text-left transition-colors duration-200 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex items-start justify-between gap-3">
+        <span>
+          <span className="flex items-center gap-2">
+            <span className={cn('flex h-7 w-7 items-center justify-center rounded-control', isIncome ? 'bg-income/10 text-income' : 'bg-expense/10 text-expense')}>
+              {isIncome ? <Wallet className="h-3.5 w-3.5" aria-hidden="true" /> : <Repeat className="h-3.5 w-3.5" aria-hidden="true" />}
+            </span>
+            <span className="eyebrow text-muted-foreground">{title}</span>
+          </span>
+          <span className="mono mt-3 block text-[26px] font-semibold tabular-nums text-foreground">{formatINR(amount)}</span>
+          <span className="mt-1 block text-[11.5px] text-muted-foreground">
+            {count} posting{count === 1 ? '' : 's'} · {formatINR(average, { compact: true })} a month
+          </span>
+        </span>
+        <span
+          className={cn(
+            'mono shrink-0 rounded-full px-2 py-0.5 text-[10.5px] tabular-nums',
+            change === 0 ? 'bg-surface text-muted-foreground' : (change > 0) === isIncome ? 'bg-income/10 text-income' : 'bg-expense/10 text-expense'
+          )}
+        >
+          {formatPct(change)} MoM
+        </span>
+      </span>
+
+      <span className="mt-4 block space-y-1.5">
+        {top.length === 0 ? (
+          <span className="block text-[11.5px] text-muted-foreground">Nothing recorded in this period.</span>
+        ) : (
+          top.map((row, index) => (
+            <span key={row.name} className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: `hsl(var(--chart-${(index % 8) + 1}))` }} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">{row.name}</span>
+              <span className="mono shrink-0 text-[11px] tabular-nums text-foreground">{formatINR(row.amount, { compact: true })}</span>
+            </span>
+          ))
+        )}
+      </span>
+
+      <span className="mt-3 inline-flex items-center gap-1 text-[11.5px] font-medium text-primary group-hover:text-primary-strong">
+        See every {isIncome ? 'source' : 'category'}
+        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
+    </button>
+  );
 }
