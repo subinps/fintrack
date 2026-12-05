@@ -28,7 +28,7 @@ const SECTIONS = [
   { id: 'start', label: 'Start here' },
   { id: 'basics', label: 'Values & text' },
   { id: 'logic', label: 'Logic & loops' },
-  { id: 'data', label: 'Your money' },
+  { id: 'data', label: 'Data modules' },
   { id: 'actions', label: 'Actions' },
   { id: 'functions', label: 'Function reference' },
   { id: 'recipes', label: 'Recipes' },
@@ -301,9 +301,8 @@ const TROUBLES: { message: string; fix: string }[] = [
 function CodeBlock({ code, onRun }: { code: string; onRun?: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="relative">
-      <pre className="code-block overflow-x-auto whitespace-pre-wrap break-words p-3 pr-24 text-[11.5px] leading-relaxed">{code}</pre>
-      <div className="absolute right-2 top-2 flex gap-1">
+    <div className="code-block overflow-hidden">
+      <div className="flex items-center justify-end gap-1 px-1.5 pt-1.5">
         <button
           type="button"
           aria-label="Copy script"
@@ -313,7 +312,7 @@ function CodeBlock({ code, onRun }: { code: string; onRun?: () => void }) {
               setTimeout(() => setCopied(false), 1500);
             });
           }}
-          className="flex h-7 w-7 items-center justify-center rounded-control border border-border bg-surface text-muted-foreground transition-colors hover:text-foreground"
+          className="flex h-6 w-6 items-center justify-center rounded-control border border-border bg-surface text-muted-foreground transition-colors hover:text-foreground"
         >
           {copied ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
@@ -322,12 +321,13 @@ function CodeBlock({ code, onRun }: { code: string; onRun?: () => void }) {
             type="button"
             aria-label="Run this script in the sandbox"
             onClick={onRun}
-            className="flex h-7 items-center gap-1 rounded-control border border-border bg-surface px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+            className="flex h-6 items-center gap-1 rounded-control border border-border bg-surface px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
           >
             <Play className="h-3 w-3" /> Run
           </button>
         ) : null}
       </div>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-words px-3 pb-2.5 pt-0.5 text-[11.5px] leading-relaxed">{code}</pre>
     </div>
   );
 }
@@ -353,17 +353,306 @@ function Ref({ signature, description }: { signature: string; description: strin
   );
 }
 
-function FieldTable({ fields }: { fields: [string, string][] }) {
+type Attribute = { name: string; type: string; note: string };
+type AccessForm = { code: string; note: string };
+type DataModule = {
+  id: string;
+  name: string;
+  kind: string;
+  summary: string;
+  access: AccessForm[];
+  fields: Attribute[];
+  note?: string;
+};
+
+const DATA_MODULES: DataModule[] = [
+  {
+    id: 'accounts',
+    name: 'accounts',
+    kind: 'list · global',
+    summary:
+      'Every account on the Accounts page, in chart order (asset, liability, income, expense, equity, then by name). This is where post() lands and where balance() reads from.',
+    access: [
+      { code: 'accounts', note: 'The whole list; len(accounts) counts it.' },
+      { code: 'for a in accounts … end', note: 'One account per pass.' },
+      { code: 'account("HDFC Savings")', note: 'One record by exact name, case-insensitive. On a miss the error lists the names you do have.' },
+      { code: 'balance("HDFC Savings")', note: 'Just that account balancePaise, as a number.' },
+      { code: 'hasAccount("HDFC Savings")', note: 'true or false — the guard to put before a post().' },
+      { code: 'accounts.where("type", "LIABILITY")', note: 'Filter with an exact match. where() is exact, not a substring search.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The label on the Accounts page; lookups and posts match it case-insensitively.' },
+      { name: 'type', type: 'text', note: 'ASSET, LIABILITY, INCOME, EXPENSE or EQUITY.' },
+      { name: 'subType', type: 'text', note: 'Bank, Cash, Card, Food and Groceries and so on; empty text when the account has none.' },
+      { name: 'balancePaise', type: 'number', note: 'Signed balance in paise: assets and expenses positive, liabilities and income negative.' },
+    ],
+  },
+  {
+    id: 'budgets',
+    name: 'budgets',
+    kind: 'list · global',
+    summary:
+      'One record per budget plan whose period contains today, with this period spend already summed across every account the plan groups.',
+    access: [
+      { code: 'budgets', note: 'Every plan that is live today.' },
+      { code: 'for b in budgets … end', note: 'One plan per pass.' },
+      { code: 'budget("Monthly essentials")', note: 'One record by exact plan name; an error when no plan matches.' },
+      { code: 'budgets.where("pace", "OVER")', note: 'Plans already past their limit, or "WATCH" for the ones running ahead.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The plan name. A line inside a plan is not a separate record here.' },
+      { name: 'period', type: 'text', note: 'WEEKLY, MONTHLY, YEARLY or CUSTOM.' },
+      { name: 'spentPaise', type: 'number', note: 'Spend so far in the current period, grouped accounts included.' },
+      { name: 'limitPaise', type: 'number', note: 'The plan limit for this period, in paise.' },
+      { name: 'remainingPaise', type: 'number', note: 'limitPaise minus spentPaise; negative once the plan is over.' },
+      { name: 'percentUsed', type: 'number', note: 'spentPaise as a percentage of limitPaise, e.g. 83.4.' },
+      { name: 'daysLeft', type: 'number', note: 'Days left in the current period.' },
+      { name: 'pace', type: 'text', note: 'ON_TRACK, WATCH (running ahead of the calendar) or OVER (past 100%).' },
+    ],
+    note: 'A plan with sub-lines is still one budget record; every grouped account is inside spentPaise, so summing groups yourself would double count.',
+  },
+  {
+    id: 'transactions',
+    name: 'transactions',
+    kind: 'list · global',
+    summary:
+      'Completed, non-deleted transactions from the last 90 days, newest first, at most 500. Each row is a header plus its balanced lines.',
+    access: [
+      { code: 'transactions', note: 'The default window: 90 days, 500 rows.' },
+      { code: 'transactions({ days: 30 })', note: 'A different window counted back from today.' },
+      { code: 'transactions({ since: "2026-01-01" })', note: 'An explicit start date. days wins when both are given.' },
+      { code: 'transactions({ contains: "swiggy" })', note: 'Description contains the text, case-insensitive.' },
+      { code: 'transactions({ account: "HDFC Card" })', note: 'Only transactions with a line on that account.' },
+      { code: 'for t in transactions({ days: 7 }) … end', note: 'Filters combine; the result is capped at 200 rows.' },
+    ],
+    fields: [
+      { name: 'id', type: 'number', note: 'Ledger id. It is the same value as event.transactionId on transaction triggers.' },
+      { name: 'date', type: 'text', note: 'YYYY-MM-DD.' },
+      { name: 'description', type: 'text', note: 'Up to 200 characters, as it was typed.' },
+      { name: 'lines', type: 'list', note: 'The balanced lines. Each one is a record of account and amountPaise.' },
+      { name: 'lines[0].account', type: 'text', note: 'An account name; read one line at a time from the list.' },
+      { name: 'lines[0].amountPaise', type: 'number', note: 'Debits positive, credits negative. The lines always sum to zero.' },
+    ],
+    note: 'Because the lines sum to zero, take the amount moved from the positive side: sum over the lines whose amountPaise > 0. A transaction that touches two expense accounts comes back as one row with several lines, so count transactions, not lines.',
+  },
+  {
+    id: 'spending',
+    name: 'spending(days, categories)',
+    kind: 'derived · function',
+    summary:
+      'Expense totals per expense account over a window, biggest first, with each row share of the total.',
+    access: [
+      { code: 'spending()', note: 'Last 30 days, every category.' },
+      { code: 'spending(90)', note: 'A window of n days; capped at 400.' },
+      { code: 'spending("Food")', note: 'Only account names containing the text, case-insensitive.' },
+      { code: 'spending(30, "Food")', note: 'Window and category together, as a length and a string.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The expense account name.' },
+      { name: 'amountPaise', type: 'number', note: 'Total spend on that account inside the window.' },
+      { name: 'share', type: 'number', note: 'Percentage of the total across all returned rows, one decimal.' },
+    ],
+    note: 'Only EXPENSE accounts are counted and rows with no spend are dropped. The window can only see the transactions this run was handed (90 days, 500 rows), so spending(400) cannot reach past that.',
+  },
+  {
+    id: 'forecast',
+    name: 'forecast(days)',
+    kind: 'derived · function',
+    summary: 'The coming daily cash flow from your active recurring rules, with a running balance after each day.',
+    access: [
+      { code: 'forecast()', note: 'The next 30 days.' },
+      { code: 'forecast(60)', note: 'A horizon of n days, capped at 400; rows are sorted by date.' },
+    ],
+    fields: [
+      { name: 'date', type: 'text', note: 'YYYY-MM-DD of the day.' },
+      { name: 'inflowPaise', type: 'number', note: 'Money in that day from recurring income rules.' },
+      { name: 'outflowPaise', type: 'number', note: 'Money out that day from recurring spend rules.' },
+      { name: 'balancePaise', type: 'number', note: 'Cash across all ASSET accounts after that day moves.' },
+    ],
+    note: 'Only active recurring rules are forecast. A paused rule never appears, and rules with a template that cannot be read are skipped.',
+  },
+  {
+    id: 'goals',
+    name: 'goals',
+    kind: 'list · global',
+    summary: 'Every savings goal, with progress, status and the monthly amount needed to land on time.',
+    access: [
+      { code: 'goals', note: 'The whole list; an empty list when you have no goals.' },
+      { code: 'for g in goals … end', note: 'One goal per pass.' },
+      { code: 'goal("Emergency fund")', note: 'One record by exact goal name; an error when no goal matches.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The goal name.' },
+      { name: 'targetPaise', type: 'number', note: 'The amount you are saving towards.' },
+      { name: 'savedPaise', type: 'number', note: 'What is saved against it today.' },
+      { name: 'remainingPaise', type: 'number', note: 'targetPaise minus savedPaise.' },
+      { name: 'percentComplete', type: 'number', note: 'Progress towards the target, as a percentage.' },
+      { name: 'status', type: 'text', note: 'ON_TRACK, BEHIND (out of time with money still to save) or DONE.' },
+      { name: 'targetDate', type: 'text', note: 'YYYY-MM-DD, or null when the goal has no date.' },
+      { name: 'monthsLeft', type: 'number', note: 'Whole months to the target date; null when there is no date.' },
+      { name: 'requiredMonthlyPaise', type: 'number', note: 'Monthly saving needed to finish on time; null when there is no date.' },
+      { name: 'account', type: 'text', note: 'The linked asset account name, or null when the goal is not linked.' },
+    ],
+  },
+  {
+    id: 'loans',
+    name: 'loans',
+    kind: 'list · global',
+    summary: 'Every loan with what is left, the EMI and the next due date.',
+    access: [
+      { code: 'loans', note: 'The whole list; an empty list when you have no loans.' },
+      { code: 'for l in loans … end', note: 'One loan per pass.' },
+      { code: 'loan("Home loan")', note: 'One record by exact loan name; an error when no loan matches.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The loan name.' },
+      { name: 'principalPaise', type: 'number', note: 'The original amount borrowed.' },
+      { name: 'outstandingPaise', type: 'number', note: 'What is still to repay today.' },
+      { name: 'interestRate', type: 'number', note: 'Annual rate as a percentage, e.g. 9.5; 0 when unset.' },
+      { name: 'emiPaise', type: 'number', note: 'The monthly instalment.' },
+      { name: 'monthsRemaining', type: 'number', note: 'Instalments left at the current EMI.' },
+      { name: 'nextDue', type: 'text', note: 'YYYY-MM-DD, or null when no due day is set.' },
+      { name: 'daysToDue', type: 'number', note: 'Days until nextDue; null when there is no due day.' },
+      { name: 'progressPercent', type: 'number', note: 'Share of the principal already repaid.' },
+    ],
+  },
+  {
+    id: 'cards',
+    name: 'cards',
+    kind: 'list · global',
+    summary: 'Credit card accounts with what is owed, the limit left and the next payment due.',
+    access: [
+      { code: 'cards', note: 'The whole list of card accounts; empty when you have none.' },
+      { code: 'for c in cards … end', note: 'One card per pass.' },
+      { code: 'cards.where("name", "HDFC Card")', note: 'Filter by card name with an exact match.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The card account name.' },
+      { name: 'outstandingPaise', type: 'number', note: 'Unpaid spend on the card.' },
+      { name: 'creditLimitPaise', type: 'number', note: 'The card limit.' },
+      { name: 'availablePaise', type: 'number', note: 'Limit minus outstanding.' },
+      { name: 'utilisationPercent', type: 'number', note: 'Outstanding as a percentage of the limit.' },
+      { name: 'minimumDuePaise', type: 'number', note: 'The minimum payment for this cycle.' },
+      { name: 'nextDue', type: 'text', note: 'YYYY-MM-DD, or null when no due day is set.' },
+      { name: 'daysToDue', type: 'number', note: 'Days until nextDue; null when there is no due day.' },
+    ],
+  },
+  {
+    id: 'investments',
+    name: 'investments',
+    kind: 'list · global',
+    summary: 'Every holding with units, cost, current value and its weight in the portfolio.',
+    access: [
+      { code: 'investments', note: 'The whole list of holdings; empty when you have none.' },
+      { code: 'for h in investments … end', note: 'One holding per pass.' },
+      { code: 'investment("Nifty 50 Index")', note: 'One record by exact holding name; an error when no holding matches.' },
+      { code: 'investments.where("symbol", "RELIANCE")', note: 'Filter by ticker where you know it.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The holding name.' },
+      { name: 'symbol', type: 'text', note: 'The ticker, or empty text when the holding has none.' },
+      { name: 'units', type: 'number', note: 'Units held.' },
+      { name: 'investedPaise', type: 'number', note: 'What you paid for the holding.' },
+      { name: 'valuePaise', type: 'number', note: 'What it is worth at the latest price.' },
+      { name: 'gainPaise', type: 'number', note: 'valuePaise minus investedPaise; negative on a loss.' },
+      { name: 'gainPercent', type: 'number', note: 'The gain as a percentage of cost.' },
+      { name: 'weightPercent', type: 'number', note: 'Share of the whole portfolio value.' },
+    ],
+  },
+  {
+    id: 'recurring',
+    name: 'recurring',
+    kind: 'list · global',
+    summary: 'Your recurring rules (rent, salary, subscriptions) with their next date and whether they are running.',
+    access: [
+      { code: 'recurring', note: 'Every rule, active and paused.' },
+      { code: 'for r in recurring … end', note: 'One rule per pass.' },
+      { code: 'recurring.where("active", true)', note: 'Only the rules that will run.' },
+    ],
+    fields: [
+      { name: 'name', type: 'text', note: 'The rule name.' },
+      { name: 'amountPaise', type: 'number', note: 'Signed amount of the first line: spends negative, income positive.' },
+      { name: 'frequency', type: 'text', note: 'DAILY, WEEKLY, MONTHLY or YEARLY, read from the rule schedule.' },
+      { name: 'nextDate', type: 'text', note: 'YYYY-MM-DD of the next run.' },
+      { name: 'account', type: 'text', note: 'The first line account name, or null when the template has none.' },
+      { name: 'active', type: 'boolean', note: 'true when the rule is not paused.' },
+    ],
+  },
+  {
+    id: 'networth',
+    name: 'netWorth()',
+    kind: 'record · function',
+    summary: 'One record of your position right now, across assets and liabilities.',
+    access: [
+      { code: 'netWorth()', note: 'The record; call it each time you need the numbers.' },
+      { code: 'netWorth().netWorthPaise', note: 'Read a field directly off the call.' },
+    ],
+    fields: [
+      { name: 'assetsPaise', type: 'number', note: 'Everything you own.' },
+      { name: 'liabilitiesPaise', type: 'number', note: 'Everything you owe, as a positive amount.' },
+      { name: 'netWorthPaise', type: 'number', note: 'assetsPaise minus liabilitiesPaise.' },
+    ],
+  },
+  {
+    id: 'context',
+    name: 'vars · secrets · event · today()',
+    kind: 'context · global',
+    summary: 'The run context: values you set on the automation, its secrets, why the run started and the date it started on.',
+    access: [
+      { code: 'vars.monthlyCap', note: 'A value from the automation settings; an unknown name reads as empty text.' },
+      { code: 'secrets.API_TOKEN', note: 'A stored secret; only ever read it into a header, never log() it.' },
+      { code: 'event.type', note: 'MANUAL, SCHEDULE or EVENT.' },
+      { code: 'event.transactionId', note: 'The transaction that triggered the run; absent on manual and scheduled runs.' },
+      { code: 'today()', note: 'The run date as YYYY-MM-DD.' },
+    ],
+    fields: [
+      { name: 'vars.<name>', type: 'text | number', note: 'Set in the automation editor; numbers stay numbers.' },
+      { name: 'secrets.<name>', type: 'text', note: 'Encrypted at rest, decrypted only for the run.' },
+      { name: 'event.type', type: 'text', note: 'MANUAL, SCHEDULE or EVENT.' },
+      { name: 'event.transactionId', type: 'number', note: 'Present only on transaction events; matches a transaction id.' },
+      { name: 'today()', type: 'text', note: 'The date the run started, YYYY-MM-DD.' },
+    ],
+  },
+];
+
+function AttributeTable({ fields }: { fields: Attribute[] }) {
   return (
-    <div className="overflow-hidden rounded-panel border border-border">
-      <div className="divide-y divide-border/60 px-3">
-        {fields.map(([name, description]) => (
-          <div key={name} className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[200px_1fr] sm:gap-3">
-            <code className="font-mono text-[12px] text-foreground">{name}</code>
-            <span className="text-[12.5px]">{description}</span>
+    <div className="overflow-hidden rounded-control border border-border">
+      <div className="divide-y divide-border/60">
+        {fields.map((field) => (
+          <div key={field.name} className="grid grid-cols-1 gap-x-3 gap-y-0.5 px-2.5 py-1.5 sm:grid-cols-[170px_64px_1fr] sm:items-baseline">
+            <code className="break-words font-mono text-[12px] text-foreground">{field.name}</code>
+            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{field.type}</span>
+            <span className="text-[12.5px] text-muted-foreground">{field.note}</span>
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+function ModuleBlock({ module }: { module: DataModule }) {
+  return (
+    <div id={`m-${module.id}`} className="scroll-mt-24 rounded-panel border border-border bg-surface p-3.5">
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <code className="font-mono text-[13px] font-semibold text-foreground">{module.name}</code>
+        <span className="rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+          {module.kind}
+        </span>
+      </div>
+      <p className="mb-3 text-[12.5px]">{module.summary}</p>
+      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">How to reach it</p>
+      <div className="mb-3 space-y-1.5 rounded-control border border-border/60 p-2.5">
+        {module.access.map((form) => (
+          <div key={form.code} className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[250px_1fr]">
+            <code className="break-words font-mono text-[11.5px] text-foreground">{form.code}</code>
+            <span className="text-[11.5px] text-muted-foreground">{form.note}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Attributes</p>
+      <AttributeTable fields={module.fields} />
+      {module.note ? <p className="mt-2 text-[11.5px] text-muted-foreground">{module.note}</p> : null}
     </div>
   );
 }
@@ -414,16 +703,19 @@ export function FinScriptManualPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur-xl">
+      <header className="border-b border-border bg-background">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link to="/" className="flex items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-            <ArrowLeft className="h-4 w-4" />
-            Back to FinTrack
+          <Link
+            to="/"
+            className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span className="truncate">Back to FinTrack</span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Code2 className="h-4 w-4 text-primary" />
             <span className="font-mono text-[12px] tracking-[0.08em] text-primary">finScript</span>
-            <span className="rounded-control border border-border px-2 py-0.5 text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground">
+            <span className="hidden rounded-control border border-border px-2 py-0.5 text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground sm:inline-block">
               Field manual
             </span>
           </div>
@@ -439,7 +731,7 @@ export function FinScriptManualPage() {
           <p className="text-[13.5px] leading-relaxed text-muted-foreground">
             finScript is the language every automation runs on. It reads your accounts, budgets, goals, loans, cards, investments
             and transactions, then posts balanced double-entry transactions. No JavaScript, no punctuation puzzles: one statement
-            per line, blocks closed with <code className="font-mono text-foreground">end</code>.
+            per line, blocks closed with <code className="whitespace-nowrap font-mono text-foreground">end</code>.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild className="h-10 gap-2">
@@ -474,7 +766,7 @@ export function FinScriptManualPage() {
           <div className="min-w-0 space-y-10">
             <Section id="start" title="Start here" icon={<Sparkles className="h-5 w-5" />}>
               <p>
-                Every script begins with <code className="font-mono text-foreground">#finScript</code> on line 1. That line is
+                Every script begins with <code className="whitespace-nowrap font-mono text-foreground">#finScript</code> on line 1. That line is
                 required — a script without it is rejected at save time, so pasted JavaScript can never run by accident.
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -491,22 +783,22 @@ export function FinScriptManualPage() {
               </div>
               <CodeBlock code={STARTER} onRun={() => runInSandbox(STARTER)} />
               <p className="text-[12.5px]">
-                That is a whole script: a comment, a <code className="font-mono text-foreground">log()</code>, a loop, and one line
-                of text assembled with <code className="font-mono text-foreground">+</code>.
+                That is a whole script: a comment, a <code className="whitespace-nowrap font-mono text-foreground">log()</code>, a loop, and one line
+                of text assembled with <code className="whitespace-nowrap font-mono text-foreground">+</code>.
               </p>
               <div className="rounded-panel border border-border bg-surface px-3 py-2.5 text-[12.5px]">
                 <span className="font-medium text-foreground">Money is paise.</span> 500000 is ₹5,000.00. Write{' '}
-                <code className="font-mono text-foreground">paise(5000)</code> when you would rather think in rupees, and{' '}
-                <code className="font-mono text-foreground">formatINR(x)</code> to print any amount.
+                <code className="whitespace-nowrap font-mono text-foreground">paise(5000)</code> when you would rather think in rupees, and{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">formatINR(x)</code> to print any amount.
               </div>
             </Section>
 
             <Section id="basics" title="Values and text" icon={<Terminal className="h-5 w-5" />}>
               <p>
-                A value is a number, text in quotes, <code className="font-mono text-foreground">true</code>/
-                <code className="font-mono text-foreground">false</code>, <code className="font-mono text-foreground">null</code>, a
-                list in <code className="font-mono text-foreground">[ ]</code>, or a record in{' '}
-                <code className="font-mono text-foreground">{'{ }'}</code>.
+                A value is a number, text in quotes, <code className="whitespace-nowrap font-mono text-foreground">true</code>/
+                <code className="whitespace-nowrap font-mono text-foreground">false</code>, <code className="whitespace-nowrap font-mono text-foreground">null</code>, a
+                list in <code className="whitespace-nowrap font-mono text-foreground">[ ]</code>, or a record in{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">{'{ }'}</code>.
               </p>
               <CodeBlock
                 code={`#finScript
@@ -522,14 +814,14 @@ log("Rent is {formatINR(amount)}")   // {…} inside a string is evaluated
 log("Joined: " + join(names, ", "))`}
               />
               <p className="text-[12.5px]">
-                Operators: <code className="font-mono text-foreground">+ - * / %</code>, comparisons{' '}
-                <code className="font-mono text-foreground">== != &gt; &gt;= &lt; &lt;=</code>, and{' '}
-                <code className="font-mono text-foreground">and or not</code>. <code className="font-mono text-foreground">+</code>{' '}
+                Operators: <code className="whitespace-nowrap font-mono text-foreground">+ - * / %</code>, comparisons{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">== != &gt; &gt;= &lt; &lt;=</code>, and{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">and or not</code>. <code className="whitespace-nowrap font-mono text-foreground">+</code>{' '}
                 adds numbers, joins text and appends to a list. Reading a field a record does not have gives{' '}
-                <code className="font-mono text-foreground">null</code>, so optional values are safe to test.
+                <code className="whitespace-nowrap font-mono text-foreground">null</code>, so optional values are safe to test.
               </p>
               <p className="text-[12.5px]">
-                Comments start with <code className="font-mono text-foreground">//</code>. A call may span several lines while its
+                Comments start with <code className="whitespace-nowrap font-mono text-foreground">//</code>. A call may span several lines while its
                 brackets stay open.
               </p>
             </Section>
@@ -578,70 +870,84 @@ log(text(shareOfTotal(2500, 10000)) + "%")`}
               />
               <p className="text-[12.5px]">
                 Functions may be used before the line that defines them, take values in brackets, and give back a value with{' '}
-                <code className="font-mono text-foreground">return</code>. A function without a return gives{' '}
-                <code className="font-mono text-foreground">null</code>.
+                <code className="whitespace-nowrap font-mono text-foreground">return</code>. A function without a return gives{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">null</code>.
               </p>
             </Section>
 
-            <Section id="data" title="Your money, as plain lists" icon={<Banknote className="h-5 w-5" />}>
+            <Section id="data" title="Data modules: how to read them" icon={<Banknote className="h-5 w-5" />}>
               <p>
-                Every script can read these names. They are ordinary lists of records: loop over them, filter them, add up their
-                fields.
+                Every module below is a plain value handed to the run when it starts: a list of records, or one record. Nothing is
+                fetched while the script runs, so a read is free and two reads in one run always agree. Each module has its own
+                block with the ways to reach it and every attribute it carries.
               </p>
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">accounts — every account</h3>
-              <FieldTable
-                fields={[
-                  ['name', 'The name shown on the Accounts page.'],
-                  ['type', 'ASSET, LIABILITY, INCOME, EXPENSE or EQUITY.'],
-                  ['subType', 'Bank, Cash, Wallet, Food & Groceries, … as on the chart of accounts.'],
-                  ['balancePaise', 'Current balance in paise. Liabilities are negative.'],
-                ]}
+              <div className="rounded-panel border border-border bg-surface px-3 py-2.5">
+                <p className="mb-2 text-[12.5px] font-medium text-foreground">Four ways in</p>
+                <div className="space-y-1.5">
+                  {[
+                    ['row.field', 'Read one field off one record, e.g. accounts[0].name.'],
+                    ['account("HDFC Savings")', 'Pick a single record by exact name: account, budget, goal, loan, investment.'],
+                    ['for row in module … end', 'Walk the whole list, one record per pass.'],
+                    [
+                      '.where("field", value)  .sortBy("field")  .map("field")  .sum("field")  .unique("field")',
+                      'List methods. where() matches exactly; len(), first() and last() take any list.',
+                    ],
+                  ].map(([code, note]) => (
+                    <div key={code} className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[330px_1fr]">
+                      <code className="break-words font-mono text-[11.5px] text-foreground">{code}</code>
+                      <span className="text-[11.5px] text-muted-foreground">{note}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <CodeBlock
+                code={`#finScript
+// 1. Walk a whole module
+for a in accounts
+  log(a.name + " · " + formatINR(a.balancePaise))
+end
+
+// 2. Read one record by name, then a field
+log("Budget used: " + budget("Monthly essentials").percentUsed + "%")
+
+// 3. Ask a module a question instead of looping
+log("Owed on cards: " + formatINR(sum(cards.map("outstandingPaise"))))
+
+// 4. Read a transaction header and its lines
+for t in transactions({ account: "HDFC Card", days: 7 })
+  log(t.date + " " + t.description + " · " + len(t.lines) + " lines · " + t.lines[0].account)
+end`}
               />
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">budgets — this month’s plans</h3>
-              <FieldTable
-                fields={[
-                  ['name / period', 'Budget name and its period (MONTHLY, WEEKLY, …).'],
-                  ['percentUsed', 'Share of the budget already spent, as a number.'],
-                  ['pace', 'SOFT, WATCH, HARD or OK — how urgent the budget is.'],
-                  ['spentPaise / limitPaise / remainingPaise', 'Amounts in paise. Remaining can be negative.'],
-                  ['daysLeft', 'Days left in the period.'],
-                ]}
-              />
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">transactions — the last 90 days</h3>
-              <FieldTable
-                fields={[
-                  ['id / date / description', 'Date is YYYY-MM-DD.'],
-                  ['lines', 'Each line is { account, amountPaise }; debits positive, credits negative.'],
-                ]}
-              />
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">goals — savings targets</h3>
-              <FieldTable
-                fields={[
-                  ['name / status', 'Status is ACTIVE or COMPLETED.'],
-                  ['targetPaise / savedPaise / remainingPaise', 'Amounts in paise.'],
-                  ['percentComplete', 'How far along the goal is.'],
-                  ['targetDate / monthsLeft / requiredMonthlyPaise', 'Dates are YYYY-MM-DD; amounts can be null.'],
-                  ['account', 'The linked account name, or null. goalContribute() needs it.'],
-                ]}
-              />
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">loans, cards, investments, recurring</h3>
-              <FieldTable
-                fields={[
-                  ['loans: name, principalPaise, outstandingPaise, interestRate, emiPaise, monthsRemaining, nextDue, daysToDue, progressPercent', 'One record per loan.'],
-                  ['cards: name, outstandingPaise, creditLimitPaise, availablePaise, utilisationPercent, minimumDuePaise, nextDue, daysToDue', 'One record per credit card.'],
-                  ['investments: name, symbol, units, investedPaise, valuePaise, gainPaise, gainPercent, weightPercent', 'One record per holding.'],
-                  ['recurring: name, amountPaise, frequency, nextDate, account, active', 'amountPaise is negative when the rule spends money.'],
-                ]}
-              />
-              <h3 className="pt-1 text-[13px] font-semibold text-foreground">Vars and the event</h3>
-              <FieldTable
-                fields={[
-                  ['vars', 'The variables you set on the automation. vars.keep, vars.goal, …'],
-                  ['secrets', 'Read-only secrets stored with the automation. Never log them.'],
-                  ['event', '{ type, transactionId? } — what woke the script, or MANUAL.'],
-                  ['today()', 'Today as YYYY-MM-DD.'],
-                ]}
-              />
+              <div className="overflow-hidden rounded-panel border border-border">
+                <div className="divide-y divide-border/60">
+                  {DATA_MODULES.map((module) => (
+                    <a
+                      key={module.id}
+                      href={`#m-${module.id}`}
+                      className="grid grid-cols-1 gap-x-3 gap-y-0.5 px-3 py-2 transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:grid-cols-[210px_1fr] sm:items-baseline"
+                    >
+                      <code className="font-mono text-[12px] text-foreground">{module.name}</code>
+                      <span className="text-[11.5px] text-muted-foreground">
+                        <span className="font-mono uppercase tracking-[0.06em]">{module.kind}</span>
+                        {' — '}
+                        {module.access[0].note}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-3">
+                {DATA_MODULES.map((module) => (
+                  <ModuleBlock key={module.id} module={module} />
+                ))}
+              </div>
+              <div className="rounded-panel border border-border bg-surface px-3 py-2.5 text-[12.5px]">
+                <span className="font-medium text-foreground">Rules that hold everywhere.</span> Money is always a whole number
+                of paise, dates are always YYYY-MM-DD text, and a field never changes name or type during a run. A module with no
+                data (no goals, no loans) is an empty list, not an error. A name lookup that misses — account, budget, goal, loan,
+                investment — stops the run and lists the names you do have. Modules are read-only snapshots: the only way to change
+                your money is <code className="whitespace-nowrap font-mono text-foreground">post()</code>.
+              </div>
             </Section>
 
             <Section id="actions" title="Actions: make something happen" icon={<Zap className="h-5 w-5" />}>
@@ -672,9 +978,9 @@ goalContribute("Goa trip", paise(2000))`}
               />
               <div className="rounded-panel border border-border bg-surface px-3 py-2.5 text-[12.5px]">
                 <span className="font-medium text-foreground">Debits are positive, credits negative.</span> In{' '}
-                <code className="font-mono text-foreground">post()</code> the lines must add up to zero;{' '}
-                <code className="font-mono text-foreground">spend</code>, <code className="font-mono text-foreground">earn</code>{' '}
-                and <code className="font-mono text-foreground">transfer</code> build that pair for you, so you cannot get it wrong.
+                <code className="whitespace-nowrap font-mono text-foreground">post()</code> the lines must add up to zero;{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">spend</code>, <code className="whitespace-nowrap font-mono text-foreground">earn</code>{' '}
+                and <code className="whitespace-nowrap font-mono text-foreground">transfer</code> build that pair for you, so you cannot get it wrong.
               </div>
             </Section>
 
@@ -706,10 +1012,10 @@ goalContribute("Goa trip", paise(2000))`}
                 ))
               )}
               <p className="text-[12.5px]">
-                Text and lists also have methods: <code className="font-mono text-foreground">"a,b".split(",")</code>,{' '}
-                <code className="font-mono text-foreground">names.join(", ")</code>,{' '}
-                <code className="font-mono text-foreground">rows.sortBy("amountPaise")</code>,{' '}
-                <code className="font-mono text-foreground">rows.where("name", "Food")</code>.
+                Text and lists also have methods: <code className="whitespace-nowrap font-mono text-foreground">"a,b".split(",")</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">names.join(", ")</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">rows.sortBy("amountPaise")</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">rows.where("name", "Food")</code>.
               </p>
             </Section>
 

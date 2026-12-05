@@ -44,6 +44,16 @@
 
 ### Changed
 
+- **finScript manual, data modules rewritten** (`frontend/src/pages/FinScriptManualPage.tsx`): one
+  block per module (accounts, budgets, transactions, spending, forecast, goals, loans, cards,
+  investments, recurring, netWorth, run context) listing how to reach it — global list, `account()`
+  style lookup, `.where()`/`.map()`/`.sum()`, `transactions({ days, since, contains, account })` — and
+  every attribute with its type and meaning, plus what `lines` holds and the 90-day/500-row/200-row
+  windows.
+- Three attribute names in the manual were wrong and are corrected against the services: budget
+  `pace` is `ON_TRACK`/`WATCH`/`OVER` (not `SOFT`/`HARD`/`OK`), goal `status` is
+  `ON_TRACK`/`BEHIND`/`DONE` (not `ACTIVE`/`COMPLETED`), and plan periods are
+  `WEEKLY`/`MONTHLY`/`YEARLY`/`CUSTOM`.
 - Accounts, Investments, Debts, Settings, Chart of accounts, Ledger, Account detail/history,
   Add/Edit account, Add/Edit investment, Notifications, Trash, Analytics, Categories, Sessions and
   the three Automation screens now use the shared design system (tokens, `Screen`, `Card`,
