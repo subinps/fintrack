@@ -82,7 +82,7 @@ const CATALOG: Record<CategoryType, CategoryDef[]> = {
         { key: 'other-expense', name: 'Other Expense', aliases: ['other', 'misc', 'miscellaneous'] },
     ],
     EQUITY: [
-        { key: 'opening-balance', name: 'Opening Balance', aliases: ['opening balance equity', 'initial balance'] },
+        { key: 'opening-balance', name: 'Opening Balance', feature: 'Opening balances', aliases: ['opening balance equity', 'opening balances', 'initial balance'] },
         { key: 'capital', name: 'Capital' },
         { key: 'retained-earnings', name: 'Retained Earnings' },
     ],

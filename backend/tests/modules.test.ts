@@ -1,6 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    accountBalance,
     api,
     chartOfAccounts,
     createAccount,
@@ -213,6 +214,56 @@ describe('categories', () => {
         assert.equal(funds[0].isSystem, true, 'investments read this key, so it is locked');
         assert.equal(fromInvestments.body.subType, 'mutual-fund');
         assert.equal(fromChart.body.subType, 'mutual-fund', 'both spellings store the canonical key');
+    });
+
+    it('posts every opening balance to one equity account, whatever it is called', async () => {
+        const first = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'ICICI Savings', type: 'ASSET', subType: 'Bank', openingBalance: '5000' },
+        });
+        assert.equal(first.status, 200, JSON.stringify(first.body));
+
+        const created = await prisma.account.findMany({ where: { userId: user.id, type: 'EQUITY' } });
+        assert.equal(created.length, 1, 'one equity account holds the opening balance');
+        const [equity] = created;
+        assert.equal(equity.name, 'Opening Balance Equity');
+        assert.equal(equity.subType, 'opening-balance', 'the posting target carries the canonical key');
+
+        // An account an older build named "Opening Balances" (or one renamed by hand,
+        // which drops the key) must still be found instead of a second one appearing.
+        await prisma.account.update({ where: { id: equity.id }, data: { name: 'Opening Balances', subType: null } });
+        const second = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Cash Tin', type: 'ASSET', subType: 'Cash', openingBalance: '1500' },
+        });
+        assert.equal(second.status, 200, JSON.stringify(second.body));
+
+        const after = await prisma.account.findMany({ where: { userId: user.id, type: 'EQUITY' } });
+        assert.equal(after.length, 1, 'renaming the equity account must not create another one');
+        assert.equal(after[0].id, equity.id, 'both openings post to the row that already holds them');
+        assert.equal(after[0].subType, 'opening-balance', 'the key is repaired on that row');
+        assert.equal(await accountBalance(user, equity.id), -650000n, 'the equity side carries both openings');
+    });
+
+    it('locks the opening balance category features post to', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const opening = categories.body.find((c: any) => c.type === 'EQUITY' && c.key === 'opening-balance');
+        assert.ok(opening, 'the catalog seeds the opening balance category');
+        assert.equal(opening.isSystem, true);
+
+        const renamed = await api(`/api/categories/${opening.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Start of books' },
+        });
+        assert.equal(renamed.status, 409);
+        assert.equal(renamed.body.code, 'CATEGORY_LOCKED');
+
+        const deleted = await api(`/api/categories/${opening.id}`, { method: 'DELETE', token: user.token });
+        assert.equal(deleted.status, 409);
+        assert.equal(deleted.body.code, 'CATEGORY_LOCKED');
     });
 
     it('refuses to rename or delete a category a feature reads', async () => {

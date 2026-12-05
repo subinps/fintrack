@@ -75,7 +75,7 @@ const CATALOG: Record<CategoryType, CategoryDef[]> = {
         { key: 'other-expense', name: 'Other Expense' },
     ],
     EQUITY: [
-        { key: 'opening-balance', name: 'Opening Balance' },
+        { key: 'opening-balance', name: 'Opening Balance', feature: 'Opening balances' },
         { key: 'capital', name: 'Capital' },
         { key: 'retained-earnings', name: 'Retained Earnings' },
     ],

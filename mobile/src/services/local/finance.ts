@@ -1,7 +1,11 @@
-import { Db, TransactionDoc, money, mutate, nextId, paise, load } from './store';
+import { featureFor } from '../../lib/categories';
+import { AccountDoc, Db, TransactionDoc, money, mutate, nextId, paise, load } from './store';
 import { ApiError, accountBalance } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** A credit card is any liability whose category the cards feature owns — never a name match. */
+const isCard = (account: AccountDoc): boolean => featureFor(account.type, account.subType ?? null) === 'Credit cards';
 
 /** Reports, insights and tax serialise money as rupee decimals, unlike the ledger's paise. */
 export function decimal(value: number | string | null | undefined): string {
@@ -762,7 +766,7 @@ export async function listLoans() {
     const data = await load();
     const now = Date.now();
     return data.accounts
-        .filter((account) => account.type === 'LIABILITY' && !account.isArchived && (account.subType ?? '').toLowerCase() !== 'credit card')
+        .filter((account) => account.type === 'LIABILITY' && !account.isArchived && !isCard(account))
         .map((account) => {
             const outstandingRaw = -accountBalance(data, account.id);
             const outstanding = Math.max(0, outstandingRaw);
@@ -819,7 +823,7 @@ export async function listCards() {
     const data = await load();
     const now = Date.now();
     return data.accounts
-        .filter((account) => account.type === 'LIABILITY' && !account.isArchived && (account.subType ?? '').toLowerCase() === 'credit card')
+        .filter((account) => account.type === 'LIABILITY' && !account.isArchived && isCard(account))
         .map((account) => {
             const outstanding = Math.max(0, -accountBalance(data, account.id));
             const limit = account.creditLimit ?? 0;

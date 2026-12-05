@@ -11,7 +11,7 @@ import {
     paise,
     load,
 } from './store';
-import { canonicalSubType, defaultCategoryRows, featureFor, findCategoryDef, slugify } from '../../lib/categories';
+import { canonicalSubType, defaultCategoryRows, featureFor, findCategoryDef, OPENING_BALANCE_ACCOUNT, OPENING_BALANCE_KEY, slugify } from '../../lib/categories';
 
 export class ApiError extends Error {
     status: number;
@@ -126,20 +126,38 @@ function nameOf(value: unknown): string {
     return name;
 }
 
-function findSystemAccount(data: Db, name: string, type: AccountType): AccountDoc {
-    const existing = data.accounts.find((account) => account.type === type && account.name.toLowerCase() === name.toLowerCase());
-    if (existing) return existing;
-    const account: AccountDoc = {
-        id: nextId(data, 'account'),
-        name,
-        type,
-        subType: type === 'EQUITY' ? 'Opening Balance' : null,
-        currency: 'INR',
-        isArchived: false,
-        createdAt: new Date().toISOString(),
-    };
-    data.accounts.push(account);
-    return account;
+/** One equity account for every opening balance, matched on its canonical key.
+ *
+ *  Older builds looked it up by the name "Opening Balances", so a rename (or a
+ *  chart of accounts synced from the server) produced a second equity account and
+ *  split the balance across both. Match the key, keep the row holding the postings.
+ */
+function openingBalanceAccount(data: Db, excludeAccountId?: number): AccountDoc {
+    const legacy = ['opening balance equity', 'opening balances', 'opening balance'];
+    const candidates = data.accounts.filter(
+        (account) =>
+            account.id !== excludeAccountId &&
+            account.type === 'EQUITY' &&
+            (canonicalSubType('EQUITY', account.subType ?? null) === OPENING_BALANCE_KEY ||
+                legacy.includes(account.name.trim().toLowerCase())),
+    );
+    if (candidates.length === 0) {
+        const account: AccountDoc = {
+            id: nextId(data, 'account'),
+            name: OPENING_BALANCE_ACCOUNT,
+            type: 'EQUITY',
+            subType: OPENING_BALANCE_KEY,
+            currency: 'INR',
+            isArchived: false,
+            createdAt: new Date().toISOString(),
+        };
+        data.accounts.push(account);
+        return account;
+    }
+    const postings = (id: number) => data.splits.filter((split) => split.accountId === id).length;
+    const primary = [...candidates].sort((a, b) => postings(b.id) - postings(a.id) || a.id - b.id)[0];
+    primary.subType = OPENING_BALANCE_KEY;
+    return primary;
 }
 
 function postTransaction(
@@ -214,7 +232,7 @@ export async function createAccount(body: Record<string, unknown>) {
 
         if (opening !== 0) {
             if (type === 'ASSET' || type === 'EXPENSE') {
-                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
@@ -224,7 +242,7 @@ export async function createAccount(body: Record<string, unknown>) {
                     ],
                 );
             } else if (type === 'LIABILITY') {
-                const equity = findSystemAccount(data, 'Opening Balances', 'EQUITY');
+                const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },

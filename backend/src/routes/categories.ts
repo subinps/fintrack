@@ -21,10 +21,12 @@ async function seedDefaultsOnce(userId: string) {
 }
 
 const locked = (type: string, key: string) => isSystemCategory(type, key);
-const lockMessage = (type: string, key: string) =>
-    `${type === 'ASSET' || type === 'LIABILITY' ? 'These categories' : 'This category'} power ${systemFeature(type, key)}. ${
+const lockMessage = (type: string, key: string) => {
+    const plural = type === 'ASSET' || type === 'LIABILITY';
+    return `${plural ? 'These categories power' : 'This category powers'} ${systemFeature(type, key)}. ${
         'Rename or remove it there instead.'
     }`;
+};
 
 // Get all categories (defaults included)
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {

@@ -9,6 +9,7 @@ import { LedgerError, postTransaction } from '../services/ledger';
 import { emitLedgerEvent } from '../lib/events';
 import { serializeAccount } from '../lib/serialize';
 import { recordSubType } from '../lib/category-store';
+import { openingBalanceAccount } from '../lib/opening-balance';
 
 const router = express.Router();
 
@@ -201,14 +202,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
 
             // Handle Opening Balance in the same transaction as the account itself.
             if (openingPaise !== 0n) {
-                let equityAccount = await tx.account.findFirst({
-                    where: { userId: req.user!.id, name: 'Opening Balance Equity', type: 'EQUITY' },
-                });
-                if (!equityAccount) {
-                    equityAccount = await tx.account.create({
-                        data: { name: 'Opening Balance Equity', type: 'EQUITY', userId: req.user!.id },
-                    });
-                }
+                const equityAccount = await openingBalanceAccount(tx, { userId: req.user!.id, excludeAccountId: created.id });
 
                 // ASSET/EXPENSE rise on the debit side; LIABILITY/INCOME/EQUITY on the credit side.
                 const debit = type === 'ASSET' || type === 'EXPENSE';

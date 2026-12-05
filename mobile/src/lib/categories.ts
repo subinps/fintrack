@@ -75,7 +75,7 @@ const CATALOG: Record<CategoryType, CategoryDef[]> = {
     { key: 'other-expense', name: 'Other Expense', aliases: ['Other'] },
   ],
   EQUITY: [
-    { key: 'opening-balance', name: 'Opening Balance' },
+    { key: 'opening-balance', name: 'Opening Balance', feature: 'Opening balances', aliases: ['Opening Balance Equity', 'Opening Balances', 'Initial Balance'] },
     { key: 'capital', name: 'Capital' },
     { key: 'retained-earnings', name: 'Retained Earnings' },
   ],
@@ -133,6 +133,10 @@ export const featureFor = (type: string, value: string | null | undefined): stri
 
 export const isSystemCategory = (type: string, value: string | null | undefined): boolean =>
   featureFor(type, value) !== null;
+
+/** The one equity account every opening balance posts against. */
+export const OPENING_BALANCE_ACCOUNT = 'Opening Balance Equity';
+export const OPENING_BALANCE_KEY = 'opening-balance';
 
 /** Seeded chart of accounts: one row per catalog entry, keys included. */
 export const defaultCategoryRows = (): { key: string; name: string; type: CategoryType; isSystem: boolean }[] =>

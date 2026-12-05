@@ -1,5 +1,25 @@
 # Changelog — FinTrack
 
+## Unreleased — opening balances post to one equity account
+
+### Fixed
+
+- **Opening balances could split across several equity accounts.** The ledger found its posting target
+  by name — "Opening Balance Equity" on the server, "Opening Balances" in the phone's local ledger — so a
+  rename or a second client silently created another equity account. `backend/src/lib/opening-balance.ts`
+  now resolves one account from the canonical `opening-balance` key (with the old names still recognised),
+  repairs the key on the row that already holds the postings, and creates the account only when none
+  exists; `backend/src/routes/accounts.ts`, `backend/src/routes/imports.ts` and the mobile local ledger
+  (`mobile/src/services/local/ledger.ts`) all use it.
+- **"Opening Balance" was editable and deletable.** It is now a system category owned by "Opening
+  balances" like the investment, credit-card, loan, liquid-cash and receivable keys, so renaming or
+  deleting it returns `409 CATEGORY_LOCKED` and the category manager shows the lock chip instead of
+  edit/delete.
+- **The phone listed credit cards as loans.** `mobile/src/services/local/finance.ts` compared the
+  sub-type against the display label `"credit card"`, which never matches the stored `credit-card` key,
+  so cards appeared under loans and never under cards. Both lists now read the owning feature from the
+  catalog.
+
 ## Unreleased — feature categories locked and de-duplicated
 
 ### Fixed

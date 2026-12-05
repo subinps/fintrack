@@ -1,5 +1,5 @@
 import { handleRequest } from '../router';
-import { useTestBackend } from '../store';
+import { mutate, useTestBackend } from '../store';
 import { seedLocalData } from '../extra';
 
 const call = (method: string, url: string, data?: unknown) => handleRequest(method, url, data);
@@ -33,6 +33,45 @@ describe('local API: accounts and transactions', () => {
         const trial = ok<{ balanced: boolean; totalDebit: string }>(await call('get', '/reports/trial-balance?asOf=2030-01-01'));
         expect(trial.balanced).toBe(true);
         expect(Number(trial.totalDebit)).toBeGreaterThan(0);
+    });
+
+    it('keeps one equity account when an older build named it differently', async () => {
+        await bootstrap();
+        const equityRows = () =>
+            mutate((data) =>
+                data.accounts.filter((account) => account.type === 'EQUITY').map((account) => ({ ...account })),
+            );
+
+        const [opening] = await equityRows();
+        expect(await equityRows()).toHaveLength(1);
+        expect(opening.name).toBe('Opening Balance Equity');
+        expect(opening.subType).toBe('opening-balance');
+
+        // What an older build left behind: another name and no key. The next opening
+        // balance has to land on this row instead of creating a second equity account.
+        await mutate((data) => {
+            const target = data.accounts.find((account) => account.id === opening.id)!;
+            target.name = 'Opening Balances';
+            target.subType = null;
+        });
+        ok(await call('post', '/accounts', { name: 'Petty Cash', type: 'ASSET', subType: 'Cash', openingBalance: '250' }));
+
+        const after = await equityRows();
+        expect(after).toHaveLength(1);
+        expect(after[0].id).toBe(opening.id);
+        expect(after[0].subType).toBe('opening-balance');
+        const balances = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(balances.find((row) => row.id === opening.id)!.balance).toBe('-525000');
+    });
+
+    it('lists a credit card as a card, not as a loan', async () => {
+        await bootstrap();
+        ok(await call('post', '/accounts', { name: 'HDFC Card', type: 'LIABILITY', subType: 'Credit Card' }));
+
+        const cards = ok<{ name: string }[]>(await call('get', '/loans/cards'));
+        expect(cards.map((card) => card.name)).toEqual(['HDFC Card']);
+        const loans = ok<{ name: string }[]>(await call('get', '/loans'));
+        expect(loans.map((loan) => loan.name)).toEqual([]);
     });
 
     it('records an expense, voids it and restores it', async () => {
