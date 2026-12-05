@@ -106,7 +106,10 @@ const TabBarButton = React.memo(function TabBarButton({
         variant="caption"
         numberOfLines={1}
         color={focused ? colors.primaryStrong : colors.mutedForeground}
-        style={[styles.tabLabel, focused ? styles.tabLabelFocused : null]}
+        style={[
+          { fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), marginTop: 2 },
+          focused ? styles.tabLabelFocused : null,
+        ]}
       >
         {label}
       </Text>

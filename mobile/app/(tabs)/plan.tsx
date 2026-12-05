@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
+  ChartRingsRow,
   Chip,
   Dialog,
   EmptyState,
@@ -385,7 +386,26 @@ function PlanScreenContent() {
                         }}
                       />
                     ) : (
-                      <View style={{ gap: space.sm }}>
+                      <View style={{ gap: space.md }}>
+                        <ChartRingsRow
+                          items={activePlan.lines.slice(0, 3).map((line) => {
+                            const target = minor(line.effectiveTargetPaise);
+                            const spent = minor(line.spentPaise);
+                            const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+                            return {
+                              key: String(line.id),
+                              label: title,
+                              valueLabel: fmt(spent),
+                              progress: target === 0n ? 0 : Math.min(1, Number(spent) / Number(target)),
+                              color: paceColor(colors, line.pace),
+                              onPress: () => {
+                                setAddPlanAccountId(null);
+                                setEditingPlan(activePlan);
+                              },
+                            };
+                          })}
+                        />
+                        <View style={{ gap: space.sm }}>
                         {activePlan.lines.map((line) => {
                           const target = minor(line.effectiveTargetPaise);
                           const spent = minor(line.spentPaise);
@@ -412,6 +432,7 @@ function PlanScreenContent() {
                             </Pressable>
                           );
                         })}
+                        </View>
                       </View>
                     )}
 

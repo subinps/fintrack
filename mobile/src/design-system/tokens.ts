@@ -366,41 +366,136 @@ export function applyAccent(base: Colors, accentId: AccentId, themeName: ThemeNa
   };
 }
 
-/** Lexend carries UI text, JetBrains Mono every figure. */
+/** DM Sans carries UI text & crisp KPI figures by default. */
 export const fontFamily = {
-  regular: 'Lexend_400Regular',
-  medium: 'Lexend_500Medium',
-  semibold: 'Lexend_600SemiBold',
-  bold: 'Lexend_700Bold',
-  mono: 'JetBrainsMono_500Medium',
-  monoSemibold: 'JetBrainsMono_600SemiBold',
+  regular: 'DMSans_400Regular',
+  medium: 'DMSans_500Medium',
+  semibold: 'DMSans_600SemiBold',
+  bold: 'DMSans_700Bold',
+  mono: 'DMSans_600SemiBold',
+  monoSemibold: 'DMSans_700Bold',
 } as const;
+
+export type FontPreset = 'dmsans' | 'jakarta' | 'inter' | 'lexend' | 'system';
+
+export interface FontSet {
+  regular?: string;
+  medium?: string;
+  semibold?: string;
+  bold?: string;
+  mono: string;
+  monoSemibold: string;
+}
+
+export const FONT_PRESETS: readonly {
+  id: FontPreset;
+  label: string;
+  tagline: string;
+  set: FontSet;
+}[] = [
+  {
+    id: 'dmsans',
+    label: 'DM Sans',
+    tagline: 'Clean geometric card sans with tabular figures',
+    set: {
+      regular: 'DMSans_400Regular',
+      medium: 'DMSans_500Medium',
+      semibold: 'DMSans_600SemiBold',
+      bold: 'DMSans_700Bold',
+      mono: 'DMSans_600SemiBold',
+      monoSemibold: 'DMSans_700Bold',
+    },
+  },
+  {
+    id: 'jakarta',
+    label: 'Jakarta',
+    tagline: 'Sharp modern fintech sans',
+    set: {
+      regular: 'PlusJakartaSans_400Regular',
+      medium: 'PlusJakartaSans_500Medium',
+      semibold: 'PlusJakartaSans_600SemiBold',
+      bold: 'PlusJakartaSans_700Bold',
+      mono: 'JetBrainsMono_500Medium',
+      monoSemibold: 'JetBrainsMono_600SemiBold',
+    },
+  },
+  {
+    id: 'inter',
+    label: 'Inter',
+    tagline: 'Crisp high-density UI face',
+    set: {
+      regular: 'Inter_400Regular',
+      medium: 'Inter_500Medium',
+      semibold: 'Inter_600SemiBold',
+      bold: 'Inter_700Bold',
+      mono: 'JetBrainsMono_500Medium',
+      monoSemibold: 'JetBrainsMono_600SemiBold',
+    },
+  },
+  {
+    id: 'lexend',
+    label: 'Lexend',
+    tagline: 'Wide effortless reading',
+    set: {
+      regular: 'Lexend_400Regular',
+      medium: 'Lexend_500Medium',
+      semibold: 'Lexend_600SemiBold',
+      bold: 'Lexend_700Bold',
+      mono: 'JetBrainsMono_500Medium',
+      monoSemibold: 'JetBrainsMono_600SemiBold',
+    },
+  },
+  {
+    id: 'system',
+    label: 'System',
+    tagline: 'Native device font',
+    set: {
+      regular: undefined,
+      medium: undefined,
+      semibold: undefined,
+      bold: undefined,
+      mono: 'JetBrainsMono_500Medium',
+      monoSemibold: 'JetBrainsMono_600SemiBold',
+    },
+  },
+] as const;
+
+export function resolveFontSet(preset: FontPreset): FontSet {
+  return FONT_PRESETS.find((item) => item.id === preset)?.set ?? FONT_PRESETS[0].set;
+}
 
 export type TextRole = 'display' | 'h1' | 'h2' | 'h3' | 'title' | 'body' | 'label' | 'caption' | 'eyebrow';
 
-/** Five-step expressive scale. `figures` is the tabular money face. */
+/** Balanced mobile-calibrated type scale. `figures` is the tabular money face. */
 export const typeScale: Record<
   TextRole,
-  { size: number; lineHeight: number; tracking: number; family: string; weight?: '400' | '500' | '600' | '700' }
+  {
+    size: number;
+    lineHeight: number;
+    tracking: number;
+    family: string;
+    weightRole: 'regular' | 'medium' | 'semibold' | 'bold';
+    weight?: '400' | '500' | '600' | '700';
+  }
 > = {
-  display: { size: 44, lineHeight: 48, tracking: -1.6, family: fontFamily.bold },
-  h1: { size: 30, lineHeight: 34, tracking: -0.9, family: fontFamily.bold },
-  h2: { size: 23, lineHeight: 28, tracking: -0.5, family: fontFamily.semibold },
-  h3: { size: 19, lineHeight: 24, tracking: -0.2, family: fontFamily.semibold },
-  title: { size: 16, lineHeight: 22, tracking: -0.1, family: fontFamily.semibold },
-  body: { size: 15, lineHeight: 22, tracking: 0, family: fontFamily.regular },
-  label: { size: 13, lineHeight: 18, tracking: 0.1, family: fontFamily.medium },
-  caption: { size: 11.5, lineHeight: 16, tracking: 0.2, family: fontFamily.medium },
-  eyebrow: { size: 11, lineHeight: 14, tracking: 1.4, family: fontFamily.semibold },
+  display: { size: 34, lineHeight: 40, tracking: -1.1, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
+  h1: { size: 26, lineHeight: 32, tracking: -0.7, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
+  h2: { size: 21, lineHeight: 27, tracking: -0.4, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  h3: { size: 17.5, lineHeight: 23, tracking: -0.2, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  title: { size: 15.5, lineHeight: 21, tracking: -0.1, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  body: { size: 14.5, lineHeight: 21, tracking: 0, family: fontFamily.regular, weightRole: 'regular', weight: '400' },
+  label: { size: 13, lineHeight: 18, tracking: 0.1, family: fontFamily.medium, weightRole: 'medium', weight: '500' },
+  caption: { size: 12, lineHeight: 16, tracking: 0.15, family: fontFamily.medium, weightRole: 'medium', weight: '500' },
+  eyebrow: { size: 10.5, lineHeight: 14, tracking: 1.1, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
 };
 
 export const figures = {
-  display: { size: 44, lineHeight: 48, tracking: -1.4, family: fontFamily.monoSemibold },
-  h1: { size: 28, lineHeight: 32, tracking: -0.8, family: fontFamily.monoSemibold },
-  h2: { size: 21, lineHeight: 26, tracking: -0.4, family: fontFamily.monoSemibold },
-  title: { size: 16, lineHeight: 22, tracking: -0.1, family: fontFamily.mono },
-  body: { size: 14, lineHeight: 20, tracking: 0, family: fontFamily.mono },
-  caption: { size: 11.5, lineHeight: 16, tracking: 0.1, family: fontFamily.mono },
+  display: { size: 34, lineHeight: 40, tracking: -1.1, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  h1: { size: 25, lineHeight: 31, tracking: -0.6, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  h2: { size: 20, lineHeight: 26, tracking: -0.35, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  title: { size: 15.5, lineHeight: 21, tracking: -0.1, family: fontFamily.mono, weightRole: 'mono' as const },
+  body: { size: 14, lineHeight: 20, tracking: 0, family: fontFamily.mono, weightRole: 'mono' as const },
+  caption: { size: 12, lineHeight: 16, tracking: 0.1, family: fontFamily.mono, weightRole: 'mono' as const },
 } as const;
 
 /** 4px base grid. */

@@ -12,9 +12,12 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -34,96 +37,145 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
       reactContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-  private fun triggerTouch(viewConstant: Int, predefinedEffect: Int, fallbackMs: Long) {
-    val decorView = currentActivity?.window?.decorView
-    if (decorView != null) {
-      decorView.post {
-        val handled = decorView.performHapticFeedback(
-          viewConstant,
-          HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-        )
-        if (!handled) {
-          vibrateWithTouchAttributes(predefinedEffect, fallbackMs)
-        }
-      }
+  private fun vibrateTouchOneShot(durationMs: Long, amplitude: Int) {
+    val vibrator = getVibrator()
+    if (vibrator == null || !vibrator.hasVibrator()) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
       return
     }
-    vibrateWithTouchAttributes(predefinedEffect, fallbackMs)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+        val effect = VibrationEffect.createOneShot(durationMs, amp)
+        val attrs = VibrationAttributes.Builder()
+          .setUsage(VibrationAttributes.USAGE_TOUCH)
+          .build()
+        vibrator.vibrate(effect, attrs)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val amp = if (vibrator.hasAmplitudeControl()) amplitude else VibrationEffect.DEFAULT_AMPLITUDE
+        val effect = VibrationEffect.createOneShot(durationMs, amp)
+        @Suppress("DEPRECATION")
+        val audioAttrs = AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(effect, audioAttrs)
+      } else {
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(durationMs)
+      }
+    } catch (_: Throwable) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
   }
 
-  private fun vibrateWithTouchAttributes(predefinedEffect: Int, fallbackMs: Long) {
-    val vibrator = getVibrator() ?: return
-    if (!vibrator.hasVibrator()) return
+  private fun vibrateTouchWaveform(timings: LongArray, amplitudes: IntArray) {
+    val vibrator = getVibrator()
+    if (vibrator == null || !vibrator.hasVibrator()) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+      return
+    }
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val effect = if (vibrator.hasAmplitudeControl()) {
+          VibrationEffect.createWaveform(timings, amplitudes, -1)
+        } else {
+          VibrationEffect.createWaveform(timings, -1)
+        }
+        val attrs = VibrationAttributes.Builder()
+          .setUsage(VibrationAttributes.USAGE_TOUCH)
+          .build()
+        vibrator.vibrate(effect, attrs)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val effect = if (vibrator.hasAmplitudeControl()) {
+          VibrationEffect.createWaveform(timings, amplitudes, -1)
+        } else {
+          VibrationEffect.createWaveform(timings, -1)
+        }
+        @Suppress("DEPRECATION")
+        val audioAttrs = AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(effect, audioAttrs)
+      } else {
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(timings, -1)
+      }
+    } catch (_: Throwable) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+  }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      val effect = if (predefinedEffect >= 0) {
-        VibrationEffect.createPredefined(predefinedEffect)
-      } else {
-        VibrationEffect.createOneShot(fallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
-      }
-      val attrs = VibrationAttributes.Builder()
-        .setUsage(VibrationAttributes.USAGE_TOUCH)
-        .build()
-      vibrator.vibrate(effect, attrs)
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      val effect = if (predefinedEffect >= 0) {
-        VibrationEffect.createPredefined(predefinedEffect)
-      } else {
-        VibrationEffect.createOneShot(fallbackMs, VibrationEffect.DEFAULT_AMPLITUDE)
-      }
+  private fun performViewHaptic(constant: Int) {
+    val decorView = reactContext.currentActivity?.window?.decorView ?: return
+    decorView.post {
       @Suppress("DEPRECATION")
-      val audioAttrs = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .build()
-      @Suppress("DEPRECATION")
-      vibrator.vibrate(effect, audioAttrs)
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      vibrator.vibrate(VibrationEffect.createOneShot(fallbackMs, VibrationEffect.DEFAULT_AMPLITUDE))
-    } else {
-      @Suppress("DEPRECATION")
-      vibrator.vibrate(fallbackMs)
+      val flags = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+      decorView.performHapticFeedback(constant, flags)
     }
   }
 
   @ReactMethod
   fun selection() {
-    val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_TICK else -1
-    triggerTouch(HapticFeedbackConstants.CLOCK_TICK, effect, 32L)
+    vibrateTouchOneShot(28L, 190)
   }
 
   @ReactMethod
   fun impact(style: String) {
-    val viewConstant = when (style) {
-      "heavy", "rigid" -> HapticFeedbackConstants.LONG_PRESS
-      else -> HapticFeedbackConstants.KEYBOARD_TAP
+    when (style) {
+      "heavy", "rigid" -> vibrateTouchOneShot(55L, 255)
+      "light", "soft" -> vibrateTouchOneShot(24L, 170)
+      else -> vibrateTouchOneShot(38L, 225)
     }
-    val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      when (style) {
-        "heavy", "rigid" -> VibrationEffect.EFFECT_HEAVY_CLICK
-        "light", "soft" -> VibrationEffect.EFFECT_TICK
-        else -> VibrationEffect.EFFECT_CLICK
-      }
-    } else {
-      -1
-    }
-    val fallbackMs = when (style) {
-      "heavy", "rigid" -> 55L
-      "light", "soft" -> 30L
-      else -> 42L
-    }
-    triggerTouch(viewConstant, effect, fallbackMs)
   }
 
   @ReactMethod
   fun success() {
-    val viewConstant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      HapticFeedbackConstants.CONFIRM
-    } else {
-      HapticFeedbackConstants.KEYBOARD_TAP
+    vibrateTouchWaveform(longArrayOf(0, 28, 52, 42), intArrayOf(0, 195, 0, 245))
+  }
+
+  @ReactMethod
+  fun getDiagnostics(promise: Promise) {
+    try {
+      val vibrator = getVibrator()
+      val hasVibrator = vibrator?.hasVibrator() == true
+      val hasAmplitudeControl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator != null) {
+        vibrator.hasAmplitudeControl()
+      } else {
+        false
+      }
+      val systemTouch = try {
+        Settings.System.getInt(reactContext.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
+      } catch (_: Throwable) {
+        true
+      }
+      val map = Arguments.createMap()
+      map.putBoolean("nativeLoaded", true)
+      map.putBoolean("hasVibrator", hasVibrator)
+      map.putBoolean("hasAmplitudeControl", hasAmplitudeControl)
+      map.putBoolean("systemHapticEnabled", systemTouch)
+      map.putInt("sdkInt", Build.VERSION.SDK_INT)
+      promise.resolve(map)
+    } catch (t: Throwable) {
+      promise.reject("HAPTIC_DIAG_ERR", t.message, t)
     }
-    val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_DOUBLE_CLICK else -1
-    triggerTouch(viewConstant, effect, 48L)
+  }
+
+  @ReactMethod
+  fun testChannel(channel: String, promise: Promise) {
+    try {
+      when (channel) {
+        "touchUsage" -> vibrateTouchOneShot(45L, 240)
+        "performHaptic" -> performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+        else -> vibrateTouchOneShot(50L, 255)
+      }
+      promise.resolve(channel)
+    } catch (t: Throwable) {
+      promise.reject("HAPTIC_TEST_ERR", t.message, t)
+    }
   }
 }
 

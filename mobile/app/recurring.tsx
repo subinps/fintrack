@@ -5,6 +5,7 @@ import {
   Button,
   CalendarSheet,
   Card,
+  ChartLine,
   Chip,
   Dialog,
   EmptyState,
@@ -17,7 +18,6 @@ import {
   SegmentedControl,
   Sheet,
   SkeletonList,
-  Sparkline,
   Text,
   TextField,
   toLocalIsoDate,
@@ -160,9 +160,16 @@ export default function RecurringScreen() {
   }
 
   const points = forecast.data ?? [];
-  const balances = useMemo(
-    () => points.map((point) => Number(decimalToMinor(point.balance)) / 100).reverse(),
-    [points],
+  const forecastPoints = useMemo(
+    () =>
+      points.map((point) => ({
+        label: new Date(`${point.date}T00:00:00`).toLocaleDateString(locale, {
+          day: 'numeric',
+          month: 'short',
+        }),
+        value: Number(decimalToMinor(point.balance)) / 100,
+      })),
+    [points, locale],
   );
   const lowest = useMemo(
     () =>
@@ -286,7 +293,19 @@ export default function RecurringScreen() {
                     : ''}{' '}
                   · {activeRules.length} active {activeRules.length === 1 ? 'rule' : 'rules'}
                 </Text>
-                <Sparkline data={balances} height={64} />
+                <ChartLine
+                  data={forecastPoints}
+                  variant="nodes"
+                  height={152}
+                  color={lowest < 0n ? colors.expense : colors.primary}
+                  formatValue={(value) =>
+                    new Intl.NumberFormat(locale, {
+                      style: 'currency',
+                      currency,
+                      maximumFractionDigits: 0,
+                    }).format(value)
+                  }
+                />
               </Card>
 
               <SectionHeader title="Next 30 days" hint="Days where a bill or salary lands" />

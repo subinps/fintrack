@@ -25,6 +25,7 @@ import { Portal } from './Portal';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { motion, radius, scrim, space } from './tokens';
+import { selectionHaptic } from '../lib/haptics';
 
 export interface SheetProps {
   visible: boolean;
@@ -93,6 +94,7 @@ export function Sheet({
 
   useEffect(() => {
     if (visible) {
+      void selectionHaptic();
       setMounted(true);
       return;
     }

@@ -41,7 +41,7 @@ export function SectionHeader({
 
 export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
-  return <View style={[{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border }, style]} />;
+  return <View style={[{ height: 1, backgroundColor: colors.border }, style]} />;
 }
 
 /** Horizontal key/value line for dense detail panels. */
@@ -67,6 +67,6 @@ export function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xs + 2, marginBottom: 2 },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
 });

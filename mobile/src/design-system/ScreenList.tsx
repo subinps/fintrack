@@ -8,6 +8,7 @@ import { useIsInsideTab } from './TabScene';
 import { SwipeDeck } from './SwipeDeck';
 import { ScreenBar, ScreenHeader, useScreenChrome, type ScreenProps } from './Screen';
 import { space } from './tokens';
+import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 
 // FlashList owns its own scroll view; wrapping it lets the collapsing bar track the same offset.
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as unknown as React.ComponentType<
@@ -68,7 +69,7 @@ export function ScreenList<T>({
 
   const maxWidth = wide ? 880 : undefined;
   const compactScreen = screenWidth < 360 || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.md : space.lg);
+  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.lg : space.xl);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
@@ -98,7 +99,7 @@ export function ScreenList<T>({
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           contentContainerStyle={{
             paddingHorizontal: side,
-            paddingBottom: insets.bottom + space.xxl,
+            paddingBottom: insets.bottom + space.xxxl,
           }}
           ItemSeparatorComponent={
             itemGap ? () => <View style={{ height: itemGap }} /> : undefined
@@ -121,7 +122,10 @@ export function ScreenList<T>({
             onRefresh ? (
               <RefreshControl
                 refreshing={!!refreshing}
-                onRefresh={onRefresh}
+                onRefresh={() => {
+                  void impactHaptic(ImpactFeedbackStyle.Light);
+                  onRefresh();
+                }}
                 tintColor={colors.primary}
                 colors={[colors.primary]}
                 progressBackgroundColor={colors.card}

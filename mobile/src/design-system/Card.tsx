@@ -3,6 +3,7 @@ import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native'
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { Colors, radius, space } from './tokens';
+import { selectionHaptic } from '../lib/haptics';
 
 export type CardVariant = 'solid' | 'tonal' | 'outline' | 'flat';
 
@@ -46,7 +47,10 @@ function PressableCard({
         onPressOut={() => {
           if (!reduceMotion) scale.value = withSpring(1, { damping: 26, stiffness: 420 });
         }}
-        onPress={onPress}
+        onPress={() => {
+          void selectionHaptic();
+          onPress();
+        }}
         style={({ pressed }) => [{ opacity: pressed ? 0.94 : 1 }]}
       >
         {children}
@@ -58,7 +62,7 @@ function PressableCard({
 export const Card = React.memo(function Card({
   children,
   variant = 'solid',
-  padding = space.lg,
+  padding = space.xl,
   accent,
   onPress,
   style,
@@ -81,8 +85,8 @@ export const Card = React.memo(function Card({
         styles.card,
         {
           backgroundColor: background,
-          borderColor: colors.border,
-          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: variant === 'outline' ? colors.borderStrong : colors.border,
+          borderWidth: 1,
           padding: effectivePadding,
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },
@@ -117,7 +121,7 @@ export function deltaColor(colors: Colors, value: number | bigint): string {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.md,
+    borderRadius: 18,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },

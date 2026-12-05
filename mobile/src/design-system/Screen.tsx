@@ -25,6 +25,7 @@ import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { Text, screenFontScale } from './Text';
 import { fontFamily, space } from './tokens';
+import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 
 const AnimatedScroll = Animated.createAnimatedComponent(Animated.ScrollView);
 
@@ -123,9 +124,9 @@ export function ScreenBar({
   pinnedStyle: StyleProp<ViewStyle>;
   ruleStyle: StyleProp<ViewStyle>;
 }) {
-  const { colors, screenWidth } = useTheme();
+  const { colors, screenWidth, fonts, textScale } = useTheme();
   const insideTab = useIsInsideTab();
-  const titleScale = screenFontScale(screenWidth, 20);
+  const titleScale = screenFontScale(screenWidth, 18) * textScale;
   return (
     <View style={styles.bar}>
       <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
@@ -137,7 +138,12 @@ export function ScreenBar({
           accessibilityElementsHidden
           style={[
             styles.pinnedTitle,
-            { color: colors.foreground, fontSize: 20 * titleScale, lineHeight: 26 * titleScale },
+            {
+              color: colors.foreground,
+              fontFamily: fonts.semibold,
+              fontSize: 18 * titleScale,
+              lineHeight: 24 * titleScale,
+            },
             pinnedStyle,
           ]}
         >
@@ -159,8 +165,8 @@ export function ScreenHeader({
 }: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra'> & {
   largeStyle: StyleProp<ViewStyle>;
 }) {
-  const { colors, screenWidth } = useTheme();
-  const heroScale = screenFontScale(screenWidth, 30);
+  const { colors, screenWidth, fonts, textScale } = useTheme();
+  const heroScale = screenFontScale(screenWidth, 26) * textScale;
   return (
     <View style={styles.largeHeader}>
       {eyebrow ? (
@@ -175,7 +181,12 @@ export function ScreenHeader({
         minimumFontScale={0.78}
         style={[
           styles.largeTitle,
-          { color: colors.foreground, fontSize: 30 * heroScale, lineHeight: 36 * heroScale },
+          {
+            color: colors.foreground,
+            fontFamily: fonts.bold,
+            fontSize: 26 * heroScale,
+            lineHeight: 32 * heroScale,
+          },
           largeStyle,
         ]}
       >
@@ -238,8 +249,8 @@ export function Screen({
 
   const maxWidth = wide ? 880 : undefined;
   const compactScreen = screenWidth < 360 || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.md : space.lg);
-  const sectionGap = density === 'compact' ? space.sm : space.md;
+  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.lg : space.xl);
+  const sectionGap = density === 'compact' ? space.md : space.lg;
 
   const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 
@@ -263,7 +274,7 @@ export function Screen({
                 onScroll={handler}
                 scrollEventThrottle={16}
                 contentContainerStyle={[
-                  { paddingBottom: insets.bottom + space.xxl + extraPaddingBottom },
+                  { paddingBottom: insets.bottom + space.xxxl + extraPaddingBottom },
                   scrollContentStyle,
                 ]}
                 keyboardShouldPersistTaps="handled"
@@ -274,7 +285,10 @@ export function Screen({
                   onRefresh ? (
                     <RefreshControl
                       refreshing={refreshing}
-                      onRefresh={onRefresh}
+                      onRefresh={() => {
+                        void impactHaptic(ImpactFeedbackStyle.Light);
+                        onRefresh();
+                      }}
                       tintColor={colors.primary}
                       colors={[colors.primary]}
                       progressBackgroundColor={colors.card}
@@ -342,8 +356,8 @@ const styles = StyleSheet.create({
     marginLeft: space.sm,
     flexShrink: 0,
   },
-  rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: StyleSheet.hairlineWidth },
-  largeHeader: { paddingTop: space.xs, paddingBottom: space.sm, overflow: 'hidden' },
+  rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 },
+  largeHeader: { paddingTop: space.sm, paddingBottom: space.md, overflow: 'hidden' },
   eyebrow: { textTransform: 'uppercase', letterSpacing: 1.2 },
   largeTitle: {
     fontFamily: fontFamily.bold,

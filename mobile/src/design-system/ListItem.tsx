@@ -54,7 +54,7 @@ export const ListItem = React.memo(function ListItem({
       style={[
         styles.row,
         padded ? styles.padded : null,
-        divider ? { borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth } : null,
+        divider ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,
         style,
       ]}
     >
@@ -126,12 +126,12 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.md,
-    minHeight: 56,
+    gap: space.md + 2,
+    paddingVertical: space.md + 2,
+    minHeight: 60,
   },
   padded: {
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.lg + 2,
   },
   icon: {
     width: 40,

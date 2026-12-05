@@ -27,7 +27,7 @@ export interface AuthScaffoldProps {
  * surfaces and a single accent, the same tokens the rest of the app uses.
  */
 export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }: AuthScaffoldProps) {
-  const { colors } = useTheme();
+  const { colors, fonts, textScale } = useTheme();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const { viewportRef, extraPaddingBottom, onScrollTrack, contextValue } = useKeyboardScrollHost({
@@ -72,7 +72,7 @@ export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }
                 <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
                   <Ionicons name="wallet" size={18} color={colors.onPrimary} />
                 </View>
-                <Text style={[styles.wordmark, { color: colors.foreground }]}>FinTrack</Text>
+                <Text style={[styles.wordmark, { color: colors.foreground, fontFamily: fonts.bold }]}>FinTrack</Text>
               </View>
             )}
           </View>
@@ -83,7 +83,18 @@ export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }
                 <Ionicons name={icon} size={22} color={colors.primaryStrong} />
               </View>
             ) : null}
-            <Text style={[styles.title, { color: colors.foreground }]} accessibilityRole="header">
+            <Text
+              style={[
+                styles.title,
+                {
+                  color: colors.foreground,
+                  fontFamily: fonts.bold,
+                  fontSize: 26 * fontScaleFactor() * textScale,
+                  lineHeight: 32 * fontScaleFactor() * textScale,
+                },
+              ]}
+              accessibilityRole="header"
+            >
               {title}
             </Text>
             {subtitle ? (

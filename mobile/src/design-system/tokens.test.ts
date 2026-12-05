@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ACCENT_PRESETS, COLORS, RAW_PALETTES, applyAccent } from './tokens';
+import { ACCENT_PRESETS, COLORS, FONT_PRESETS, RAW_PALETTES, applyAccent, resolveFontSet } from './tokens';
 
 /**
  * Colour drift guard. The web app's `frontend/src/index.css` is the source of truth for the
@@ -72,5 +72,17 @@ describe('palette parity with the web app', () => {
     expect(emerald.foreground).toBe(COLORS.dark.foreground);
     expect(emerald.primary).not.toBe(COLORS.dark.primary);
     expect(applyAccent(COLORS.light, 'cobalt', 'light')).toBe(COLORS.light);
+  });
+
+  it('resolves font presets including DM Sans default, Jakarta, Inter, Lexend, and system', () => {
+    expect(FONT_PRESETS.length).toBe(5);
+    expect(FONT_PRESETS[0].id).toBe('dmsans');
+    expect(resolveFontSet('dmsans').regular).toBe('DMSans_400Regular');
+    expect(resolveFontSet('dmsans').monoSemibold).toBe('DMSans_700Bold');
+    expect(resolveFontSet('jakarta').regular).toBe('PlusJakartaSans_400Regular');
+    expect(resolveFontSet('inter').semibold).toBe('Inter_600SemiBold');
+    expect(resolveFontSet('lexend').bold).toBe('Lexend_700Bold');
+    expect(resolveFontSet('system').regular).toBeUndefined();
+    expect(resolveFontSet('system').mono).toBe('JetBrainsMono_500Medium');
   });
 });

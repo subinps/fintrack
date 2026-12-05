@@ -4,6 +4,8 @@ import {
   Card,
   ChartBars,
   ChartDonut,
+  ChartLine,
+  ChartPillHistogram,
   EmptyState,
   ListItem,
   Money,
@@ -146,6 +148,24 @@ export default function AnalyticsScreen() {
           </View>
 
           <View style={{ gap: space.sm }}>
+            <SectionHeader title="Net savings trend" hint="Month-by-month retained flow" />
+            <Card padding={space.lg} style={{ gap: space.sm }}>
+              <ChartLine
+                data={analytics.months.map((month) => ({
+                  label: month.label,
+                  value: toMajor(Number(month.income - month.expense)),
+                }))}
+                variant="nodes"
+                height={156}
+                color={net >= 0n ? colors.income : colors.expense}
+                formatValue={(value) =>
+                  new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
+                }
+              />
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
             <SectionHeader title="Top expense categories" hint="Five largest, by amount spent" />
             <Card padding={space.lg} style={{ gap: space.lg, alignItems: 'center' }}>
               {analytics.topCategories.length === 0 ? (
@@ -166,6 +186,15 @@ export default function AnalyticsScreen() {
                       currency,
                       maximumFractionDigits: 0,
                     }).format(toMajor(Number(analytics.expense)))}
+                  />
+                  <ChartPillHistogram
+                    data={analytics.topCategories.map((category) => ({
+                      label: category.label.slice(0, 8),
+                      value: Number(category.value) / 100,
+                    }))}
+                    color={colors.primary}
+                    height={64}
+                    showLabels
                   />
                   <View style={{ width: '100%', gap: space.xs }}>
                     {analytics.topCategories.map((category) => (

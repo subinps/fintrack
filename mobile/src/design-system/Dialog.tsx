@@ -69,7 +69,6 @@ export function Dialog({
                 onPress={action.onPress}
                 loading={action.loading}
                 fullWidth
-                haptic={false}
               />
             ))}
           </View>

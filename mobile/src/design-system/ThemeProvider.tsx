@@ -14,13 +14,32 @@ import {
   setDefaultNumberSystem,
   type NumberSystem,
 } from '../lib/money';
-import { ACCENT_PRESETS, applyAccent, type AccentId, COLORS, Colors, ThemeName, elevation } from './tokens';
+import {
+  ACCENT_PRESETS,
+  FONT_PRESETS,
+  applyAccent,
+  resolveFontSet,
+  type AccentId,
+  type FontPreset,
+  type FontSet,
+  COLORS,
+  Colors,
+  ThemeName,
+  elevation,
+} from './tokens';
 import { setHapticsEnabled as syncHapticsFlag } from '../lib/haptics';
 
 export type ThemeMode = 'system' | ThemeName;
 export type DensityMode = 'comfortable' | 'compact';
+export type TextSizePreset = 'compact' | 'standard' | 'large';
 export type StartTab = 'index' | 'transactions' | 'plan' | 'accounts';
 export type MotionPreference = 'system' | 'reduce';
+
+export const TEXT_SIZE_OPTIONS: readonly { id: TextSizePreset; label: string; scale: number }[] = [
+  { id: 'compact', label: 'Small', scale: 0.92 },
+  { id: 'standard', label: 'Default', scale: 1 },
+  { id: 'large', label: 'Large', scale: 1.1 },
+] as const;
 
 export const START_TABS: readonly { id: StartTab; label: string; route: '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts' }[] = [
   { id: 'index', label: 'Home', route: '/(tabs)' },
@@ -31,6 +50,8 @@ export const START_TABS: readonly { id: StartTab; label: string; route: '/(tabs)
 
 const MODE_KEY = 'theme_mode';
 const ACCENT_KEY = 'theme_accent';
+const FONT_KEY = 'theme_font';
+const TEXT_SIZE_KEY = 'theme_text_size';
 const DENSITY_KEY = 'ui_density';
 const HAPTICS_KEY = 'haptics_enabled';
 const START_TAB_KEY = 'start_tab';
@@ -54,6 +75,10 @@ interface ThemeValue {
   mode: ThemeMode;
   theme: ThemeName;
   accent: AccentId;
+  fontPreset: FontPreset;
+  textSize: TextSizePreset;
+  textScale: number;
+  fonts: FontSet;
   density: DensityMode;
   hapticsEnabled: boolean;
   startTab: StartTab;
@@ -62,6 +87,8 @@ interface ThemeValue {
   colors: Colors;
   setMode: (mode: ThemeMode) => void;
   setAccent: (accent: AccentId) => void;
+  setFontPreset: (preset: FontPreset) => void;
+  setTextSize: (size: TextSizePreset) => void;
   setDensity: (density: DensityMode) => void;
   setHapticsEnabled: (enabled: boolean) => void;
   setStartTab: (tab: StartTab) => void;
@@ -87,6 +114,12 @@ const isMode = (value: string | null): value is ThemeMode =>
 const isAccent = (value: string | null): value is AccentId =>
   !!value && ACCENT_PRESETS.some((entry) => entry.id === value);
 
+const isFontPreset = (value: string | null): value is FontPreset =>
+  !!value && FONT_PRESETS.some((entry) => entry.id === value);
+
+const isTextSize = (value: string | null): value is TextSizePreset =>
+  !!value && TEXT_SIZE_OPTIONS.some((entry) => entry.id === value);
+
 const isDensity = (value: string | null): value is DensityMode =>
   value === 'comfortable' || value === 'compact';
 
@@ -109,6 +142,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const wide = screenWidth >= 768;
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [accent, setAccentState] = useState<AccentId>('cobalt');
+  const [fontPreset, setFontPresetState] = useState<FontPreset>('dmsans');
+  const [textSize, setTextSizeState] = useState<TextSizePreset>('standard');
   const [density, setDensityState] = useState<DensityMode>('comfortable');
   const [hapticsEnabled, setHapticsEnabledState] = useState(true);
   const [startTab, setStartTabState] = useState<StartTab>('index');
@@ -133,6 +168,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const [
         storedMode,
         storedAccent,
+        storedFont,
+        storedTextSize,
         storedDensity,
         storedHaptics,
         storedStartTab,
@@ -144,6 +181,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       ] = await Promise.all([
         storage.getItemAsync(MODE_KEY),
         storage.getItemAsync(ACCENT_KEY),
+        storage.getItemAsync(FONT_KEY),
+        storage.getItemAsync(TEXT_SIZE_KEY),
         storage.getItemAsync(DENSITY_KEY),
         storage.getItemAsync(HAPTICS_KEY),
         storage.getItemAsync(START_TAB_KEY),
@@ -156,6 +195,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
       if (isAccent(storedAccent)) setAccentState(storedAccent);
+      if (isFontPreset(storedFont)) setFontPresetState(storedFont);
+      if (isTextSize(storedTextSize)) setTextSizeState(storedTextSize);
       if (isDensity(storedDensity)) setDensityState(storedDensity);
       if (storedHaptics === '0') setHapticsEnabledState(false);
       if (isStartTab(storedStartTab)) setStartTabState(storedStartTab);
@@ -205,6 +246,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     void storage.setItemAsync(ACCENT_KEY, next);
   }, []);
 
+  const setFontPreset = useCallback((next: FontPreset) => {
+    setFontPresetState(next);
+    void storage.setItemAsync(FONT_KEY, next);
+  }, []);
+
+  const setTextSize = useCallback((next: TextSizePreset) => {
+    setTextSizeState(next);
+    void storage.setItemAsync(TEXT_SIZE_KEY, next);
+  }, []);
+
   const setDensity = useCallback((next: DensityMode) => {
     setDensityState(next);
     void storage.setItemAsync(DENSITY_KEY, next);
@@ -248,12 +299,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
+  const fonts = useMemo(() => resolveFontSet(fontPreset), [fontPreset]);
+  const textScale = useMemo(
+    () => TEXT_SIZE_OPTIONS.find((item) => item.id === textSize)?.scale ?? 1,
+    [textSize],
+  );
 
   const value = useMemo<ThemeValue>(
     () => ({
       mode,
       theme,
       accent,
+      fontPreset,
+      textSize,
+      textScale,
+      fonts,
       density,
       hapticsEnabled,
       startTab,
@@ -262,6 +322,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       colors,
       setMode,
       setAccent,
+      setFontPreset,
+      setTextSize,
       setDensity,
       setHapticsEnabled,
       setStartTab,
@@ -282,6 +344,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       mode,
       theme,
       accent,
+      fontPreset,
+      textSize,
+      textScale,
+      fonts,
       density,
       hapticsEnabled,
       startTab,
@@ -289,6 +355,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       colors,
       setMode,
       setAccent,
+      setFontPreset,
+      setTextSize,
       setDensity,
       setHapticsEnabled,
       setStartTab,

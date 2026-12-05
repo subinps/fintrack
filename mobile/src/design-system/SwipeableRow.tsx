@@ -7,6 +7,7 @@ import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { radius, space } from './tokens';
 import { lockParentSwipe } from './swipeCoordinator';
+import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../lib/haptics';
 
 export interface SwipeAction {
   label: string;
@@ -37,6 +38,9 @@ export function SwipeableRow({
   const width = actions.length * actionWidth;
 
   const setOpenState = (next: boolean) => {
+    if (next && !openRef.current) {
+      void impactHaptic(ImpactFeedbackStyle.Light);
+    }
     openRef.current = next;
     setRevealed(next);
   };
@@ -95,6 +99,7 @@ export function SwipeableRow({
               accessibilityRole="button"
               accessibilityLabel={action.label}
               onPress={() => {
+                void selectionHaptic();
                 close();
                 action.onPress();
               }}

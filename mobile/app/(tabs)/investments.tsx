@@ -4,12 +4,15 @@ import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
+  ChartDonut,
+  ChartLegend,
   Chip,
   EmptyState,
   ErrorState,
   Fab,
   ListItem,
   Money,
+  ProgressBar,
   Screen,
   ScreenList,
   SectionHeader,
@@ -249,10 +252,36 @@ function InvestmentsScreenContent() {
           onAction={() => router.push('/add-investment')}
         />
       ) : (
-        <View style={{ gap: space.sm }}>
+        <View style={{ gap: space.md }}>
+          <Card padding={space.xl} style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+            <ChartDonut
+              size={128}
+              thickness={14}
+              segments={groups.slice(0, 5).map((group, index) => ({
+                label: typeLabel(group.key),
+                value: Number(group.value),
+                color: colors.categories[index % colors.categories.length],
+              }))}
+              centerLabel="Mix"
+              centerValue={`${groups.length}`}
+            />
+            <View style={{ flex: 1 }}>
+              <ChartLegend
+                items={groups.slice(0, 5).map((group, index) => ({
+                  label: typeLabel(group.key),
+                  color: colors.categories[index % colors.categories.length],
+                  value: formatPercent(
+                    totalValue > 0n ? Number((group.value * 10000n) / totalValue) / 100 : 0,
+                  ),
+                }))}
+              />
+            </View>
+          </Card>
+
           <SectionHeader title="By category" hint="Tap a category to see every holding" />
-          {groups.map((group) => {
+          {groups.map((group, index) => {
             const share = totalValue > 0n ? Number((group.value * 10000n) / totalValue) / 100 : 0;
+            const catColor = colors.categories[index % colors.categories.length];
             return (
               <Card
                 key={group.key}
@@ -264,23 +293,7 @@ function InvestmentsScreenContent() {
                   <Text variant="title">{typeLabel(group.key)}</Text>
                   <Money value={group.value} size="title" />
                 </View>
-                <View
-                  style={{
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor: colors.surfaceStrong,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <View
-                    style={{
-                      width: `${Math.max(2, Math.min(100, share))}%`,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: colors.primary,
-                    }}
-                  />
-                </View>
+                <ProgressBar value={Math.max(0.02, Math.min(1, share / 100))} tone={catColor} height={7} />
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text variant="caption" tone="muted">
                     {group.rows.length} {group.rows.length === 1 ? 'holding' : 'holdings'}

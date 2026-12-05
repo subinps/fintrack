@@ -11,6 +11,7 @@ import {
   ChartDonut,
   ChartLegend,
   ChartLine,
+  ChartRingsRow,
   DeltaChip,
   EmptyState,
   ErrorState,
@@ -373,6 +374,24 @@ function HomeScreenContent() {
           ) : null}
           {activePlan.lines.filter((line) => !line.parentId).length > 0 ? (
             <View style={{ gap: space.md }}>
+              <ChartRingsRow
+                items={activePlan.lines
+                  .filter((line) => !line.parentId)
+                  .slice(0, 3)
+                  .map((line) => {
+                    const target = minor(line.effectiveTargetPaise);
+                    const spent = minor(line.spentPaise);
+                    const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+                    return {
+                      key: String(line.id),
+                      label: title,
+                      valueLabel: formatPaise(spent, { currency, locale, compact: true }),
+                      progress: target === 0n ? 0 : Math.min(1, Number(spent) / Number(target)),
+                      color: paceColor(colors, line.pace),
+                      onPress: () => router.push('/(tabs)/plan'),
+                    };
+                  })}
+              />
               {activePlan.lines
                 .filter((line) => !line.parentId)
                 .slice(0, 3)
@@ -422,6 +441,18 @@ function HomeScreenContent() {
             </View>
           </View>
           <View style={{ gap: space.lg, marginTop: space.lg }}>
+            {firstBudget.items.length > 0 ? (
+              <ChartRingsRow
+                items={firstBudget.items.slice(0, 3).map((item) => ({
+                  key: String(item.id),
+                  label: item.name,
+                  valueLabel: formatPaise(minor(item.spentPaise), { currency, locale, compact: true }),
+                  progress: Math.min(1, item.percentUsed / 100),
+                  color: item.pace === 'OVER' ? colors.expense : item.pace === 'WATCH' ? colors.warning : colors.income,
+                  onPress: () => router.push(`/budget/${firstBudget.id}`),
+                }))}
+              />
+            ) : null}
             {firstBudget.items.slice(0, 3).map((item) => (
               <MeterRow
                 key={item.id}
@@ -465,6 +496,17 @@ function HomeScreenContent() {
           } />
           <Card>
             <View style={{ gap: space.lg }}>
+              <ChartRingsRow
+                items={goalList.slice(0, 3).map((goal) => ({
+                  key: String(goal.id),
+                  label: goal.name,
+                  valueLabel: formatPercent(goal.percentComplete),
+                  progress: Math.min(1, goal.percentComplete / 100),
+                  color: colors.savings,
+                  icon: 'flag-outline',
+                  onPress: () => router.push('/(tabs)/plan'),
+                }))}
+              />
               {goalList.slice(0, 2).map((goal) => (
                 <MeterRow
                   key={goal.id}
@@ -630,16 +672,16 @@ function HomeScreenContent() {
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: space.lg,
-    gap: space.md,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: space.xl,
+    gap: space.lg,
   },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
   flowLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, rowGap: 2 },
   splitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   splitCell: { flex: 1, minWidth: 0, gap: 2 },
-  rule: { width: StyleSheet.hairlineWidth, height: 28 },
+  rule: { width: 1, height: 28 },
   caps: { textTransform: 'uppercase' },
   safeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   paceDot: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },

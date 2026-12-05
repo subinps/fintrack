@@ -73,30 +73,37 @@ export function useTextColor(tone: Tone = 'default'): string {
 }
 
 /**
- * Responsive screen-width factor so display figures and titles scale smoothly on narrower phones
- * (~320-380dp) without clipping or overflowing cards, while keeping >=400dp screens crisp.
+ * Fluid screen-width factor: adapts smoothly from compact phones (320dp) through
+ * standard phones (390-430dp) up to tablets & foldables (600-900dp) without clipping.
  */
 export function screenFontScale(width = Dimensions.get('window').width, baseSize = 15): number {
   const safeWidth = width > 0 ? width : 390;
-  if (safeWidth >= 400) return 1;
-  if (baseSize >= 26) return Math.max(0.78, safeWidth / 412);
-  return Math.max(0.88, safeWidth / 390);
+  if (safeWidth >= 600) {
+    const tabletBump = Math.min(0.12, ((safeWidth - 600) / 300) * 0.08 + 0.04);
+    return baseSize >= 24 ? 1 + tabletBump : 1 + tabletBump * 0.7;
+  }
+  if (safeWidth >= 385) return 1;
+  if (baseSize >= 24) return Math.max(0.84, safeWidth / 402);
+  return Math.max(0.9, safeWidth / 385);
 }
 
 /**
- * React Native scales `fontSize` by the Android font scale but stops at `maxFontSizeMultiplier`,
- * while `lineHeight` keeps the uncapped factor. At 200% that leaves 44dp line boxes around 24dp
- * glyphs, so every row and button gains phantom height. Scaling both metrics here instead keeps
- * the type proportional at every system setting and adapts to narrower device widths.
+ * Scales fontSize, lineHeight, and tracking proportionally using device width,
+ * user's dynamic text size choice, and clamped OS font scale.
  */
 function scaledMetrics(
-  scale: { size: number; lineHeight: number },
+  scale: { size: number; lineHeight: number; tracking: number },
   multiplier: number,
   allow: boolean,
   screenWidth: number,
-): { fontSize: number; lineHeight: number } {
-  const factor = (allow ? fontScaleFactor(multiplier) : 1) * screenFontScale(screenWidth, scale.size);
-  return { fontSize: scale.size * factor, lineHeight: scale.lineHeight * factor };
+  userScale: number,
+): { fontSize: number; lineHeight: number; letterSpacing: number } {
+  const factor = (allow ? fontScaleFactor(multiplier) : 1) * screenFontScale(screenWidth, scale.size) * userScale;
+  return {
+    fontSize: Math.round(scale.size * factor * 10) / 10,
+    lineHeight: Math.round(scale.lineHeight * factor * 10) / 10,
+    letterSpacing: Math.round(scale.tracking * factor * 100) / 100,
+  };
 }
 
 /** The same clamp `Text` applies, so inputs and labels grow together. */
@@ -121,9 +128,13 @@ export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
   ref,
 ) {
   const colorValue = useTextColor(tone);
-  const { screenWidth } = useTheme();
-  const scale = tabular || monoSize ? figures[(monoSize ?? (variant as keyof typeof figures)) as keyof typeof figures] ?? figures.body : typeScale[variant];
-  const metrics = scaledMetrics(scale, maxFontSizeMultiplier ?? 1.6, allowFontScaling ?? true, screenWidth);
+  const { screenWidth, fonts, textScale } = useTheme();
+  const useMono = Boolean(tabular || monoSize);
+  const token = useMono
+    ? figures[(monoSize ?? (variant as keyof typeof figures)) as keyof typeof figures] ?? figures.body
+    : typeScale[variant];
+  const resolvedFamily = useMono ? fonts[token.weightRole as 'mono' | 'monoSemibold'] : fonts[token.weightRole as 'regular' | 'medium' | 'semibold' | 'bold'];
+  const metrics = scaledMetrics(token, maxFontSizeMultiplier ?? 1.6, allowFontScaling ?? true, screenWidth, textScale);
 
   return (
     <RNText
@@ -131,12 +142,13 @@ export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
       allowFontScaling={false}
       style={[
         {
-          fontFamily: scale.family,
+          ...(resolvedFamily ? { fontFamily: resolvedFamily } : null),
           fontSize: metrics.fontSize,
           lineHeight: metrics.lineHeight,
-          letterSpacing: scale.tracking,
+          letterSpacing: metrics.letterSpacing,
           color: color ?? colorValue,
-          fontWeight: weight,
+          fontWeight: weight ?? (!resolvedFamily && 'weight' in token ? token.weight : undefined),
+          fontVariant: useMono ? ['tabular-nums'] : undefined,
           textAlign: align,
         },
         style,

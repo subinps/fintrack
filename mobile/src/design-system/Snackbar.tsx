@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { radius, space } from './tokens';
-import { selectionHaptic } from '../lib/haptics';
+import { errorHaptic, selectionHaptic, successHaptic } from '../lib/haptics';
 import { setNotifyListener } from '../lib/notify';
 
 export interface SnackOptions {
@@ -41,6 +41,9 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
   const show = useCallback(
     (options: SnackOptions) => {
       if (timer.current) clearTimeout(timer.current);
+      if (options.tone === 'expense') void errorHaptic();
+      else if (options.tone === 'income') void successHaptic();
+      else void selectionHaptic();
       setCurrent(options);
       timer.current = setTimeout(() => setCurrent(null), options.duration ?? 4200);
     },

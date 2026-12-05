@@ -70,7 +70,7 @@ export function Button({
       border: accent ? 'transparent' : `${colors.primary}59`,
       ripple: colors.primary,
     },
-    outline: { bg: 'transparent', fg: colors.foreground, border: colors.foreground, ripple: colors.borderStrong },
+    outline: { bg: 'transparent', fg: colors.foreground, border: colors.borderStrong, ripple: colors.borderStrong },
     ghost: { bg: 'transparent', fg: colors.foreground, border: 'transparent', ripple: colors.borderStrong },
     danger: { bg: colors.expense, fg: colors.onExpense, border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
   }[variant];
@@ -101,7 +101,7 @@ export function Button({
             paddingVertical: space.sm,
             backgroundColor: palette.bg,
             borderColor: palette.border,
-            borderWidth: variant === 'outline' ? 1 : 0,
+            borderWidth: variant === 'outline' || variant === 'tonal' ? 1 : 0,
             paddingHorizontal: size === 'sm' ? space.lg : space.xl,
             opacity: isDisabled ? 0.45 : pressed ? 0.92 : 1,
             alignSelf: fullWidth ? 'stretch' : 'flex-start',

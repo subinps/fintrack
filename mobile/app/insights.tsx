@@ -5,6 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
+  ChartDonut,
+  ChartLegend,
+  ChartPillHistogram,
   Chip,
   EmptyState,
   ErrorState,
@@ -127,14 +130,45 @@ export default function InsightsScreen() {
               onAction={() => router.push('/add-transaction')}
             />
           ) : (
-            <Card padding={space.xl} style={{ gap: space.md }}>
-              {topCategories.map((row) => (
+            <Card padding={space.xl} style={{ gap: space.lg }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+                <ChartDonut
+                  size={124}
+                  thickness={14}
+                  segments={topCategories.slice(0, 5).map((row, idx) => ({
+                    label: row.name,
+                    value: Number(row.value) / 100,
+                    color: colors.categories[idx % colors.categories.length],
+                  }))}
+                  centerLabel="Top share"
+                  centerValue={formatPercent((topCategories[0]?.share ?? 0) * 100)}
+                />
+                <View style={{ flex: 1 }}>
+                  <ChartLegend
+                    items={topCategories.slice(0, 5).map((row, idx) => ({
+                      label: row.name,
+                      color: colors.categories[idx % colors.categories.length],
+                      value: formatPercent(row.share * 100),
+                    }))}
+                  />
+                </View>
+              </View>
+              <ChartPillHistogram
+                data={topCategories.map((row) => ({
+                  label: row.name.slice(0, 7),
+                  value: Number(row.value) / 100,
+                }))}
+                color={colors.primary}
+                height={62}
+                showLabels
+              />
+              {topCategories.map((row, idx) => (
                 <MeterRow
                   key={row.name}
                   label={row.name}
                   valueLabel={`${formatPercent(row.share * 100)}`}
                   value={row.ratio}
-                  tone={colors.primary}
+                  tone={colors.categories[idx % colors.categories.length]}
                 />
               ))}
             </Card>

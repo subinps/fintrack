@@ -22,6 +22,7 @@ import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
+import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import api from '../lib/api';
 
 jest.mock('expo-secure-store', () => ({
@@ -264,9 +265,9 @@ describe('UI rendering and native interaction components', () => {
       expect(amount.props.adjustsFontSizeToFit).toBe(true);
       const rowButton = getByRole('button', { name: 'Insights' });
       const rowView = rowButton.find(
-        (node: { props?: { style?: unknown } }) => StyleSheet.flatten(node.props?.style as any)?.minHeight === 56,
+        (node: { props?: { style?: unknown } }) => (StyleSheet.flatten(node.props?.style as any)?.minHeight ?? 0) >= 60,
       );
-      expect(StyleSheet.flatten(rowView.props.style).paddingHorizontal).toBe(space.lg);
+      expect(StyleSheet.flatten(rowView.props.style).paddingHorizontal).toBe(space.lg + 2);
     });
   });
 
@@ -425,5 +426,54 @@ describe('UI rendering and native interaction components', () => {
     setHapticsEnabled(true);
     vibrateSpy.mockRestore();
     Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+  });
+
+  it('renders upgraded ribbon/node line charts, capsule bars, pill histogram, and progress rings', () => {
+    const { getAllByLabelText, getByText } = wrap(
+      <>
+        <ChartLine
+          variant="ribbon"
+          data={[
+            { label: 'Jan', value: 1000 },
+            { label: 'Feb', value: 1500 },
+            { label: 'Mar', value: 2200 },
+          ]}
+        />
+        <ChartLine
+          variant="nodes"
+          data={[
+            { label: 'Jan', value: 1200 },
+            { label: 'Feb', value: 1100 },
+            { label: 'Mar', value: 1674 },
+          ]}
+        />
+        <ChartBars
+          data={[
+            { label: 'Jan', income: 4000, expense: 2500 },
+            { label: 'Feb', income: 4500, expense: 2100 },
+          ]}
+        />
+        <ChartPillHistogram
+          data={[
+            { label: 'Mon', value: 100 },
+            { label: 'Tue', value: 420 },
+          ]}
+          showLabels
+        />
+        <ChartRingsRow
+          items={[
+            { key: '1', label: 'Food', valueLabel: '₹6.2K', progress: 0.62, onPress: jest.fn() },
+            { key: '2', label: 'Rent', valueLabel: '₹20K', progress: 1 },
+          ]}
+        />
+      </>,
+    );
+
+    expect(getAllByLabelText(/Line chart with 3 points/)).toHaveLength(2);
+    expect(getByText('Tap bars to inspect')).toBeTruthy();
+    expect(getByText('Mon')).toBeTruthy();
+    expect(getByText('Food')).toBeTruthy();
+    expect(getByText('62%')).toBeTruthy();
+    expect(getByText('₹6.2K')).toBeTruthy();
   });
 });

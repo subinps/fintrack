@@ -76,6 +76,7 @@ export default function AccountHistoryScreen() {
           <Card padding={space.lg}>
             <ChartLine
               data={points}
+              variant="nodes"
               height={200}
               color={colors.primary}
               formatValue={(value) =>

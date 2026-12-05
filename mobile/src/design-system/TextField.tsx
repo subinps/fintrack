@@ -52,7 +52,7 @@ export const TextField = React.memo(
     },
     ref,
   ) {
-    const { colors, screenWidth } = useTheme();
+    const { colors, screenWidth, fonts, textScale } = useTheme();
     const keyboardScroll = useKeyboardScroll();
     const wrapperRef = useRef<View | null>(null);
     const [focused, setFocused] = useState(false);
@@ -112,16 +112,16 @@ export const TextField = React.memo(
     const borderColor = error ? colors.expense : focused ? colors.primary : bare ? 'transparent' : colors.border;
     const inputStyle = useMemo(() => {
       const baseSize = amount ? figures.h2.size : typeScale.body.size;
-      const scale = fontScaleFactor() * screenFontScale(screenWidth, baseSize);
+      const scale = fontScaleFactor() * screenFontScale(screenWidth, baseSize) * textScale;
       return {
-        fontFamily: amount ? figures.h2.family : fontFamily.regular,
-        fontSize: baseSize * scale,
+        ...(amount ? { fontFamily: fonts.monoSemibold } : fonts.regular ? { fontFamily: fonts.regular } : null),
+        fontSize: Math.round(baseSize * scale * 10) / 10,
         // Keep single-line EditText free of forced lineHeight or non-zero letterSpacing to avoid extra Android static layout passes per keystroke.
         ...(rest.multiline
-          ? { lineHeight: (amount ? figures.h2.lineHeight : typeScale.body.lineHeight) * scale }
+          ? { lineHeight: Math.round((amount ? figures.h2.lineHeight : typeScale.body.lineHeight) * scale * 10) / 10 }
           : null),
       };
-    }, [amount, rest.multiline, screenWidth]);
+    }, [amount, rest.multiline, screenWidth, fonts, textScale]);
 
     const inputValueProps = useUncontrolledBuffer
       ? {

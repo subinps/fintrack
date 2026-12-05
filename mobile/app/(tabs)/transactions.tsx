@@ -314,7 +314,7 @@ function ActivityScreenContent() {
         ) : null}
       </ScrollView>
 
-      <View style={[styles.summary, { backgroundColor: colors.surfaceStrong }]}>
+      <View style={[styles.summary, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
         <Stat label="IN" value={flow.income} tone={colors.income} />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <Stat label="OUT" value={flow.expense} tone={colors.expense} />
@@ -693,8 +693,8 @@ const FONT_MULT = fontScaleFactor() * screenFontScale();
 
 const styles = StyleSheet.create({
   filterStripScroll: { flexGrow: 0 },
-  chipRow: { flexDirection: 'row', gap: space.xs, paddingRight: space.md },
-  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   dateRangeRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', marginTop: space.xs },
   amountRangeRow: { flexDirection: 'row', gap: space.sm },
   filterActions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
@@ -702,26 +702,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: radius.md,
-    paddingVertical: space.sm + 2,
+    borderWidth: 1,
+    paddingVertical: space.md,
   },
   stat: { flex: 1, minWidth: 0, paddingHorizontal: space.md, gap: 2 },
   statValue: { fontFamily: fontFamily.mono, fontSize: 15 * FONT_MULT, lineHeight: 20 * FONT_MULT },
-  divider: { width: StyleSheet.hairlineWidth, height: 28 },
+  divider: { width: 1, height: 28 },
   dayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: space.lg,
-    paddingBottom: space.xs,
+    paddingTop: space.lg + 2,
+    paddingBottom: space.xs + 2,
   },
   dayTotal: { fontFamily: fontFamily.mono, fontSize: 12 * FONT_MULT, lineHeight: 16 * FONT_MULT },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    minHeight: 62,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
+    gap: space.md + 2,
+    minHeight: 66,
+    paddingHorizontal: space.lg + 2,
+    paddingVertical: space.md,
   },
   rowIcon: {
     width: 34,

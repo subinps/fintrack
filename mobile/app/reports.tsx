@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
+  ChartPillHistogram,
   Chip,
   ErrorState,
   Money,
@@ -155,6 +156,18 @@ export default function ReportsScreen() {
                 </View>
               ) : null}
             </View>
+            <ChartPillHistogram
+              data={[
+                { label: 'Income', value: Number(decimalToMinor(pnl.data.totalIncome)) / 100 },
+                { label: 'Expense', value: Number(decimalToMinor(pnl.data.totalExpenses)) / 100 },
+                ...(pnl.data.prior
+                  ? [{ label: 'Prior net', value: Math.max(0, Number(decimalToMinor(pnl.data.prior.netProfit)) / 100) }]
+                  : []),
+              ]}
+              color={colors.primary}
+              height={54}
+              showLabels
+            />
           </Card>
 
           <LineBlock title="Income" rows={pnl.data.income} total={pnl.data.totalIncome} />
@@ -189,6 +202,22 @@ export default function ReportsScreen() {
                 />
               </View>
             </View>
+            <ChartPillHistogram
+              data={[
+                { label: 'Assets', value: Number(decimalToMinor(balance.data.totalAssets)) / 100 },
+                { label: 'Liabilities', value: Number(decimalToMinor(balance.data.totalLiabilities)) / 100 },
+                {
+                  label: 'Net worth',
+                  value: Math.max(
+                    0,
+                    Number(decimalToMinor(balance.data.totalAssets) - decimalToMinor(balance.data.totalLiabilities)) / 100,
+                  ),
+                },
+              ]}
+              color={colors.assets}
+              height={54}
+              showLabels
+            />
           </Card>
           <LineBlock title="Assets" rows={balance.data.assets} total={balance.data.totalAssets} />
           <LineBlock title="Liabilities" rows={balance.data.liabilities} total={balance.data.totalLiabilities} />
@@ -219,6 +248,15 @@ export default function ReportsScreen() {
                 <Money value={decimalToMinor(cash.data.closing)} size="title" />
               </View>
             </View>
+            <ChartPillHistogram
+              data={[
+                { label: 'Opened', value: Math.max(0, Number(decimalToMinor(cash.data.opening)) / 100) },
+                { label: 'Closed', value: Math.max(0, Number(decimalToMinor(cash.data.closing)) / 100) },
+              ]}
+              color={colors.info}
+              height={52}
+              showLabels
+            />
           </Card>
           <CashBlock title="Operating" section={cash.data.operating} />
           <CashBlock title="Investing" section={cash.data.investing} />

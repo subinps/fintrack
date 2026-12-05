@@ -15,6 +15,7 @@ import {
   Card,
   Chip,
   Divider,
+  FONT_PRESETS,
   InlineBanner,
   ListItem,
   START_TABS,
@@ -23,6 +24,7 @@ import {
   SegmentedControl,
   Sheet,
   SubTabScene,
+  TEXT_SIZE_OPTIONS,
   useSnackbar,
   Text,
   TextField,
@@ -30,8 +32,10 @@ import {
   useTheme,
   type AccentId,
   type DensityMode,
+  type FontPreset,
   type MotionPreference,
   type StartTab,
+  type TextSizePreset,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
@@ -41,7 +45,12 @@ import { useAlert } from '../../src/context/AlertContext';
 import api, { clearTokens } from '../../src/lib/api';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { CURRENCIES, type ThemeMode } from '../../src/design-system/ThemeProvider';
-import { selectionHaptic } from '../../src/lib/haptics';
+import {
+  getHapticDiagnostics,
+  selectionHaptic,
+  testHapticChannel,
+  type HapticDiagnostics,
+} from '../../src/lib/haptics';
 
 type SettingsTab = 'STYLE' | 'TOOLS' | 'SECURITY' | 'ACCOUNT';
 const SETTINGS_TABS: readonly SettingsTab[] = ['TOOLS', 'STYLE', 'SECURITY', 'ACCOUNT'];
@@ -63,6 +72,10 @@ function SettingsScreenContent() {
     setMode,
     accent,
     setAccent,
+    fontPreset,
+    setFontPreset,
+    textSize,
+    setTextSize,
     density,
     setDensity,
     hapticsEnabled,
@@ -119,6 +132,20 @@ function SettingsScreenContent() {
   const [reminderTime, setReminderTime] = useState(new Date());
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [hapticDiag, setHapticDiag] = useState<HapticDiagnostics | null>(null);
+  const [hapticTestNote, setHapticTestNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getHapticDiagnostics().then(setHapticDiag).catch(() => undefined);
+  }, [hapticsEnabled]);
+
+  const runHapticTest = async (
+    channel: 'selection' | 'impact' | 'success' | 'touchUsage' | 'performHaptic' | 'rawVibration' | 'expoHaptics',
+  ) => {
+    const result = await testHapticChannel(channel);
+    setHapticTestNote(result);
+    void getHapticDiagnostics().then(setHapticDiag).catch(() => undefined);
+  };
 
   const checkNotificationStatus = useCallback(async () => {
     const settings = await Notifications.getPermissionsAsync();
@@ -497,7 +524,10 @@ function SettingsScreenContent() {
                         accessibilityRole="button"
                         accessibilityState={{ selected }}
                         accessibilityLabel={`${preset.label} accent colour`}
-                        onPress={() => setAccent(preset.id as AccentId)}
+                        onPress={() => {
+                          void selectionHaptic();
+                          setAccent(preset.id as AccentId);
+                        }}
                         style={[
                           styles.swatchChip,
                           {
@@ -516,6 +546,40 @@ function SettingsScreenContent() {
                     );
                   })}
                 </View>
+              </View>
+
+              <Divider />
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  TYPOGRAPHY
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  {FONT_PRESETS.map((entry) => (
+                    <Chip
+                      key={entry.id}
+                      label={entry.label}
+                      compact
+                      selected={fontPreset === entry.id}
+                      onPress={() => setFontPreset(entry.id)}
+                    />
+                  ))}
+                </View>
+                <Text variant="caption" tone="muted">
+                  {FONT_PRESETS.find((entry) => entry.id === fontPreset)?.tagline} · scales dynamically across screen sizes
+                </Text>
+              </View>
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  TEXT SIZE
+                </Text>
+                <SegmentedControl<TextSizePreset>
+                  value={textSize}
+                  onChange={setTextSize}
+                  dense
+                  options={TEXT_SIZE_OPTIONS.map((entry) => ({ value: entry.id, label: entry.label }))}
+                />
               </View>
 
               <Divider />
@@ -605,6 +669,49 @@ function SettingsScreenContent() {
                   />
                 }
               />
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Test haptics" hint="Verify vibration hardware & native touch channel on this phone" />
+            <Card padding={space.lg} style={{ gap: space.md }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Chip
+                  label={hapticDiag?.nativeLoaded ? 'Native TouchHaptics: Loaded' : 'Native TouchHaptics: Rebuild APK'}
+                  compact
+                  tone={hapticDiag?.nativeLoaded ? colors.income : colors.warning}
+                />
+                {hapticDiag?.hasVibrator !== null && hapticDiag?.hasVibrator !== undefined ? (
+                  <Chip
+                    label={hapticDiag.hasVibrator ? 'Vibrator: Present' : 'No vibrator'}
+                    compact
+                    tone={hapticDiag.hasVibrator ? colors.income : colors.expense}
+                  />
+                ) : null}
+                {hapticDiag?.systemHapticEnabled !== null && hapticDiag?.systemHapticEnabled !== undefined ? (
+                  <Chip
+                    label={`OS Touch: ${hapticDiag.systemHapticEnabled ? 'On' : 'Off'}`}
+                    compact
+                    tone={hapticDiag.systemHapticEnabled ? colors.income : colors.warning}
+                  />
+                ) : null}
+                {hapticDiag?.sdkInt ? (
+                  <Chip label={`Android API ${hapticDiag.sdkInt}`} compact />
+                ) : null}
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Button label="Tap" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('selection')} />
+                <Button label="Impact" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('impact')} />
+                <Button label="Success" size="sm" variant="tonal" haptic={false} onPress={() => void runHapticTest('success')} />
+                <Button label="60ms Buzz" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('rawVibration')} />
+                <Button label="Touch Usage" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('touchUsage')} />
+                <Button label="View Haptic" size="sm" variant="outline" haptic={false} onPress={() => void runHapticTest('performHaptic')} />
+              </View>
+              {hapticTestNote ? (
+                <Text variant="caption" tone="muted">
+                  {hapticTestNote}
+                </Text>
+              ) : null}
             </Card>
           </View>
 
