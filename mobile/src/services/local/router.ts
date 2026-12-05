@@ -217,20 +217,22 @@ patch('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurring
 del('/recurring/[^/]+', ({ params }) => recurring.deleteRecurringRule(params[1]));
 
 // --- split groups ----------------------------------------------------------
-get('/splits/people', () => splits.personBalances());
-get('/splits/groups', () => splits.listGroups());
-post('/splits/groups', ({ body: input }) => splits.createGroup(input));
-post('/splits/groups/[^/]+/members/[^/]+/account', ({ params, body: input }) => splits.setMemberAccount(params[1], params[2], input));
-post('/splits/groups/[^/]+/members', ({ params, body: input }) => splits.addMember(params[1], input));
-del('/splits/groups/[^/]+/members/[^/]+', ({ params }) => splits.removeMember(params[1], params[2]));
-post('/splits/groups/[^/]+/expenses/[^/]+/post', ({ params, body: input }) => splits.postShare(params[1], params[2], input));
-post('/splits/groups/[^/]+/expenses', ({ params, body: input }) => splits.addExpense(params[1], input));
-del('/splits/groups/[^/]+/expenses/[^/]+', ({ params }) => splits.deleteExpense(params[1], params[2]));
-post('/splits/groups/[^/]+/settlements', ({ params, body: input }) => splits.addSettlement(params[1], input));
-get('/splits/groups/[^/]+', ({ params }) => splits.getGroup(params[1]));
-patch('/splits/groups/[^/]+', ({ params, body: input }) => splits.updateGroup(params[1], input));
-del('/splits/groups/[^/]+', ({ params }) => splits.deleteGroup(params[1]));
-get('/splits', () => splits.listGroups());
+// The backend answers these with a { data } envelope and the hooks read
+// res.data.data, so the local shapes must match or settlements vanish silently.
+get('/splits/people', async () => ({ data: await splits.personBalances() }));
+get('/splits/groups', async () => ({ data: await splits.listGroups() }));
+post('/splits/groups', async ({ body: input }) => ({ data: await splits.createGroup(input) }));
+post('/splits/groups/[^/]+/members/[^/]+/account', async ({ params, body: input }) => ({ data: await splits.setMemberAccount(params[1], params[2], input) }));
+post('/splits/groups/[^/]+/members', async ({ params, body: input }) => ({ data: await splits.addMember(params[1], input) }));
+del('/splits/groups/[^/]+/members/[^/]+', async ({ params }) => ({ data: await splits.removeMember(params[1], params[2]) }));
+post('/splits/groups/[^/]+/expenses/[^/]+/post', async ({ params, body: input }) => ({ data: await splits.postShare(params[1], params[2], input) }));
+post('/splits/groups/[^/]+/expenses', async ({ params, body: input }) => ({ data: await splits.addExpense(params[1], input) }));
+del('/splits/groups/[^/]+/expenses/[^/]+', async ({ params }) => ({ data: await splits.deleteExpense(params[1], params[2]) }));
+post('/splits/groups/[^/]+/settlements', async ({ params, body: input }) => ({ data: await splits.addSettlement(params[1], input) }));
+get('/splits/groups/[^/]+', async ({ params }) => ({ data: await splits.getGroup(params[1]) }));
+patch('/splits/groups/[^/]+', async ({ params, body: input }) => ({ data: await splits.updateGroup(params[1], input) }));
+del('/splits/groups/[^/]+', async ({ params }) => ({ data: await splits.deleteGroup(params[1]) }));
+get('/splits', async () => ({ data: await splits.listGroups() }));
 
 // --- reports ---------------------------------------------------------------
 get('/reports/pnl', ({ query }) => finance.profitAndLoss(query.get('from') ?? '', query.get('to') ?? '', query.get('compare') === 'true'));

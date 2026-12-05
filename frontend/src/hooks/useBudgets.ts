@@ -182,6 +182,27 @@ export function useGoals() {
   });
 }
 
+export interface GoalHistoryEntry {
+  date: string;
+  amountPaise: string;
+  source: 'ledger' | 'manual' | 'opening';
+  label: string;
+}
+
+export interface GoalDetail extends Goal {
+  history: GoalHistoryEntry[];
+  series: { month: string; label: string; cumulativePaise: string }[];
+  untrackedPaise: string;
+}
+
+export function useGoalDetail(goalId: string | null) {
+  return useQuery<GoalDetail>({
+    queryKey: ['goals', goalId, 'detail'],
+    queryFn: async () => (await api.get(`/goals/${goalId}`)).data.data as GoalDetail,
+    enabled: Boolean(goalId),
+  });
+}
+
 export function useCreateBudget() {
   const queryClient = useQueryClient();
   return useMutation({

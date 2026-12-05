@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A real date picker instead of the browser's native one.** `system/DatePicker.tsx` wraps the shadcn
+  calendar in a popover: Monday-first month grid, 40×44 px day cells, disabled future days, a Today/Latest
+  shortcut, and a compact `pill` variant for the net worth "as of" chip. It replaces every
+  `<input type="date">` in the web app — transactions filter, reports period, budget week start, goal
+  target date, recurring rule start/end, debt due date, split expense date and the overview as-of chip.
 - **README rewritten for the whole product**, not just the mobile app: what the app is and who it is for,
   a feature tour of all 18 dashboard panels, architecture diagram, five-minute quick start, one
   configuration table per package with the five variables the API requires to boot, an API overview of
@@ -16,6 +21,34 @@
 
 ### Fixed
 
+- **The 1M / 3M / 6M / 1Y switch looked dead.** It already scoped the cash-flow and trajectory windows but
+  the hero's change chip was hard-coded to "vs last month" and compared against the previous snapshot
+  whatever the range. It now compares against the snapshot at the start of the selected window, names it
+  ("vs 3 months ago", "in the last 6 months"), shortens the hero sparkline to the same window, and reads
+  "No earlier history in this range" on a ledger younger than the window.
+- **The overview's left column left a tall empty block under the net worth card.** The hero was stretched
+  to the height of the financial-health rail, so its contents sat at the top of a card several hundred
+  pixels too tall. The hero now takes its natural height and the four pulse tiles (cash in, cash out, net
+  flow, savings rate) moved into the same column beneath it, so the column ends level with the rail.
+- **Net worth "as of" a date now drives the insights, not just the headline.** `GET /api/networth/breakdown`
+  (new, `?date=YYYY-MM-DD`) rebuilds every account balance from completed splits up to that day;
+  picking a date recomputes the hero total, the assets and liabilities tiles and both drill-in lists from
+  that breakdown. A date before the first posting now reads ₹0 across the card instead of showing today's
+  balances next to it.
+- **Net worth drill-ins listed the wrong accounts.** Clicking Liabilities in the overview insight sheet
+  showed every account with a negative balance, including income accounts, and the Assets list picked up
+  expense accounts. Both sides now come from `balanceSheetAccounts()` in `frontend/src/lib/finance.ts`:
+  assets are ASSET accounts holding value, liabilities are LIABILITY accounts, and income, expense and
+  equity accounts never appear on either side — matching the totals above them. The sheet's subtitle no
+  longer promises "any account sitting below zero", and its count reads "1 account", not "1 accounts".
+- **Income insight counted a refund as income.** The income bars took `Math.abs()` of every income split,
+  so a debit back to an income account raised income instead of lowering it; they now use the same sign
+  rule as the cashflow trend.
+- **Recorded settlements vanished in the mobile app's offline mode.** The local API's `/splits` routes
+  returned their payload unwrapped while every other route, the backend and all splits hooks use the
+  `{ data }` envelope, so `res.data.data` was `undefined`: creating a group threw, and a recorded
+  settlement came back empty, leaving the balance and transfer list unchanged. The local router now wraps
+  all thirteen splits routes; create group, add expense and mark settled all persist and read back.
 - **API port was documented three different ways.** `backend/.env.example` now sets `PORT=3005` and
   says that `frontend/vite.config.ts` proxies `/api` and `/mcp` to it. `frontend/.env.example` no longer
   tells you to set `VITE_API_URL=http://localhost:3000`, which bypassed the proxy and broke every
@@ -44,6 +77,16 @@
 
 ### Changed
 
+- **finScript manual, data modules rewritten** (`frontend/src/pages/FinScriptManualPage.tsx`): one
+  block per module (accounts, budgets, transactions, spending, forecast, goals, loans, cards,
+  investments, recurring, netWorth, run context) listing how to reach it — global list, `account()`
+  style lookup, `.where()`/`.map()`/`.sum()`, `transactions({ days, since, contains, account })` — and
+  every attribute with its type and meaning, plus what `lines` holds and the 90-day/500-row/200-row
+  windows.
+- Three attribute names in the manual were wrong and are corrected against the services: budget
+  `pace` is `ON_TRACK`/`WATCH`/`OVER` (not `SOFT`/`HARD`/`OK`), goal `status` is
+  `ON_TRACK`/`BEHIND`/`DONE` (not `ACTIVE`/`COMPLETED`), and plan periods are
+  `WEEKLY`/`MONTHLY`/`YEARLY`/`CUSTOM`.
 - Accounts, Investments, Debts, Settings, Chart of accounts, Ledger, Account detail/history,
   Add/Edit account, Add/Edit investment, Notifications, Trash, Analytics, Categories, Sessions and
   the three Automation screens now use the shared design system (tokens, `Screen`, `Card`,

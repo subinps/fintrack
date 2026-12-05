@@ -19,6 +19,7 @@ import { ImportTransactionDialog } from './ImportTransactionDialog';
 import { TransactionDialog } from './TransactionDialog';
 import { TransactionDetailDrawer } from './TransactionDetailDrawer';
 import { PageGuide } from '@/components/system/PageGuide';
+import { DatePicker } from '@/components/system/DatePicker';
 import { PAGE_HELP } from '@/lib/page-help';
 import { calendarDay, dayKey } from '@/lib/utils';
 import { useCreateRuleFromTransaction } from '../hooks/useRecurring';
@@ -447,8 +448,8 @@ export function TransactionsTab({
               </SelectContent>
             </Select>
             <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
-              <Input type="date" className="min-w-0" value={startDate} onChange={e => setStartDate(e.target.value)} aria-label="From date" />
-              <Input type="date" className="min-w-0" value={endDate} onChange={e => setEndDate(e.target.value)} aria-label="To date" />
+              <DatePicker label="From date" placeholder="From" value={startDate} onChange={setStartDate} className="min-w-0 h-9" />
+              <DatePicker label="To date" placeholder="To" value={endDate} onChange={setEndDate} className="min-w-0 h-9" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Input type="number" className="min-w-0" placeholder="Min ₹" value={minAmount} onChange={e => setMinAmount(e.target.value)} aria-label="Minimum amount" />

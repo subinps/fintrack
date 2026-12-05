@@ -110,27 +110,28 @@ export function SignalsCard({
             const Icon = signalIcons[signal.icon];
             return (
               <li key={signal.id} className="group py-3 first:pt-0 last:pb-0">
-                <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(signal.action.tab)}
+                  aria-label={`${signal.action.label}: ${signal.title}`}
+                  className="flex w-full gap-3 rounded-control text-left transition-colors duration-150 hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                >
                   <span className={cn('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control border', style.ring)}>
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
                       <span className="mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{signal.tag}</span>
                       <ToneDot tone={signal.tone} />
-                    </div>
-                    <p className="mt-0.5 text-[13px] font-medium leading-snug text-foreground">{signal.title}</p>
-                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">{signal.detail}</p>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(signal.action.tab)}
-                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary transition-colors hover:text-primary-strong"
-                    >
+                    </span>
+                    <span className="mt-0.5 block text-[13px] font-medium leading-snug text-foreground">{signal.title}</span>
+                    <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">{signal.detail}</span>
+                    <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary transition-colors group-hover:text-primary-strong">
                       {signal.action.label}
                       <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
+                    </span>
+                  </span>
+                </button>
               </li>
             );
           })}

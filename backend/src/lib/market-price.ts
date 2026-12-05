@@ -24,7 +24,17 @@ export interface ClosingPrice {
 
 export interface ChartSnapshot {
     quotes: Array<{ date: Date; close: number | null }>;
-    meta?: { currency?: string | null; regularMarketPrice?: number | null; regularMarketTime?: Date | null };
+    meta?: {
+        currency?: string | null;
+        regularMarketPrice?: number | null;
+        regularMarketTime?: Date | null;
+        symbol?: string | null;
+        longName?: string | null;
+        shortName?: string | null;
+        fullExchangeName?: string | null;
+        exchangeName?: string | null;
+        instrumentType?: string | null;
+    };
 }
 
 function positive(value: unknown): value is number {
@@ -61,4 +71,38 @@ export async function fetchLastClosingPrice(symbol: string): Promise<ClosingPric
         logger.warn({ symbol, err: error }, 'yahoo chart had no usable close');
         throw error;
     }
+}
+
+export interface SymbolProfile {
+    /** Ticker exactly as Yahoo resolves it, upper-cased. */
+    symbol: string;
+    name: string | null;
+    currency: string | null;
+    exchange: string | null;
+    instrumentType: string | null;
+    price: number | null;
+}
+
+/**
+ * Confirms a ticker exists on Yahoo Finance and returns what it is, so the form can show
+ * "Reliance Industries Limited · NSE · INR ₹1,341.60" before the investment is saved.
+ * Works for equities (RELIANCE.NS), crypto (BTC-USD) and funds (0P0000YWL1.BO).
+ */
+export async function lookupSymbol(symbol: string): Promise<SymbolProfile> {
+    const chart = await yahooFinance.chart(
+        symbol,
+        { period1: new Date(Date.now() - LOOKBACK_MS), interval: '1d' },
+        { fetchOptions: { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) } },
+    );
+    const meta = chart.meta;
+    const price = positive(meta?.regularMarketPrice) ? meta.regularMarketPrice : null;
+
+    return {
+        symbol: (meta?.symbol || symbol).toUpperCase(),
+        name: meta?.longName || meta?.shortName || null,
+        currency: meta?.currency || null,
+        exchange: meta?.fullExchangeName || meta?.exchangeName || null,
+        instrumentType: meta?.instrumentType || null,
+        price,
+    };
 }

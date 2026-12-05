@@ -6,12 +6,16 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetInvestments, useAddInvestment, useEditInvestment, useDeleteInvestment } from '../hooks/useQueries';
+import { usePortfolioAnalytics } from '../hooks/useFinance';
 import { Plus, TrendingUp, TrendingDown, DollarSign, PieChart, Edit, Trash2, ArrowLeft, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { useRefreshAllPrices, useCachedMarketData } from '../hooks/useMarketData';
+import { useRefreshAllPrices, useCachedMarketData, useLookupSymbol, type SymbolProfile } from '../hooks/useMarketData';
 import type { Account } from '../hooks/useQueries';
+
+const TICKER_PATTERN = /^[A-Z0-9.\-^]{1,16}$/;
+const TICKER_EXAMPLES = ['RELIANCE.NS', 'BTC-USD', '0P0000YWL1.BO'];
 
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { PageHelpButton } from '@/components/system/PageGuide';
@@ -19,6 +23,7 @@ import { PortfolioPanel } from './PortfolioPanel';
 
 export function InvestmentsTab() {
   const { data: investments, isLoading } = useGetInvestments();
+  const portfolio = usePortfolioAnalytics();
   const addInvestment = useAddInvestment();
   const editInvestment = useEditInvestment();
   const deleteInvestment = useDeleteInvestment();
@@ -36,6 +41,10 @@ export function InvestmentsTab() {
     units: '',
   });
   const [selectedType, setSelectedType] = useState<string | null>(null);
+  const lookupSymbol = useLookupSymbol();
+  const [profile, setProfile] = useState<SymbolProfile | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const tickerValid = formData.symbol.length === 0 || TICKER_PATTERN.test(formData.symbol);
 
   // Ledger Dialog State
   const [ledgerDialog, setLedgerDialog] = useState<{ open: boolean; accountId: number | null; accountName: string }>({
@@ -150,11 +159,33 @@ export function InvestmentsTab() {
     }
   };
 
+  const handleLookup = async () => {
+    const symbol = formData.symbol.trim().toUpperCase();
+    setProfile(null);
+    setLookupError(null);
+    if (!TICKER_PATTERN.test(symbol)) {
+      setLookupError('A ticker uses letters, digits, dots and dashes only — at most 16 characters.');
+      return;
+    }
+    try {
+      const found = await lookupSymbol.mutateAsync(symbol);
+      setProfile(found);
+      setFormData((current) => ({ ...current, symbol: found.symbol, name: current.name || found.name || '' }));
+    } catch (error) {
+      const message =
+        (error as { response?: { data?: { error?: string } } }).response?.data?.error ??
+        `Yahoo Finance has no ticker "${symbol}". Check the exchange suffix.`;
+      setLookupError(message);
+    }
+  };
+
   const handleDialogClose = (isOpen: boolean) => {
     setOpen(isOpen);
     if (!isOpen) {
       setEditMode(false);
       setEditingInvestment(null);
+      setProfile(null);
+      setLookupError(null);
       setFormData({ name: '', subType: 'stock', purchasePrice: '', symbol: '', units: '' });
     }
   };
@@ -285,16 +316,83 @@ export function InvestmentsTab() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="symbol">Symbol / Ticker (Optional)</Label>
-                    <Input
-                      id="symbol"
-                      placeholder="e.g., RELIANCE.BSE, AAPL, BTC-USD"
-                      value={formData.symbol}
-                      onChange={(e) => setFormData({ ...formData, symbol: e.target.value.toUpperCase() })}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Stock ticker (e.g., AAPL, RELIANCE.BSE), crypto symbol (e.g., BTC-USD), or mutual fund code
+                    <Label htmlFor="symbol">
+                      Yahoo Finance ticker <span className="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="symbol"
+                        className="mono uppercase placeholder:normal-case"
+                        placeholder="RELIANCE.NS"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        value={formData.symbol}
+                        aria-invalid={!tickerValid}
+                        aria-describedby="symbol-help"
+                        onChange={(e) => {
+                          setProfile(null);
+                          setLookupError(null);
+                          setFormData({ ...formData, symbol: e.target.value.toUpperCase().replace(/\s/g, '') });
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="shrink-0"
+                        disabled={!formData.symbol || !tickerValid || lookupSymbol.isPending}
+                        onClick={handleLookup}
+                      >
+                        {lookupSymbol.isPending ? 'Checking…' : 'Check ticker'}
+                      </Button>
+                    </div>
+                    <p id="symbol-help" className="text-xs leading-relaxed text-muted-foreground">
+                      Copy it from Yahoo Finance (finance.yahoo.com → search the stock or fund → the symbol shown). Examples:{' '}
+                      {TICKER_EXAMPLES.map((example, index) => (
+                        <span key={example}>
+                          {index > 0 ? ', ' : ''}
+                          <button
+                            type="button"
+                            className="mono text-primary underline-offset-2 hover:underline"
+                            onClick={() => {
+                              setProfile(null);
+                              setLookupError(null);
+                              setFormData((current) => ({ ...current, symbol: example }));
+                            }}
+                          >
+                            {example}
+                          </button>
+                        </span>
+                      ))}
+                      . The suffix picks the exchange: .NS NSE, .BO BSE, -USD crypto.
                     </p>
+                    {!tickerValid ? (
+                      <p className="text-xs text-expense">A ticker uses letters, digits, dots and dashes only — at most 16 characters.</p>
+                    ) : null}
+                    {lookupError ? <p className="text-xs text-expense">{lookupError}</p> : null}
+                    {profile ? (
+                      <div className="rounded-control border border-border/70 bg-surface/50 px-3 py-2">
+                        <p className="text-[12.5px] font-medium text-foreground">
+                          {profile.name ?? profile.symbol}
+                        </p>
+                        <p className="mono mt-0.5 text-[11px] text-muted-foreground">
+                          {profile.symbol}
+                          {profile.exchange ? ` · ${profile.exchange}` : ''}
+                          {profile.instrumentType ? ` · ${profile.instrumentType.toLowerCase().replace(/_/g, ' ')}` : ''}
+                          {profile.price !== null ? ` · ${profile.currency ?? ''} ${profile.price.toLocaleString('en-IN')}` : ''}
+                        </p>
+                        {!formData.name && profile.name ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mt-1 h-7 px-2 text-[11px]"
+                            onClick={() => setFormData((current) => ({ ...current, name: profile.name ?? '' }))}
+                          >
+                            Use “{profile.name}” as the name
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="type">Type</Label>
@@ -369,9 +467,14 @@ export function InvestmentsTab() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-4xl font-bold">{formatCurrency(totalValue)}</div>
-          <p className="text-sm text-muted-foreground mt-2">
-            {investments?.length || 0} investments
+          <div className="text-4xl font-bold">
+            {portfolio.data
+              ? formatCurrency(Number(portfolio.data.totals.marketValue) * 100)
+              : formatCurrency(totalValue)}
+          </div>          <p className="text-sm text-muted-foreground mt-2">
+            {portfolio.data
+              ? `${portfolio.data.totals.count} holdings across every type`
+              : `${investments?.length || 0} investments`}
           </p>
         </CardContent>
       </Card>
@@ -385,7 +488,11 @@ export function InvestmentsTab() {
                 const typeInvestments = investments.filter(inv => (inv.subType || 'other-investment') === type);
                 if (typeInvestments.length === 0) return null;
 
-                const typeTotal = typeInvestments.reduce((sum, inv) => sum + calculateCurrentValue(inv), 0);
+                // Same source as the analytics above, so the two never disagree.
+                const classValue = portfolio.data?.classes.find((group) => group.key === type)?.value;
+                const typeTotal = classValue
+                  ? Number(classValue) * 100
+                  : typeInvestments.reduce((sum, inv) => sum + calculateCurrentValue(inv), 0);
 
                 return (
                   <Card

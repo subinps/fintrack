@@ -143,6 +143,8 @@ export type Holding = {
   accountId: number;
   name: string;
   symbol: string | null;
+  subType: string;
+  kind: 'units' | 'balance';
   units: number;
   averageCost: string;
   invested: string;
@@ -159,9 +161,17 @@ export type Holding = {
 export type PortfolioAnalytics = {
   generatedAt: string;
   holdings: Holding[];
-  totals: { invested: string; marketValue: string; unrealised: string; realised: string; xirrPercent: number | null };
+  totals: { invested: string; marketValue: string; unrealised: string; realised: string; xirrPercent: number | null; count: number };
   allocation: { name: string; value: string; weightPercent: number }[];
+  classes: { key: string; label: string; value: string; weightPercent: number; holdings: number }[];
   concentration: { name: string; weightPercent: number }[];
+  risk: {
+    topHolding: { name: string; weightPercent: number } | null;
+    topThreePercent: number;
+    hhi: number;
+    level: 'low' | 'moderate' | 'high';
+    flags: { name: string; weightPercent: number }[];
+  };
   empty: boolean;
 };
 

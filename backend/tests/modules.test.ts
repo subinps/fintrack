@@ -558,3 +558,153 @@ describe('capital gains from investment sales', () => {
         );
     });
 });
+
+describe('net worth timeline', () => {
+    it('walks every month in the window and ends on the headline net worth', async () => {
+        const timeline = await api('/api/networth/timeline?months=6', { token: user.token });
+        assert.equal(timeline.status, 200, JSON.stringify(timeline.body));
+        const points = timeline.body.points as { month: string; assets: number; liabilities: number; netWorth: number }[];
+        assert.ok(points.length >= 1, 'the ledger has activity this month, so at least one point is expected');
+
+        for (let index = 1; index < points.length; index += 1) {
+            assert.ok(points[index].month > points[index - 1].month, 'months must ascend');
+        }
+        const last = points[points.length - 1];
+        assert.equal(last.assets - last.liabilities, last.netWorth, 'a month cannot disagree with itself');
+
+        const headline = await api('/api/networth', { token: user.token });
+        assert.equal(last.netWorth, Number(headline.body.netWorth), 'the chart must end on the headline figure');
+    });
+
+    it('rejects a window outside the supported range', async () => {
+        const tooLong = await api('/api/networth/timeline?months=36', { token: user.token });
+        assert.equal(tooLong.status, 400);
+        const notANumber = await api('/api/networth/timeline?months=abc', { token: user.token });
+        assert.equal(notANumber.status, 400);
+    });
+});
+
+describe('goal detail', () => {
+    it('reads dated history from the ledger for a goal linked to an account', async () => {
+        const created = await api('/api/goals', {
+            method: 'POST',
+            token: user.token,
+            body: {
+                name: 'Laptop',
+                targetAmountPaise: '10000000',
+                targetDate: '2027-03-31',
+                linkedAccountId: user.accounts.bank,
+            },
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const goalId = created.body.data.id;
+
+        const contributed = await api(`/api/goals/${goalId}/contribute`, {
+            method: 'POST',
+            token: user.token,
+            body: { amountPaise: '500000', fromAccountId: user.accounts.cash },
+        });
+        assert.equal(contributed.status, 200, JSON.stringify(contributed.body));
+
+        const detail = await api(`/api/goals/${goalId}`, { token: user.token });
+        assert.equal(detail.status, 200, JSON.stringify(detail.body));
+        assert.equal(detail.body.data.history.length, 1, 'the transfer that moved the money is the history entry');
+        assert.equal(detail.body.data.history[0].amountPaise, '500000');
+        assert.equal(detail.body.data.history[0].source, 'ledger');
+        assert.ok(detail.body.data.series.length >= 1, 'the chart needs at least the current month');
+        assert.equal(detail.body.data.untrackedPaise, '0');
+
+        // The contribution is a real ledger posting, not a number held in the response.
+        const posted = await prisma.transaction.findFirst({
+            where: { userId: user.id, description: 'Goal · Laptop', status: 'COMPLETED', deletedAt: null },
+            select: { id: true, splits: { select: { accountId: true } } },
+        });
+        assert.ok(posted, 'the money movement must exist in the database');
+        assert.equal(posted.id > 0, true);
+    });
+
+    it('reports a running total as untracked for a goal with no linked account', async () => {
+        const created = await api('/api/goals', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Kyoto trip', targetAmountPaise: '5000000' },
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const goalId = created.body.data.id;
+
+        await api(`/api/goals/${goalId}/contribute`, {
+            method: 'POST',
+            token: user.token,
+            body: { amountPaise: '120000' },
+        });
+
+        const detail = await api(`/api/goals/${goalId}`, { token: user.token });
+        assert.equal(detail.status, 200, JSON.stringify(detail.body));
+        assert.equal(detail.body.data.history.length, 0, 'no dated rows exist for this goal yet');
+        assert.equal(detail.body.data.untrackedPaise, '120000', 'the saved total is reported, not invented as history');
+
+        // The contribution survived the request: read it straight from the database.
+        const stored = await prisma.goal.findUnique({ where: { id: goalId }, select: { savedPaise: true } });
+        assert.equal(stored?.savedPaise, 120000n, 'the saved total is persisted, not computed in the response');
+    });
+});
+
+describe('portfolio analytics across investment types', () => {
+    it('values a units holding at cost and a balance-only holding at its ledger balance', async () => {
+        const stockId = await createAccount(user, 'ITC', 'ASSET', 'stock');
+        await prisma.account.update({ where: { id: stockId }, data: { units: 10, symbol: 'ITC.NS', lastMarketPrice: 450 } });
+        const depositId = await createAccount(user, 'HDFC FD', 'ASSET', 'other-investment');
+        const when = new Date();
+
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                date: when,
+                description: 'Buy ITC',
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: stockId, amount: 400000n, units: 10 },
+                        { accountId: user.accounts.bank, amount: -400000n },
+                    ],
+                },
+            },
+        });
+        await prisma.transaction.create({
+            data: {
+                userId: user.id,
+                date: when,
+                description: 'Open FD',
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: depositId, amount: 5000000n },
+                        { accountId: user.accounts.bank, amount: -5000000n },
+                    ],
+                },
+            },
+        });
+
+        const analytics = await api('/api/investments/analytics', { token: user.token });
+        assert.equal(analytics.status, 200, JSON.stringify(analytics.body));
+
+        const stock = analytics.body.holdings.find((holding: { name: string }) => holding.name === 'ITC');
+        const deposit = analytics.body.holdings.find((holding: { name: string }) => holding.name === 'HDFC FD');
+        assert.ok(stock, 'a units holding is part of the portfolio');
+        assert.ok(deposit, 'a holding without units is part of the portfolio too');
+
+        // Asset splits are positive when money goes in; cost must not come out negative.
+        assert.equal(stock.invested, '4000.00');
+        assert.equal(stock.marketValue, '4500.00');
+        assert.equal(stock.unrealised, '500.00');
+        assert.equal(stock.kind, 'units');
+        assert.equal(deposit.kind, 'balance');
+        assert.equal(deposit.marketValue, '50000.00');
+
+        const classKeys = analytics.body.classes.map((group: { key: string }) => group.key);
+        assert.ok(classKeys.includes('stock'), 'allocation groups stocks');
+        assert.ok(classKeys.includes('other-investment'), 'allocation groups whole-value holdings');
+        const weight = analytics.body.holdings.reduce((sum: number, holding: { weightPercent: number }) => sum + holding.weightPercent, 0);
+        assert.ok(Math.abs(weight - 100) < 0.1, `weights must add up, got ${weight}`);
+    });
+});

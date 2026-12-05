@@ -481,6 +481,57 @@ export function useGetNetWorthHistory() {
     },
   });
 }
+export interface NetWorthTimelinePoint {
+  month: string;
+  label: string;
+  assets: number;
+  liabilities: number;
+  netWorth: number;
+}
+
+export interface NetWorthTimeline {
+  points: NetWorthTimelinePoint[];
+  liveValuation: boolean;
+  firstMonth: string | null;
+}
+
+export function useGetNetWorthTimeline(months: number) {
+  return useQuery<NetWorthTimeline>({
+    queryKey: ['netWorthTimeline', months],
+    queryFn: async () => {
+      const res = await api.get('/networth/timeline', { params: { months } });
+      return res.data;
+    },
+    staleTime: 60_000,
+  });
+}
+
+export interface NetWorthBreakdownRow {
+  id: number;
+  name: string;
+  type: string;
+  subType: string | null;
+  /** paise, signed as the ledger holds it */
+  balance: number;
+}
+
+export interface NetWorthBreakdown {
+  assets: number;
+  liabilities: number;
+  netWorth: number;
+  accounts: NetWorthBreakdownRow[];
+}
+
+export function useGetNetWorthBreakdown(date: string) {
+  return useQuery<NetWorthBreakdown>({
+    queryKey: ['netWorthBreakdown', date],
+    queryFn: async () => {
+      const res = await api.get('/networth/breakdown', { params: date ? { date } : undefined });
+      return res.data;
+    },
+    staleTime: 30_000,
+  });
+}
 export interface LedgerRow {
   id: string; // Changed to string because we use composite IDs now
   transactionId: number;

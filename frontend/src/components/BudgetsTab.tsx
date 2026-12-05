@@ -40,6 +40,7 @@ import {
 import { rootPercentTotal, toPlanLinesPayload } from '../lib/budget-lines';
 import { formatINR } from '../lib/finance';
 import { cn } from '@/lib/utils';
+import { DatePicker } from '@/components/system/DatePicker';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
 
 const rupees = (paise: string | number | null | undefined) => formatINR(Number(paise ?? 0));
@@ -254,17 +255,16 @@ function WeeklySpine({ planId, monthKey }: { planId: string; monthKey: string })
           {rows.map((row, index) => (
             <div key={row.weekIndex} className="flex items-center gap-2">
               <span className="mono w-14 shrink-0 text-[11px] uppercase tracking-[0.08em] text-muted-foreground">W{row.weekIndex}</span>
-              <Input
-                type="date"
+              <DatePicker
+                label={`Week ${row.weekIndex} start date`}
                 value={row.weekStart}
-                onChange={(event) => {
-                  const next = [...rows];
-                  next[index] = { ...row, weekStart: event.target.value };
-                  setEntries(next);
+                onChange={(next) => {
+                  const nextRows = [...rows];
+                  nextRows[index] = { ...row, weekStart: next };
+                  setEntries(nextRows);
                   setDirty(true);
                 }}
-                className="h-9 flex-1 text-[12.5px]"
-                aria-label={`Week ${row.weekIndex} start date`}
+                className="h-9 flex-1"
               />
               <Input
                 inputMode="decimal"

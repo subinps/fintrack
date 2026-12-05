@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Compass, Landmark, ReceiptText, Target, Wallet } from 'lucide-react';
 import { FeatureCard } from '@/components/system/FeatureCard';
-import { useGetAccounts, useGetNetWorthHistory, useGetTransactionPage, type NetWorthSnapshot } from '../hooks/useQueries';
+import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetTransactionPage, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
 import { useCachedMarketData } from '../hooks/useMarketData';
 import { useAuth } from '../context/AuthContext';
 import {
+  balanceSheetAccounts,
   buildCashflow,
   buildSignals,
   categoryBreakdown,
@@ -29,6 +30,7 @@ import { calendarDay } from '@/lib/utils';
 
 interface OverviewTabProps {
   onNavigate?: (tab: string) => void;
+  onNewTransaction?: () => void;
 }
 
 const ranges: Range[] = ['1M', '3M', '6M', '1Y'];
@@ -98,13 +100,16 @@ function OverviewSkeleton() {
   );
 }
 
-export function OverviewTab({ onNavigate }: OverviewTabProps) {
+export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) {
+  const startNewTransaction = onNewTransaction ?? (() => onNavigate?.('transactions'));
   const accountsQuery = useGetAccounts();
   // Every chart, health score and signal below is computed from these rows, so
   // ask for the full history the API can return: a page limit of 1000 is
   // clamped to 200 and silently skews all of them.
   const transactionsPage = useGetTransactionPage({ limit: -1 });
   const historyQuery = useGetNetWorthHistory();
+  const [asOf, setAsOf] = useState('');
+  const breakdownQuery = useGetNetWorthBreakdown(asOf);
   const { getPrice } = useCachedMarketData();
   const { user } = useAuth();
   const [range, setRange] = useState<Range>('6M');
@@ -174,16 +179,26 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
   }, [priorSnapshots, summary]);
 
   const months = RANGE_MONTHS[range];
+  const windowCopy: Record<Range, { chip: string; span: string }> = {
+    '1M': { chip: 'vs last month', span: 'in the last month' },
+    '3M': { chip: 'vs 3 months ago', span: 'in the last 3 months' },
+    '6M': { chip: 'vs 6 months ago', span: 'in the last 6 months' },
+    '1Y': { chip: 'vs a year ago', span: 'in the last year' },
+  };
+  const baselineSnapshot = useMemo(() => {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - months);
+    return [...priorSnapshots].filter((snapshot) => calendarDay(snapshot.date) <= cutoff).pop() ?? null;
+  }, [priorSnapshots, months]);
   const visibleCashflow = useMemo(() => fullCashflow.slice(-Math.max(3, months)), [fullCashflow, months]);
   const visibleSnapshots = useMemo(() => trendSnapshots.slice(-Math.max(3, months)), [trendSnapshots, months]);
   const historySeries = useMemo(() => {
-    const values = priorSnapshots.map((snapshot) => snapshot.netWorth).slice(-11);
+    const values = priorSnapshots.map((snapshot) => snapshot.netWorth).slice(-Math.max(3, months));
     return [...values, summary.netWorth];
-  }, [priorSnapshots, summary.netWorth]);
+  }, [priorSnapshots, summary.netWorth, months]);
 
-  const lastSnapshot = priorSnapshots[priorSnapshots.length - 1];
-  const netWorthChange = lastSnapshot ? summary.netWorth - lastSnapshot.netWorth : 0;
-  const netWorthChangePct = lastSnapshot ? changePct(summary.netWorth, lastSnapshot.netWorth) : 0;
+  const netWorthChange = baselineSnapshot ? summary.netWorth - baselineSnapshot.netWorth : 0;
+  const netWorthChangePct = baselineSnapshot ? changePct(summary.netWorth, baselineSnapshot.netWorth) : 0;
 
   const current = fullCashflow[fullCashflow.length - 1];
   const previous = fullCashflow[fullCashflow.length - 2];
@@ -193,7 +208,6 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
 
   const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
 
-  const [asOf, setAsOf] = useState('');
   const [netInsight, setNetInsight] = useState<'assets' | 'liabilities' | null>(null);
   const [pulseInsight, setPulseInsight] = useState<PulseTone | null>(null);
   const [healthInsight, setHealthInsight] = useState<'savings' | 'debt' | 'cash' | null>(null);
@@ -210,28 +224,37 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
     return older[older.length - 1] ?? null;
   }, [asOfSnapshot, priorSnapshots]);
 
-  const heroNetWorth = asOfSnapshot ? asOfSnapshot.netWorth : summary.netWorth;
-  const heroAssets = asOfSnapshot ? asOfSnapshot.assets : summary.assets;
-  const heroLiabilities = asOfSnapshot ? asOfSnapshot.liabilities : summary.liabilities;
+  const breakdown = asOf ? breakdownQuery.data : null;
+  const heroNetWorth = breakdown?.netWorth ?? (asOfSnapshot ? asOfSnapshot.netWorth : summary.netWorth);
+  const heroAssets = breakdown?.assets ?? (asOfSnapshot ? asOfSnapshot.assets : summary.assets);
+  const heroLiabilities = breakdown?.liabilities ?? (asOfSnapshot ? asOfSnapshot.liabilities : summary.liabilities);
   const heroChange = asOfSnapshot ? (asOfPrior ? heroNetWorth - asOfPrior.netWorth : 0) : netWorthChange;
   const heroChangePct = asOfSnapshot ? (asOfPrior ? changePct(heroNetWorth, asOfPrior.netWorth) : 0) : netWorthChangePct;
+  const heroBaseline = asOfSnapshot ? asOfPrior : baselineSnapshot;
+  const heroChangeLabel = heroBaseline
+    ? asOfSnapshot ? 'vs previous snapshot' : windowCopy[range].chip
+    : 'no earlier history';
+  const heroWindowLabel = heroBaseline ? (asOfSnapshot ? 'since then' : windowCopy[range].span) : null;
   const heroSeries = useMemo(() => {
     if (!asOfSnapshot) return historySeries;
     const values = priorSnapshots
       .filter((snapshot) => snapshot.date.slice(0, 10) <= asOf)
       .map((snapshot) => snapshot.netWorth)
-      .slice(-11);
+      .slice(-Math.max(3, months));
     return [...values, asOfSnapshot.netWorth];
-  }, [asOfSnapshot, asOf, priorSnapshots, historySeries]);
+  }, [asOfSnapshot, asOf, priorSnapshots, historySeries, months]);
 
   const accountBars = useMemo(() => {
-    const rows = (kind: 'asset' | 'liability') =>
-      marketAccounts
-        .filter((account) => {
-          const balance = Number(account.balance ?? 0);
-          if (kind === 'liability') return account.type === 'LIABILITY' || balance < 0;
-          return account.type !== 'LIABILITY' && balance > 0;
-        })
+    const asOfAccounts: Account[] | null = breakdown
+      ? breakdown.accounts.map((row) => ({
+          ...row,
+          subType: row.subType ?? undefined,
+          balance: String(row.balance / 100),
+        }))
+      : null;
+    const { assets, liabilities } = balanceSheetAccounts(asOfAccounts ?? marketAccounts);
+    const rows = (accounts: typeof assets, kind: 'asset' | 'liability') =>
+      accounts
         .map<InsightBar>((account) => ({
           label: account.name,
           value: Math.abs(Number(account.balance ?? 0)),
@@ -240,8 +263,8 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
           tone: kind === 'asset' ? 'neutral' : 'warning',
         }))
         .sort((a, b) => b.value - a.value);
-    return { assets: rows('asset'), liabilities: rows('liability') };
-  }, [marketAccounts]);
+    return { assets: rows(assets, 'asset'), liabilities: rows(liabilities, 'liability') };
+  }, [marketAccounts, breakdown]);
 
   const accountRows = useMemo(() => {
     const build = (bars: InsightBar[], kind: 'asset' | 'liability'): InsightRow[] =>
@@ -272,10 +295,10 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
       if (key !== currentMonth) continue;
       for (const split of tx.splits ?? []) {
         if (split.account?.type !== 'INCOME') continue;
-        const amount = Math.abs(Number(split.amount ?? 0));
-        if (!amount) continue;
+        const amount = Number(split.amount ?? 0);
+        if (amount >= 0) continue;
         const name = split.account?.name ?? 'Uncategorised';
-        map.set(name, (map.get(name) ?? 0) + amount);
+        map.set(name, (map.get(name) ?? 0) + -amount);
       }
     }
     return [...map.entries()]
@@ -366,7 +389,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
   const header = (
     <PageHeader
       rangeControl={<RangeControl value={range} onChange={setRange} />}
-      onNewTransaction={() => onNavigate?.('transactions')}
+      onNewTransaction={startNewTransaction}
     />
   );
 
@@ -389,7 +412,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
       <div className="space-y-5">
         <PageHeader
           rangeControl={<RangeControl value={range} onChange={setRange} />}
-          onNewTransaction={() => onNavigate?.('transactions')}
+          onNewTransaction={startNewTransaction}
         />
         <section className="space-y-8 pt-2">
           <div className="max-w-xl">
@@ -446,7 +469,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
     <div className="space-y-5">
       <PageHeader
         rangeControl={<RangeControl value={range} onChange={setRange} />}
-        onNewTransaction={() => onNavigate?.('transactions')}
+        onNewTransaction={startNewTransaction}
       />
 
       {historyTruncated && (
@@ -456,12 +479,14 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8">
+      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+        <div className="flex flex-col gap-4 lg:col-span-8">
           <NetWorthHero
             netWorth={heroNetWorth}
             changePct={heroChangePct}
             changeValue={heroChange}
+            changeLabel={heroChangeLabel}
+            windowLabel={heroWindowLabel}
             assets={heroAssets}
             liabilities={heroLiabilities}
             series={heroSeries}
@@ -472,21 +497,18 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
             maxAsOf={todayIso}
             onAsOfChange={setAsOf}
           />
+          <PulseGrid
+            cashflow={fullCashflow}
+            savingsRate={savingsRate}
+            savingsChange={savingsChange}
+            onOpen={setPulseInsight}
+          />
         </div>
-        <div className="lg:col-span-4 flex flex-col gap-4">
+        <div className="flex flex-col gap-4 lg:col-span-4">
           <BudgetPulseCard onOpen={() => onNavigate?.('budgets')} />
-          <div className="flex-1">
-            <HealthCompass health={health} onSelect={setHealthInsight} />
-          </div>
+          <HealthCompass health={health} onSelect={setHealthInsight} />
         </div>
       </div>
-
-      <PulseGrid
-        cashflow={fullCashflow}
-        savingsRate={savingsRate}
-        savingsChange={savingsChange}
-        onOpen={setPulseInsight}
-      />
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <CashflowChartCard series={visibleCashflow} onOpenIncomeExpense={() => onNavigate?.('income-expense')} />
@@ -503,7 +525,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
 
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <NetWorthTrendCard snapshots={visibleSnapshots} rangeMonths={months} />
+          <NetWorthTrendCard months={months} />
         </div>
         <div className="lg:col-span-5">
           <SignalsCard signals={signals} onNavigate={(tab) => onNavigate?.(tab)} />
@@ -530,7 +552,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         headlineLabel="Assets"
         subtitle="What you own at the value shown on the card, largest holding first."
         headline={formatINR(heroAssets)}
-        headlineNote={asOfSnapshot ? `snapshot ${asOfSnapshot.date.slice(0, 10)}` : `${accountBars.assets.length} accounts · live balances`}
+        headlineNote={asOfSnapshot ? `snapshot ${asOfSnapshot.date.slice(0, 10)}` : `${accountBars.assets.length} account${accountBars.assets.length === 1 ? '' : 's'} · live balances`}
         bars={accountBars.assets}
         barsTitle="By account"
         points={visibleSnapshots.map((snapshot) => ({ label: snapshot.date.slice(0, 7), value: snapshot.assets }))}
@@ -549,9 +571,9 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         resizeKey="insight-liabilities"
         title="Liabilities and what they cost"
         headlineLabel="Liabilities"
-        subtitle="Loans, cards and any account sitting below zero, with the terms recorded on each."
+        subtitle="Loans, cards and everything you owe, with the terms recorded on each."
         headline={formatINR(heroLiabilities)}
-        headlineNote={`${accountBars.liabilities.length} accounts · ${heroAssets > 0 ? ((heroLiabilities / (heroAssets + heroLiabilities)) * 100).toFixed(0) : 0}% of assets + debts`}
+        headlineNote={`${accountBars.liabilities.length} account${accountBars.liabilities.length === 1 ? '' : 's'} · ${heroAssets > 0 ? ((heroLiabilities / (heroAssets + heroLiabilities)) * 100).toFixed(0) : 0}% of assets + debts`}
         bars={accountBars.liabilities}
         barsTitle="By account"
         points={visibleSnapshots.map((snapshot) => ({ label: snapshot.date.slice(0, 7), value: snapshot.liabilities }))}
