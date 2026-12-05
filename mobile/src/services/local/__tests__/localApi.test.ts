@@ -452,6 +452,32 @@ describe('local API: server-only surfaces', () => {
         }
     });
 
+    it('keeps one row per catalog category and refuses to delete a locked one', async () => {
+        await bootstrap();
+
+        for (const name of ['Mutual Fund', 'mutual fund', 'MF']) {
+            const duplicate = await call('post', '/categories', { name, type: 'ASSET' });
+            expect(duplicate.status).toBe(409);
+        }
+
+        const rows = ok<{ id: number; key: string; type: string; isSystem: boolean }[]>(await call('get', '/categories'));
+        const funds = rows.filter((row) => row.type === 'ASSET' && row.key === 'mutual-fund');
+        expect(funds).toHaveLength(1);
+        expect(funds[0].isSystem).toBe(true);
+
+        const fund = ok<{ id: number; subType: string }>(
+            await call('post', '/accounts', { name: 'Parag Parikh Flexi', type: 'ASSET', subType: 'Mutual Fund', openingBalance: '0' }),
+        );
+        expect(fund.subType).toBe('mutual-fund');
+
+        const removed = await call('delete', `/categories/${funds[0].id}`);
+        expect(removed.status).toBe(409);
+        expect((removed.data as { error: string }).error).toMatch(/investments/i);
+
+        const custom = ok<{ id: number }>(await call('post', '/categories', { name: 'Coffee Runs', type: 'EXPENSE' }));
+        expect((await call('delete', `/categories/${custom.id}`)).status).toBe(200);
+    });
+
     it('reports this device as the one current session, in the shape the screen reads', async () => {
         await bootstrap();
         const sessions = ok<{ id: string; device: string; ip: string; lastActive: string; isCurrent: boolean }[]>(

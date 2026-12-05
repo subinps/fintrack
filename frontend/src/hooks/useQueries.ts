@@ -407,6 +407,10 @@ export interface Category {
   id: number;
   name: string;
   type: string;
+  /** Canonical key a feature matches on (`mutual-fund`); `name` is only its label. */
+  key?: string | null;
+  /** Set for categories a feature owns: renaming or deleting them would break it. */
+  isSystem?: boolean;
 }
 
 export function useGetCategories() {

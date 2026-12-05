@@ -141,6 +141,10 @@ export interface Category {
   id: number;
   name: string;
   type: string;
+  /** Canonical key a feature matches on; `name` is only its label. */
+  key?: string | null;
+  /** A feature owns this row: renaming or deleting it would break that screen. */
+  isSystem?: boolean;
 }
 
 export function useGetCategories() {

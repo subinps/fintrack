@@ -170,7 +170,7 @@ describe('categories', () => {
 
         const accounts = await api('/api/accounts', { token: user.token });
         const account = accounts.body.find((a: any) => a.id === accountId);
-        assert.equal(account.subType, 'Food & Groceries', 'accounts should follow the rename');
+        assert.equal(account.subType, 'food-groceries', 'accounts follow the rename to its new key');
     });
 
     it('does not resurrect a renamed or deleted default on later reads', async () => {
@@ -190,6 +190,47 @@ describe('categories', () => {
             body: { name: food.name },
         });
         assert.equal(res.status, 409);
+    });
+
+    it('keeps one mutual fund category however the investment was added', async () => {
+        const fromInvestments = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Nippon Growth', type: 'ASSET', subType: 'mutual-fund', units: 10, purchasePrice: 100 },
+        });
+        assert.equal(fromInvestments.status, 200, JSON.stringify(fromInvestments.body));
+        const fromChart = await api('/api/accounts', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'HDFC Flexi Cap', type: 'ASSET', subType: 'Mutual Fund', units: 5, purchasePrice: 200 },
+        });
+        assert.equal(fromChart.status, 200, JSON.stringify(fromChart.body));
+
+        const categories = await api('/api/categories', { token: user.token });
+        const funds = categories.body.filter((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund');
+        assert.equal(funds.length, 1, 'a second spelling must not create a second mutual fund category');
+        assert.equal(funds[0].name, 'Mutual Fund');
+        assert.equal(funds[0].isSystem, true, 'investments read this key, so it is locked');
+        assert.equal(fromInvestments.body.subType, 'mutual-fund');
+        assert.equal(fromChart.body.subType, 'mutual-fund', 'both spellings store the canonical key');
+    });
+
+    it('refuses to rename or delete a category a feature reads', async () => {
+        const categories = await api('/api/categories', { token: user.token });
+        const fund = categories.body.find((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund');
+        const renamed = await api(`/api/categories/${fund.id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Funds' },
+        });
+        assert.equal(renamed.status, 409);
+        assert.equal(renamed.body.code, 'CATEGORY_LOCKED');
+
+        const deleted = await api(`/api/categories/${fund.id}`, { method: 'DELETE', token: user.token });
+        assert.equal(deleted.status, 409);
+
+        const stillThere = await api('/api/categories', { token: user.token });
+        assert.equal(stillThere.body.filter((c: any) => c.type === 'ASSET' && c.key === 'mutual-fund').length, 1);
     });
 });
 

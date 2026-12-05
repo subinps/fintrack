@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { balanceSheetAccounts, buildSignals, detectRecurring, flowCategories, flowEntries, flowStats, flowWindow, summarizeAccounts, trendBarHeight, type AccountSummary, type CashflowPoint, type HealthScore, type RecurringPayment, type SignalTab } from '../finance';
 import { rootPercentTotal, toPlanLinesPayload, type EditableBudgetLine } from '../budget-lines';
+import { categoryKey, categoryLabel, defaultCategoryNames, featureFor, isSystemCategory } from '../categories';
 import { calendarDay, dayKey } from '../utils';
 import type { Account, Transaction } from '../../hooks/useQueries';
 
@@ -356,5 +357,27 @@ describe('flow drill-downs', () => {
     const windowed = flowWindow(expense, 1, new Date('2026-12-03T12:00:00.000Z'));
     expect(windowed).toHaveLength(0);
     expect(flowWindow(expense, 2, new Date('2026-12-03T12:00:00.000Z'))).toHaveLength(3);
+  });
+});
+
+describe('category catalog', () => {
+  it('labels a stored key the way people read it', () => {
+    expect(categoryLabel('mutual-fund')).toBe('Mutual Fund');
+    expect(categoryLabel('credit-card')).toBe('Credit Card');
+    expect(categoryLabel('peer-to-peer')).toBe('Peer To Peer');
+    expect(categoryLabel(null)).toBe('Uncategorised');
+  });
+
+  it('matches a feature on the canonical key, not on whatever spelling was typed', () => {
+    expect(categoryKey('Mutual Fund')).toBe('mutual-fund');
+    expect(featureFor('ASSET', 'Mutual Fund')).toBe('Investments');
+    expect(featureFor('ASSET', 'mutual-fund')).toBe('Investments');
+    expect(isSystemCategory('LIABILITY', 'Credit Card')).toBe(true);
+    expect(isSystemCategory('EXPENSE', 'Food')).toBe(false);
+  });
+
+  it('offers one picker entry per catalog row', () => {
+    const names = defaultCategoryNames('ASSET');
+    expect(names.filter((name) => name.toLowerCase() === 'mutual fund')).toHaveLength(1);
   });
 });

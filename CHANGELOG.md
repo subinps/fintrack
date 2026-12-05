@@ -1,5 +1,23 @@
 # Changelog — FinTrack
 
+## Unreleased — feature categories locked and de-duplicated
+
+### Fixed
+
+- **Categories that features read on were editable, and some existed twice.** Investments, credit cards,
+  loans, liquid cash and receivables are identified by category, so renaming or deleting one broke the
+  screen that reads it, and creating "Mutual Fund" from the investment form produced a second row beside
+  the seeded one. `backend/src/lib/categories.ts` now holds one catalog (key, label, owning feature);
+  `Category.key` and `Category.isSystem` are stored, a migration merges the duplicates by key, and every
+  write path — accounts, investments, imports, user-data import, MCP — stores the key. Renaming or
+  deleting a locked row returns `409 CATEGORY_LOCKED` naming the feature, and creating a duplicate
+  returns `409`.
+- **The Chart of Accounts category manager showed a lock nobody could see the reason for.** Locked rows
+  now carry a chip naming the owning feature instead of edit and delete buttons (web
+  `ChartOfAccountsTab.tsx`, mobile `app/chart-of-accounts.tsx` and `app/settings/categories.tsx`), usage
+  is counted by key, and keys render as human labels. The mobile local API canonicalises sub-types,
+  folds existing duplicates on load, and answers the same 409s offline.
+
 ## Unreleased — documentation rewritten, configuration defaults corrected
 
 ### Added

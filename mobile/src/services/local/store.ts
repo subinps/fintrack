@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { canonicalSubType, findCategoryDef, slugify } from '../../lib/categories';
 
 /**
  * The local (no server) data store.
@@ -36,6 +37,10 @@ export interface CategoryDoc {
     name: string;
     type: AccountType;
     color?: string | null;
+    /** Canonical key a feature matches on; older rows fall back to their name. */
+    key?: string | null;
+    /** A feature owns this row: renaming or deleting it would break that screen. */
+    isSystem?: boolean;
 }
 
 export interface TransactionDoc {
@@ -319,6 +324,33 @@ export interface Db {
 export const SCHEMA_VERSION = 1;
 const ROOT_KEY = 'fintrack.local.v1';
 
+/** Old local ledgers stored category names and kept a copy per screen; fold them
+ *  onto the canonical key so a feature has exactly one row to match. */
+function normaliseCategoryKeys(data: Db): Db {
+    const seen = new Map<string, CategoryDoc>();
+    for (const category of data.categories) {
+        const key = category.key || canonicalSubType(category.type, category.name) || slugify(category.name);
+        const scoped = `${category.type}:${key}`;
+        const def = findCategoryDef(category.type, key);
+        const existing = seen.get(scoped);
+        if (existing) {
+            if (!existing.isSystem && (category.isSystem || def?.feature)) existing.isSystem = true;
+            continue;
+        }
+        seen.set(scoped, {
+            ...category,
+            key,
+            isSystem: Boolean(category.isSystem) || Boolean(def?.feature),
+        });
+    }
+    data.categories = Array.from(seen.values());
+    for (const account of data.accounts) {
+        if (!account.subType) continue;
+        account.subType = canonicalSubType(account.type, account.subType);
+    }
+    return data;
+}
+
 const emptyDb = (): Db => ({
     version: SCHEMA_VERSION,
     accounts: [],
@@ -424,6 +456,7 @@ export async function load(): Promise<Db> {
                 data = { ...data, ...parsed } as Db;
                 data.sequences = parsed.sequences ?? {};
                 data.meta = parsed.meta ?? {};
+                data = normaliseCategoryKeys(data);
             } catch {
                 data.meta = { corrupt: '1' };
             }

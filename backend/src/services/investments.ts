@@ -1,9 +1,11 @@
 import { prisma } from '../lib/prisma';
 import { formatPaise, rupeesToPaise } from '../lib/money';
+import { canonicalSubType, featureKeys, subTypesForKeys } from '../lib/categories';
 
 /** Phase 7: investment analytics over the existing Account/TransactionSplit data. */
 
-const INVESTMENT_SUBTYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'];
+const INVESTMENT_KEYS = featureKeys('Investments');
+const INVESTMENT_SUBTYPES = subTypesForKeys(INVESTMENT_KEYS);
 
 const CLASS_LABELS: Record<string, string> = {
     stock: 'Stocks',
@@ -11,11 +13,12 @@ const CLASS_LABELS: Record<string, string> = {
     crypto: 'Crypto',
     bond: 'Bonds',
     etf: 'ETFs',
+    gold: 'Gold',
     'other-investment': 'Other',
 };
 
 export const investmentClassLabel = (subType: string | null | undefined) =>
-    CLASS_LABELS[(subType || '').toLowerCase()] || 'Other';
+    CLASS_LABELS[canonicalSubType('ASSET', subType) ?? 'other-investment'] || 'Other';
 
 export interface Holding {
     accountId: number;

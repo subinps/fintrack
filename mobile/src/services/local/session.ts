@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { Db, load, mutate, nextId } from './store';
 import { defaultCategories } from './ledger';
+import { canonicalSubType } from '../../lib/categories';
 
 interface LegacyRow {
     [key: string]: unknown;
@@ -75,7 +76,15 @@ export async function migrateLegacy(): Promise<{ migrated: boolean; accounts: nu
         for (const row of categories) {
             const id = Number(row.id);
             if (!Number.isFinite(id) || categoryIds.has(id)) continue;
-            state.categories.push({ id, name: String(row.name ?? 'Category'), type: String(row.type ?? 'EXPENSE').toUpperCase() as Db['categories'][number]['type'], color: null });
+            const restoredType = String(row.type ?? 'EXPENSE').toUpperCase() as Db['categories'][number]['type'];
+            const restoredName = String(row.name ?? 'Category');
+            state.categories.push({
+                id,
+                name: restoredName,
+                type: restoredType,
+                key: canonicalSubType(restoredType, restoredName),
+                color: null,
+            });
             categoryIds.add(id);
         }
 
@@ -130,7 +139,14 @@ export async function startLocalSession(name: string) {
         state.meta.createdAt ??= new Date().toISOString();
         if (state.categories.length === 0) {
             for (const category of defaultCategories()) {
-                state.categories.push({ id: nextId(state, 'category'), name: category.name, type: category.type, color: null });
+                state.categories.push({
+                    id: nextId(state, 'category'),
+                    name: category.name,
+                    type: category.type,
+                    key: category.key,
+                    isSystem: category.isSystem,
+                    color: null,
+                });
             }
         }
     });

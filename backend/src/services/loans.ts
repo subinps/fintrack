@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { formatPaise } from '../lib/money';
+import { featureKeys, subTypesForKeys } from '../lib/categories';
 
 /** Phase 9: loans and credit cards, derived from liability balances plus the terms on the account. */
 
@@ -176,7 +177,11 @@ export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
 
 export async function cardSummaries(userId: string): Promise<CardSummary[]> {
     const accounts = await prisma.account.findMany({
-        where: { userId, type: 'LIABILITY', subType: { in: ['Credit Card', 'CREDIT_CARD', 'Credit card'] } },
+        where: {
+            userId,
+            type: 'LIABILITY',
+            subType: { in: subTypesForKeys(featureKeys('Credit cards')) },
+        },
         orderBy: { name: 'asc' },
     });
     if (accounts.length === 0) return [];

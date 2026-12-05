@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { startOfUtcDay } from './recurring';
+import { liquidSubTypes } from '../lib/categories';
 
 export interface DateRange {
     from: Date;
@@ -177,7 +178,7 @@ export interface CashFlow {
 /** Cash flow counts movement on liquid asset accounts, not accrual income. */
 export async function cashFlow(userId: string, range: DateRange): Promise<CashFlow> {
     const accounts = await prisma.account.findMany({
-        where: { userId, type: 'ASSET', subType: { in: ['Bank', 'Cash', 'Wallet'] } },
+        where: { userId, type: 'ASSET', subType: { in: liquidSubTypes() } },
         select: { id: true },
     });
     const ids = accounts.map((account) => account.id);

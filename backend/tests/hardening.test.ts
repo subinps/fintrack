@@ -176,7 +176,7 @@ describe('chart of accounts import', () => {
 
         const savings = await prisma.account.findFirstOrThrow({ where: { userId: user.id, name: 'Import Savings' } });
         assert.equal(savings.type, 'ASSET');
-        assert.equal(savings.subType, 'Bank');
+        assert.equal(savings.subType, 'savings', 'the imported spelling collapses to the canonical key');
         assert.equal(await accountBalance(user, savings.id), 500000n);
 
         const second = await upload();

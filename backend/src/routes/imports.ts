@@ -7,6 +7,8 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { assertOwnedAccounts, LedgerError, postTransaction } from '../services/ledger';
 import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
+import { canonicalSubType } from '../lib/categories';
+import { recordSubType } from '../lib/category-store';
 import { strictLimiter } from '../lib/validation';
 import { accountsTemplate } from '../services/report-files';
 
@@ -160,10 +162,11 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
             }
             const subType = subTypeAt >= 0 ? String(row[subTypeAt] ?? '').trim().slice(0, 60) || null : null;
 
-            const account = await prisma.account.create({ data: { name, type, subType, userId } });
-            if (subType && (type === 'INCOME' || type === 'EXPENSE')) {
-                const category = await prisma.category.findFirst({ where: { userId, type, name: subType } });
-                if (!category) await prisma.category.create({ data: { userId, type, name: subType } });
+            const account = await prisma.account.create({
+                data: { name, type, subType: canonicalSubType(type, subType), userId },
+            });
+            if (subType) {
+                await recordSubType(prisma, { userId, type, subType, label: subType });
             }
             if (opening !== 0n) {
                 let equityAccount = await prisma.account.findFirst({ where: { userId, name: 'Opening Balance Equity', type: 'EQUITY' } });
