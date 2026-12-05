@@ -289,36 +289,56 @@ describe('local API: reports and tax', () => {
 });
 
 describe('local API: split groups', () => {
-    it('splits an expense evenly and nets balances', async () => {
+    it('answers splits routes with the same { data } envelope as the server', async () => {
         await bootstrap();
-        const group = ok<{ id: string; members: { id: string; isMe: boolean }[] }>(await call('post', '/splits/groups', { name: 'Goa trip', members: [{ name: 'Ravi' }] }));
+        const created = await call('post', '/splits/groups', { name: 'Goa trip', members: [{ name: 'Ravi' }] });
+        expect(created.status).toBe(200);
+        const body = created.data as { data?: { id: string } };
+        expect(body.data?.id).toBeTruthy();
+    });
+
+    it('splits an expense evenly and records a settlement', async () => {
+        await bootstrap();
+        const group = ok<{ data: { id: string; members: { id: string; isMe: boolean }[] } }>(
+            await call('post', '/splits/groups', { name: 'Goa trip', members: [{ name: 'Ravi' }] }),
+        ).data;
         const me = group.members.find((member) => member.isMe)!;
         const ravi = group.members.find((member) => !member.isMe)!;
-        const detail = ok<{ members: { id: string; netPaise: string }[]; transfers: unknown[] }>(
+        const detail = ok<{ data: { members: { id: string; netPaise: string }[]; transfers: unknown[] } }>(
             await call('post', `/splits/groups/${group.id}/expenses`, {
                 description: 'Cab',
                 amountPaise: '100000',
                 paidById: me.id,
                 memberIds: [me.id, ravi.id],
             }),
-        );
+        ).data;
         expect(detail.members.find((member) => member.id === me.id)!.netPaise).toBe('50000');
         expect(detail.members.find((member) => member.id === ravi.id)!.netPaise).toBe('-50000');
         expect(detail.transfers).toHaveLength(1);
 
-        const settled = ok<{ transfers: unknown[] }>(await call('post', `/splits/groups/${group.id}/settlements`, { fromId: ravi.id, toId: me.id, amountPaise: '50000' }));
+        const settled = ok<{ data: { transfers: unknown[]; settlements: { amountPaise: string }[] } }>(
+            await call('post', `/splits/groups/${group.id}/settlements`, { fromId: ravi.id, toId: me.id, amountPaise: '50000' }),
+        ).data;
+        expect(settled.settlements).toHaveLength(1);
+        expect(settled.settlements[0].amountPaise).toBe('50000');
         expect(settled.transfers).toHaveLength(0);
+
+        const reopened = ok<{ data: { transfers: unknown[]; settlements: unknown[] } }>(
+            await call('get', `/splits/groups/${group.id}`),
+        ).data;
+        expect(reopened.settlements).toHaveLength(1);
+        expect(reopened.transfers).toHaveLength(0);
     });
 
     it('links person accounts, posts custom shares into books, and reports /splits/people balances', async () => {
         const { bank, food } = await bootstrap();
-        const group = ok<{ id: string; members: { id: string; isMe: boolean; accountId: number | null }[] }>(
+        const group = ok<{ data: { id: string; members: { id: string; isMe: boolean; accountId: number | null }[] } }>(
             await call('post', '/splits/groups', {
                 name: 'Flatmates',
                 postingMode: 'AUTO',
                 members: [{ name: 'Asha', createAccount: true }],
             }),
-        );
+        ).data;
         const me = group.members.find((m) => m.isMe)!;
         const asha = group.members.find((m) => !m.isMe)!;
         expect(asha.accountId).toBeTruthy();
@@ -335,7 +355,7 @@ describe('local API: split groups', () => {
             ],
         });
 
-        const people = ok<{ name: string; balancePaise: string; nature: string }[]>(await call('get', '/splits/people'));
+        const people = ok<{ data: { name: string; balancePaise: string; nature: string }[] }>(await call('get', '/splits/people')).data;
         expect(people).toHaveLength(1);
         expect(people[0].name).toBe('Asha');
         expect(people[0].balancePaise).toBe('60000');

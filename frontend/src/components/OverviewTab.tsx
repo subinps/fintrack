@@ -5,6 +5,7 @@ import { useGetAccounts, useGetNetWorthHistory, useGetTransactionPage, type NetW
 import { useCachedMarketData } from '../hooks/useMarketData';
 import { useAuth } from '../context/AuthContext';
 import {
+  balanceSheetAccounts,
   buildCashflow,
   buildSignals,
   categoryBreakdown,
@@ -225,13 +226,9 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
   }, [asOfSnapshot, asOf, priorSnapshots, historySeries]);
 
   const accountBars = useMemo(() => {
-    const rows = (kind: 'asset' | 'liability') =>
-      marketAccounts
-        .filter((account) => {
-          const balance = Number(account.balance ?? 0);
-          if (kind === 'liability') return account.type === 'LIABILITY' || balance < 0;
-          return account.type !== 'LIABILITY' && balance > 0;
-        })
+    const { assets, liabilities } = balanceSheetAccounts(marketAccounts);
+    const rows = (accounts: typeof assets, kind: 'asset' | 'liability') =>
+      accounts
         .map<InsightBar>((account) => ({
           label: account.name,
           value: Math.abs(Number(account.balance ?? 0)),
@@ -240,7 +237,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
           tone: kind === 'asset' ? 'neutral' : 'warning',
         }))
         .sort((a, b) => b.value - a.value);
-    return { assets: rows('asset'), liabilities: rows('liability') };
+    return { assets: rows(assets, 'asset'), liabilities: rows(liabilities, 'liability') };
   }, [marketAccounts]);
 
   const accountRows = useMemo(() => {
@@ -272,10 +269,10 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
       if (key !== currentMonth) continue;
       for (const split of tx.splits ?? []) {
         if (split.account?.type !== 'INCOME') continue;
-        const amount = Math.abs(Number(split.amount ?? 0));
-        if (!amount) continue;
+        const amount = Number(split.amount ?? 0);
+        if (amount >= 0) continue;
         const name = split.account?.name ?? 'Uncategorised';
-        map.set(name, (map.get(name) ?? 0) + amount);
+        map.set(name, (map.get(name) ?? 0) + -amount);
       }
     }
     return [...map.entries()]
@@ -530,7 +527,7 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         headlineLabel="Assets"
         subtitle="What you own at the value shown on the card, largest holding first."
         headline={formatINR(heroAssets)}
-        headlineNote={asOfSnapshot ? `snapshot ${asOfSnapshot.date.slice(0, 10)}` : `${accountBars.assets.length} accounts · live balances`}
+        headlineNote={asOfSnapshot ? `snapshot ${asOfSnapshot.date.slice(0, 10)}` : `${accountBars.assets.length} account${accountBars.assets.length === 1 ? '' : 's'} · live balances`}
         bars={accountBars.assets}
         barsTitle="By account"
         points={visibleSnapshots.map((snapshot) => ({ label: snapshot.date.slice(0, 7), value: snapshot.assets }))}
@@ -549,9 +546,9 @@ export function OverviewTab({ onNavigate }: OverviewTabProps) {
         resizeKey="insight-liabilities"
         title="Liabilities and what they cost"
         headlineLabel="Liabilities"
-        subtitle="Loans, cards and any account sitting below zero, with the terms recorded on each."
+        subtitle="Loans, cards and everything you owe, with the terms recorded on each."
         headline={formatINR(heroLiabilities)}
-        headlineNote={`${accountBars.liabilities.length} accounts · ${heroAssets > 0 ? ((heroLiabilities / (heroAssets + heroLiabilities)) * 100).toFixed(0) : 0}% of assets + debts`}
+        headlineNote={`${accountBars.liabilities.length} account${accountBars.liabilities.length === 1 ? '' : 's'} · ${heroAssets > 0 ? ((heroLiabilities / (heroAssets + heroLiabilities)) * 100).toFixed(0) : 0}% of assets + debts`}
         bars={accountBars.liabilities}
         barsTitle="By account"
         points={visibleSnapshots.map((snapshot) => ({ label: snapshot.date.slice(0, 7), value: snapshot.liabilities }))}

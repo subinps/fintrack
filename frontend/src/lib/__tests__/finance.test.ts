@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectRecurring, summarizeAccounts, trendBarHeight, type CashflowPoint } from '../finance';
+import { balanceSheetAccounts, detectRecurring, summarizeAccounts, trendBarHeight, type CashflowPoint } from '../finance';
 import { rootPercentTotal, toPlanLinesPayload, type EditableBudgetLine } from '../budget-lines';
 import { calendarDay, dayKey } from '../utils';
 import type { Account } from '../../hooks/useQueries';
@@ -38,6 +38,40 @@ describe('summarizeAccounts', () => {
     const summary = summarizeAccounts([account('6000000')], [point('2026-12', 3_000_000)]);
     expect(summary.monthlyBurn).toBe(3_000_000);
     expect(summary.bufferMonths).toBeCloseTo(2, 5);
+  });
+});
+
+describe('balanceSheetAccounts', () => {
+  const row = (id: number, name: string, type: Account['type'], balance: string): Account => ({
+    id,
+    name,
+    type,
+    balance,
+  });
+
+  it('never lists income, expense or equity accounts under assets or liabilities', () => {
+    const accounts = [
+      row(1, 'HDFC Savings', 'ASSET', '250000'),
+      row(2, 'Salary', 'INCOME', '-900000'),
+      row(3, 'Refunds', 'INCOME', '0'),
+      row(4, 'Food', 'EXPENSE', '12000'),
+      row(5, 'Opening balance', 'EQUITY', '-100000'),
+      row(6, 'HDFC Card', 'LIABILITY', '-40000'),
+    ];
+    const { assets, liabilities } = balanceSheetAccounts(accounts);
+    expect(assets.map((account) => account.name)).toEqual(['HDFC Savings']);
+    expect(liabilities.map((account) => account.name)).toEqual(['HDFC Card']);
+  });
+
+  it('keeps a liability even when its balance reads positive, and drops an overdrawn asset', () => {
+    const accounts = [
+      row(1, 'HDFC Card', 'LIABILITY', '40000'),
+      row(2, 'Savings', 'ASSET', '-5000'),
+      row(3, 'Zero', 'ASSET', '0'),
+    ];
+    const { assets, liabilities } = balanceSheetAccounts(accounts);
+    expect(assets).toHaveLength(0);
+    expect(liabilities.map((account) => account.name)).toEqual(['HDFC Card']);
   });
 });
 

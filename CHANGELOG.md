@@ -16,6 +16,20 @@
 
 ### Fixed
 
+- **Net worth drill-ins listed the wrong accounts.** Clicking Liabilities in the overview insight sheet
+  showed every account with a negative balance, including income accounts, and the Assets list picked up
+  expense accounts. Both sides now come from `balanceSheetAccounts()` in `frontend/src/lib/finance.ts`:
+  assets are ASSET accounts holding value, liabilities are LIABILITY accounts, and income, expense and
+  equity accounts never appear on either side — matching the totals above them. The sheet's subtitle no
+  longer promises "any account sitting below zero", and its count reads "1 account", not "1 accounts".
+- **Income insight counted a refund as income.** The income bars took `Math.abs()` of every income split,
+  so a debit back to an income account raised income instead of lowering it; they now use the same sign
+  rule as the cashflow trend.
+- **Recorded settlements vanished in the mobile app's offline mode.** The local API's `/splits` routes
+  returned their payload unwrapped while every other route, the backend and all splits hooks use the
+  `{ data }` envelope, so `res.data.data` was `undefined`: creating a group threw, and a recorded
+  settlement came back empty, leaving the balance and transfer list unchanged. The local router now wraps
+  all thirteen splits routes; create group, add expense and mark settled all persist and read back.
 - **API port was documented three different ways.** `backend/.env.example` now sets `PORT=3005` and
   says that `frontend/vite.config.ts` proxies `/api` and `/mcp` to it. `frontend/.env.example` no longer
   tells you to set `VITE_API_URL=http://localhost:3000`, which bypassed the proxy and broke every

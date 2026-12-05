@@ -297,6 +297,18 @@ export function summarizeAccounts(accounts: Account[], cashflow: CashflowPoint[]
   };
 }
 
+/**
+ * The two sides of the balance sheet for drill-ins, matching summarizeAccounts:
+ * only ASSET accounts holding value, and every LIABILITY. Income, expense and
+ * equity accounts are never assets or debts, whatever sign their balance has.
+ */
+export function balanceSheetAccounts(accounts: Account[]): { assets: Account[]; liabilities: Account[] } {
+  return {
+    assets: accounts.filter((account) => account.type === 'ASSET' && num(account.balance) > 0),
+    liabilities: accounts.filter((account) => account.type === 'LIABILITY'),
+  };
+}
+
 export interface HealthScore {
   score: number;
   band: 'Building' | 'Steady' | 'Strong';
