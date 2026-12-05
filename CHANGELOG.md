@@ -1,9 +1,20 @@
 # Changelog — FinTrack
 
-## Unreleased — goals, investments, notifications and reports polished
+## Unreleased — full MCP coverage, goals, investments, notifications and reports polished
 
 ### Added
 
+- **Every feature is an MCP tool.** The server went from 20 tools to 68: budgets (create, edit, plan
+  lines, limits, alerts), goals (create, edit, contribute, schedule and cancel contributions), accounts
+  and transfers, categories, investment trades and prices, portfolio, debts and loan schedules, shared
+  groups, expenses and settlements, recurring rules (edit, pause, resume, run now, forecast, suggestions,
+  occurrences), and reporting (net worth breakdown and timeline, account history, insights, digest,
+  search, tax summary). Planning and contribution logic moved into shared services
+  (`services/budget-plans.ts`, `services/goals.ts`, `services/accounts.ts`) so the web app, the phone and
+  MCP validate writes identically.
+- **Connect AI lists the real tool catalog.** `GET /api/mcp/setup` used to return a hand-written list of
+  20 names; it now reads the catalog off the server's own registrations, and a test in
+  `backend/tests/mcp.test.ts` fails if the advertised list and `tools/list` ever differ.
 - **Clear notifications.** The bell's panel and the phone's notifications screen now have a "Clear all"
   action (`DELETE /api/notifications`, `clearNotifications()` in `mobile/src/services/local/finance.ts`
   with a matching local route), with a toast naming how many were cleared.
@@ -14,6 +25,9 @@
 
 ### Fixed
 
+- **MCP reported net worth twice, one of them in raw paise.** `net_worth_summary` duplicated
+  `net_worth_breakdown` and is gone; the breakdown tool now returns totals and per-account balances as
+  both paise and formatted rupees, like every other money tool.
 - **Realised gains on a sale were inflated.** `backend/src/services/investments.ts` added the sold units'
   cost to the proceeds instead of subtracting it, so selling 5 units bought at ₹100 for ₹700 reported
   ₹1,200 instead of ₹200. Pinned by "reports the realised gain on a sale as proceeds minus the cost of

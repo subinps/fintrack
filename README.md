@@ -31,7 +31,7 @@ You get:
 - **Shared expenses**: groups, members, expenses and settlements that post back to the ledger.
 - **Statement import** from XLSX, with preview, commit, auto-categorisation rules and saved filter views.
 - **Attachments** (receipts) on transactions and a full export/import of your data.
-- **MCP server** exposing 20 tools to Claude, Cursor or any MCP client, with draft writes you approve in the app.
+- **MCP server** exposing 68 tools to Claude, Cursor or any MCP client — every feature, not just the ledger — with draft writes you approve in the app.
 - **Mobile app** with offline-first SQLite, biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
 
 ## Who it is for
@@ -296,9 +296,9 @@ The API is also an MCP server at `POST /mcp`, using stateless streamable HTTP. C
 
 Tokens carry a prefix (`ft_pat_`) and a **write mode**. The default is `DRAFT`: write tools record a pending suggestion under **Connect AI › Drafts**, and nothing touches the ledger until you approve it there. Tokens set to `DIRECT` write immediately. Individual write tools also accept `dry_run` to preview their effect.
 
-**20 tools.** Read (15): `list_accounts`, `get_account_balance`, `get_net_worth`, `search_transactions`, `get_transaction`, `spending_by_category`, `cash_flow`, `profit_loss`, `balance_sheet`, `trial_balance`, `budget_status`, `safe_to_spend`, `monthly_summary`, `list_recurring`, `list_drafts`.
+**68 tools.** Read (38): `list_accounts`, `get_account`, `get_account_balance`, `account_history`, `get_net_worth`, `net_worth_breakdown`, `net_worth_timeline`, `search_transactions`, `get_transaction`, `spending_by_category`, `cash_flow`, `profit_loss`, `balance_sheet`, `trial_balance`, `budget_status`, `budget_alerts`, `list_budgets`, `get_budget`, `safe_to_spend`, `monthly_summary`, `financial_insights`, `financial_digest`, `search`, `tax_summary`, `list_goals`, `get_goal`, `list_categories`, `investment_portfolio`, `list_debts`, `loan_schedule`, `list_shared_groups`, `get_shared_group`, `list_split_people`, `list_recurring`, `list_recurring_occurrences`, `recurring_forecast`, `recurring_suggestions`, `list_drafts`.
 
-Write (5): `quick_add_expense`, `create_transaction`, `update_transaction`, `create_recurring`, `delete_transaction`.
+Write (30): `quick_add_expense`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_recurring`, `update_recurring`, `pause_recurring`, `resume_recurring`, `delete_recurring`, `run_recurring_now`, `create_budget`, `update_budget`, `set_budget_lines`, `set_budget_limit`, `delete_budget`, `create_goal`, `update_goal`, `delete_goal`, `contribute_to_goal`, `schedule_goal_contribution`, `cancel_goal_contribution`, `create_account`, `update_account`, `transfer_between_accounts`, `create_category`, `record_investment_trade`, `set_investment_price`, `create_shared_group`, `add_shared_expense`, `record_split_settlement`.
 
 Every call is written to an MCP audit log with the token, tool, arguments, outcome and IP. A missing or invalid token returns `{"code":-32001,"message":"Missing or invalid FinTrack token. Create one in Settings › Connect AI."}`. Tokens are revoked from the same screen.
 

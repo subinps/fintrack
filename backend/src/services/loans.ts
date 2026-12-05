@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { formatPaise } from '../lib/money';
 import { featureKeys, subTypesForKeys } from '../lib/categories';
+import { LedgerError } from './ledger';
 
 /** Phase 9: loans and credit cards, derived from liability balances plus the terms on the account. */
 
@@ -215,4 +216,55 @@ export async function cardSummaries(userId: string): Promise<CardSummary[]> {
             health: utilisation === null ? 'unknown' : utilisation >= 70 ? 'high' : utilisation >= 30 ? 'medium' : 'low',
         };
     });
+}
+
+export interface LoanSchedule {
+    accountId: number;
+    name: string;
+    outstanding: string;
+    principal: string;
+    interestRate: number;
+    tenureMonths: number;
+    extraPayment: string;
+    totalInterest: string;
+    payoffDate: string | null;
+    months: number;
+    schedule: ScheduleRow[];
+}
+
+/** Repayment plan for one loan, with an optional extra monthly payment. */
+export async function loanSchedule(userId: string, accountId: number, extraPaise = 0n, limit = 60): Promise<LoanSchedule> {
+    const account = await prisma.account.findFirst({
+        where: { id: accountId, userId, type: 'LIABILITY' },
+        select: { id: true, name: true, interestRate: true, tenureMonths: true, loanPrincipalPaise: true },
+    });
+    if (!account) throw new LedgerError(404, 'LOAN_NOT_FOUND', 'Loan not found.');
+
+    const totals = await prisma.transactionSplit.aggregate({
+        where: { accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+        _sum: { amount: true },
+    });
+    const balance = totals._sum.amount ?? 0n;
+    const outstanding = balance < 0n ? -balance : balance;
+    const principal = account.loanPrincipalPaise ?? outstanding;
+    // A sanctioned loan with nothing posted yet amortises its full principal.
+    const basis = outstanding > 0n ? outstanding : principal;
+    const rate = account.interestRate ?? 0;
+    const tenure = account.tenureMonths ?? 12;
+    const rows = amortiseRaw(basis, rate, Math.max(1, Math.min(tenure, 600)), 600, extraPaise);
+    const interest = rows.reduce((sum, row) => sum + row.interestPaise, 0n);
+
+    return {
+        accountId,
+        name: account.name,
+        outstanding: formatPaise(outstanding),
+        principal: formatPaise(principal),
+        interestRate: rate,
+        tenureMonths: tenure,
+        extraPayment: formatPaise(extraPaise),
+        totalInterest: formatPaise(interest),
+        payoffDate: rows.length ? rows[rows.length - 1].dueDate : null,
+        months: rows.length,
+        schedule: amortise(basis, rate, Math.max(1, Math.min(tenure, 600)), limit, extraPaise),
+    };
 }

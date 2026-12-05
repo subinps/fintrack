@@ -2,8 +2,9 @@ import express from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { amortise, amortiseRaw, cardSummaries, loanSummaries } from '../services/loans';
+import { amortise, amortiseRaw, cardSummaries, loanSchedule, loanSummaries } from '../services/loans';
 import { rupeesToPaise, formatPaise } from '../lib/money';
+import { LedgerError } from '../services/ledger';
 import { serializeAccount } from '../lib/serialize';
 
 const router = express.Router();
@@ -29,38 +30,20 @@ router.get('/cards', authenticateToken, async (req: AuthRequest, res) => {
 router.get('/:accountId/schedule', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const accountId = Number.parseInt(req.params.accountId, 10);
-        const account = await prisma.account.findFirst({
-            where: { id: accountId, userId: req.user!.id, type: 'LIABILITY' },
-            select: { id: true, interestRate: true, tenureMonths: true, loanPrincipalPaise: true },
-        });
-        if (!account) return res.status(404).json({ error: 'Loan not found.' });
-
-        const totals = await prisma.transactionSplit.aggregate({
-            where: { accountId, transaction: { userId: req.user!.id, status: 'COMPLETED', deletedAt: null } },
-            _sum: { amount: true },
-        });
-        const balance = totals._sum.amount ?? 0n;
-        const outstanding = balance < 0n ? -balance : balance;
-        const principal = account.loanPrincipalPaise ?? outstanding;
-        // A sanctioned loan with nothing posted yet amortises its full principal.
-        const basis = outstanding > 0n ? outstanding : principal;
-        const rate = account.interestRate ?? 0;
-        const tenure = account.tenureMonths ?? 12;
         const extra = req.query.extra ? rupeesToPaise(String(req.query.extra)) : 0n;
-
-        const rows = amortiseRaw(basis, rate, Math.max(1, Math.min(tenure, 600)), 600, extra);
-        const interest = rows.reduce((sum, row) => sum + row.interestPaise, 0n);
+        const plan = await loanSchedule(req.user!.id, accountId, extra);
         res.json({
-            accountId,
-            outstanding: formatPaise(outstanding),
-            principal: formatPaise(principal),
-            interestRate: rate,
-            tenureMonths: tenure,
-            extraPayment: formatPaise(extra),
-            totalInterest: formatPaise(interest),
-            schedule: amortise(basis, rate, Math.max(1, Math.min(tenure, 600)), 60, extra),
+            accountId: plan.accountId,
+            outstanding: plan.outstanding,
+            principal: plan.principal,
+            interestRate: plan.interestRate,
+            tenureMonths: plan.tenureMonths,
+            extraPayment: plan.extraPayment,
+            totalInterest: plan.totalInterest,
+            schedule: plan.schedule,
         });
     } catch (error) {
+        if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
         console.error('[loans] schedule', error);
         res.status(500).json({ error: 'Could not build the repayment schedule.' });
     }

@@ -29,7 +29,11 @@ async function connect(token: string): Promise<McpHandle> {
 function textOf(result: any): Record<string, any> {
     const content = result?.content ?? [];
     const text = content.find((part: any) => part.type === 'text')?.text ?? '{}';
-    return JSON.parse(text);
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw new Error(`Tool answered non-JSON (isError=${result?.isError}): ${text}`);
+    }
 }
 
 async function createToken(body: Record<string, unknown> = {}): Promise<{ token: string; id: string; response: any }> {
@@ -86,6 +90,28 @@ describe('mcp tokens', () => {
         assert.equal(setup.claudeDesktop.mcpServers.fintrack.url, 'https://ledger.example.com/mcp');
         assert.match(setup.claudeCode, /https:\/\/ledger\.example\.com\/mcp/);
         assert.equal(JSON.stringify(setup).includes('localhost'), false);
+    });
+
+    it('advertises exactly the tools the server registers, each with its scope', async () => {
+        const { token } = await createToken();
+        const handle = await connect(token);
+        try {
+            const { tools } = await handle.client.listTools();
+            const setup = await api('/api/mcp/setup', { token: user.token });
+            assert.equal(setup.status, 200, JSON.stringify(setup.body));
+            const advertised = setup.body.data.tools as { name: string; access: string }[];
+
+            assert.deepEqual(
+                advertised.map((tool) => tool.name).sort(),
+                tools.map((tool) => tool.name).sort()
+            );
+            assert.equal(new Set(advertised.map((tool) => tool.name)).size, advertised.length, 'a tool is listed twice');
+            assert.equal(advertised.find((tool) => tool.name === 'create_transaction')?.access, 'write:transactions');
+            assert.equal(advertised.find((tool) => tool.name === 'list_accounts')?.access, 'read');
+            assert.equal(advertised.some((tool) => tool.name === 'net_worth_summary'), false);
+        } finally {
+            await handle.close();
+        }
     });
 
     it('rejects requests without a valid token', async () => {
@@ -458,6 +484,218 @@ describe('mcp evaluation', () => {
                 true,
                 `no OK audit trace recorded for ${tool}`
             );
+        }
+    });
+});
+
+describe('mcp feature tools', () => {
+    it('sets up a budget plan, reads its progress and adjusts one line', async () => {
+        const { token } = await createToken({ writeMode: 'DIRECT' });
+        const handle = await connect(token);
+        try {
+            const created = textOf(await handle.client.callTool({
+                name: 'create_budget',
+                arguments: {
+                    name: 'Household plan',
+                    mode: 'PERCENT',
+                    lines: [
+                        { account: 'Food', percent: 40, rollover: true },
+                        { account: 'Rent', percent: 30 },
+                    ],
+                },
+            }));
+            assert.equal(created.name, 'Household plan');
+            assert.equal(created.lines.length, 2);
+            assert.equal(created.lines.some((line: any) => line.percent === 40), true);
+
+            const read = textOf(await handle.client.callTool({ name: 'get_budget', arguments: { budget: created.id } }));
+            assert.equal(read.name, 'Household plan');
+            const food = read.lines.find((line: any) => line.accountIds.includes(user.accounts.food));
+            assert.ok(food, 'the food line should be on the plan');
+
+            const limited = textOf(await handle.client.callTool({
+                name: 'set_budget_limit',
+                arguments: { budget: created.id, category: 'Food', percent: 55 },
+            }));
+            assert.equal(limited.line.percent, 55);
+
+            const listed = textOf(await handle.client.callTool({ name: 'list_budgets', arguments: {} }));
+            const plan = listed.find((row: any) => row.id === created.id);
+            assert.equal(plan.lines.find((line: any) => line.accountIds.includes(user.accounts.food)).percent, 55);
+
+            const removed = textOf(await handle.client.callTool({ name: 'delete_budget', arguments: { budget: created.id } }));
+            assert.equal(removed.deleted, 'Household plan');
+            const after = textOf(await handle.client.callTool({ name: 'list_budgets', arguments: {} }));
+            assert.equal(after.some((row: any) => row.id === created.id), false);
+        } finally {
+            await handle.close();
+        }
+    });
+
+    it('creates a goal, moves real money into it and schedules a contribution', async () => {
+        const { token } = await createToken({ writeMode: 'DIRECT' });
+        const handle = await connect(token);
+        const bankBefore = await accountBalance(user, user.accounts.bank);
+        try {
+            const goal = textOf(await handle.client.callTool({
+                name: 'create_goal',
+                arguments: { name: 'New laptop', target_amount: 50000, account: 'HDFC Bank', target_date: '2027-06-30' },
+            }));
+            assert.equal(goal.name, 'New laptop');
+
+            const contributed = textOf(await handle.client.callTool({
+                name: 'contribute_to_goal',
+                arguments: { goal: 'New laptop', amount: 2500, from_account: 'Cash', date: '2026-12-05' },
+            }));
+            assert.equal(contributed.progressPaise, '250000');
+            const bankAfter = await accountBalance(user, user.accounts.bank);
+            assert.equal(bankAfter - bankBefore, 250000n);
+
+            const detail = textOf(await handle.client.callTool({ name: 'get_goal', arguments: { goal: 'New laptop' } }));
+            assert.equal(detail.targetAmount, '5000000');
+            assert.equal(detail.history.length > 0, true);
+
+            const scheduled = textOf(await handle.client.callTool({
+                name: 'schedule_goal_contribution',
+                arguments: { goal: 'New laptop', amount: 1000, day_of_month: 5, from_account: 'Cash' },
+            }));
+            assert.match(scheduled.rule.rrule, /FREQ=MONTHLY/);
+            const stored = await prisma.goal.findFirst({ where: { userId: user.id, name: 'New laptop' } });
+            assert.equal(stored?.recurringRuleId, scheduled.rule.id);
+
+            const updated = textOf(await handle.client.callTool({
+                name: 'update_goal',
+                arguments: { goal: 'New laptop', target_amount: 60000, name: 'New laptop and dock' },
+            }));
+            assert.equal(updated.name, 'New laptop and dock');
+            assert.equal(updated.targetAmount, '6000000');
+
+            const listed = textOf(await handle.client.callTool({ name: 'list_goals', arguments: {} }));
+            assert.equal(listed.some((row: any) => row.name === 'New laptop and dock'), true);
+
+            const archived = textOf(await handle.client.callTool({ name: 'delete_goal', arguments: { goal: 'New laptop and dock' } }));
+            assert.equal(archived.archived, 'New laptop and dock');
+            const after = textOf(await handle.client.callTool({ name: 'list_goals', arguments: {} }));
+            assert.equal(after.some((row: any) => row.name === 'New laptop and dock'), false);
+        } finally {
+            await handle.close();
+        }
+    });
+
+    it('moves money between accounts and records an investment trade', async () => {
+        const { token } = await createToken({ writeMode: 'DIRECT' });
+        const handle = await connect(token);
+        const bankBefore = await accountBalance(user, user.accounts.bank);
+        const cashBefore = await accountBalance(user, user.accounts.cash);
+        try {
+            const transfer = textOf(await handle.client.callTool({
+                name: 'transfer_between_accounts',
+                arguments: { from: 'HDFC Bank', to: 'Cash', amount: 300, date: '2026-12-05' },
+            }));
+            assert.equal(transfer.from, 'HDFC Bank');
+            assert.equal(await accountBalance(user, user.accounts.bank), bankBefore - 30000n);
+            assert.equal(await accountBalance(user, user.accounts.cash), cashBefore + 30000n);
+
+            const holding = textOf(await handle.client.callTool({
+                name: 'create_account',
+                arguments: { name: 'Nifty index fund', type: 'ASSET', subtype: 'Mutual Fund', units: 0, market_price: 100 },
+            }));
+            assert.equal(holding.type, 'ASSET');
+
+            const trade = textOf(await handle.client.callTool({
+                name: 'record_investment_trade',
+                arguments: { account: 'Nifty index fund', units: 10, price: 100, side: 'BUY', cash_account: 'HDFC Bank', date: '2026-12-05' },
+            }));
+            assert.equal(trade.value, '1000.00');
+            assert.equal(trade.unitsAfter, 10);
+            assert.equal(await accountBalance(user, user.accounts.bank), bankBefore - 30000n - 100000n);
+
+            const priced = textOf(await handle.client.callTool({
+                name: 'set_investment_price',
+                arguments: { account: 'Nifty index fund', price: 120 },
+            }));
+            assert.equal(priced.lastMarketPrice, '120');
+
+            const portfolio = textOf(await handle.client.callTool({ name: 'investment_portfolio', arguments: {} }));
+            assert.equal(JSON.stringify(portfolio).includes('Nifty index fund'), true);
+        } finally {
+            await handle.close();
+        }
+    });
+
+    it('lists debts with a repayment schedule and reports net worth', async () => {
+        const { token } = await createToken({ writeMode: 'DIRECT' });
+        const handle = await connect(token);
+        try {
+            await handle.client.callTool({
+                name: 'create_account',
+                arguments: { name: 'Car loan', type: 'LIABILITY', subtype: 'Loan', opening_balance: 100000, interest_rate: 12, due_date: '2028-12-31' },
+            });
+
+            const debts = textOf(await handle.client.callTool({ name: 'list_debts', arguments: {} }));
+            assert.equal(debts.loans.some((loan: any) => JSON.stringify(loan).includes('Car loan')), true);
+
+            const schedule = textOf(await handle.client.callTool({
+                name: 'loan_schedule',
+                arguments: { account: 'Car loan', months: 12 },
+            }));
+            assert.equal(schedule.schedule.length > 0, true);
+            assert.equal(schedule.months > 0, true);
+
+            const worth = textOf(await handle.client.callTool({ name: 'net_worth_breakdown', arguments: {} }));
+            assert.equal(typeof worth.netWorth.formatted, 'string');
+            assert.match(worth.netWorth.formatted, /^₹/);
+            assert.equal(typeof worth.netWorth.paise, 'string');
+            assert.equal(worth.accounts.some((row: any) => row.name === 'Car loan'), true);
+
+            const history = textOf(await handle.client.callTool({
+                name: 'account_history',
+                arguments: { account: 'HDFC Bank', period: 'month' },
+            }));
+            assert.equal(history.points.length > 0, true);
+
+            const insights = textOf(await handle.client.callTool({ name: 'financial_insights', arguments: {} }));
+            assert.equal(Array.isArray(insights.insights), true);
+        } finally {
+            await handle.close();
+        }
+    });
+
+    it('records a shared expense and settles it between members', async () => {
+        const { token } = await createToken({ writeMode: 'DIRECT' });
+        const handle = await connect(token);
+        try {
+            const group = textOf(await handle.client.callTool({
+                name: 'create_shared_group',
+                arguments: { name: 'Flatmates', members: ['Ravi'] },
+            }));
+            assert.equal(group.name, 'Flatmates');
+
+            const expense = textOf(await handle.client.callTool({
+                name: 'add_shared_expense',
+                arguments: { group: 'Flatmates', description: 'Pizza night', amount: 1000, paid_by: 'mcp', split_with: ['mcp', 'Ravi'], date: '2026-12-05' },
+            }));
+            assert.equal(expense.amount, '1000.00');
+
+            const detail = textOf(await handle.client.callTool({ name: 'get_shared_group', arguments: { group: 'Flatmates' } }));
+            const ravi = detail.members.find((member: any) => member.name === 'Ravi');
+            assert.equal(ravi.net, '-500.00');
+            assert.equal(detail.settlePlan.length, 1);
+            assert.equal(detail.settlePlan[0].amount, '500.00');
+
+            const settled = textOf(await handle.client.callTool({
+                name: 'record_split_settlement',
+                arguments: { group: 'Flatmates', from: 'Ravi', to: 'mcp', amount: 500 },
+            }));
+            assert.equal(settled.amount, '500.00');
+
+            const after = textOf(await handle.client.callTool({ name: 'get_shared_group', arguments: { group: 'Flatmates' } }));
+            assert.equal(after.members.find((member: any) => member.name === 'Ravi').net, '0.00');
+
+            const people = textOf(await handle.client.callTool({ name: 'list_split_people', arguments: {} }));
+            assert.equal(Array.isArray(people), true);
+        } finally {
+            await handle.close();
         }
     });
 });

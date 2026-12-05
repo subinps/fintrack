@@ -6,14 +6,23 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { monthKeyOf } from '../services/budget-plans';
 import { emitLedgerEvent } from '../lib/events';
+import { LedgerError } from '../services/ledger';
 import {
+    assertAccountsOwned,
     computePlanStatus,
+    createPlan,
+    deletePlan,
     evaluatePlanWarnings,
+    findPlan,
     flattenLines,
+    normaliseTree,
     planOverview,
     planWindow,
     referenceIncome,
+    replacePlanLines,
+    serialisePlanStatus,
     spendInWindow,
+    updatePlan,
     type LineInput,
     type LineStatus,
     type PlanStatus,
@@ -107,79 +116,17 @@ const webhookUpdateSchema = z.object({
     enabled: z.boolean().optional(),
 });
 
-function serialiseLine(line: LineStatus): Record<string, unknown> {
-    return {
-        ...line,
-        targetPaise: line.targetPaise.toString(),
-        baseTargetPaise: line.baseTargetPaise.toString(),
-        effectiveTargetPaise: line.effectiveTargetPaise.toString(),
-        rolloverCarryPaise: line.rolloverCarryPaise.toString(),
-        spentPaise: line.spentPaise.toString(),
-        remainingPaise: line.remainingPaise.toString(),
-        children: line.children.map(serialiseLine),
-    };
-}
-
-export function serialisePlanStatus(status: PlanStatus): Record<string, unknown> {
-    return {
-        ...status,
-        windowStart: status.windowStart.toISOString(),
-        windowEnd: status.windowEnd.toISOString(),
-        incomePaise: status.incomePaise.toString(),
-        totalTargetPaise: status.totalTargetPaise.toString(),
-        totalSpentPaise: status.totalSpentPaise.toString(),
-        totalRemainingPaise: status.totalRemainingPaise.toString(),
-        unallocatedPaise: status.unallocatedPaise.toString(),
-        lines: status.lines.map(serialiseLine),
-    };
-}
-
-async function findPlan(userId: string, id: string) {
-    const plan = await prisma.budgetPlan.findUnique({ where: { id }, include: { lines: true, warnings: true } });
-    if (!plan || plan.userId !== userId || plan.deletedAt) return null;
-    return plan;
-}
-
-function assertVersion(current: number, supplied: number, res: Response): boolean {
-    if (current === supplied) return true;
-    res.status(409).json({ error: 'This plan changed elsewhere. Reload and try again.', code: 'VERSION_CONFLICT' });
-    return false;
-}
+const sendPlanError = (res: Response, error: unknown) => {
+    if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
+    console.error('[budget-plans]', error);
+    return res.status(500).json({ error: 'Could not save the plan' });
+};
 
 /**
  * Every account type may carry a budget line: an expense line tracks spend, an asset or
  * investment line tracks what is paid in, a liability line tracks repayments. Only ownership
  * is enforced here, so the picker can offer income and equity ledgers too.
  */
-async function assertAccountsOwned(userId: string, lines: LineInput[] | undefined): Promise<boolean> {
-    const ids = [...new Set((lines ?? []).flatMap((line) => line.accountIds ?? []))];
-    if (ids.length === 0) return true;
-    const owned = await prisma.account.findMany({ where: { id: { in: ids }, userId }, select: { id: true } });
-    return owned.length === ids.length;
-}
-
-/** Reject cycles and parents that are not lines of this plan; returns a normalised tree or null. */
-function normaliseTree(lines: LineInput[], existingIds: Set<string>): { id?: string; parentId: string | null; line: LineInput }[] | null {
-    const nodes = lines.map((line) => ({ id: line.id, parentId: line.parentId ?? null, line }));
-    const byId = new Map(nodes.filter((node) => node.id).map((node) => [node.id as string, node]));
-    for (const node of nodes) {
-        if (node.parentId && !byId.has(node.parentId) && !existingIds.has(node.parentId)) return null;
-    }
-    const depthOf = (node: (typeof nodes)[number], seen: Set<string>): number => {
-        if (!node.parentId) return 1;
-        if (seen.has(node.id ?? '')) return -1;
-        seen.add(node.id ?? '');
-        const parent = byId.get(node.parentId);
-        if (!parent) return 1;
-        const depth = depthOf(parent, seen);
-        return depth < 0 ? -1 : depth + 1;
-    };
-    for (const node of nodes) {
-        if (depthOf(node, new Set()) < 0 || depthOf(node, new Set()) > 3) return null;
-    }
-    return nodes.map((node, index) => ({ ...node, line: { ...node.line, order: node.line.order ?? index } }));
-}
-
 router.get('/', readLimiter, async (req: AuthRequest, res) => {
     const month = typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : undefined;
     const statuses = await planOverview(req.user!.id, month);
@@ -218,22 +165,12 @@ router.get('/legacy/summary', readLimiter, async (req: AuthRequest, res) => {
 router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(createPlanSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
-    const data = parsed.data;
-    if (data.period === 'CUSTOM' && !data.customEnd) return badRequest(res, 'A custom plan needs an end date', 'VALIDATION_ERROR');
-    const plan = await prisma.budgetPlan.create({
-        data: {
-            userId: req.user!.id,
-            name: data.name,
-            period: data.period,
-            mode: data.mode,
-            rolloverDefault: data.rolloverDefault,
-            anchorMonth: data.anchorMonth,
-            customStart: data.customStart ?? null,
-            customEnd: data.customEnd ?? null,
-        },
-    });
-    emitLedgerEvent({ type: 'budget.changed', userId: req.user!.id, budgetId: plan.id });
-    res.status(201).json({ plan });
+    try {
+        const plan = await createPlan(req.user!.id, parsed.data);
+        res.status(201).json({ plan });
+    } catch (error) {
+        sendPlanError(res, error);
+    }
 });
 
 router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
@@ -271,83 +208,32 @@ router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
 router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(updatePlanSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
-    const plan = await findPlan(req.user!.id, req.params.id);
-    if (!plan) return res.status(404).json({ error: 'Plan not found', code: 'PLAN_NOT_FOUND' });
-    if (!assertVersion(plan.version, parsed.data.version, res)) return;
-    const data = parsed.data;
-    if (data.period === 'CUSTOM' && !data.customEnd && plan.customEnd == null) {
-        return badRequest(res, 'A custom plan needs an end date', 'VALIDATION_ERROR');
+    try {
+        const plan = await updatePlan(req.user!.id, req.params.id, parsed.data);
+        res.json({ plan });
+    } catch (error) {
+        sendPlanError(res, error);
     }
-    const updated = await prisma.budgetPlan.update({
-        where: { id: plan.id },
-        data: {
-            name: data.name,
-            period: data.period,
-            mode: data.mode,
-            rolloverDefault: data.rolloverDefault,
-            anchorMonth: data.anchorMonth,
-            customStart: data.customStart,
-            customEnd: data.customEnd,
-            version: { increment: 1 },
-        },
-    });
-    emitLedgerEvent({ type: 'budget.changed', userId: req.user!.id, budgetId: plan.id });
-    res.json({ plan: updated });
 });
 
 router.delete('/:id', writeLimiter, async (req: AuthRequest, res) => {
-    const plan = await findPlan(req.user!.id, req.params.id);
-    if (!plan) return res.status(404).json({ error: 'Plan not found', code: 'PLAN_NOT_FOUND' });
-    await prisma.budgetPlan.update({ where: { id: plan.id }, data: { deletedAt: new Date() } });
-    emitLedgerEvent({ type: 'budget.changed', userId: req.user!.id, budgetId: plan.id });
-    res.json({ ok: true });
+    try {
+        await deletePlan(req.user!.id, req.params.id);
+        res.json({ ok: true });
+    } catch (error) {
+        sendPlanError(res, error);
+    }
 });
 
 router.put('/:id/lines', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(bulkLinesSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
-    const plan = await findPlan(req.user!.id, req.params.id);
-    if (!plan) return res.status(404).json({ error: 'Plan not found', code: 'PLAN_NOT_FOUND' });
-    if (!assertVersion(plan.version, parsed.data.version, res)) return;
-    if (!(await assertAccountsOwned(req.user!.id, parsed.data.lines))) {
-        return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
+    try {
+        const status = await replacePlanLines(req.user!.id, req.params.id, parsed.data.lines, parsed.data.version);
+        res.json({ plan: serialisePlanStatus(status) });
+    } catch (error) {
+        sendPlanError(res, error);
     }
-    const nodes = normaliseTree(parsed.data.lines, new Set(plan.lines.map((line) => line.id)));
-    if (!nodes) return badRequest(res, 'Lines form a cycle or a parent is missing', 'VALIDATION_ERROR');
-    // Only top-level lines claim a share of income; children live inside their parent's share.
-    const percentTotal = parsed.data.lines
-        .filter((line) => !line.parentId)
-        .reduce((sum, line) => sum + (line.percent ?? 0), 0);
-    if (plan.mode !== 'FIXED' && percentTotal > 100) {
-        return badRequest(res, 'Percentages add up to more than 100%', 'VALIDATION_ERROR');
-    }
-    const idMap = new Map<string, string>();
-    await prisma.$transaction(async (tx) => {
-        await tx.budgetLine.deleteMany({ where: { planId: plan.id } });
-        for (const node of nodes) {
-            const parentId = node.parentId ? (idMap.get(node.parentId) ?? null) : null;
-            const created = await tx.budgetLine.create({
-                data: {
-                    planId: plan.id,
-                    parentId,
-                    accountIds: [...new Set(node.line.accountIds ?? [])],
-                    label: node.line.label ?? null,
-                    percent: node.line.percent ?? null,
-                    targetPaise: node.line.targetPaise != null ? BigInt(node.line.targetPaise) : 0n,
-                    rollover: node.line.rollover ?? plan.rolloverDefault,
-                    rolloverCapPaise: node.line.rolloverCapPaise != null ? BigInt(node.line.rolloverCapPaise) : null,
-                    order: node.line.order ?? 0,
-                    notes: node.line.notes ?? null,
-                },
-            });
-            if (node.id) idMap.set(node.id, created.id);
-        }
-        await tx.budgetPlan.update({ where: { id: plan.id }, data: { version: { increment: 1 } } });
-    });
-    emitLedgerEvent({ type: 'budget.changed', userId: req.user!.id, budgetId: plan.id });
-    const fresh = await findPlan(req.user!.id, plan.id);
-    const status = fresh ? await computePlanStatus(req.user!.id, fresh) : null;
-    res.json({ plan: status ? serialisePlanStatus(status) : null });
 });
 
 router.post('/:id/lines', writeLimiter, async (req: AuthRequest, res) => {

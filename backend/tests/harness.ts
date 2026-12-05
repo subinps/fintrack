@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 
@@ -17,8 +18,22 @@ const TEST_DATABASE_URL =
  */
 const POOLED_DATABASE_URL = `${TEST_DATABASE_URL}${TEST_DATABASE_URL.includes('?') ? '&' : '?'}connection_limit=2&pool_timeout=20`;
 
-export const PORT = Number(process.env.TEST_PORT ?? 4100 + Math.floor(Math.random() * 800));
-export const BASE_URL = `http://127.0.0.1:${PORT}`;
+/** The kernel hands back a port nothing is listening on, so a leftover server can never be mistaken for ours. */
+async function freePort(): Promise<number> {
+    const probe = createServer();
+    await new Promise<void>((resolve, reject) => {
+        probe.once('error', reject);
+        probe.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = probe.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    if (!port) throw new Error('Could not reserve a free port for the test server');
+    return port;
+}
+
+export let PORT = Number(process.env.TEST_PORT ?? 4100 + Math.floor(Math.random() * 800));
+export let BASE_URL = `http://127.0.0.1:${PORT}`;
 
 process.env.DATABASE_URL = POOLED_DATABASE_URL;
 
@@ -47,21 +62,30 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function startServer(): Promise<void> {
     if (server) return;
 
+    if (!process.env.TEST_PORT) {
+        PORT = await freePort();
+        BASE_URL = `http://127.0.0.1:${PORT}`;
+        env.PORT = String(PORT);
+    }
+
     execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
         cwd: path.resolve(__dirname, '..'),
         env,
         stdio: 'pipe',
     });
 
+    // Its own process group, so the node server dies with npx instead of being orphaned on the port.
     server = spawn('npx', ['tsx', 'src/index.ts'], {
         cwd: path.resolve(__dirname, '..'),
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
     });
+    const child = server;
     const logs: string[] = [];
-    server.stdout?.on('data', (chunk) => logs.push(String(chunk)));
-    server.stderr?.on('data', (chunk) => logs.push(String(chunk)));
-    server.on('exit', (code, signal) => {
+    child.stdout?.on('data', (chunk) => logs.push(String(chunk)));
+    child.stderr?.on('data', (chunk) => logs.push(String(chunk)));
+    child.on('exit', (code, signal) => {
         if (server && (code !== null && code !== 0 || signal)) {
             console.error(`[test-server exited] code=${code} signal=${signal}\n${logs.slice(-40).join('')}`);
         }
@@ -69,6 +93,9 @@ export async function startServer(): Promise<void> {
 
     const deadline = Date.now() + 45_000;
     while (Date.now() < deadline) {
+        if (child.exitCode !== null || child.signalCode !== null) {
+            throw new Error(`Test server exited before answering on ${BASE_URL}. Last logs: ${logs.slice(-30).join('')}`);
+        }
         try {
             const response = await fetch(`${BASE_URL}/health`);
             if (response.ok || response.status === 503) return;
@@ -77,7 +104,7 @@ export async function startServer(): Promise<void> {
         }
         await wait(250);
     }
-    throw new Error(`Test server did not start. Last logs: ${logs.slice(-30).join('')}`);
+    throw new Error(`Test server did not start on ${BASE_URL}. Last logs: ${logs.slice(-30).join('')}`);
 }
 
 export async function stopServer(): Promise<void> {
@@ -89,9 +116,17 @@ export async function stopServer(): Promise<void> {
         child.stderr?.removeAllListeners('data');
         child.stdout?.destroy();
         child.stderr?.destroy();
-        child.kill('SIGTERM');
+        const killGroup = (signal: NodeJS.Signals) => {
+            try {
+                if (child.pid) process.kill(-child.pid, signal);
+                else child.kill(signal);
+            } catch {
+                child.kill(signal);
+            }
+        };
+        killGroup('SIGTERM');
         await wait(500);
-        if (child.exitCode === null) child.kill('SIGKILL');
+        if (child.exitCode === null) killGroup('SIGKILL');
         child.unref();
     }
     await prisma.$disconnect();

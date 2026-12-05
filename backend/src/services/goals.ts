@@ -1,5 +1,8 @@
 import { type Goal } from '@prisma/client';
+import { RRule } from 'rrule';
 import { prisma } from '../lib/prisma';
+import { LedgerError, postTransaction } from './ledger';
+import { startOfUtcDay } from './recurring';
 
 export interface GoalProgress {
     id: string;
@@ -206,3 +209,220 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
 
     return { ...progress, history, series, untrackedPaise, pacePaise, paceWindowMonths, projectedDate, planDeltaMonths };
 }
+
+export async function findGoal(userId: string, id: string) {
+    return prisma.goal.findFirst({ where: { id, userId, archivedAt: null } });
+}
+
+export interface GoalInput {
+    name: string;
+    targetAmountPaise: bigint;
+    targetDate?: Date | null;
+    linkedAccountId?: number | null;
+    notes?: string | null;
+}
+
+async function assertLinkedAccount(userId: string, accountId: number | null | undefined) {
+    if (!accountId) return;
+    const account = await prisma.account.count({ where: { id: accountId, userId } });
+    if (!account) throw new LedgerError(400, 'ACCOUNT_NOT_FOUND', 'That account does not belong to you');
+}
+
+export async function createGoal(userId: string, input: GoalInput): Promise<GoalProgress> {
+    await assertLinkedAccount(userId, input.linkedAccountId);
+    const goal = await prisma.goal.create({
+        data: {
+            userId,
+            name: input.name,
+            targetAmount: input.targetAmountPaise,
+            targetDate: input.targetDate ? startOfUtcDay(input.targetDate) : null,
+            linkedAccountId: input.linkedAccountId ?? null,
+            notes: input.notes ?? null,
+        },
+    });
+    return goalProgress(goal);
+}
+
+export interface GoalPatch {
+    name?: string;
+    targetAmountPaise?: bigint;
+    targetDate?: Date | null;
+    linkedAccountId?: number | null;
+    notes?: string | null;
+}
+
+export async function updateGoal(userId: string, id: string, patch: GoalPatch): Promise<GoalProgress> {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    await assertLinkedAccount(userId, patch.linkedAccountId);
+    const updated = await prisma.goal.update({
+        where: { id: goal.id },
+        data: {
+            name: patch.name ?? undefined,
+            targetAmount: patch.targetAmountPaise ?? undefined,
+            targetDate: patch.targetDate === undefined ? undefined : patch.targetDate ? startOfUtcDay(patch.targetDate) : null,
+            linkedAccountId: patch.linkedAccountId === undefined ? undefined : patch.linkedAccountId,
+            notes: patch.notes === undefined ? undefined : patch.notes,
+        },
+    });
+    return goalProgress(updated);
+}
+
+export async function archiveGoal(userId: string, id: string): Promise<void> {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    await prisma.goal.update({ where: { id: goal.id }, data: { archivedAt: new Date() } });
+    if (goal.recurringRuleId) {
+        await prisma.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } }).catch(() => null);
+    }
+}
+
+export interface GoalContributionInput {
+    amountPaise: bigint;
+    fromAccountId?: number | null;
+    date?: Date | null;
+}
+
+/**
+ * A contribution to a linked goal moves money with a real transfer; an unlinked goal only
+ * keeps a running total, so it refuses a date it cannot record.
+ */
+export async function contributeToGoal(userId: string, id: string, input: GoalContributionInput): Promise<GoalProgress> {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+
+    const amount = input.amountPaise;
+    if (amount <= 0n) throw new LedgerError(400, 'INVALID_AMOUNT', 'A contribution must be more than zero');
+
+    if (!goal.linkedAccountId) {
+        if (input.date) {
+            throw new LedgerError(
+                400,
+                'GOAL_NOT_LINKED',
+                'A dated contribution needs a linked savings account; link one, or contribute without a date to update the total'
+            );
+        }
+        const updated = await prisma.goal.update({ where: { id: goal.id }, data: { savedPaise: { increment: amount } } });
+        return goalProgress(updated);
+    }
+
+    if (!input.fromAccountId) throw new LedgerError(400, 'FROM_ACCOUNT_REQUIRED', 'Choose the account the money comes from');
+    if (input.fromAccountId === goal.linkedAccountId) {
+        throw new LedgerError(400, 'SAME_ACCOUNT', 'Choose a different account to contribute from');
+    }
+
+    try {
+        await postTransaction({
+            userId,
+            description: `Goal · ${goal.name}`,
+            date: input.date ? startOfUtcDay(input.date) : startOfUtcDay(new Date()),
+            source: 'MANUAL',
+            lines: [
+                { accountId: goal.linkedAccountId, amount },
+                { accountId: input.fromAccountId, amount: -amount },
+            ],
+        });
+    } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode ?? 400;
+        throw new LedgerError(status, 'GOAL_CONTRIBUTION_FAILED', (error as Error).message);
+    }
+
+    return goalProgress(goal);
+}
+
+export interface GoalScheduleInput {
+    amountPaise: bigint;
+    dayOfMonth: number;
+    fromAccountId: number;
+}
+
+export interface GoalSchedule {
+    goal: GoalProgress;
+    rule: { id: string; nextRunAt: Date; rrule: string; isActive: boolean };
+}
+
+/** Schedules a monthly transfer into a linked goal; re-scheduling replaces the existing rule. */
+export async function scheduleGoalContribution(userId: string, id: string, input: GoalScheduleInput): Promise<GoalSchedule> {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    if (!goal.linkedAccountId) throw new LedgerError(400, 'GOAL_NO_ACCOUNT', 'Link a savings account before scheduling contributions');
+
+    const amount = input.amountPaise;
+    if (amount <= 0n) throw new LedgerError(400, 'INVALID_AMOUNT', 'A contribution must be more than zero');
+    if (input.fromAccountId === goal.linkedAccountId) {
+        throw new LedgerError(400, 'SAME_ACCOUNT', 'Choose a different account to contribute from');
+    }
+    await assertLinkedAccount(userId, input.fromAccountId);
+
+    const rule = new RRule({ freq: RRule.MONTHLY, bymonthday: input.dayOfMonth, dtstart: startOfUtcDay(new Date()) });
+    const nextRunAt = rule.after(new Date(), true) ?? startOfUtcDay(new Date());
+    const template = {
+        description: `Goal · ${goal.name}`,
+        lines: [
+            { accountId: goal.linkedAccountId, amountPaise: amount.toString() },
+            { accountId: input.fromAccountId, amountPaise: (-amount).toString() },
+        ],
+    };
+
+    const saved = goal.recurringRuleId
+        ? await prisma.recurringRule.update({
+            where: { id: goal.recurringRuleId },
+            data: {
+                name: `Goal · ${goal.name}`,
+                template,
+                rrule: `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`,
+                nextRunAt,
+                isActive: true,
+                deletedAt: null,
+            },
+        })
+        : await prisma.recurringRule.create({
+            data: {
+                userId,
+                name: `Goal · ${goal.name}`,
+                template,
+                rrule: `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`,
+                startDate: startOfUtcDay(new Date()),
+                nextRunAt,
+                mode: 'AUTO_POST',
+            },
+        });
+
+    const updated = await prisma.goal.update({ where: { id: goal.id }, data: { recurringRuleId: saved.id } });
+    return {
+        goal: await goalProgress(updated),
+        rule: { id: saved.id, nextRunAt: saved.nextRunAt, rrule: saved.rrule, isActive: saved.isActive },
+    };
+}
+
+export async function cancelGoalContribution(userId: string, id: string): Promise<GoalProgress> {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    if (goal.recurringRuleId) {
+        await prisma.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } }).catch(() => null);
+    }
+    const updated = await prisma.goal.update({ where: { id: goal.id }, data: { recurringRuleId: null } });
+    return goalProgress(updated);
+}
+
+export const serialiseGoal = (goal: GoalProgress): Record<string, unknown> => ({
+    ...goal,
+    targetAmount: goal.targetAmount.toString(),
+    savedPaise: goal.savedPaise.toString(),
+    progressPaise: goal.progressPaise.toString(),
+    remainingPaise: goal.remainingPaise.toString(),
+    requiredMonthlyPaise: goal.requiredMonthlyPaise?.toString() ?? null,
+    targetDate: goal.targetDate ? goal.targetDate.toISOString() : null,
+    createdAt: goal.createdAt.toISOString(),
+});
+
+export const serialiseGoalDetail = (goal: GoalDetail): Record<string, unknown> => ({
+    ...serialiseGoal(goal),
+    untrackedPaise: goal.untrackedPaise.toString(),
+    pacePaise: goal.pacePaise.toString(),
+    paceWindowMonths: goal.paceWindowMonths,
+    projectedDate: goal.projectedDate ? goal.projectedDate.toISOString() : null,
+    planDeltaMonths: goal.planDeltaMonths,
+    history: goal.history.map((entry) => ({ ...entry, amountPaise: entry.amountPaise.toString() })),
+    series: goal.series.map((point) => ({ ...point, cumulativePaise: point.cumulativePaise.toString() })),
+});

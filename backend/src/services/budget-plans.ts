@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { calendarDay, utcDayStart, zonedDateParts, zonedDayStart, zonedMonthKey } from '../lib/dates';
+import { emitLedgerEvent } from '../lib/events';
+import { LedgerError } from './ledger';
 import { dayKey } from './recurring';
 
 export type PlanPeriod = 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
@@ -525,3 +527,185 @@ export { daysBetween as planDaysBetween };
 export const planMonthKey = monthKeyOf;
 export const dayKeyOf = dayKey;
 export const zonedDayKey = (date: Date, timeZone: string) => dayKey(zonedDayStart(date, timeZone));
+// --- Plan writes: one implementation shared by the HTTP routes and the MCP tools ---
+
+function serialiseLine(line: LineStatus): Record<string, unknown> {
+    return {
+        ...line,
+        targetPaise: line.targetPaise.toString(),
+        baseTargetPaise: line.baseTargetPaise.toString(),
+        effectiveTargetPaise: line.effectiveTargetPaise.toString(),
+        rolloverCarryPaise: line.rolloverCarryPaise.toString(),
+        spentPaise: line.spentPaise.toString(),
+        remainingPaise: line.remainingPaise.toString(),
+        children: line.children.map(serialiseLine),
+    };
+}
+
+/** JSON-safe plan status with paise as decimal strings; the HTTP route and MCP both use it. */
+export function serialisePlanStatus(status: PlanStatus): Record<string, unknown> {
+    return {
+        ...status,
+        windowStart: status.windowStart.toISOString(),
+        windowEnd: status.windowEnd.toISOString(),
+        incomePaise: status.incomePaise.toString(),
+        totalTargetPaise: status.totalTargetPaise.toString(),
+        totalSpentPaise: status.totalSpentPaise.toString(),
+        totalRemainingPaise: status.totalRemainingPaise.toString(),
+        unallocatedPaise: status.unallocatedPaise.toString(),
+        lines: status.lines.map(serialiseLine),
+    };
+}
+
+export async function findPlan(userId: string, id: string) {
+    const plan = await prisma.budgetPlan.findUnique({ where: { id }, include: { lines: true, warnings: true } });
+    if (!plan || plan.userId !== userId || plan.deletedAt) return null;
+    return plan;
+}
+
+export async function findPlanByName(userId: string, name: string) {
+    return prisma.budgetPlan.findFirst({
+        where: { userId, deletedAt: null, name: { equals: name, mode: 'insensitive' } },
+        include: { lines: true, warnings: true },
+        orderBy: { createdAt: 'asc' },
+    });
+}
+
+export async function assertAccountsOwned(userId: string, lines: LineInput[]): Promise<boolean> {
+    const ids = [...new Set(lines.flatMap((line) => line.accountIds ?? []))];
+    if (!ids.length) return true;
+    const owned = await prisma.account.findMany({ where: { userId, id: { in: ids } }, select: { id: true } });
+    return owned.length === ids.length;
+}
+
+/** Reject cycles and parents that are not lines of this plan; returns a normalised tree or null. */
+export function normaliseTree(lines: LineInput[], existingIds: Set<string>): { id?: string; parentId: string | null; line: LineInput }[] | null {
+    const nodes = lines.map((line) => ({ id: line.id, parentId: line.parentId ?? null, line }));
+    const byId = new Map(nodes.filter((node) => node.id).map((node) => [node.id as string, node]));
+    for (const node of nodes) {
+        if (node.parentId && !byId.has(node.parentId) && !existingIds.has(node.parentId)) return null;
+    }
+    const depthOf = (node: (typeof nodes)[number], seen: Set<string>): number => {
+        if (!node.parentId) return 1;
+        if (seen.has(node.id ?? '')) return -1;
+        seen.add(node.id ?? '');
+        const parent = byId.get(node.parentId);
+        if (!parent) return 1;
+        const depth = depthOf(parent, seen);
+        return depth < 0 ? -1 : depth + 1;
+    };
+    for (const node of nodes) {
+        if (depthOf(node, new Set()) < 0 || depthOf(node, new Set()) > 3) return null;
+    }
+    return nodes.map((node, index) => ({ ...node, line: { ...node.line, order: node.line.order ?? index } }));
+}
+
+export async function createPlan(userId: string, input: PlanInput) {
+    if (input.period === 'CUSTOM' && !input.customEnd) {
+        throw new LedgerError(400, 'VALIDATION_ERROR', 'A custom plan needs an end date');
+    }
+    const plan = await prisma.budgetPlan.create({
+        data: {
+            userId,
+            name: input.name ?? 'Monthly plan',
+            period: input.period ?? 'MONTHLY',
+            mode: input.mode ?? 'PERCENT',
+            rolloverDefault: input.rolloverDefault ?? false,
+            anchorMonth: input.anchorMonth ?? monthKeyOf(new Date()),
+            customStart: input.customStart ?? null,
+            customEnd: input.customEnd ?? null,
+        },
+    });
+    emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
+    return plan;
+}
+
+export async function updatePlan(userId: string, id: string, patch: PlanInput & { version?: number }) {
+    const plan = await findPlan(userId, id);
+    if (!plan) throw new LedgerError(404, 'PLAN_NOT_FOUND', 'Plan not found');
+    if (patch.version != null && patch.version !== plan.version) {
+        throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
+    }
+    if (patch.period === 'CUSTOM' && !patch.customEnd && plan.customEnd == null) {
+        throw new LedgerError(400, 'VALIDATION_ERROR', 'A custom plan needs an end date');
+    }
+    const updated = await prisma.budgetPlan.update({
+        where: { id: plan.id },
+        data: {
+            name: patch.name,
+            period: patch.period,
+            mode: patch.mode,
+            rolloverDefault: patch.rolloverDefault,
+            anchorMonth: patch.anchorMonth,
+            customStart: patch.customStart,
+            customEnd: patch.customEnd,
+            version: { increment: 1 },
+        },
+    });
+    emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
+    return updated;
+}
+
+export async function deletePlan(userId: string, id: string) {
+    const plan = await findPlan(userId, id);
+    if (!plan) throw new LedgerError(404, 'PLAN_NOT_FOUND', 'Plan not found');
+    await prisma.budgetPlan.update({ where: { id: plan.id }, data: { deletedAt: new Date() } });
+    emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
+}
+
+/**
+ * Replaces every line of a plan in one transaction. Percentages may only be claimed by
+ * top-level lines; children live inside their parent's share.
+ */
+export async function replacePlanLines(userId: string, id: string, lines: LineInput[], version?: number): Promise<PlanStatus> {
+    const plan = await findPlan(userId, id);
+    if (!plan) throw new LedgerError(404, 'PLAN_NOT_FOUND', 'Plan not found');
+    if (version != null && version !== plan.version) {
+        throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
+    }
+    if (!(await assertAccountsOwned(userId, lines))) {
+        throw new LedgerError(400, 'ACCOUNT_NOT_FOUND', 'One of the accounts does not belong to you');
+    }
+    const nodes = normaliseTree(lines, new Set(plan.lines.map((line) => line.id)));
+    if (!nodes) throw new LedgerError(400, 'VALIDATION_ERROR', 'Lines form a cycle or a parent is missing');
+    const percentTotal = lines.filter((line) => !line.parentId).reduce((sum, line) => sum + (line.percent ?? 0), 0);
+    if (plan.mode !== 'FIXED' && percentTotal > 100) {
+        throw new LedgerError(400, 'VALIDATION_ERROR', 'Percentages add up to more than 100%');
+    }
+
+    const idMap = new Map<string, string>();
+    await prisma.$transaction(async (tx) => {
+        await tx.budgetLine.deleteMany({ where: { planId: plan.id } });
+        for (const node of nodes) {
+            const parentId = node.parentId ? (idMap.get(node.parentId) ?? null) : null;
+            const created = await tx.budgetLine.create({
+                data: {
+                    planId: plan.id,
+                    parentId,
+                    accountIds: [...new Set(node.line.accountIds ?? [])],
+                    label: node.line.label ?? null,
+                    percent: node.line.percent ?? null,
+                    targetPaise: node.line.targetPaise != null ? BigInt(node.line.targetPaise) : 0n,
+                    rollover: node.line.rollover ?? plan.rolloverDefault,
+                    rolloverCapPaise: node.line.rolloverCapPaise != null ? BigInt(node.line.rolloverCapPaise) : null,
+                    order: node.line.order ?? 0,
+                    notes: node.line.notes ?? null,
+                },
+            });
+            if (node.id) idMap.set(node.id, created.id);
+        }
+        await tx.budgetPlan.update({ where: { id: plan.id }, data: { version: { increment: 1 } } });
+    });
+    emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
+
+    const fresh = await findPlan(userId, plan.id);
+    return computePlanStatus(userId, fresh!);
+}
+
+export async function acknowledgePlanWarning(userId: string, planId: string, warningId: string) {
+    const plan = await findPlan(userId, planId);
+    if (!plan) throw new LedgerError(404, 'PLAN_NOT_FOUND', 'Plan not found');
+    const warning = plan.warnings.find((entry) => entry.id === warningId);
+    if (!warning) throw new LedgerError(404, 'WARNING_NOT_FOUND', 'Warning not found');
+    await prisma.budgetWarning.update({ where: { id: warning.id }, data: { acknowledgedAt: new Date() } });
+}

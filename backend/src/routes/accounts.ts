@@ -10,6 +10,7 @@ import { emitLedgerEvent } from '../lib/events';
 import { serializeAccount } from '../lib/serialize';
 import { recordSubType } from '../lib/category-store';
 import { openingBalanceAccount } from '../lib/opening-balance';
+import { createAccount, updateAccount } from '../services/accounts';
 
 const router = express.Router();
 
@@ -182,46 +183,17 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice, openingBalance } = parsed.data;
         const openingPaise = toPaise(openingBalance);
 
-        const account = await prisma.$transaction(async (tx) => {
-            // One category per canonical key, whether it arrived as "mutual-fund" or "Mutual Fund".
-            const canonical = await recordSubType(tx, { userId: req.user!.id, type, subType });
-
-            const created = await tx.account.create({
-                data: {
-                    name,
-                    type,
-                    subType: canonical,
-                    interestRate: interestRate ?? null,
-                    dueDate: dueDate ? new Date(dueDate) : null,
-                    symbol: symbol ?? null,
-                    units: units ?? null,
-                    lastMarketPrice: lastMarketPrice ?? null,
-                    userId: req.user!.id,
-                },
-            });
-
-            // Handle Opening Balance in the same transaction as the account itself.
-            if (openingPaise !== 0n) {
-                const equityAccount = await openingBalanceAccount(tx, { userId: req.user!.id, excludeAccountId: created.id });
-
-                // ASSET/EXPENSE rise on the debit side; LIABILITY/INCOME/EQUITY on the credit side.
-                const debit = type === 'ASSET' || type === 'EXPENSE';
-                await postTransaction({
-                    userId: req.user!.id,
-                    description: 'Opening Balance',
-                    date: new Date(),
-                    lines: [
-                        { accountId: created.id, amount: debit ? openingPaise : -openingPaise, units: units ?? null },
-                        { accountId: equityAccount.id, amount: debit ? -openingPaise : openingPaise },
-                    ],
-                    client: tx,
-                });
-            }
-
-            return created;
+        const { account } = await createAccount(req.user!.id, {
+            name,
+            type,
+            subType,
+            interestRate,
+            dueDate,
+            symbol,
+            units,
+            lastMarketPrice,
+            openingPaise,
         });
-
-        emitLedgerEvent({ type: 'account.changed', userId: req.user!.id, accountIds: [account.id] });
 
         res.json(serializeAccount({
             ...account,
@@ -248,30 +220,15 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const patch = parsed.data;
         const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice } = patch;
 
-        const account = await prisma.$transaction(async (tx) => {
-            const existing = await tx.account.findFirst({ where: { id: parseInt(id), userId: req.user!.id } });
-            if (!existing) {
-                throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
-            }
-            const effectiveType = type ?? existing.type;
-            const canonical =
-                subType === undefined
-                    ? undefined
-                    : await recordSubType(tx, { userId: req.user!.id, type: effectiveType, subType });
-
-            return tx.account.update({
-                where: { id: existing.id },
-                data: {
-                    ...(name !== undefined ? { name } : {}),
-                    ...(type !== undefined ? { type } : {}),
-                    ...(subType !== undefined ? { subType: canonical } : {}),
-                    interestRate: interestRate ?? null,
-                    dueDate: dueDate ? new Date(dueDate) : null,
-                    symbol: symbol ?? null,
-                    units: units ?? null,
-                    lastMarketPrice: lastMarketPrice ?? null,
-                },
-            });
+        const account = await updateAccount(req.user!.id, parseInt(id), {
+            name,
+            type,
+            subType,
+            interestRate,
+            dueDate,
+            symbol,
+            units,
+            lastMarketPrice,
         });
 
         // Fetch balance
@@ -280,8 +237,6 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
             _sum: { amount: true },
         });
         const balance = BigInt(balanceAggregate._sum.amount ?? BigInt(0));
-
-        emitLedgerEvent({ type: 'account.changed', userId: req.user!.id, accountIds: [account.id] });
 
         res.json(serializeAccount({
             ...account,

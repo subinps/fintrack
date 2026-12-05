@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { issueToken } from '../services/tokens';
+import { mcpToolCatalog } from '../mcp/server';
 
 const router = Router();
 
@@ -145,28 +146,7 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
             url: `${origin}/mcp`,
             transport: 'streamable-http',
             auth: 'Bearer token created in Settings › Connect AI',
-            tools: [
-                { name: 'list_accounts', access: 'read' },
-                { name: 'get_account_balance', access: 'read' },
-                { name: 'get_net_worth', access: 'read' },
-                { name: 'search_transactions', access: 'read' },
-                { name: 'get_transaction', access: 'read' },
-                { name: 'spending_by_category', access: 'read' },
-                { name: 'cash_flow', access: 'read' },
-                { name: 'profit_loss', access: 'read' },
-                { name: 'balance_sheet', access: 'read' },
-                { name: 'trial_balance', access: 'read' },
-                { name: 'budget_status', access: 'read' },
-                { name: 'safe_to_spend', access: 'read' },
-                { name: 'monthly_summary', access: 'read' },
-                { name: 'list_recurring', access: 'read' },
-                { name: 'list_drafts', access: 'read' },
-                { name: 'quick_add_expense', access: 'write:transactions' },
-                { name: 'create_transaction', access: 'write:transactions' },
-                { name: 'update_transaction', access: 'write:transactions' },
-                { name: 'delete_transaction', access: 'write:transactions' },
-                { name: 'create_recurring', access: 'write:transactions' },
-            ],
+            tools: mcpToolCatalog(),
         },
     });
 });
