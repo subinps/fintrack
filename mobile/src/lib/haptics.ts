@@ -86,10 +86,10 @@ export function selectionHaptic() {
             touch.selection();
             return noop();
         }
-        if (vibrateAndroid(42)) return noop();
+        if (vibrateAndroid(12)) return noop();
     }
     return Promise.resolve(ExpoHaptics.selectionAsync?.()).catch(() => {
-        vibrateAndroid(42);
+        vibrateAndroid(12);
     });
 }
 
@@ -103,14 +103,14 @@ export function impactHaptic(style: ExpoHaptics.ImpactFeedbackStyle = ExpoHaptic
         }
         const ms =
             style === ExpoHaptics.ImpactFeedbackStyle.Heavy
-                ? 65
+                ? 22
                 : style === ExpoHaptics.ImpactFeedbackStyle.Light || style === ExpoHaptics.ImpactFeedbackStyle.Soft
-                  ? 34
-                  : 48;
+                  ? 10
+                  : 15;
         if (vibrateAndroid(ms)) return noop();
     }
     return Promise.resolve(ExpoHaptics.impactAsync?.(style)).catch(() => {
-        vibrateAndroid(48);
+        vibrateAndroid(15);
     });
 }
 
@@ -122,12 +122,12 @@ export function successHaptic() {
             touch.success();
             return noop();
         }
-        if (vibrateAndroid([0, 35, 65, 48])) return noop();
+        if (vibrateAndroid([0, 12, 40, 16])) return noop();
     }
     return Promise.resolve(
         ExpoHaptics.notificationAsync?.(ExpoHaptics.NotificationFeedbackType.Success),
     ).catch(() => {
-        vibrateAndroid([0, 35, 65, 48]);
+        vibrateAndroid([0, 12, 40, 16]);
     });
 }
 
@@ -139,12 +139,12 @@ export function errorHaptic() {
             touch.impact('heavy');
             return noop();
         }
-        if (vibrateAndroid([0, 45, 55, 45])) return noop();
+        if (vibrateAndroid([0, 18, 40, 18])) return noop();
     }
     return Promise.resolve(
         ExpoHaptics.notificationAsync?.(ExpoHaptics.NotificationFeedbackType.Error),
     ).catch(() => {
-        vibrateAndroid([0, 45, 55, 45]);
+        vibrateAndroid([0, 18, 40, 18]);
     });
 }
 

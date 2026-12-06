@@ -190,25 +190,68 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun firePredefinedClick(): String {
-    val vibrator = getVibrator() ?: return "no-vibrator"
-    if (!vibrator.hasVibrator()) return "no-vibrator"
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-      val attrs = VibrationAttributes.Builder()
-        .setUsage(if (bypassOsTouchMute) VibrationAttributes.USAGE_MEDIA else VibrationAttributes.USAGE_TOUCH)
-        .build()
-      vibrator.vibrate(effect, attrs)
-      "api33:predefined-click"
-    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-      @Suppress("DEPRECATION")
-      vibrator.vibrate(effect)
-      "api29:predefined-click"
-    } else {
-      fireOneShot(38L, 255, resolvedUsage())
+  private fun firePredefined(effectId: Int, fallbackMs: Long, fallbackAmp: Int): String {
+    val vibrator = getVibrator()
+    if (vibrator == null || !vibrator.hasVibrator()) {
+      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+      return "no-vibrator->view"
     }
+    val usage = resolvedUsage()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val supported = try {
+        vibrator.areAllEffectsSupported(effectId)
+      } catch (_: Throwable) {
+        Vibrator.VIBRATION_EFFECT_SUPPORT_UNKNOWN
+      }
+      if (supported != Vibrator.VIBRATION_EFFECT_SUPPORT_NO) {
+        val effect = VibrationEffect.createPredefined(effectId)
+        val attrUsage = when (usage) {
+          "alarm" -> VibrationAttributes.USAGE_ALARM
+          "media" -> VibrationAttributes.USAGE_MEDIA
+          else -> VibrationAttributes.USAGE_TOUCH
+        }
+        val attrs = VibrationAttributes.Builder().setUsage(attrUsage).build()
+        vibrator.vibrate(effect, attrs)
+        return "api33:$usage:predefined=$effectId"
+      }
+      return fireOneShot(fallbackMs, fallbackAmp, usage)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val supported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        try {
+          vibrator.areAllEffectsSupported(effectId)
+        } catch (_: Throwable) {
+          Vibrator.VIBRATION_EFFECT_SUPPORT_UNKNOWN
+        }
+      } else {
+        Vibrator.VIBRATION_EFFECT_SUPPORT_UNKNOWN
+      }
+      if (supported != Vibrator.VIBRATION_EFFECT_SUPPORT_NO) {
+        val effect = VibrationEffect.createPredefined(effectId)
+        val audioUsage = when (usage) {
+          "alarm" -> AudioAttributes.USAGE_ALARM
+          "media" -> AudioAttributes.USAGE_MEDIA
+          else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+        }
+        @Suppress("DEPRECATION")
+        val audioAttrs = AudioAttributes.Builder()
+          .setUsage(audioUsage)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(effect, audioAttrs)
+        return "api29:$usage:predefined=$effectId"
+      }
+      return fireOneShot(fallbackMs, fallbackAmp, usage)
+    }
+    return fireOneShot(fallbackMs, fallbackAmp, usage)
   }
+
+  private fun firePredefinedClick(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      firePredefined(VibrationEffect.EFFECT_CLICK, 14L, 180)
+    } else {
+      fireOneShot(14L, 180, resolvedUsage())
+    }
 
   private fun performViewHaptic(constant: Int) {
     val decorView = reactContext.currentActivity?.window?.decorView ?: return
@@ -227,20 +270,32 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun selection() {
     try {
-      fireOneShot(34L, 240, resolvedUsage())
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        firePredefined(VibrationEffect.EFFECT_TICK, 10L, 140)
+      } else {
+        fireOneShot(10L, 140, resolvedUsage())
+      }
     } catch (_: Throwable) {
-      performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+      performViewHaptic(HapticFeedbackConstants.CLOCK_TICK)
     }
   }
 
   @ReactMethod
   fun impact(style: String) {
     try {
-      val usage = resolvedUsage()
-      when (style) {
-        "heavy", "rigid" -> fireOneShot(60L, 255, usage)
-        "light", "soft" -> fireOneShot(30L, 220, usage)
-        else -> fireOneShot(44L, 255, usage)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        when (style) {
+          "heavy", "rigid" -> firePredefined(VibrationEffect.EFFECT_HEAVY_CLICK, 20L, 220)
+          "light", "soft" -> firePredefined(VibrationEffect.EFFECT_TICK, 10L, 150)
+          else -> firePredefined(VibrationEffect.EFFECT_CLICK, 14L, 180)
+        }
+      } else {
+        val usage = resolvedUsage()
+        when (style) {
+          "heavy", "rigid" -> fireOneShot(20L, 220, usage)
+          "light", "soft" -> fireOneShot(10L, 150, usage)
+          else -> fireOneShot(14L, 180, usage)
+        }
       }
     } catch (_: Throwable) {
       performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -250,7 +305,11 @@ class TouchHapticsModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun success() {
     try {
-      fireWaveform(longArrayOf(0, 32, 55, 48), intArrayOf(0, 235, 0, 255), resolvedUsage())
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        firePredefined(VibrationEffect.EFFECT_DOUBLE_CLICK, 18L, 200)
+      } else {
+        fireWaveform(longArrayOf(0, 12, 42, 16), intArrayOf(0, 175, 0, 220), resolvedUsage())
+      }
     } catch (_: Throwable) {
       performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
     }
