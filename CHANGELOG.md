@@ -8,6 +8,11 @@
   now stores a box per card — column, row, width and height — on a twelve-column grid with 46px
   rows, and every gesture is a pure function over those boxes (`moveBox`, `resizeBox`, `nudgeBox`,
   `nudgeSize`, `compactLayout`, `restoreCard`) so the rules are unit-tested without a browser.
+  A card nobody has resized follows the current default height on read (`adoptDefaultHeights`) and
+  grows after paint until its measured content fits (`fitContent`, driven by a ResizeObserver in
+  `OverviewCanvas`), so no card is ever cut off or spilling past its frame; a height set by hand is
+  recorded in `sized` and kept. Card bodies let the wheel scroll on into the page instead of
+  trapping it.
   `components/overview/OverviewCanvas.tsx` drags a card at pixel precision with a dashed outline
   previewing where it lands, commits once on release, and resizes from the right edge, the bottom
   edge or the corner; whatever a card is dropped on or grown into slides down. *Tidy up* closes the

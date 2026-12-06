@@ -78,6 +78,11 @@ Press **Customise** next to the range switch to edit the layout:
 Nothing is pulled upwards on its own: if you drop a card low to leave space, the space stays. The
 canvas grows to fit the lowest card.
 
+A card you have never resized keeps the app's default height, and grows by itself when its content
+needs more rows, so nothing is ever cut off or spilling into the card below. Once you set a card's
+height by hand, that height is yours and stays. If a card's content is ever taller than its box,
+the card scrolls inside itself and the page scrolls on as usual when you reach its end.
+
 On a phone, and on any screen narrower than 1024 pixels, cards stack full width in reading order
 (top to bottom, then left to right) and the edit bar offers up and down instead of dragging.
 

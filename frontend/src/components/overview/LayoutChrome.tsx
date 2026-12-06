@@ -81,7 +81,10 @@ export function LayoutCard({
     >
       <div className={cn(canvas && 'flex h-full flex-col')}>
         {editing ? (
-          <div className="flex items-center gap-1 rounded-t-panel border-b border-border/70 bg-card/95 px-1.5 py-1">
+          <div
+            data-card-header={id}
+            className="flex items-center gap-1 rounded-t-panel border-b border-border/70 bg-card/95 px-1.5 py-1"
+          >
             <button
               type="button"
               className={cn(handleClass, 'h-7 w-6 cursor-grab touch-none active:cursor-grabbing')}
@@ -174,9 +177,10 @@ export function LayoutCard({
         ) : null}
 
         <div
+          data-card-body={id}
           className={cn(
             'relative',
-            canvas && 'min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-panel',
+            canvas && 'min-h-0 flex-1 overflow-y-auto rounded-panel',
           )}
         >
           {children}

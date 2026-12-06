@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -70,6 +71,7 @@ export function OverviewCanvas({
   onNudge,
   onNudgeSize,
   onHide,
+  onFit,
   onAnnounce,
 }: {
   layout: OverviewLayout;
@@ -82,6 +84,8 @@ export function OverviewCanvas({
   onNudge: (id: OverviewCardId, dx: number, dy: number) => void;
   onNudgeSize: (id: OverviewCardId, dw: number, dh: number) => void;
   onHide: (id: OverviewCardId) => void;
+  /** Grows a card the person has not sized until its measured content fits. */
+  onFit: (id: OverviewCardId, rows: number) => void;
   onAnnounce: (message: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -241,6 +245,44 @@ export function OverviewCanvas({
   const containerStyle = canvas
     ? ({ height: canvasHeight(layout) || undefined, minHeight: 120 } as const)
     : undefined;
+
+  // Cards are drawn at the width the canvas gives them, so only the browser knows how tall their
+  // content really is. A card nobody has sized grows until it fits; one sized by hand keeps its box.
+  useEffect(() => {
+    if (!canvas) return;
+    const container = containerRef.current;
+    if (!container) return;
+    let frame = 0;
+
+    const sweep = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        for (const id of cards) {
+          const box = layout.boxes[id];
+          if (!box || layout.sized?.includes(id)) continue;
+          const slot = container.querySelector<HTMLElement>(`[data-card-slot="${id}"]`);
+          const body = slot?.querySelector<HTMLElement>(`[data-card-body="${id}"]`);
+          if (!body) continue;
+          const header = slot?.querySelector<HTMLElement>(`[data-card-header="${id}"]`);
+          const needed = body.scrollHeight + (header?.offsetHeight ?? 0) + GRID_GAP;
+          const rows = Math.ceil(needed / ROW_PITCH);
+          if (rows > box.h) onFit(id, rows);
+        }
+      });
+    };
+
+    sweep();
+    const observer = new ResizeObserver(sweep);
+    observer.observe(container);
+    for (const id of cards) {
+      const body = container.querySelector(`[data-card-body="${id}"]`);
+      if (body) observer.observe(body);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [canvas, cards, layout, onFit]);
 
   return (
     <div

@@ -12,6 +12,7 @@ import {
   clampBox,
   compactLayout,
   defaultLayout,
+  fitContent,
   hiddenCards,
   isDefaultLayout,
   moveBox,
@@ -164,8 +165,43 @@ describe('overview layout', () => {
     expect(isDefaultLayout(restored)).toBe(false);
   });
 
-  it('opens a layout saved before the canvas existed, keeping the widths people chose', () => {
-    const legacy = JSON.stringify({
+  it('grows a stored card back to its default height when the person never sized it', () => {
+    // A layout saved before the default boxes were corrected: too short, so the card's content
+    // spilled past its frame and read as an overlap.
+    const stale = JSON.stringify({
+      version: 2,
+      order: [...DEFAULT_ORDER],
+      boxes: Object.fromEntries(
+        DEFAULT_ORDER.map((id): [string, CardBox] => [id, { ...OVERVIEW_CARDS[id].box, h: MIN_H }])
+      ),
+      hidden: [],
+    });
+    const layout = parseLayout(stale);
+    for (const id of DEFAULT_ORDER) expect(layout.boxes[id].h).toBe(OVERVIEW_CARDS[id].box.h);
+    expectTidy(layout);
+  });
+
+  it('grows an unsized card until its measured content fits, and drops what it lands on', () => {
+    const layout = defaultLayout();
+    const taller = fitContent(layout, 'signals', layout.boxes.signals.h + 3);
+    expect(taller.boxes.signals.h).toBe(layout.boxes.signals.h + 3);
+    expectTidy(taller);
+
+    // A card that already fits is left alone, and so is one the person sized by hand.
+    expect(fitContent(layout, 'signals', layout.boxes.signals.h)).toBe(layout);
+    const sized = resizeBox(layout, 'signals', 4, 6);
+    expect(fitContent(sized, 'signals', 12).boxes.signals.h).toBe(6);
+  });
+
+  it('keeps a height the person set, even across a reload', () => {
+    const shorter = resizeBox(defaultLayout(), 'health', 4, 9);
+    const reloaded = parseLayout(serializeLayout(shorter));
+    expect(reloaded.sized).toEqual(['health']);
+    expect(reloaded.boxes.health.h).toBe(9);
+    expectTidy(reloaded);
+  });
+
+  it('opens a layout saved before the canvas existed, keeping the widths people chose', () => {    const legacy = JSON.stringify({
       version: 1,
       order: ['signals', 'networth', 'budget'],
       spans: { signals: 6, networth: 8, budget: 4 },
@@ -197,7 +233,7 @@ describe('overview layout', () => {
     // An unknown card is dropped, its size is clamped, and cards the data never mentioned return.
     expect(visibleCards(partial)).not.toContain('mystery');
     expect(visibleCards(partial)).toContain('networth');
-    expect(partial.boxes.networth).toMatchObject({ w: GRID_COLUMNS, h: MIN_H });
+    expect(partial.boxes.networth).toMatchObject({ w: GRID_COLUMNS, h: OVERVIEW_CARDS.networth.box.h });
     expect(partial.boxes.budget).toMatchObject({ w: OVERVIEW_CARDS.budget.box.w, h: OVERVIEW_CARDS.budget.box.h });
     expectTidy(partial);
   });

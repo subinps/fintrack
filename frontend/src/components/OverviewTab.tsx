@@ -607,6 +607,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
           onNudge={nudge}
           onNudgeSize={nudgeSize}
           onHide={overview.toggle}
+          onFit={overview.fit}
           onAnnounce={setMoving}
         />
       )}

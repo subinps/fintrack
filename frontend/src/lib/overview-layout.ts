@@ -77,6 +77,8 @@ export interface OverviewLayout {
   order: OverviewCardId[];
   boxes: Record<OverviewCardId, CardBox>;
   hidden: OverviewCardId[];
+  /** Cards whose height the person set by hand. Everything else follows the current default. */
+  sized?: OverviewCardId[];
 }
 
 export const LAYOUT_STORAGE_KEY = 'fintrack:overview-layout';
@@ -119,7 +121,27 @@ export function defaultLayout(): OverviewLayout {
       DEFAULT_ORDER.map((id) => [id, { ...OVERVIEW_CARDS[id].box }]),
     ) as Record<OverviewCardId, CardBox>,
     hidden: [],
+    sized: [],
   };
+}
+
+/**
+ * A card the person never sized follows the default height for its card. Without this a layout
+ * saved before the defaults were corrected keeps the old, too-short boxes, and the card's content
+ * spills below its own frame — which reads as cards overlapping even though the boxes never do.
+ */
+function adoptDefaultHeights(
+  boxes: Record<OverviewCardId, CardBox>,
+  order: OverviewCardId[],
+  sized: OverviewCardId[],
+): Record<OverviewCardId, CardBox> {
+  const result = { ...boxes };
+  for (const id of order) {
+    if (sized.includes(id)) continue;
+    const base = OVERVIEW_CARDS[id].box.h;
+    if (result[id].h !== base) result[id] = { ...result[id], h: base };
+  }
+  return result;
 }
 
 /** Reading order: top to bottom, then left to right. */
@@ -216,7 +238,7 @@ function fromOrderAndSpans(order: OverviewCardId[], spans: unknown, hidden: Over
     boxes[id] = { ...slot, w, h };
     placed.push(boxes[id]);
   }
-  return { version: 2, order, boxes, hidden };
+  return { version: 2, order, boxes, hidden, sized: [] };
 }
 
 /**
@@ -236,6 +258,9 @@ export function parseLayout(raw: string | null | undefined): OverviewLayout {
   const source = stored as Partial<OverviewLayout> & { boxes?: unknown; spans?: unknown };
   const order = inOrder(Array.isArray(source.order) ? (source.order as OverviewCardId[]) : DEFAULT_ORDER);
   const hidden = readHidden(source.hidden, order);
+  const sized: OverviewCardId[] = Array.isArray(source.sized)
+    ? (source.sized as unknown[]).filter(isCardId)
+    : [];
 
   if (!source.boxes || typeof source.boxes !== 'object') {
     if (source.spans && typeof source.spans === 'object') return fromOrderAndSpans(order, source.spans, hidden);
@@ -251,8 +276,9 @@ export function parseLayout(raw: string | null | undefined): OverviewLayout {
         ? clampBox({ x: entry.x, y: entry.y, w: entry.w, h: entry.h })
         : { ...base.boxes[id] };
   }
+  const restored = adoptDefaultHeights(boxes, order, sized);
   const visible = order.filter((id) => !hidden.includes(id));
-  return { version: 2, order, boxes: settle(boxes, visible), hidden };
+  return { version: 2, order, boxes: settle(restored, visible), hidden, sized };
 }
 
 export function serializeLayout(layout: OverviewLayout): string {
@@ -301,10 +327,11 @@ export function resizeBox(layout: OverviewLayout, id: OverviewCardId, w: number,
   if (!current) return layout;
   const box = clampBox({ ...current, w, h });
   if (box.w === current.w && box.h === current.h) return layout;
+  const sized = layout.sized?.includes(id) ? layout.sized : [...(layout.sized ?? []), id];
   const visible = visibleCards(layout);
   const boxes = settle({ ...layout.boxes, [id]: box }, visible, id);
   if (sameBoxes(boxes, layout.boxes, visible)) return layout;
-  return { ...layout, boxes };
+  return { ...layout, boxes, sized };
 }
 
 /** Keyboard move: one column sideways or one row up and down. */
@@ -319,6 +346,24 @@ export function nudgeSize(layout: OverviewLayout, id: OverviewCardId, dw: number
   const current = layout.boxes[id];
   if (!current) return layout;
   return resizeBox(layout, id, current.w + dw, current.h + dh);
+}
+
+/**
+ * Grows a card nobody has sized until its measured content fits, without marking it as sized.
+ * Cards render their content at the width the canvas gives them, so the rows a card needs can
+ * only be known in the browser; this is how it is applied. A card that is already tall enough,
+ * or one whose height the person set by hand, is left alone.
+ */
+export function fitContent(layout: OverviewLayout, id: OverviewCardId, rows: number): OverviewLayout {
+  const current = layout.boxes[id];
+  if (!current) return layout;
+  if (layout.sized?.includes(id)) return layout;
+  const wanted = clamp(Math.ceil(rows), MIN_H, MAX_H);
+  if (wanted <= current.h) return layout;
+  const visible = visibleCards(layout);
+  const boxes = settle({ ...layout.boxes, [id]: { ...current, h: wanted } }, visible, id);
+  if (sameBoxes(boxes, layout.boxes, visible)) return layout;
+  return { ...layout, boxes };
 }
 
 /** Closes the holes a drag leaves behind without changing the left-to-right arrangement. */

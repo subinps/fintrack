@@ -4,6 +4,7 @@ import {
   canvasRows,
   compactLayout,
   defaultLayout,
+  fitContent,
   hiddenCards,
   isDefaultLayout,
   moveBox,
@@ -70,6 +71,9 @@ export function useOverviewLayout() {
     setLayout((current) => (current.hidden.includes(id) ? restoreCard(current, id) : toggleCard(current, id)));
   }, []);
   const tidy = useCallback(() => setLayout((current) => compactLayout(current)), []);
+  const fit = useCallback((id: OverviewCardId, rows: number) => {
+    setLayout((current) => fitContent(current, id, rows));
+  }, []);
   const reset = useCallback(() => setLayout(defaultLayout()), []);
 
   return {
@@ -83,6 +87,7 @@ export function useOverviewLayout() {
     nudge,
     resize,
     nudgeSize,
+    fit,
     toggle,
     tidy,
     reset,
