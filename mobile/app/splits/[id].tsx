@@ -173,7 +173,7 @@ export default function SplitGroupScreen() {
         amountPaise: String(totalPaise),
         paidById: payerId,
         date,
-        accountId,
+        accountId: payerId === me?.id ? accountId : null,
         categoryAccountId,
         ...(splitMode === 'EQUAL' ? { memberIds: equalMemberIds } : { shares: shareList }),
       });
@@ -522,16 +522,18 @@ export default function SplitGroupScreen() {
                 setDateSheet(true);
               }}
             />
-            <Chip
-              label={accountId ? `From: ${accountById.get(accountId)?.name ?? 'Account'}` : 'Paid from account'}
-              icon="wallet-outline"
-              compact
-              selected={accountId !== null}
-              onPress={() => {
-                Keyboard.dismiss();
-                setPicker({ kind: 'expenseAccount' });
-              }}
-            />
+            {payerId === me?.id ? (
+              <Chip
+                label={accountId ? `From: ${accountById.get(accountId)?.name ?? 'Account'}` : 'Paid from account'}
+                icon="wallet-outline"
+                compact
+                selected={accountId !== null}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setPicker({ kind: 'expenseAccount' });
+                }}
+              />
+            ) : null}
             <Chip
               label={
                 categoryAccountId
@@ -547,6 +549,12 @@ export default function SplitGroupScreen() {
               }}
             />
           </View>
+          {payerId === me?.id ? null : (
+            <Text variant="caption" color={colors.mutedForeground}>
+              {activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid — your share is debited to
+              the expense account and they are credited what they fronted.
+            </Text>
+          )}
           <View style={{ gap: space.sm }}>
             <Text variant="label" tone="muted">
               Paid by

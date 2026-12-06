@@ -391,9 +391,10 @@ export function usePostSplitShare() {
     }: {
       groupId: string;
       expenseId: string;
-      accountId: number;
+      /** Only needed when you paid: a share someone else fronted credits them instead. */
+      accountId?: number | null;
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, { accountId });
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, accountId ? { accountId } : {});
       return res.data.data as { transactionId: number; amountPaise: string };
     },
     onSuccess: () => {

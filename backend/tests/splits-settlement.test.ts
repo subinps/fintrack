@@ -138,6 +138,54 @@ describe('splits: recording a settlement', () => {
         assert.ok(entry, 'the payment shows up as a transaction');
     });
 
+    it('posts a share someone else paid against that person, with no account asked', async () => {
+        const { group, me, rohan } = await groupWithRohan();
+        const created = await addExpense(group.id, rohan.id, [
+            { memberId: me.id, amountPaise: '7000' },
+            { memberId: rohan.id, amountPaise: '3000' },
+        ]);
+        const expenseId = created.body.data.expenses.find((row: { paidById: string }) => row.paidById === rohan.id).id;
+        const food = await api('/api/accounts', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Dining', type: 'EXPENSE', subType: 'food-dining' },
+        });
+        const before = await api('/api/accounts', { token: user.token });
+        const bank = before.body.find((account: { type: string; subType: string }) =>
+            account.type === 'ASSET' && account.subType !== 'receivable'
+        );
+
+        const posted = await api(`/api/splits/groups/${group.id}/expenses/${expenseId}/post`, {
+            token: user.token,
+            method: 'POST',
+            body: {},
+        });
+        assert.equal(posted.status, 201, `a share fronted by someone else posts without an account: ${JSON.stringify(posted.body)}`);
+
+        const personBefore = before.body.find((account: { name: string; subType?: string }) =>
+            account.name === 'Rohan' && account.subType === 'receivable'
+        );
+        const accounts = await api('/api/accounts', { token: user.token });
+        const person = accounts.body.find((account: { name: string; subType?: string }) =>
+            account.name === 'Rohan' && account.subType === 'receivable'
+        );
+        assert.equal(
+            BigInt(person.balance) - BigInt(personBefore?.balance ?? '0'),
+            -7000n,
+            'the person who paid is credited what they fronted'
+        );
+        assert.equal(
+            accounts.body.find((account: { id: number }) => account.id === food.body.id).balance,
+            '7000',
+            'the share is debited to an expense account'
+        );
+        assert.equal(
+            accounts.body.find((account: { id: number }) => account.id === bank.id).balance,
+            bank.balance,
+            'no bank account moves for a bill someone else paid'
+        );
+    });
+
     it('tracks a person who already has an account under their name', async () => {
         const group = await api('/api/splits/groups', {
             token: user.token,

@@ -16,6 +16,10 @@
 
 ### Fixed
 
+- **A bill someone else paid never asks for your account.** Adding or posting a share for an expense another
+  person fronted no longer offers "Paid from" — the entry is the expense debited and that person credited, in
+  the payer's and every linked member's books (`services/splits.ts` `postShareFor`, `postMyShare`; the dialogs
+  in `SplitsTab.tsx` and `app/splits/[id].tsx` say who paid and show the two lines instead of a picker).
 - **A recorded payment now reaches the books.** `services/splits.ts` `addSettlement` posts one balanced
   entry (`Settled with <name>`, tagged `split`/`settlement`) in the same database transaction as the
   settlement row, clearing what the other person owes when money comes in and mirroring it when it goes
