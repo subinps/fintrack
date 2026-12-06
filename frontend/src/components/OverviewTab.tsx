@@ -579,7 +579,6 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
       {overview.editing ? (
         <CustomiseBar
           hidden={overview.hidden}
-          canReset={!overview.isDefault}
           onAdd={overview.toggle}
           onTidy={overview.tidy}
           onReset={overview.reset}

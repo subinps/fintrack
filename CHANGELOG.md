@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Tidy up never overlaps or pushes a card down.** `lib/overview-layout.ts` `compactLayout` now drops
+  each card onto the lowest edge of the cards already above it in its own columns instead of climbing
+  every card from row 0 in reading order, so tidying closes holes without growing the canvas. Reset
+  layout is always pressable (it used to go dead once a tidy landed on the default geometry) and always
+  restores the opening arrangement.
 - **Reset layout restores the opening arrangement exactly.** `hooks/useOverviewLayout.ts` writes the
   default layout back to storage when a reset fires, and Profile's "Reset overview layout" button
   (`requestOverviewLayoutReset` in `lib/ui-prefs.ts`) now reaches the overview that is already open —

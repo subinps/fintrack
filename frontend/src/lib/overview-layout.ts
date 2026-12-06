@@ -355,14 +355,19 @@ export function compactLayout(layout: OverviewLayout): OverviewLayout {
   const placed: CardBox[] = [];
   for (const id of visible) {
     const box = layout.boxes[id];
-    let y = 0;
+    // A card drops onto the lowest edge of the cards already above it in its own columns, so
+    // nothing crosses another card and a tidy can never push one down.
+    const above = placed.filter((other) => other.y + other.h <= box.y && other.x < box.x + box.w && box.x < other.x + other.w);
+    let settled: CardBox = { ...box, y: above.length === 0 ? 0 : Math.max(...above.map((other) => other.y + other.h)) };
     for (let guard = 0; guard < 200; guard += 1) {
-      const hits = placed.filter((other) => boxesOverlap({ ...box, y }, other));
+      const hits = placed.filter((other) => boxesOverlap(settled, other));
       if (hits.length === 0) break;
-      y = Math.max(...hits.map((other) => other.y + other.h));
+      const below = Math.max(...hits.map((other) => other.y + other.h));
+      if (below <= settled.y) break;
+      settled = { ...settled, y: below };
     }
-    boxes[id] = { ...box, y };
-    placed.push(boxes[id]);
+    boxes[id] = settled;
+    placed.push(settled);
   }
   for (const id of layout.order) if (!boxes[id]) boxes[id] = layout.boxes[id];
   if (sameBoxes(boxes, layout.boxes, visible)) return layout;

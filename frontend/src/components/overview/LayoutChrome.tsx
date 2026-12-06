@@ -297,14 +297,12 @@ export function LayoutCard({
 /** The strip that explains customise mode and holds the cards that are currently hidden. */
 export function CustomiseBar({
   hidden,
-  canReset,
   onAdd,
   onTidy,
   onReset,
   onDone,
 }: {
   hidden: OverviewCardId[];
-  canReset: boolean;
   onAdd: (id: OverviewCardId) => void;
   onTidy: () => void;
   onReset: () => void;
@@ -333,7 +331,7 @@ export function CustomiseBar({
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             Tidy up
           </Button>
-          <Button size="sm" variant="ghost" className="gap-1.5" onClick={onReset} disabled={!canReset}>
+          <Button size="sm" variant="ghost" className="gap-1.5" onClick={onReset} title="Put every card back where it opened">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset layout
           </Button>

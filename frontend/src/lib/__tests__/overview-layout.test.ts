@@ -30,6 +30,11 @@ import {
 const visibleBoxes = (layout: OverviewLayout) => visibleCards(layout).map((id) => layout.boxes[id]);
 
 /** No two visible cards may overlap, and every card must sit inside the twelve columns. */
+function hasOverlap(layout: OverviewLayout): boolean {
+  const ids = visibleCards(layout);
+  return ids.some((id, i) => ids.slice(i + 1).some((other) => boxesOverlap(layout.boxes[id], layout.boxes[other])));
+}
+
 function expectTidy(layout: OverviewLayout) {
   const ids = visibleCards(layout);
   for (let i = 0; i < ids.length; i += 1) {
@@ -247,5 +252,56 @@ describe('overview layout', () => {
     const layout = parseLayout(overlap);
     expectTidy(layout);
     expect(new Set(visibleBoxes(layout).map((box) => box.y)).size).toBeGreaterThan(1);
+  });
+
+  it('tidies a hand-made arrangement without growing it or moving a card down', () => {
+    let seed = 987654321;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const between = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+
+    for (let round = 0; round < 250; round += 1) {
+      let messy = defaultLayout();
+      for (let step = 0; step < 6; step += 1) {
+        const id = DEFAULT_ORDER[between(0, DEFAULT_ORDER.length - 1)];
+        const kind = between(0, 3);
+        if (kind === 0) {
+          messy = moveBox(messy, id, messy.boxes[id].x + between(-4, 4), messy.boxes[id].y + between(-3, 6));
+        } else if (kind === 1) {
+          messy = resizeBox(messy, id, between(MIN_W, 8), between(MIN_H, 16));
+        } else if (kind === 2) {
+          messy = nudgeBox(messy, id, between(-1, 1), between(0, 2));
+        } else {
+          messy = nudgeSize(messy, id, between(-1, 1), between(-1, 3));
+        }
+        const hidden = hiddenCards(messy);
+        if (hidden.length > 0 && random() > 0.4) messy = restoreCard(messy, hidden[0]);
+        else if (!messy.hidden.includes(id)) messy = toggleCard(messy, id);
+        expect(hasOverlap(messy)).toBe(false);
+      }
+
+      const tidy = compactLayout(messy);
+      expectTidy(tidy);
+      expect(canvasRows(tidy)).toBeLessThanOrEqual(canvasRows(messy));
+      for (const id of visibleCards(messy)) {
+        expect(tidy.boxes[id].y).toBeLessThanOrEqual(messy.boxes[id].y);
+        expect(tidy.boxes[id]).toMatchObject({ x: messy.boxes[id].x, w: messy.boxes[id].w, h: messy.boxes[id].h });
+      }
+      expect(compactLayout(tidy)).toBe(tidy);
+    }
+  });
+
+  it('brings a reset back to the opening arrangement after a tidy', () => {
+    const messy = moveBox(resizeBox(defaultLayout(), 'health', 6, 16), 'accounts', 0, 0);
+    const tidy = compactLayout(messy);
+    expect(tidy).not.toEqual(defaultLayout());
+    expect(isDefaultLayout(tidy)).toBe(false);
+    const reset = defaultLayout();
+    expect(reset).toEqual(parseLayout(serializeLayout(reset)));
+    expect(reset.sized).toEqual([]);
+    expect(reset.hidden).toEqual([]);
+    expect(isDefaultLayout(reset)).toBe(true);
   });
 });
