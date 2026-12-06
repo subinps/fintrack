@@ -238,6 +238,7 @@ The web dashboard has 18 sections, in the order the sidebar shows them.
 - **Notifications** — in-app inbox with unread counts and per-item read state; budget alerts and recurring reminders land here.
 - **Price cache** — market prices are cached for 15 minutes before an external lookup.
 - **Health** — `/health` and `/api/health` for uptime probes.
+- **Customisation** — theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser ([docs/CUSTOMISATION.md](docs/CUSTOMISATION.md)).
 
 ## API
 
@@ -375,7 +376,7 @@ frontend/         React 18 + Vite dashboard
   src/components/ feature components, system/ primitives
   src/index.css   every design token (OLED Void theme)
 mobile/           Expo app (expo-router, SQLite, sync, notifications)
-docs/             FINSCRIPT.md, OPERATIONS.md, screenshots/
+docs/             FINSCRIPT.md, CUSTOMISATION.md, OPERATIONS.md, screenshots/
 .github/workflows mobile checks and Android build
 Dockerfile        single-image deployment
 AGENT.md          how the app works, for coding agents
@@ -386,6 +387,7 @@ AGENT.md          how the app works, for coding agents
 - [AGENT.md](AGENT.md) — the map a coding agent needs: invariants, where features live, how to add one, how to verify.
 - [CHANGELOG.md](CHANGELOG.md) — user-facing changes.
 - [docs/FINSCRIPT.md](docs/FINSCRIPT.md) — the finScript language: syntax, data modules, actions, every function, errors and limits.
+- [docs/CUSTOMISATION.md](docs/CUSTOMISATION.md) — appearance, motion, start screen and the draggable overview, plus how the automation tab guides a first run.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — runbooks and scheduled jobs.
 - `.mlai/CONVENTIONS.md` — design system and UI conventions.
 

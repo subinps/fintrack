@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Compass, Landmark, ReceiptText, Target, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Compass, Landmark, LayoutGrid, ReceiptText, Target, Wallet } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
 import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetTransactionPage, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
 import { useCachedMarketData } from '../hooks/useMarketData';
@@ -27,6 +28,10 @@ import { CashflowChartCard, NetWorthTrendCard, SpendingDonutCard } from './overv
 import { AccountsCard, ActivityCard, RecurringCard, SignalsCard } from './overview/Panels';
 import { InsightSheet, type InsightBar, type InsightRow } from './overview/InsightSheet';
 import { calendarDay } from '@/lib/utils';
+import { useOverviewLayout } from '@/hooks/useOverviewLayout';
+import { snapSpan, type OverviewCardId } from '@/lib/overview-layout';
+import { readStoredRange, writeStoredRange } from '@/lib/ui-prefs';
+import { CustomiseBar, LayoutCard } from './overview/LayoutChrome';
 
 interface OverviewTabProps {
   onNavigate?: (tab: string) => void;
@@ -112,7 +117,64 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const breakdownQuery = useGetNetWorthBreakdown(asOf);
   const { getPrice } = useCachedMarketData();
   const { user } = useAuth();
-  const [range, setRange] = useState<Range>('6M');
+  const [range, setRange] = useState<Range>(() => readStoredRange('6M') as Range);
+  const overview = useOverviewLayout();
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ id: OverviewCardId } | null>(null);
+  const resizeRef = useRef<{ id: OverviewCardId; startX: number; startSpan: number; columnWidth: number } | null>(null);
+  const [movingId, setMovingId] = useState<OverviewCardId | null>(null);
+
+  const changeRange = useCallback((next: Range) => {
+    setRange(next);
+    writeStoredRange(next);
+  }, []);
+
+  const beginDrag = useCallback((id: OverviewCardId, event: ReactPointerEvent) => {
+    event.preventDefault();
+    dragRef.current = { id };
+    setMovingId(id);
+  }, []);
+
+  const beginResize = useCallback((id: OverviewCardId, event: ReactPointerEvent) => {
+    event.preventDefault();
+    const gridWidth = gridRef.current?.getBoundingClientRect().width ?? 0;
+    resizeRef.current = { id, startX: event.clientX, startSpan: overview.layout.spans[id], columnWidth: gridWidth / 12 };
+    setMovingId(id);
+  }, [overview.layout.spans]);
+
+  useEffect(() => {
+    if (!movingId) return;
+    const handleMove = (event: PointerEvent) => {
+      const resize = resizeRef.current;
+      if (resize) {
+        if (!resize.columnWidth) return;
+        const columns = Math.round((event.clientX - resize.startX) / resize.columnWidth);
+        overview.resize(resize.id, snapSpan(resize.startSpan + columns));
+        return;
+      }
+      const drag = dragRef.current;
+      if (!drag) return;
+      const element = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
+      const slot = element?.closest('[data-card-slot]') as HTMLElement | null;
+      const target = slot?.dataset.cardSlot as OverviewCardId | undefined;
+      if (!target || target === drag.id) return;
+      const index = overview.layout.order.indexOf(target);
+      if (index >= 0) overview.move(drag.id, index);
+    };
+    const handleUp = () => {
+      dragRef.current = null;
+      resizeRef.current = null;
+      setMovingId(null);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [movingId, overview]);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const transactions = useMemo(() => transactionsPage.data?.data ?? [], [transactionsPage.data]);
@@ -391,7 +453,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
 
   const header = (
     <PageHeader
-      rangeControl={<RangeControl value={range} onChange={setRange} />}
+      rangeControl={<RangeControl value={range} onChange={changeRange} />}
       onNewTransaction={startNewTransaction}
     />
   );
@@ -413,7 +475,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     return (
       <div className="space-y-5">
         <PageHeader
-          rangeControl={<RangeControl value={range} onChange={setRange} />}
+          rangeControl={<RangeControl value={range} onChange={changeRange} />}
           onNewTransaction={startNewTransaction}
         />
         <section className="space-y-8 pt-2">
@@ -467,12 +529,71 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     );
   }
 
+  const cardBodies: Record<OverviewCardId, ReactNode> = {
+    networth: (
+      <NetWorthHero
+        netWorth={heroNetWorth}
+        changePct={heroChangePct}
+        changeValue={heroChange}
+        changeLabel={heroChangeLabel}
+        windowLabel={heroWindowLabel}
+        assets={heroAssets}
+        liabilities={heroLiabilities}
+        series={heroSeries}
+        onOpenAccounts={() => onNavigate?.('accounts')}
+        onOpenAssets={() => setNetInsight('assets')}
+        onOpenLiabilities={() => setNetInsight('liabilities')}
+        asOf={asOf || todayIso}
+        maxAsOf={todayIso}
+        onAsOfChange={setAsOf}
+      />
+    ),
+    budget: <BudgetPulseCard onOpen={() => onNavigate?.('budgets')} />,
+    pulse: (
+      <PulseGrid
+        cashflow={fullCashflow}
+        savingsRate={savingsRate}
+        savingsChange={savingsChange}
+        onOpen={setPulseInsight}
+      />
+    ),
+    health: <HealthCompass health={health} onSelect={setHealthInsight} />,
+    cashflow: (
+      <CashflowChartCard series={visibleCashflow} onOpenIncomeExpense={() => onNavigate?.('income-expense')} />
+    ),
+    spending: (
+      <SpendingDonutCard
+        slices={slices}
+        total={total}
+        monthLabel={monthName}
+        onOpenTransactions={() => onNavigate?.('transactions')}
+      />
+    ),
+    trend: <NetWorthTrendCard months={months} />,
+    signals: <SignalsCard signals={signals} onNavigate={(tab) => onNavigate?.(tab)} />,
+    recurring: <RecurringCard recurring={recurring} onOpenTransactions={() => onNavigate?.('transactions')} />,
+    activity: <ActivityCard items={activity} onOpenTransactions={() => onNavigate?.('transactions')} />,
+    accounts: <AccountsCard accounts={marketAccounts} summary={summary} onOpenAccounts={() => onNavigate?.('accounts')} />,
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
-        rangeControl={<RangeControl value={range} onChange={setRange} />}
+        rangeControl={<RangeControl value={range} onChange={changeRange} />}
         onNewTransaction={startNewTransaction}
         greeting={greeting}
+        customiseControl={
+          <Button
+            size="sm"
+            variant={overview.editing ? 'outline' : 'ghost'}
+            className="gap-1.5"
+            onClick={() => overview.setEditing(!overview.editing)}
+            aria-pressed={overview.editing}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+            {overview.editing ? 'Done' : 'Customise'}
+          </Button>
+        }
       />
 
       {historyTruncated && (
@@ -482,69 +603,38 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-        <div className="flex flex-col gap-4 lg:col-span-8">
-          <NetWorthHero
-            netWorth={heroNetWorth}
-            changePct={heroChangePct}
-            changeValue={heroChange}
-            changeLabel={heroChangeLabel}
-            windowLabel={heroWindowLabel}
-            assets={heroAssets}
-            liabilities={heroLiabilities}
-            series={heroSeries}
-            onOpenAccounts={() => onNavigate?.('accounts')}
-            onOpenAssets={() => setNetInsight('assets')}
-            onOpenLiabilities={() => setNetInsight('liabilities')}
-            asOf={asOf || todayIso}
-            maxAsOf={todayIso}
-            onAsOfChange={setAsOf}
-          />
-          <PulseGrid
-            cashflow={fullCashflow}
-            savingsRate={savingsRate}
-            savingsChange={savingsChange}
-            onOpen={setPulseInsight}
-          />
-        </div>
-        <div className="flex flex-col gap-4 lg:col-span-4">
-          <BudgetPulseCard onOpen={() => onNavigate?.('budgets')} />
-          <HealthCompass health={health} onSelect={setHealthInsight} />
-        </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          <CashflowChartCard series={visibleCashflow} onOpenIncomeExpense={() => onNavigate?.('income-expense')} />
-        </div>
-        <div className="lg:col-span-5">
-          <SpendingDonutCard
-            slices={slices}
-            total={total}
-            monthLabel={monthName}
-            onOpenTransactions={() => onNavigate?.('transactions')}
-          />
-        </div>
-      </div>
+      {overview.editing ? (
+        <CustomiseBar
+          hidden={overview.hidden}
+          canReset={!overview.isDefault}
+          onAdd={overview.toggle}
+          onReset={overview.reset}
+          onDone={() => overview.setEditing(false)}
+        />
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          <NetWorthTrendCard months={months} />
-        </div>
-        <div className="lg:col-span-5">
-          <SignalsCard signals={signals} onNavigate={(tab) => onNavigate?.(tab)} />
-        </div>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-5">
-          <RecurringCard recurring={recurring} onOpenTransactions={() => onNavigate?.('transactions')} />
-        </div>
-        <div className="lg:col-span-4">
-          <ActivityCard items={activity} onOpenTransactions={() => onNavigate?.('transactions')} />
-        </div>
-        <div className="lg:col-span-3">
-          <AccountsCard accounts={marketAccounts} summary={summary} onOpenAccounts={() => onNavigate?.('accounts')} />
-        </div>
+      <div ref={gridRef} className="grid gap-4 lg:grid-cols-12 lg:items-start">
+        {overview.cards.length === 0 ? (
+          <div className="panel p-6 text-sm text-muted-foreground lg:col-span-12">
+            Every card is hidden. Add one back under Hidden cards, or reset the layout.
+          </div>
+        ) : null}
+        {overview.cards.map((id) => (
+          <LayoutCard
+            key={id}
+            id={id}
+            span={overview.layout.spans[id]}
+            editing={overview.editing}
+            dragging={movingId === id}
+            onBeginDrag={beginDrag}
+            onBeginResize={beginResize}
+            onWiden={overview.widen}
+            onNudge={overview.nudge}
+            onHide={overview.toggle}
+          >
+            {cardBodies[id]}
+          </LayoutCard>
+        ))}
       </div>
 
       <InsightSheet

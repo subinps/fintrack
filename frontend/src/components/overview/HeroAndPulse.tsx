@@ -14,10 +14,12 @@ export function PageHeader({
   rangeControl,
   onNewTransaction,
   greeting,
+  customiseControl,
 }: {
   rangeControl: ReactNode;
   onNewTransaction: () => void;
   greeting?: string;
+  customiseControl?: ReactNode;
 }) {
   return (
     <header className="flex flex-col gap-5 pb-1 lg:flex-row lg:items-end lg:justify-between">
@@ -45,6 +47,7 @@ export function PageHeader({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {rangeControl}
+        {customiseControl}
         <Button size="sm" variant="cta" onClick={onNewTransaction} className="gap-1.5">
           New transaction
           <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatINR } from '@/lib/finance';
+import { prefersReducedMotion } from '@/lib/ui-prefs';
 import { cn } from '@/lib/utils';
 
 type MoneyTone = 'inherit' | 'auto' | 'income' | 'expense' | 'muted';
@@ -49,9 +50,7 @@ function useCountUp(target: number, animate: boolean) {
   const frame = useRef<number | null>(null);
 
   useEffect(() => {
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced = prefersReducedMotion();
 
     if (!animate || reduced) {
       setValue(target);

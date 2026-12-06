@@ -27,6 +27,7 @@ export const PAGE_HELP = {
       'A trigger answers "when should this happen" — a date, a scheduled repeat, or a new transaction that matches a filter.',
       'Rehearse runs the script against your real data and lists what it would do, without writing anything.',
       'Turn it on when the rehearsal looks right. Every run is listed under History with its result.',
+      'Filter by Live, Drafts or Needs attention, search by name or script, and open "What it does" on any card to see its trigger, variables and script before editing.',
     ],
     tip: 'Pause everything at the top of the page in one tap if a run does something you did not expect. The manual at /finscript covers every value, action and function, with runnable recipes and a live sandbox.',
   },
@@ -75,8 +76,9 @@ export const PAGE_HELP = {
       'Net worth is every asset minus every liability, posted from the double-entry ledger — nothing here is typed twice.',
       'Change the chart range to read a week, a month or a year of movement; hover the line for the balance on that day.',
       'The cards below split the same moment four ways: assets, liabilities, this month\'s income and this month\'s spending.',
+      'Customise: drag a card by its handle to move it, use the arrows to make it wider or narrower, and hide the ones you do not read. The arrangement is saved in this browser.',
     ],
-    tip: 'If a number looks wrong, open Transactions and fix the entry — the overview only reports what the ledger recorded.',
+    tip: 'If a number looks wrong, open Transactions and fix the entry — the overview only reports what the ledger recorded. Reset Card layout in Profile if a rearrangement goes wrong.',
   },
   transactions: {
     title: 'How the journal works',

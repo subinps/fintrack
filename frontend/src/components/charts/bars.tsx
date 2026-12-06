@@ -1,5 +1,6 @@
 import { useId, type ReactElement } from 'react';
 import { type BarProps } from 'recharts';
+import { prefersReducedMotion } from '@/lib/ui-prefs';
 
 /**
  * One bar language for the whole app, matching the mobile `ChartBars`: a lit
@@ -28,11 +29,7 @@ export const barCursor = { fill: 'hsl(var(--foreground) / 0.045)', radius: 8 };
 
 /** Recharts animates bars from zero height; honour a stated preference to skip that. */
 function barAnimationDuration() {
-  const reduced =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return reduced ? 0 : 520;
+  return prefersReducedMotion() ? 0 : 520;
 }
 
 /** Money hues carry meaning, so every flow chart uses these, not the palette order. */

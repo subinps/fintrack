@@ -3,10 +3,13 @@ import { useAuth } from '../context/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { User, Mail, Shield, Trash2, Smartphone, Laptop, Globe, Download, Upload, LayoutDashboard, Sun } from 'lucide-react';
+import { User, Mail, Shield, Trash2, Smartphone, Laptop, Globe, Download, Upload, LayoutDashboard, Sun, LayoutGrid, Sparkles } from 'lucide-react';
 import { PageGuide } from '@/components/system/PageGuide';
 import { AppearanceSettings } from '@/components/system/AppearanceSettings';
 import { PAGE_HELP } from '@/lib/page-help';
+import { useMotionPreference } from '@/hooks/useOverviewLayout';
+import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
+import { requestOverviewCustomise } from '@/lib/ui-prefs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,8 +32,9 @@ interface Session {
 
 const SESSION_PREVIEW = 4;
 
-export function ProfileTab() {
+export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } = {}) {
   const { user, logout } = useAuth();
+  const { motion, setMotion } = useMotionPreference();
   const resetData = useResetData();
   const queryClient = useQueryClient();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -291,6 +295,78 @@ export function ProfileTab() {
               );
             })}
           </div>
+        </div>
+
+        <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
+          <div className="mb-4 flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="text-body font-semibold text-foreground">Motion and the overview</h3>
+              <p className="text-caption text-muted-foreground">
+                Calmer movement, and cards arranged the way you read them.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Motion">
+            {[
+              { id: 'system' as const, label: 'Follow the device', hint: 'Use your system setting' },
+              { id: 'reduced' as const, label: 'Reduce motion', hint: 'No panel or chart animation' },
+            ].map((option) => {
+              const selected = motion === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setMotion(option.id)}
+                  aria-pressed={selected}
+                  className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
+                    selected ? 'border-primary/40 bg-primary/5' : 'border-border bg-surface/60 hover:border-border-strong'
+                  }`}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-small font-medium text-foreground">{option.label}</span>
+                    <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
+                  </span>
+                  {selected && <Sun className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => {
+                requestOverviewCustomise();
+                onOpenOverview?.();
+              }}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              Customise overview cards
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                try {
+                  window.localStorage.removeItem(LAYOUT_STORAGE_KEY);
+                } catch {
+                  /* storage disabled: nothing stored to clear */
+                }
+                toast.success('Overview layout reset');
+              }}
+            >
+              Reset overview layout
+            </Button>
+          </div>
+          <p className="mt-3 text-caption text-muted-foreground">
+            Drag, resize and hide cards on the overview itself. Saved in this browser only.
+          </p>
         </div>
       </section>
 

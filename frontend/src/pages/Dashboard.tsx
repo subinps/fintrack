@@ -37,6 +37,7 @@ import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
 import { openPageHelp } from '../components/system/PageGuide';
 import { PAGE_HELP } from '../lib/page-help';
+import { requestOverviewCustomise } from '../lib/ui-prefs';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -561,7 +562,14 @@ export function Dashboard() {
                   {activeTab === 'goals' && <GoalsTab />}
                   {activeTab === 'connect-ai' && <ConnectAiTab />}
                   {activeTab === 'income-expense' && <IncomeExpenseTab />}
-                  {activeTab === 'profile' && <ProfileTab />}
+                  {activeTab === 'profile' && (
+                    <ProfileTab
+                      onOpenOverview={() => {
+                        setActiveTab('overview');
+                        requestOverviewCustomise();
+                      }}
+                    />
+                  )}
                   </ErrorBoundary>
                 </Suspense>
               </motion.div>

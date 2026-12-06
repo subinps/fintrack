@@ -19,6 +19,13 @@
 - Renaming or deleting a locked (`isSystem` or feature-owned) category answers `409 CATEGORY_LOCKED` naming the feature; creating a duplicate key answers `409`. Do the same in the mobile local API, which canonicalises sub-types and folds duplicates on load.
 - UI shows locked rows with a chip naming the owning feature instead of edit/delete controls (`ChartOfAccountsTab.tsx`, `mobile/app/chart-of-accounts.tsx`, `mobile/app/settings/categories.tsx`), and renders keys as human labels.
 
+## Customisation: preferences live in one place
+
+- Every app-wide preference lives in `frontend/src/lib/ui-prefs.ts`: motion (`fintrack:motion`, mirrored to `html[data-motion]`), the overview range (`fintrack:overview-range`) and the cross-screen "customise the overview" request (sessionStorage flag plus a `CustomEvent`, read idempotently because StrictMode runs a state initializer twice). `main.tsx` applies the stored motion preference before the first paint. New preferences go there, not inside a component.
+- Components that animate ask `prefersReducedMotion()` from that module, never `window.matchMedia` directly, so the app setting and the OS setting behave the same.
+- The overview is a list of independent cards, not fixed rows: order, width (columns out of twelve) and the hidden list are owned by `frontend/src/lib/overview-layout.ts` (pure, unit-tested) and stored by `hooks/useOverviewLayout.ts` under `fintrack:overview-layout`. To add a card, extend `OVERVIEW_CARDS` and the `cardBodies` map in `OverviewTab.tsx` — never hand-place a card in a grid again.
+- Per-browser preferences are deliberately not part of the account: `docs/CUSTOMISATION.md` lists the keys and tells the reader clearing site data restores defaults.
+
 ## Design system (OLED Void)
 
 - Tokens live only in `frontend/src/index.css`: HSL triples, money hues (`--income`, `--expense`, `--assets`, `--liabilities`, `--equity`, `--investments`, `--savings`, `--info`, `--warning`), `--cat-1..12`, `--chart-1..8`, motion durations, palettes `[data-palette]`, accents `[data-accent]`. `tailwind.config.js` only exposes them; no hex in a component.
@@ -42,3 +49,4 @@
 
 ## Guards (added after a mistake repeated)
 - Before calling UI work done, render it in the browser at 390px and 1280px and check overflow, clipped text, overlap and contrast.
+- A percentage height on a wrapper inside a CSS grid closes a loop: wrapping an `h-full` card in `<div className="h-full">` made the tall net-worth panel overflow onto the next card's toolbar at 390px, and Playwright reported the next card intercepting the click. Grid-cell wrappers stay `min-w-0` with no height; only edit-mode chrome may add a row.

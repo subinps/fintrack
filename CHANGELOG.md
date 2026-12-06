@@ -1,5 +1,44 @@
 # Changelog — FinTrack
 
+## Unreleased — a customisable overview and a guided automation tab
+
+### Added
+
+- **Every overview card can be moved, resized and hidden.** The overview is now one grid of eleven
+  independent cards driven by `frontend/src/lib/overview-layout.ts` (pure and unit-tested) and the
+  `useOverviewLayout` hook, which keeps the order, widths and hidden list in this browser under
+  `fintrack:overview-layout`. Customise (next to the range switch) shows a grip handle to drag a card
+  (arrow keys move it when the handle is focused), arrows that step a card through Quarter, Third, Half,
+  Two thirds and Full, an × that hides it, a grip on the card's right edge to resize by dragging on wide
+  screens, a library of hidden cards to bring back, and Reset layout. Widths are columns out of twelve;
+  phones keep one card per row in the same order.
+- **Reduce motion is a setting, not only an OS query.** Profile → *Motion and the overview* offers Follow
+  the device or Reduce motion (`fintrack:motion`, mirrored to `html[data-motion]`): CSS transitions and
+  animations finish at once, overview bars skip their grow-in and money figures stop counting up. The
+  preference is applied before the first paint, and `prefersReducedMotion()`
+  (`frontend/src/lib/ui-prefs.ts`) now backs `components/charts/bars.tsx` and `system/Money.tsx`.
+- **The overview remembers its range.** The 1M/3M/6M/1Y switch is stored under `fintrack:overview-range`
+  and restored on the next visit.
+- **The automation tab guides a first run.** A "Getting started" panel marks three steps from real state
+  (an automation exists, it has been rehearsed, something is live) with a progress bar and the single next
+  button; status chips filter All / Live / Drafts / Needs attention with counts, and the search matches a
+  name, description, trigger or the script itself. Each card opens *What it does, and what it runs on*:
+  the trigger in words, last run, variable and secret counts, the first ten lines of the script, and
+  shortcuts to the run history, the editor and the manual. The templates panel lists every template with
+  its trigger, and `/finscript` and `/api-docs` are linked from the guide.
+- **The automation editor ends with a review step.** *Check it, then switch it on* lists exactly what is
+  missing before a save succeeds and links to worked examples.
+- `docs/CUSTOMISATION.md` — appearance, motion, start screen, the overview layout and the automation
+  guide, with the storage keys and troubleshooting; linked from the README.
+
+### Changed
+
+- Profile gained *Motion and the overview*: the Reduce motion choice, *Customise overview cards* (which
+  opens the overview in customise mode) and *Reset overview layout*.
+- The overview cards share one twelve-column grid, so default widths are now pairs of Two thirds + Third
+  and a trio of Thirds rather than the fixed rows they used to sit in.
+- The overview help panel explains customising and how to recover a hidden card.
+
 ## Unreleased — ticker search, Google sign-in, posting sources, a drafts inbox and a readable recurring tab
 
 ### Added

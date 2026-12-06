@@ -53,6 +53,8 @@ frontend/src/
   components/system/     shared primitives (FeatureCard, Money, PageGuide, ...)
   hooks/use*.ts          React Query hooks, one per domain
   lib/page-help.ts       PAGE_HELP entries for the in-panel help
+  lib/overview-layout.ts pure card order/width/hidden rules + useOverviewLayout (fintrack:overview-layout)
+  lib/ui-prefs.ts        app-wide prefs: motion (fintrack:motion), overview range, customise request
   index.css              every design token
 
 mobile/

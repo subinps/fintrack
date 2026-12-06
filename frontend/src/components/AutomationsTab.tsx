@@ -7,17 +7,21 @@ import {
   Braces,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock3,
   Code2,
   FlaskConical,
   History,
   KeyRound,
   Loader2,
+  ArrowRight,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Search,
   ShieldCheck,
   Terminal,
   Trash2,
@@ -246,11 +250,31 @@ export function AutomationsTab() {
   const runNow = useRunAutomation();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<AutomationFilter>('all');
+  const [query, setQuery] = useState('');
+  const [allTemplates, setAllTemplates] = useState(false);
 
   const paused = list.data?.paused ?? false;
   const automations = list.data?.automations ?? [];
   const activeCount = automations.filter((automation) => automation.isActive).length;
+  const attentionCount = automations.filter((automation) => automation.failCount > 0).length;
   const runningId = runNow.isPending ? runNow.variables?.id : undefined;
+
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return automations.filter((automation) => {
+      if (filter === 'live' && !automation.isActive) return false;
+      if (filter === 'draft' && automation.isActive) return false;
+      if (filter === 'attention' && automation.failCount === 0) return false;
+      if (!needle) return true;
+      return (
+        automation.name.toLowerCase().includes(needle) ||
+        (automation.description ?? '').toLowerCase().includes(needle) ||
+        automation.script.toLowerCase().includes(needle) ||
+        describeTrigger(automation.triggerType, automation.triggerConfig).toLowerCase().includes(needle)
+      );
+    });
+  }, [automations, filter, query]);
 
   const toggleKillSwitch = (next: boolean) => {
     kill.mutate(next, {
@@ -284,6 +308,26 @@ export function AutomationsTab() {
       />
 
       <PageGuide {...PAGE_HELP.automations} />
+
+      <AutomationStartHere
+        automations={automations}
+        onNew={() => setEditor({ mode: 'create' })}
+        onEdit={(id) => setEditor({ mode: 'edit', id })}
+        onRehearse={(id) =>
+          runNow.mutate(
+            { id, dryRun: true },
+            {
+              onSuccess: (run) =>
+                toast.success(
+                  run.status === 'SKIPPED'
+                    ? run.error ?? 'Nothing to rehearse'
+                    : `${run.planned?.length ?? 0} ${(run.planned?.length ?? 0) === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`
+                ),
+              onError: () => toast.error('Rehearsal failed to start'),
+            }
+          )
+        }
+      />
 
       <div
         className={cn(
@@ -337,45 +381,77 @@ export function AutomationsTab() {
               onScratch={() => setEditor({ mode: 'create' })}
             />
           ) : (
-            automations.map((automation) => (
-              <AutomationCard
-                key={automation.id}
-                automation={automation}
-                paused={paused}
-                running={runningId === automation.id}
-                onEdit={() => setEditor({ mode: 'edit', id: automation.id })}
-                onHistory={() => setHistoryId(automation.id)}
-                onRehearse={() =>
-                  runNow.mutate(
-                    { id: automation.id, dryRun: true },
-                    {
-                      onSuccess: (run) =>
-                        toast.success(
-                          run.status === 'SKIPPED'
-                            ? run.error ?? 'Nothing to rehearse'
-                            : (() => {
-                                const count = run.planned?.length ?? 0;
-                                return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`;
-                              })()
-                        ),
-                      onError: () => toast.error('Rehearsal failed to start'),
-                    }
-                  )
-                }
-                onRun={() =>
-                  runNow.mutate(
-                    { id: automation.id, dryRun: false },
-                    {
-                      onSuccess: (run) =>
-                        run.status === 'OK'
-                          ? toast.success(`Posted ${run.transactionIds.length} entr${run.transactionIds.length === 1 ? 'y' : 'ies'}`)
-                          : toast.message(run.status === 'SKIPPED' ? run.error ?? 'Skipped' : run.error ?? 'Run failed'),
-                      onError: () => toast.error('Run failed to start'),
-                    }
-                  )
-                }
+            <>
+              <AutomationFilters
+                filter={filter}
+                onFilter={setFilter}
+                query={query}
+                onQuery={setQuery}
+                counts={{
+                  all: automations.length,
+                  live: activeCount,
+                  draft: automations.length - activeCount,
+                  attention: attentionCount,
+                }}
               />
-            ))
+              {matches.length === 0 ? (
+                <div className="panel p-6 text-center">
+                  <p className="text-[13px] font-medium text-foreground">Nothing matches that filter</p>
+                  <p className="mt-1 text-[11.5px] text-muted-foreground">Try another word, or show every automation again.</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3 h-9"
+                    onClick={() => {
+                      setFilter('all');
+                      setQuery('');
+                    }}
+                  >
+                    Show all
+                  </Button>
+                </div>
+              ) : (
+                matches.map((automation) => (
+                  <AutomationCard
+                    key={automation.id}
+                    automation={automation}
+                    paused={paused}
+                    running={runningId === automation.id}
+                    onEdit={() => setEditor({ mode: 'edit', id: automation.id })}
+                    onHistory={() => setHistoryId(automation.id)}
+                    onRehearse={() =>
+                      runNow.mutate(
+                        { id: automation.id, dryRun: true },
+                        {
+                          onSuccess: (run) =>
+                            toast.success(
+                              run.status === 'SKIPPED'
+                                ? run.error ?? 'Nothing to rehearse'
+                                : (() => {
+                                    const count = run.planned?.length ?? 0;
+                                    return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`;
+                                  })()
+                            ),
+                          onError: () => toast.error('Rehearsal failed to start'),
+                        }
+                      )
+                    }
+                    onRun={() =>
+                      runNow.mutate(
+                        { id: automation.id, dryRun: false },
+                        {
+                          onSuccess: (run) =>
+                            run.status === 'OK'
+                              ? toast.success(`Posted ${run.transactionIds.length} entr${run.transactionIds.length === 1 ? 'y' : 'ies'}`)
+                              : toast.message(run.status === 'SKIPPED' ? run.error ?? 'Skipped' : run.error ?? 'Run failed'),
+                          onError: () => toast.error('Run failed to start'),
+                        }
+                      )
+                    }
+                  />
+                ))
+              )}
+            </>
           )}
         </div>
 
@@ -384,26 +460,229 @@ export function AutomationsTab() {
           <ToolkitCard />
           {templates.data && templates.data.length > 0 && automations.length > 0 ? (
             <div className="panel p-4">
-              <p className="eyebrow mb-3">Templates</p>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="eyebrow">Templates</p>
+                {templates.data.length > 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAllTemplates((value) => !value)}
+                    className="min-h-[28px] text-[11px] text-primary transition-colors hover:text-primary/80"
+                  >
+                    {allTemplates ? 'Show fewer' : `All ${templates.data.length}`}
+                  </button>
+                ) : null}
+              </div>
               <div className="space-y-1">
-                {templates.data.slice(0, 4).map((template) => (
+                {(allTemplates ? templates.data : templates.data.slice(0, 4)).map((template) => (
                   <button
                     key={template.id}
                     type="button"
                     onClick={() => setEditor({ mode: 'create', seed: template })}
-                    className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-control px-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+                    title={`Start from “${template.name}”`}
+                    className="flex min-h-[44px] w-full items-start justify-between gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-muted/40"
                   >
-                    <span className="truncate">{template.name}</span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[12.5px] text-muted-foreground">{template.name}</span>
+                      <span className="block truncate font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground/70">
+                        {describeTrigger(template.triggerType, template.triggerConfig)}
+                      </span>
+                    </span>
+                    <ChevronRight className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   </button>
                 ))}
               </div>
+              <Link
+                to="/finscript"
+                className="mt-3 flex items-center gap-1.5 border-t border-border/70 pt-3 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> Write your own with the manual
+              </Link>
             </div>
           ) : null}
         </aside>
       </div>
 
       <HistorySheet id={historyId} onClose={() => setHistoryId(null)} onEdit={(id) => { setHistoryId(null); setEditor({ mode: 'edit', id }); }} />
+    </div>
+  );
+}
+
+type AutomationFilter = 'all' | 'live' | 'draft' | 'attention';
+
+const FILTER_LABELS: Record<AutomationFilter, string> = {
+  all: 'All',
+  live: 'Live',
+  draft: 'Drafts',
+  attention: 'Needs attention',
+};
+
+/**
+ * The three steps that turn an empty tab into something running, each marked from the real
+ * state of the account so the next action is always the one button that is not done yet.
+ */
+function AutomationStartHere({
+  automations,
+  onNew,
+  onEdit,
+  onRehearse,
+}: {
+  automations: Automation[];
+  onNew: () => void;
+  onEdit: (id: string) => void;
+  onRehearse: (id: string) => void;
+}) {
+  const hasAny = automations.length > 0;
+  const rehearsed = automations.some((automation) => automation.lastRunStatus === 'DRY_RUN');
+  const live = automations.some((automation) => automation.isActive);
+  const first = automations[0];
+  const doneCount = [hasAny, rehearsed, live].filter(Boolean).length;
+
+  const steps = [
+    {
+      key: 'create',
+      title: 'Start from a template',
+      body: 'Rent, subscriptions, a monthly transfer — pick the closest job and adjust the amounts.',
+      done: hasAny,
+      cta: hasAny ? null : { label: 'New automation', onClick: onNew },
+    },
+    {
+      key: 'rehearse',
+      title: 'Rehearse it',
+      body: 'A rehearsal shows the exact entries it would post against today’s balances, and posts nothing.',
+      done: rehearsed,
+      cta: first ? { label: 'Rehearse', onClick: () => onRehearse(first.id) } : null,
+    },
+    {
+      key: 'live',
+      title: 'Switch it on',
+      body: 'Live automations run on their schedule, event or webhook without you opening the app.',
+      done: live,
+      cta: first ? { label: 'Open and switch on', onClick: () => onEdit(first.id) } : null,
+    },
+  ];
+
+  return (
+    <section className="panel space-y-4 p-4" aria-label="Getting started with automations">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="eyebrow">Getting started</p>
+          <p className="mt-1 text-[13px] font-medium text-foreground">
+            {doneCount === 3 ? 'All three steps are done — this ledger runs itself.' : `Step ${Math.min(doneCount + 1, 3)} of 3 — ${steps[doneCount === 3 ? 2 : doneCount].title.toLowerCase()}`}
+          </p>
+        </div>
+        <div className="flex w-full max-w-[220px] items-center gap-2">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/50">
+            <span
+              className="block h-full rounded-full bg-primary transition-[width] duration-500"
+              style={{ width: `${(doneCount / 3) * 100}%` }}
+            />
+          </span>
+          <span className="font-mono text-[10.5px] text-muted-foreground">{doneCount}/3</span>
+        </div>
+      </div>
+
+      <ol className="grid gap-2 sm:grid-cols-3">
+        {steps.map((step, index) => (
+          <li
+            key={step.key}
+            className={cn(
+              'flex flex-col gap-1.5 rounded-panel border p-3',
+              step.done ? 'border-success/30 bg-success/5' : 'border-border bg-background/40'
+            )}
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  'flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold',
+                  step.done ? 'bg-success/15 text-success' : 'bg-primary/10 text-primary'
+                )}
+                aria-hidden="true"
+              >
+                {step.done ? <Check className="h-3 w-3" /> : index + 1}
+              </span>
+              <p className="text-[12.5px] font-medium text-foreground">{step.title}</p>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-muted-foreground">{step.body}</p>
+            {step.cta ? (
+              <button
+                type="button"
+                onClick={step.cta.onClick}
+                className="mt-auto inline-flex min-h-[32px] items-center gap-1 self-start text-[11.5px] font-medium text-primary transition-colors hover:text-primary/80"
+              >
+                {step.cta.label}
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ) : step.done ? (
+              <span className="mt-auto inline-flex items-center gap-1 text-[11px] text-success">
+                <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> Done
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-3 text-[11.5px]">
+        <Link to="/finscript" className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground">
+          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> finScript manual — syntax, functions, recipes
+        </Link>
+        <Link to="/api-docs" className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground">
+          <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> Automations over the API and MCP
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/** Status chips double as filters; the search matches name, description, trigger and script. */
+function AutomationFilters({
+  filter,
+  onFilter,
+  query,
+  onQuery,
+  counts,
+}: {
+  filter: AutomationFilter;
+  onFilter: (filter: AutomationFilter) => void;
+  query: string;
+  onQuery: (value: string) => void;
+  counts: Record<AutomationFilter, number>;
+}) {
+  const order: AutomationFilter[] = ['all', 'live', 'draft', 'attention'];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Filter automations" className="flex flex-wrap gap-1">
+        {order.map((value) => {
+          const selected = filter === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onFilter(value)}
+              className={cn(
+                'inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors',
+                selected
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'border-border bg-background/40 text-muted-foreground hover:text-foreground',
+                value === 'attention' && counts.attention > 0 && !selected && 'text-destructive'
+              )}
+            >
+              {FILTER_LABELS[value]}
+              <span className="font-mono text-[10px] opacity-70">{counts[value]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="relative ml-auto w-full sm:w-56">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+          placeholder="Find an automation"
+          aria-label="Find an automation"
+          className="h-9 pl-8 text-[12px]"
+        />
+      </div>
     </div>
   );
 }
@@ -488,6 +767,7 @@ function AutomationCard({
   onRun: () => void;
 }) {
   const live = automation.isActive && !paused;
+  const [open, setOpen] = useState(false);
   return (
     <article className="panel group relative overflow-hidden pl-4 transition-colors hover:border-border/80">
       <span
@@ -541,14 +821,72 @@ function AutomationCard({
           <Button variant="outline" size="sm" className="h-11 gap-1.5 px-3 text-[12px]" onClick={onRun} disabled={running || !automation.isActive}>
             <Play className="h-3.5 w-3.5" /> Run now
           </Button>
-          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`History for ${automation.name}`} onClick={onHistory}>
+          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`History for ${automation.name}`} title="Every run, with its log" onClick={onHistory}>
             <History className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Edit ${automation.name}`} onClick={onEdit}>
+          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Edit ${automation.name}`} title="Open the trigger and script" onClick={onEdit}>
             <Code2 className="h-4 w-4" />
           </Button>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={`automation-detail-${automation.id}`}
+        className="flex w-full items-center justify-between gap-2 border-t border-border/70 px-4 py-2 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          {open ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+          {open ? 'Hide details' : 'What it does, and what it runs on'}
+        </span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.08em]">
+          {describeTrigger(automation.triggerType, automation.triggerConfig)}
+        </span>
+      </button>
+
+      {open ? (
+        <div id={`automation-detail-${automation.id}`} className="space-y-3 border-t border-border/70 bg-background/30 px-4 py-3">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-4">
+            <div>
+              <dt className="text-muted-foreground">Trigger</dt>
+              <dd className="text-foreground">{TRIGGER_LABELS[automation.triggerType]}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Last run</dt>
+              <dd className="text-foreground">{timeAgo(automation.lastRunAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Variables</dt>
+              <dd className="text-foreground">{Object.keys(automation.variables ?? {}).length}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Secrets</dt>
+              <dd className="text-foreground">{automation.secretKeys.length}</dd>
+            </div>
+          </dl>
+          <div>
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Script</p>
+            <pre className="max-h-36 overflow-auto rounded-control border border-border/60 bg-black/30 p-2.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
+              {automation.script.split('\n').slice(0, 10).join('\n')}
+            </pre>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onHistory}>
+              <History className="h-3.5 w-3.5" aria-hidden="true" /> Every run
+            </Button>
+            <Button variant="ghost" size="sm" className="h-9 gap-1.5" onClick={onEdit}>
+              <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> Open in the editor
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="h-9 gap-1.5">
+              <Link to="/finscript">
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> How scripts work
+              </Link>
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -987,6 +1325,50 @@ let / const              assign a name, + joins lists`}
             />
             <p className="text-[11px] text-muted-foreground">
               {secretKeys.length > 0 ? 'Saved values are never shown again; adding a key here replaces it.' : 'Values are encrypted at rest and never returned by the API.'}
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">4</span>
+                <p className="text-[12.5px] font-medium text-foreground">Check it, then switch it on</p>
+              </div>
+              <Link
+                to="/finscript"
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-primary transition-colors hover:text-primary/80"
+              >
+                <BookOpen className="h-3.5 w-3.5" /> Worked examples
+              </Link>
+            </div>
+            <div
+              className={cn(
+                'rounded-panel border p-3',
+                problems.length > 0 ? 'border-warning/40 bg-warning/5' : 'border-success/30 bg-success/5'
+              )}
+            >
+              <p className="flex items-center gap-2 text-[12.5px] font-medium text-foreground">
+                {problems.length > 0 ? (
+                  <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+                )}
+                {problems.length > 0
+                  ? `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to fix before saving`
+                  : 'Ready to save'}
+              </p>
+              <ul className="mt-1.5 space-y-1 text-[11.5px] leading-relaxed text-muted-foreground">
+                {problems.length > 0 ? (
+                  problems.map((problem) => <li key={problem}>· {problem}</li>)
+                ) : (
+                  <li>· A name, a trigger and a script are in place. Rehearse to see the entries before anything posts.</li>
+                )}
+              </ul>
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              The switch at the bottom decides whether triggers post or only save. Every save is snapshotted, so an earlier version can be restored from the history.
             </p>
           </section>
 
