@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, LayoutGrid, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,56 @@ export function cardStyle(box: CardBox): CSSProperties {
     top: box.y * ROW_PITCH,
     height: box.h * ROW_PITCH - GRID_GAP,
   };
+}
+
+/** Below this a card is unreadable; the content is clipped rather than shrunk further. */
+const MIN_SCALE = 0.45;
+
+/**
+ * A card's content shrinks to fit the card rather than scrolling inside it: the whole block is
+ * scaled from its top centre so charts, rows and captions keep their proportions and nothing is
+ * ever hidden behind a scrollbar or spills into the card below.
+ */
+function FitBox({ id, children }: { id: OverviewCardId; children: ReactNode }) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    const content = contentRef.current;
+    if (!frame || !content) return;
+    let frameHandle = 0;
+
+    const fit = () => {
+      cancelAnimationFrame(frameHandle);
+      frameHandle = requestAnimationFrame(() => {
+        content.style.transform = '';
+        const available = frame.clientHeight;
+        const natural = content.offsetHeight;
+        if (!available || natural <= available + 1) return;
+        const scale = Math.max(available / natural, MIN_SCALE);
+        content.style.transformOrigin = 'top center';
+        content.style.transform = `scale(${scale})`;
+      });
+    };
+
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(frame);
+    observer.observe(content);
+    return () => {
+      cancelAnimationFrame(frameHandle);
+      observer.disconnect();
+    };
+  }, [id]);
+
+  return (
+    <div ref={frameRef} className="relative h-full">
+      <div ref={contentRef} data-card-content={id}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 const handleClass =
@@ -180,10 +231,11 @@ export function LayoutCard({
           data-card-body={id}
           className={cn(
             'relative',
-            canvas && 'min-h-0 flex-1 overflow-y-auto rounded-panel',
+            canvas &&
+              'min-h-0 flex-1 overflow-y-auto rounded-panel [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >
-          {children}
+          {canvas ? <FitBox id={id}>{children}</FitBox> : children}
         </div>
 
         {canvas && editing ? (

@@ -46,7 +46,7 @@ export interface OverviewCardMeta {
 export const OVERVIEW_CARDS: Record<OverviewCardId, OverviewCardMeta> = {
   networth: { title: 'Net worth', summary: 'What you own minus what you owe, with a snapshot date.', box: { x: 0, y: 0, w: 8, h: 10 } },
   budget: { title: 'Budget pulse', summary: 'This month against the plan, category by category.', box: { x: 8, y: 0, w: 4, h: 10 } },
-  pulse: { title: 'Money in and out', summary: 'Cash in, cash out, savings rate and spend on one row.', box: { x: 0, y: 10, w: 8, h: 12 } },
+  pulse: { title: 'Money in and out', summary: 'Cash in, cash out, savings rate and spend on one row.', box: { x: 0, y: 10, w: 8, h: 13 } },
   health: { title: 'Financial health', summary: 'The score dial and what is moving it.', box: { x: 8, y: 10, w: 4, h: 13 } },
   cashflow: { title: 'Cashflow', summary: 'Income against spending over the chosen range.', box: { x: 0, y: 23, w: 8, h: 11 } },
   spending: { title: 'Where money went', summary: 'The month’s spend split by category.', box: { x: 8, y: 23, w: 4, h: 11 } },
@@ -346,24 +346,6 @@ export function nudgeSize(layout: OverviewLayout, id: OverviewCardId, dw: number
   const current = layout.boxes[id];
   if (!current) return layout;
   return resizeBox(layout, id, current.w + dw, current.h + dh);
-}
-
-/**
- * Grows a card nobody has sized until its measured content fits, without marking it as sized.
- * Cards render their content at the width the canvas gives them, so the rows a card needs can
- * only be known in the browser; this is how it is applied. A card that is already tall enough,
- * or one whose height the person set by hand, is left alone.
- */
-export function fitContent(layout: OverviewLayout, id: OverviewCardId, rows: number): OverviewLayout {
-  const current = layout.boxes[id];
-  if (!current) return layout;
-  if (layout.sized?.includes(id)) return layout;
-  const wanted = clamp(Math.ceil(rows), MIN_H, MAX_H);
-  if (wanted <= current.h) return layout;
-  const visible = visibleCards(layout);
-  const boxes = settle({ ...layout.boxes, [id]: { ...current, h: wanted } }, visible, id);
-  if (sameBoxes(boxes, layout.boxes, visible)) return layout;
-  return { ...layout, boxes };
 }
 
 /** Closes the holes a drag leaves behind without changing the left-to-right arrangement. */

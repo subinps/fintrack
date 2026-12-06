@@ -446,10 +446,10 @@ export function SpendingDonutCard({
                 aria-hidden="true"
               />
               <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">{slice.name}</span>
-              <span className="tabular font-mono text-[11px] text-foreground">{formatINR(slice.total, { compact: true })}</span>
+              <span className="tabular shrink-0 font-mono text-[11px] text-foreground">{formatINR(slice.total, { compact: true })}</span>
               <span
                 className={cn(
-                  'tabular w-12 text-right font-mono text-[10px]',
+                  'tabular w-12 shrink-0 text-right font-mono text-[10px]',
                   slice.change > 5 ? 'text-destructive' : slice.change < -5 ? 'text-success' : 'text-muted-foreground'
                 )}
               >

@@ -12,7 +12,6 @@ import {
   clampBox,
   compactLayout,
   defaultLayout,
-  fitContent,
   hiddenCards,
   isDefaultLayout,
   moveBox,
@@ -181,18 +180,6 @@ describe('overview layout', () => {
     expectTidy(layout);
   });
 
-  it('grows an unsized card until its measured content fits, and drops what it lands on', () => {
-    const layout = defaultLayout();
-    const taller = fitContent(layout, 'signals', layout.boxes.signals.h + 3);
-    expect(taller.boxes.signals.h).toBe(layout.boxes.signals.h + 3);
-    expectTidy(taller);
-
-    // A card that already fits is left alone, and so is one the person sized by hand.
-    expect(fitContent(layout, 'signals', layout.boxes.signals.h)).toBe(layout);
-    const sized = resizeBox(layout, 'signals', 4, 6);
-    expect(fitContent(sized, 'signals', 12).boxes.signals.h).toBe(6);
-  });
-
   it('keeps a height the person set, even across a reload', () => {
     const shorter = resizeBox(defaultLayout(), 'health', 4, 9);
     const reloaded = parseLayout(serializeLayout(shorter));
@@ -201,7 +188,17 @@ describe('overview layout', () => {
     expectTidy(reloaded);
   });
 
-  it('opens a layout saved before the canvas existed, keeping the widths people chose', () => {    const legacy = JSON.stringify({
+  it('never changes a card box on its own: only a move or a resize does', () => {
+    const layout = defaultLayout();
+    // A reload returns the same boxes, an already-tidy layout has nothing to close, and asking for
+    // the size a card already has is a no-op — the canvas no longer grows or shrinks cards itself.
+    expect(parseLayout(serializeLayout(layout))).toEqual(layout);
+    expect(compactLayout(layout)).toBe(layout);
+    expect(resizeBox(layout, 'signals', OVERVIEW_CARDS.signals.box.w, OVERVIEW_CARDS.signals.box.h)).toBe(layout);
+  });
+
+  it('opens a layout saved before the canvas existed, keeping the widths people chose', () => {
+    const legacy = JSON.stringify({
       version: 1,
       order: ['signals', 'networth', 'budget'],
       spans: { signals: 6, networth: 8, budget: 4 },
