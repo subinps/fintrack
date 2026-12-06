@@ -208,7 +208,7 @@ export function NetWorthTrendCard({ months }: { months: number }) {
     <section className="panel flex flex-col p-5" aria-labelledby="trend-heading">
       <SectionHeading
         eyebrow="Trajectory"
-        title="Net worth over time"
+        title="Net worth trend"
         description="Month-end balances rebuilt from your ledger, with today's position valued live."
         action={<DeltaChip value={change} suffix={`${months} mo`} />}
       />

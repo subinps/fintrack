@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Compass, Landmark, LayoutGrid, ReceiptText, Target, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
@@ -29,9 +29,12 @@ import { AccountsCard, ActivityCard, RecurringCard, SignalsCard } from './overvi
 import { InsightSheet, type InsightBar, type InsightRow } from './overview/InsightSheet';
 import { calendarDay } from '@/lib/utils';
 import { useOverviewLayout } from '@/hooks/useOverviewLayout';
-import { snapSpan, type OverviewCardId } from '@/lib/overview-layout';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { type OverviewCardId } from '@/lib/overview-layout';
+import { nudgeBox, nudgeSize as nudgeSizeBox } from '@/lib/overview-layout';
 import { readStoredRange, writeStoredRange } from '@/lib/ui-prefs';
-import { CustomiseBar, LayoutCard } from './overview/LayoutChrome';
+import { CustomiseBar } from './overview/LayoutChrome';
+import { OverviewCanvas } from './overview/OverviewCanvas';
 
 interface OverviewTabProps {
   onNavigate?: (tab: string) => void;
@@ -119,62 +122,32 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const { user } = useAuth();
   const [range, setRange] = useState<Range>(() => readStoredRange('6M') as Range);
   const overview = useOverviewLayout();
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ id: OverviewCardId } | null>(null);
-  const resizeRef = useRef<{ id: OverviewCardId; startX: number; startSpan: number; columnWidth: number } | null>(null);
-  const [movingId, setMovingId] = useState<OverviewCardId | null>(null);
+  const canvas = useMediaQuery('(min-width: 1024px)');
+  const [moving, setMoving] = useState('');
 
   const changeRange = useCallback((next: Range) => {
     setRange(next);
     writeStoredRange(next);
   }, []);
 
-  const beginDrag = useCallback((id: OverviewCardId, event: ReactPointerEvent) => {
-    event.preventDefault();
-    dragRef.current = { id };
-    setMovingId(id);
+  // Moves and resizes announce where a card landed, so the canvas is usable without sight of it.
+  const announceBox = useCallback((message: string, box: { x: number; y: number; w: number; h: number }) => {
+    setMoving(`${message}: column ${box.x + 1} of 12, row ${box.y + 1}, ${box.w} by ${box.h}.`);
   }, []);
-
-  const beginResize = useCallback((id: OverviewCardId, event: ReactPointerEvent) => {
-    event.preventDefault();
-    const gridWidth = gridRef.current?.getBoundingClientRect().width ?? 0;
-    resizeRef.current = { id, startX: event.clientX, startSpan: overview.layout.spans[id], columnWidth: gridWidth / 12 };
-    setMovingId(id);
-  }, [overview.layout.spans]);
-
-  useEffect(() => {
-    if (!movingId) return;
-    const handleMove = (event: PointerEvent) => {
-      const resize = resizeRef.current;
-      if (resize) {
-        if (!resize.columnWidth) return;
-        const columns = Math.round((event.clientX - resize.startX) / resize.columnWidth);
-        overview.resize(resize.id, snapSpan(resize.startSpan + columns));
-        return;
-      }
-      const drag = dragRef.current;
-      if (!drag) return;
-      const element = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
-      const slot = element?.closest('[data-card-slot]') as HTMLElement | null;
-      const target = slot?.dataset.cardSlot as OverviewCardId | undefined;
-      if (!target || target === drag.id) return;
-      const index = overview.layout.order.indexOf(target);
-      if (index >= 0) overview.move(drag.id, index);
-    };
-    const handleUp = () => {
-      dragRef.current = null;
-      resizeRef.current = null;
-      setMovingId(null);
-    };
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
-    window.addEventListener('pointercancel', handleUp);
-    return () => {
-      window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
-      window.removeEventListener('pointercancel', handleUp);
-    };
-  }, [movingId, overview]);
+  const nudge = useCallback(
+    (id: OverviewCardId, dx: number, dy: number) => {
+      overview.nudge(id, dx, dy);
+      announceBox('Moved', nudgeBox(overview.layout, id, dx, dy).boxes[id]);
+    },
+    [overview, announceBox]
+  );
+  const nudgeSize = useCallback(
+    (id: OverviewCardId, dw: number, dh: number) => {
+      overview.nudgeSize(id, dw, dh);
+      announceBox('Resized', nudgeSizeBox(overview.layout, id, dw, dh).boxes[id]);
+    },
+    [overview, announceBox]
+  );
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const transactions = useMemo(() => transactionsPage.data?.data ?? [], [transactionsPage.data]);
@@ -608,34 +581,35 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
           hidden={overview.hidden}
           canReset={!overview.isDefault}
           onAdd={overview.toggle}
+          onTidy={overview.tidy}
           onReset={overview.reset}
           onDone={() => overview.setEditing(false)}
         />
       ) : null}
 
-      <div ref={gridRef} className="grid gap-4 lg:grid-cols-12 lg:items-start">
-        {overview.cards.length === 0 ? (
-          <div className="panel p-6 text-sm text-muted-foreground lg:col-span-12">
-            Every card is hidden. Add one back under Hidden cards, or reset the layout.
-          </div>
-        ) : null}
-        {overview.cards.map((id) => (
-          <LayoutCard
-            key={id}
-            id={id}
-            span={overview.layout.spans[id]}
-            editing={overview.editing}
-            dragging={movingId === id}
-            onBeginDrag={beginDrag}
-            onBeginResize={beginResize}
-            onWiden={overview.widen}
-            onNudge={overview.nudge}
-            onHide={overview.toggle}
-          >
-            {cardBodies[id]}
-          </LayoutCard>
-        ))}
-      </div>
+      <p className="sr-only" aria-live="polite">
+        {moving}
+      </p>
+
+      {overview.cards.length === 0 ? (
+        <div className="panel p-6 text-sm text-muted-foreground">
+          Every card is hidden. Add one back under Hidden cards, or reset the layout.
+        </div>
+      ) : (
+        <OverviewCanvas
+          layout={overview.layout}
+          cards={overview.cards}
+          bodies={cardBodies}
+          editing={overview.editing}
+          canvas={canvas}
+          onMove={overview.move}
+          onResize={overview.resize}
+          onNudge={nudge}
+          onNudgeSize={nudgeSize}
+          onHide={overview.toggle}
+          onAnnounce={setMoving}
+        />
+      )}
 
       <InsightSheet
         open={netInsight === 'assets'}

@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   LAYOUT_STORAGE_KEY,
+  canvasRows,
+  compactLayout,
   defaultLayout,
+  hiddenCards,
   isDefaultLayout,
-  moveCardTo,
-  nudgeCard,
+  moveBox,
+  nudgeBox,
+  nudgeSize as nudgeSizeBox,
   parseLayout,
+  resizeBox,
+  restoreCard,
   serializeLayout,
-  setSpan,
-  stepSpan,
   toggleCard,
   visibleCards,
   type OverviewCardId,
   type OverviewLayout,
-  type Span,
 } from '@/lib/overview-layout';
 import { CUSTOMISE_OVERVIEW_EVENT, clearCustomiseRequest, customiseRequested, applyMotionPreference, readMotionPreference, writeMotionPreference, type MotionPreference } from '@/lib/ui-prefs';
 
@@ -48,26 +51,25 @@ export function useOverviewLayout() {
   }, []);
 
   const cards = useMemo(() => visibleCards(layout), [layout]);
-  const hidden = useMemo(
-    () => layout.order.filter((id) => layout.hidden.includes(id)),
-    [layout],
-  );
+  const hidden = useMemo(() => hiddenCards(layout), [layout]);
+  const rows = useMemo(() => canvasRows(layout), [layout]);
 
-  const move = useCallback((id: OverviewCardId, toIndex: number) => {
-    setLayout((current) => moveCardTo(current, id, toIndex));
+  const move = useCallback((id: OverviewCardId, x: number, y: number) => {
+    setLayout((current) => moveBox(current, id, x, y));
   }, []);
-  const nudge = useCallback((id: OverviewCardId, steps: number) => {
-    setLayout((current) => nudgeCard(current, id, steps));
+  const nudge = useCallback((id: OverviewCardId, dx: number, dy: number) => {
+    setLayout((current) => nudgeBox(current, id, dx, dy));
   }, []);
-  const resize = useCallback((id: OverviewCardId, span: Span) => {
-    setLayout((current) => setSpan(current, id, span));
+  const resize = useCallback((id: OverviewCardId, w: number, h: number) => {
+    setLayout((current) => resizeBox(current, id, w, h));
   }, []);
-  const widen = useCallback((id: OverviewCardId, direction: 1 | -1) => {
-    setLayout((current) => stepSpan(current, id, direction));
+  const nudgeSize = useCallback((id: OverviewCardId, dw: number, dh: number) => {
+    setLayout((current) => nudgeSizeBox(current, id, dw, dh));
   }, []);
   const toggle = useCallback((id: OverviewCardId) => {
-    setLayout((current) => toggleCard(current, id));
+    setLayout((current) => (current.hidden.includes(id) ? restoreCard(current, id) : toggleCard(current, id)));
   }, []);
+  const tidy = useCallback(() => setLayout((current) => compactLayout(current)), []);
   const reset = useCallback(() => setLayout(defaultLayout()), []);
 
   return {
@@ -76,11 +78,13 @@ export function useOverviewLayout() {
     setEditing,
     cards,
     hidden,
+    rows,
     move,
     nudge,
     resize,
-    widen,
+    nudgeSize,
     toggle,
+    tidy,
     reset,
     isDefault: isDefaultLayout(layout),
   };

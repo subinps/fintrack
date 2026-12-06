@@ -365,7 +365,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
             </Button>
           </div>
           <p className="mt-3 text-caption text-muted-foreground">
-            Drag, resize and hide cards on the overview itself. Saved in this browser only.
+            Drag a card anywhere on the canvas and size it from its edges. Saved in this browser only.
           </p>
         </div>
       </section>

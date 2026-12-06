@@ -53,22 +53,33 @@ With motion reduced:
 
 ## The overview cards
 
-The overview is a list of eleven independent cards: net worth, budget pulse, money in and out,
-financial health, cashflow, where money went, net worth trend, signals, recurring, recent activity
-and accounts.
+The overview is a free canvas of eleven independent cards: net worth, budget pulse, money in and
+out, financial health, cashflow, where money went, net worth trend, signals, recurring, recent
+activity and accounts.
+
+On a wide screen the canvas is twelve columns across and rows 46 pixels tall. Every card owns a
+box in it, and the box is what you edit.
 
 Press **Customise** next to the range switch to edit the layout:
 
-- **Move** — drag a card by the grip handle at its top-left. With the handle focused, the arrow
-  keys move the card one place at a time.
-- **Resize** — the left and right arrows step a card through Quarter, Third, Half, Two thirds and
-  Full width. On a wide screen you can also drag the small blue grip on the card's right edge.
+- **Move** — drag a card by the grip at its top-left and drop it anywhere: beside another card,
+  in a gap, or over a card that is shorter than it. Whatever it lands on slides down. With the
+  grip focused, the arrow keys move the card one column or one row at a time.
+- **Resize** — drag the card's **right edge** for width, its **bottom edge** for height, or the
+  **corner** for both at once; a dashed outline previews where the card will land and the header
+  shows the size as `columns × rows`. The same edge handles work with the arrow keys when focused,
+  and the ‹ › buttons in the header step the width by one column.
 - **Hide** — the × removes the card from the page. Hidden cards wait under **Hidden cards** in the
   customise bar; press one to bring it back.
-- **Reset layout** — returns every card to its default place, width and visibility.
+- **Tidy up** — closes the empty rows a drag leaves behind without changing which column each card
+  is in.
+- **Reset layout** — returns every card to its default box, width, height and visibility.
 
-Widths are measured in columns out of twelve on a wide screen; rows are filled in the order the
-cards are listed. On a phone every card takes the full width, in the same order.
+Nothing is pulled upwards on its own: if you drop a card low to leave space, the space stays. The
+canvas grows to fit the lowest card.
+
+On a phone, and on any screen narrower than 1024 pixels, cards stack full width in reading order
+(top to bottom, then left to right) and the edit bar offers up and down instead of dragging.
 
 Your arrangement is stored in this browser and survives reloads and sign-outs. It is not part of
 your account, so it does not follow you to another browser or device.
@@ -82,7 +93,7 @@ These are saved and restored without a setting to press:
 | Theme, palette, accent | Profile → Appearance | `theme` (next-themes), `fintrack.palette`, `fintrack.accent`, `fintrack.accent.custom` |
 | Start screen | Profile → Where FinTrack opens | `fintrack:landing` |
 | Motion | Profile → Motion and the overview | `fintrack:motion` |
-| Overview card order, widths, hidden cards | Overview → Customise | `fintrack:overview-layout` |
+| Overview card boxes (place, width, height), hidden cards | Overview → Customise | `fintrack:overview-layout` |
 | Overview chart range (1M, 3M, 6M, 1Y) | Overview → range switch | `fintrack:overview-range` |
 
 Clearing site data in the browser returns every one of these to its default; your ledger is
@@ -121,9 +132,9 @@ card is gone from that list too, press **Reset layout**.
 **The layout looks wrong after resizing.** *Reset layout* in the customise bar, or *Reset overview
 layout* on Profile, restores the defaults.
 
-**Everything is cramped or lopsided on a laptop.** Cards snap to widths that add up to twelve
-columns; a row with a Full-width card leaves no space beside it. Set the neighbouring cards to
-Two thirds and Third to fill a row.
+**Everything is cramped or lopsided on a laptop.** Narrower than 1024 pixels there is no canvas to
+place cards on, so they stack full width. Wider than that, drag the edges: a row of two cards is
+eight columns plus four, and *Tidy up* closes any empty rows you leave behind.
 
 **Reduce motion did nothing.** Confirm Profile → Motion shows *Reduce motion* selected. If the
 screen still animates between tabs, that transition follows the operating system setting rather

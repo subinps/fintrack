@@ -4,14 +4,19 @@
 
 ### Added
 
-- **Every overview card can be moved, resized and hidden.** The overview is now one grid of eleven
-  independent cards driven by `frontend/src/lib/overview-layout.ts` (pure and unit-tested) and the
-  `useOverviewLayout` hook, which keeps the order, widths and hidden list in this browser under
-  `fintrack:overview-layout`. Customise (next to the range switch) shows a grip handle to drag a card
-  (arrow keys move it when the handle is focused), arrows that step a card through Quarter, Third, Half,
-  Two thirds and Full, an × that hides it, a grip on the card's right edge to resize by dragging on wide
-  screens, a library of hidden cards to bring back, and Reset layout. Widths are columns out of twelve;
-  phones keep one card per row in the same order.
+- **The overview is a free canvas, sized in both directions.** `frontend/src/lib/overview-layout.ts`
+  now stores a box per card — column, row, width and height — on a twelve-column grid with 46px
+  rows, and every gesture is a pure function over those boxes (`moveBox`, `resizeBox`, `nudgeBox`,
+  `nudgeSize`, `compactLayout`, `restoreCard`) so the rules are unit-tested without a browser.
+  `components/overview/OverviewCanvas.tsx` drags a card at pixel precision with a dashed outline
+  previewing where it lands, commits once on release, and resizes from the right edge, the bottom
+  edge or the corner; whatever a card is dropped on or grown into slides down. *Tidy up* closes the
+  gaps a drag leaves; *Reset layout* restores the defaults; every move is announced to screen
+  readers. Layouts saved in the old order-and-five-widths format still open with their order and
+  widths intact, packed into the new grid. Below 1024px cards stack full width in reading order with
+  up/down controls instead of dragging. `docs/CUSTOMISATION.md` documents the canvas.
+- **Every overview card can be hidden and brought back.** Hidden cards wait in the customise bar and
+  return to a free slot.
 - **Reduce motion is a setting, not only an OS query.** Profile → *Motion and the overview* offers Follow
   the device or Reduce motion (`fintrack:motion`, mirrored to `html[data-motion]`): CSS transitions and
   animations finish at once, overview bars skip their grow-in and money figures stop counting up. The

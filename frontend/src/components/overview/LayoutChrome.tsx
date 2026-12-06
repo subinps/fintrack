@@ -1,115 +1,237 @@
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, GripVertical, LayoutGrid, Plus, RotateCcw, X } from 'lucide-react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, LayoutGrid, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
+  GRID_COLUMNS,
+  GRID_GAP,
   OVERVIEW_CARDS,
-  SPAN_CLASS,
-  SPAN_LABEL,
+  ROW_PITCH,
+  type CardBox,
   type OverviewCardId,
-  type Span,
 } from '@/lib/overview-layout';
 
-/** One card in the overview grid: plain when browsing, movable and resizable while editing. */
+export type ResizeEdge = 'width' | 'height' | 'both';
+
+/**
+ * Where a card sits on the canvas. The card's slot is `w` columns wide with a gutter removed from
+ * its right edge, so `left + width` of the last card lands exactly on the container edge.
+ */
+export function cardStyle(box: CardBox): CSSProperties {
+  const fraction = (n: number) => Number((n / GRID_COLUMNS).toFixed(6));
+  return {
+    left: `calc((100% + ${GRID_GAP}px) * ${fraction(box.x)})`,
+    width: `calc((100% + ${GRID_GAP}px) * ${fraction(box.w)} - ${GRID_GAP}px)`,
+    top: box.y * ROW_PITCH,
+    height: box.h * ROW_PITCH - GRID_GAP,
+  };
+}
+
+const handleClass =
+  'flex items-center justify-center rounded-md text-muted-foreground transition-colors duration-feedback ease-vault hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-0 active:bg-muted';
+
+/** One card on the overview: plain when browsing, movable and resizable while editing. */
 export function LayoutCard({
   id,
-  span,
+  box,
+  canvas,
   editing,
   dragging,
+  live,
   onBeginDrag,
   onBeginResize,
-  onWiden,
   onNudge,
+  onNudgeSize,
   onHide,
+  style,
   className,
   children,
 }: {
   id: OverviewCardId;
-  span: Span;
+  box: CardBox;
+  /** True on a wide screen, where cards are absolutely placed and can be dragged anywhere. */
+  canvas: boolean;
   editing: boolean;
   dragging: boolean;
+  /** The size the card is being dragged to right now, shown in the header while resizing. */
+  live: { w: number; h: number } | null;
   onBeginDrag: (id: OverviewCardId, event: ReactPointerEvent) => void;
-  onBeginResize: (id: OverviewCardId, event: ReactPointerEvent) => void;
-  onWiden: (id: OverviewCardId, direction: 1 | -1) => void;
-  onNudge: (id: OverviewCardId, steps: number) => void;
+  onBeginResize: (id: OverviewCardId, edge: ResizeEdge, event: ReactPointerEvent) => void;
+  onNudge: (id: OverviewCardId, dx: number, dy: number) => void;
+  onNudgeSize: (id: OverviewCardId, dw: number, dh: number) => void;
   onHide: (id: OverviewCardId) => void;
+  style?: CSSProperties;
   className?: string;
   children: ReactNode;
 }) {
   const title = OVERVIEW_CARDS[id].title;
+  const size = live ?? { w: box.w, h: box.h };
+
   return (
     <div
       data-card-slot={id}
+      style={style}
       className={cn(
         'min-w-0',
-        SPAN_CLASS[span],
-        editing && 'rounded-[24px] ring-1 ring-primary/25',
-        dragging && 'opacity-60',
+        canvas && 'absolute will-change-[left,top,width,height] transition-[left,top,width,height] duration-200 ease-out',
+        canvas && editing && 'rounded-panel ring-1 ring-primary/25 hover:ring-primary/45',
+        dragging && 'z-20 transition-none',
         className,
       )}
     >
-      {editing ? (
-        <div className="flex items-center gap-1.5 rounded-t-[24px] border-b border-border/70 bg-card/95 px-2 py-1.5">
-          <button
-            type="button"
-            className="flex h-7 w-6 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground active:cursor-grabbing"
-            aria-label={`Move ${title}: drag, or use the arrow keys`}
-            onPointerDown={(event) => onBeginDrag(id, event)}
-            onKeyDown={(event) => {
-              if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      <div className={cn(canvas && 'flex h-full flex-col')}>
+        {editing ? (
+          <div className="flex items-center gap-1 rounded-t-panel border-b border-border/70 bg-card/95 px-1.5 py-1">
+            <button
+              type="button"
+              className={cn(handleClass, 'h-7 w-6 cursor-grab touch-none active:cursor-grabbing')}
+              aria-label={`Move ${title}: drag it, or use the arrow keys`}
+              title={`Drag ${title} anywhere on the canvas`}
+              onPointerDown={(event) => onBeginDrag(id, event)}
+              onKeyDown={(event) => {
+                const moves: Record<string, [number, number]> = {
+                  ArrowLeft: [-1, 0],
+                  ArrowRight: [1, 0],
+                  ArrowUp: [0, -1],
+                  ArrowDown: [0, 1],
+                };
+                const move = moves[event.key];
+                if (!move) return;
                 event.preventDefault();
-                onNudge(id, -1);
-              }
-              if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-                event.preventDefault();
-                onNudge(id, 1);
-              }
-            }}
-          >
-            <GripVertical className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <span className="truncate text-[11.5px] font-medium text-foreground">{title}</span>
-          <span className="ml-auto flex items-center gap-0.5">
-            <button
-              type="button"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-              aria-label={`Make ${title} narrower`}
-              onClick={() => onWiden(id, -1)}
+                onNudge(id, move[0], move[1]);
+              }}
             >
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <GripVertical className="h-4 w-4" aria-hidden="true" />
             </button>
-            <span className="mono w-[62px] text-center text-[10px] uppercase tracking-[0.08em] text-muted-foreground" title={`${SPAN_LABEL[span]} width`}>
-              {SPAN_LABEL[span]}
-            </span>
+
+            <span className="truncate text-[11.5px] font-medium text-foreground">{title}</span>
+
+            {canvas ? (
+              <span
+                className="mono ml-auto hidden shrink-0 items-center gap-1 text-[10px] uppercase tracking-[0.08em] text-muted-foreground xl:flex"
+                title={`${size.w} of ${GRID_COLUMNS} columns, ${size.h} rows tall`}
+                aria-hidden="true"
+              >
+                {size.w} × {size.h}
+              </span>
+            ) : (
+              <span className="ml-auto flex items-center gap-0.5">
+                <button
+                  type="button"
+                  className={cn(handleClass, 'h-7 w-7')}
+                  aria-label={`Move ${title} up`}
+                  onClick={() => onNudge(id, 0, -1)}
+                >
+                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={cn(handleClass, 'h-7 w-7')}
+                  aria-label={`Move ${title} down`}
+                  onClick={() => onNudge(id, 0, 1)}
+                >
+                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            )}
+
+            {canvas ? (
+              <span className="ml-1 flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  className={cn(handleClass, 'h-7 w-6')}
+                  aria-label={`Make ${title} narrower`}
+                  title="Narrower"
+                  onClick={() => onNudgeSize(id, -1, 0)}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={cn(handleClass, 'h-7 w-6')}
+                  aria-label={`Make ${title} wider`}
+                  title="Wider"
+                  onClick={() => onNudgeSize(id, 1, 0)}
+                >
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            ) : null}
+
             <button
               type="button"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-              aria-label={`Make ${title} wider`}
-              onClick={() => onWiden(id, 1)}
-            >
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="ml-1 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+              className={cn(
+                handleClass,
+                'ml-1 h-7 w-7 hover:bg-destructive/15 hover:text-destructive',
+                !canvas && 'ml-auto',
+              )}
               aria-label={`Hide ${title}`}
               onClick={() => onHide(id)}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          </span>
+          </div>
+        ) : null}
+
+        <div
+          className={cn(
+            'relative',
+            canvas && 'min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-panel',
+          )}
+        >
+          {children}
         </div>
-      ) : null}
-      <div className="relative">
-        {children}
-        {editing ? (
-          <button
-            type="button"
-            className="absolute right-0 top-1/2 hidden h-16 w-2.5 -translate-y-1/2 cursor-ew-resize touch-none rounded-full bg-primary/40 hover:bg-primary/70 lg:block"
-            aria-label={`Resize ${title} by dragging`}
-            title={`Drag to resize ${title}`}
-            onPointerDown={(event) => onBeginResize(id, event)}
-          />
+
+        {canvas && editing ? (
+          <>
+            <button
+              type="button"
+              className="absolute -right-1 top-8 bottom-3 z-10 w-2 touch-none cursor-ew-resize rounded-full bg-primary/0 transition-colors duration-feedback hover:bg-primary/50 focus-visible:bg-primary/60 focus-visible:outline-none"
+              aria-label={`Resize ${title} width: drag the right edge, or use the left and right arrow keys`}
+              title="Drag to change width"
+              onPointerDown={(event) => onBeginResize(id, 'width', event)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                onNudgeSize(id, event.key === 'ArrowRight' ? 1 : -1, 0);
+              }}
+            />
+            <button
+              type="button"
+              className="absolute -bottom-1 left-3 right-3 z-10 h-2 touch-none cursor-ns-resize rounded-full bg-primary/0 transition-colors duration-feedback hover:bg-primary/50 focus-visible:bg-primary/60 focus-visible:outline-none"
+              aria-label={`Resize ${title} height: drag the bottom edge, or use the up and down arrow keys`}
+              title="Drag to change height"
+              onPointerDown={(event) => onBeginResize(id, 'height', event)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                onNudgeSize(id, 0, event.key === 'ArrowDown' ? 1 : -1);
+              }}
+            />
+            <button
+              type="button"
+              className="absolute -bottom-1 -right-1 z-10 flex h-6 w-6 touch-none cursor-nwse-resize items-center justify-center rounded-md text-primary/70 hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-label={`Resize ${title}: drag the corner for width and height, or use the arrow keys`}
+              title="Drag to resize in both directions"
+              onPointerDown={(event) => onBeginResize(id, 'both', event)}
+              onKeyDown={(event) => {
+                const resizes: Record<string, [number, number]> = {
+                  ArrowLeft: [-1, 0],
+                  ArrowRight: [1, 0],
+                  ArrowUp: [0, -1],
+                  ArrowDown: [0, 1],
+                };
+                const resize = resizes[event.key];
+                if (!resize) return;
+                event.preventDefault();
+                onNudgeSize(id, resize[0], resize[1]);
+              }}
+            >
+              <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true" focusable="false">
+                <path d="M11 3 3 11M11 7l-4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+              </svg>
+            </button>
+          </>
         ) : null}
       </div>
     </div>
@@ -121,12 +243,14 @@ export function CustomiseBar({
   hidden,
   canReset,
   onAdd,
+  onTidy,
   onReset,
   onDone,
 }: {
   hidden: OverviewCardId[];
   canReset: boolean;
   onAdd: (id: OverviewCardId) => void;
+  onTidy: () => void;
   onReset: () => void;
   onDone: () => void;
 }) {
@@ -140,12 +264,19 @@ export function CustomiseBar({
           <div>
             <p className="text-[13px] font-medium text-foreground">Arrange it your way</p>
             <p className="mt-0.5 max-w-xl text-[11.5px] leading-relaxed text-muted-foreground">
-              Drag a card by its handle to move it, use the arrows to make it narrower or wider, and
-              hide what you do not need. Your arrangement is saved in this browser.
+              Drag a card by its handle to drop it anywhere on the canvas, and drag its{' '}
+              <strong className="font-medium text-foreground">right edge</strong>,{' '}
+              <strong className="font-medium text-foreground">bottom edge</strong> or{' '}
+              <strong className="font-medium text-foreground">corner</strong> to size it. Cards move
+              out of the way when one lands on them. Saved in this browser.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" className="gap-1.5" onClick={onTidy} title="Close the gaps between cards">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Tidy up
+          </Button>
           <Button size="sm" variant="ghost" className="gap-1.5" onClick={onReset} disabled={!canReset}>
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset layout
@@ -166,7 +297,7 @@ export function CustomiseBar({
               key={id}
               type="button"
               onClick={() => onAdd(id)}
-              className="flex items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              className="flex min-h-[32px] items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors duration-feedback hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               aria-label={`Add ${OVERVIEW_CARDS[id].title} back to the overview`}
             >
               <Plus className="h-3 w-3" aria-hidden="true" />

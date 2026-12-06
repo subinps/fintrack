@@ -1,137 +1,218 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ORDER,
+  GRID_COLUMNS,
+  MAX_H,
+  MIN_H,
+  MIN_W,
   OVERVIEW_CARDS,
+  boxesOverlap,
+  canvasHeight,
+  canvasRows,
+  clampBox,
+  compactLayout,
   defaultLayout,
+  hiddenCards,
   isDefaultLayout,
-  isSpan,
-  moveCardTo,
-  nudgeCard,
+  moveBox,
+  nudgeBox,
+  nudgeSize,
   parseLayout,
+  resizeBox,
+  restoreCard,
   serializeLayout,
-  setSpan,
-  snapSpan,
-  stepSpan,
   toggleCard,
   visibleCards,
+  type CardBox,
+  type OverviewLayout,
 } from '../overview-layout';
 
-describe('overview layout', () => {
-  it('starts with every card visible in the default order', () => {
-    const layout = defaultLayout();
-    expect(layout.order).toEqual(DEFAULT_ORDER);
-    expect(layout.hidden).toEqual([]);
-    expect(visibleCards(layout)).toEqual(DEFAULT_ORDER);
-    expect(isDefaultLayout(layout)).toBe(true);
-  });
+const visibleBoxes = (layout: OverviewLayout) => visibleCards(layout).map((id) => layout.boxes[id]);
 
-  it('default spans add up to whole rows of twelve', () => {
-    const sums = [
-      ['networth', 'budget'],
-      ['pulse', 'health'],
-      ['cashflow', 'spending'],
-      ['trend', 'signals'],
-      ['recurring', 'activity', 'accounts'],
-    ].map((row) => row.reduce((total, id) => total + OVERVIEW_CARDS[id as keyof typeof OVERVIEW_CARDS].span, 0));
-    expect(sums).toEqual([12, 12, 12, 12, 12]);
-  });
-
-  it('keeps a stored order, size and hidden list', () => {
-    const stored = serializeLayout({
-      version: 1,
-      order: ['accounts', 'networth'],
-      spans: { ...defaultLayout().spans, networth: 12 },
-      hidden: ['budget'],
-    });
-    const layout = parseLayout(stored);
-    expect(layout.order.slice(0, 2)).toEqual(['accounts', 'networth']);
-    expect(layout.order).toHaveLength(DEFAULT_ORDER.length);
-    expect(layout.spans.networth).toBe(12);
-    expect(layout.hidden).toEqual(['budget']);
-    expect(visibleCards(layout)).not.toContain('budget');
-  });
-
-  it('repairs junk instead of throwing', () => {
-    for (const raw of ['', 'not json', '[]', 'null', '{"order":5,"hidden":"x"}']) {
-      expect(parseLayout(raw)).toEqual(defaultLayout());
+/** No two visible cards may overlap, and every card must sit inside the twelve columns. */
+function expectTidy(layout: OverviewLayout) {
+  const ids = visibleCards(layout);
+  for (let i = 0; i < ids.length; i += 1) {
+    const box = layout.boxes[ids[i]];
+    expect(box.w).toBeGreaterThanOrEqual(MIN_W);
+    expect(box.w).toBeLessThanOrEqual(GRID_COLUMNS);
+    expect(box.h).toBeGreaterThanOrEqual(MIN_H);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.w).toBeLessThanOrEqual(GRID_COLUMNS);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    for (let j = i + 1; j < ids.length; j += 1) {
+      expect(boxesOverlap(box, layout.boxes[ids[j]])).toBe(false);
     }
+  }
+}
+
+describe('overview layout', () => {
+  it('opens on the same arrangement for everyone, with no overlaps', () => {
+    const layout = defaultLayout();
+    expect(layout.version).toBe(2);
+    expect(Object.keys(layout.boxes)).toHaveLength(DEFAULT_ORDER.length);
+    expect(visibleCards(layout)).toEqual(DEFAULT_ORDER);
+    expect(layout.hidden).toEqual([]);
+    expect(isDefaultLayout(layout)).toBe(true);
+    expectTidy(layout);
   });
 
-  it('drops unknown cards, duplicates and sizes that are not on offer', () => {
-    const layout = parseLayout(
+  it('places the first row side by side and the last row as three equal cards', () => {
+    const layout = defaultLayout();
+    expect(layout.boxes.networth).toMatchObject({ x: 0, y: 0, w: 8 });
+    expect(layout.boxes.budget).toMatchObject({ x: 8, y: 0, w: 4 });
+    const lastRow = ['recurring', 'activity', 'accounts'].map((id) => layout.boxes[id as 'recurring']);
+    expect(lastRow.map((box) => box.x)).toEqual([0, 4, 8]);
+    expect(new Set(lastRow.map((box) => box.y)).size).toBe(1);
+  });
+
+  it('drops a card anywhere on the canvas and pushes what it lands on downwards', () => {
+    const layout = defaultLayout();
+    const moved = moveBox(layout, 'accounts', 0, 0);
+    expect(moved.boxes.accounts).toMatchObject({ x: 0, y: 0 });
+    // Net worth was there: it keeps its column width and no longer overlaps.
+    expect(moved.boxes.networth.y).toBeGreaterThanOrEqual(moved.boxes.accounts.y + moved.boxes.accounts.h);
+    expectTidy(moved);
+  });
+
+  it('lets a card sit in a gap it was dropped into, without pulling it back up', () => {
+    const layout = moveBox(defaultLayout(), 'accounts', 0, 0);
+    const networthTop = layout.boxes.networth.y;
+    const lowered = moveBox(layout, 'networth', 0, networthTop + 2);
+    expect(lowered.boxes.networth.y).toBe(networthTop + 2);
+  });
+
+  it('keeps a card inside the canvas when dragged past an edge', () => {
+    const layout = defaultLayout();
+    expect(moveBox(layout, 'budget', 99, -5).boxes.budget).toMatchObject({ x: 8, y: 0 });
+    expect(moveBox(layout, 'networth', -4, 3).boxes.networth.x).toBe(0);
+    expect(moveBox(layout, 'networth', 20, 3).boxes.networth.x).toBe(GRID_COLUMNS - 8);
+  });
+
+  it('resizes width and height independently and pushes what it grows into', () => {
+    const layout = defaultLayout();
+    const taller = resizeBox(layout, 'networth', 8, 14);
+    expect(taller.boxes.networth).toMatchObject({ w: 8, h: 14 });
+    expect(taller.boxes.pulse.y).toBeGreaterThanOrEqual(14);
+    expectTidy(taller);
+
+    const unchanged = layout.boxes.budget;
+    expect(resizeBox(layout, 'budget', unchanged.w, unchanged.h)).toBe(layout);
+
+    const both = resizeBox(layout, 'budget', 12, 12);
+    expect(both.boxes.budget).toMatchObject({ x: 0, w: 12, h: 12 });
+    expectTidy(both);
+  });
+
+  it('clamps sizes to what the app can draw', () => {
+    expect(clampBox({ x: -3, y: -2, w: 1, h: 1 })).toEqual({ x: 0, y: 0, w: MIN_W, h: MIN_H });
+    expect(clampBox({ x: 40, y: 9999, w: 40, h: 900 })).toMatchObject({ x: 0, w: GRID_COLUMNS, h: MAX_H });
+    expect(resizeBox(defaultLayout(), 'cashflow', 1, 1).boxes.cashflow).toMatchObject({ w: MIN_W, h: MIN_H });
+  });
+
+  it('moves and resizes one column or row at a time for the keyboard', () => {
+    const layout = defaultLayout();
+    const box = layout.boxes.signals;
+    expect(nudgeBox(layout, 'signals', -1, 0).boxes.signals.x).toBe(box.x - 1);
+    expect(nudgeBox(layout, 'signals', 0, 1).boxes.signals.y).toBe(box.y + 1);
+    expect(nudgeSize(layout, 'signals', 1, 1).boxes.signals).toMatchObject({ w: box.w + 1, h: box.h + 1 });
+    expectTidy(nudgeSize(layout, 'signals', 1, 1));
+  });
+
+  it('compacts the holes a drag leaves behind without moving cards between columns', () => {
+    const messy = moveBox(defaultLayout(), 'accounts', 0, 0);
+    const tidy = compactLayout(messy);
+    expectTidy(tidy);
+    expect(canvasRows(tidy)).toBeLessThanOrEqual(canvasRows(messy));
+    expect(new Set(visibleCards(tidy))).toEqual(new Set(visibleCards(messy)));
+    // A card keeps its column and width; only the empty rows above it close.
+    for (const id of visibleCards(tidy)) {
+      expect(tidy.boxes[id].x).toBe(messy.boxes[id].x);
+      expect(tidy.boxes[id].y).toBeLessThanOrEqual(messy.boxes[id].y);
+    }
+    expect(compactLayout(tidy)).toBe(tidy);
+  });
+
+  it('reports the rows the canvas needs', () => {
+    const layout = defaultLayout();
+    const tallest = Math.max(...visibleBoxes(layout).map((box) => box.y + box.h));
+    expect(canvasRows(layout)).toBe(tallest);
+    expect(canvasHeight(layout)).toBe(tallest * 46 - 16);
+    expect(canvasRows({ ...layout, hidden: [...DEFAULT_ORDER] })).toBe(0);
+  });
+
+  it('hides a card, keeps its box, and brings it back below whatever took the spot', () => {
+    const layout = defaultLayout();
+    const without = toggleCard(layout, 'budget');
+    expect(hiddenCards(without)).toEqual(['budget']);
+    expect(visibleCards(without)).not.toContain('budget');
+    expect(isDefaultLayout(without)).toBe(false);
+
+    const taken = moveBox(without, 'networth', 8, 0);
+    const back = restoreCard(taken, 'budget');
+    const replaced = restoreCard(back, 'budget');
+    expect(replaced).toBe(back);
+    expect(visibleCards(back)).toContain('budget');
+    expect(back.boxes.budget.x).toBe(8);
+    expectTidy(back);
+  });
+
+  it('round-trips through storage', () => {
+    const layout = resizeBox(moveBox(defaultLayout(), 'trend', 4, 3), 'trend', 7, 11);
+    const restored = parseLayout(serializeLayout(layout));
+    expect(restored.boxes.trend).toEqual(layout.boxes.trend);
+    expect(isDefaultLayout(restored)).toBe(false);
+  });
+
+  it('opens a layout saved before the canvas existed, keeping the widths people chose', () => {
+    const legacy = JSON.stringify({
+      version: 1,
+      order: ['signals', 'networth', 'budget'],
+      spans: { signals: 6, networth: 8, budget: 4 },
+      hidden: ['activity'],
+    });
+    const layout = parseLayout(legacy);
+    // The first card in the stored list keeps the top-left corner; the rest pack in around it.
+    expect(visibleCards(layout)[0]).toBe('signals');
+    expect(layout.boxes.signals).toMatchObject({ x: 0, y: 0, w: 6 });
+    expect(layout.boxes.networth.w).toBe(8);
+    expect(layout.boxes.budget.w).toBe(4);
+    expect(hiddenCards(layout)).toEqual(['activity']);
+    expect(canvasRows(layout)).toBeGreaterThan(0);
+    expectTidy(layout);
+  });
+
+  it('repairs a corrupt or partial layout instead of throwing', () => {
+    for (const raw of ['', 'not json', '[]', 'null', '{"boxes":"nope"}', '{}']) {
+      expect(isDefaultLayout(parseLayout(raw))).toBe(true);
+    }
+    const partial = parseLayout(
       JSON.stringify({
-        order: ['ghost', 'pulse', 'pulse'],
-        spans: { pulse: 7, ghost: 4, accounts: 'wide' },
-        hidden: ['ghost', 'pulse', 12],
-      }),
+        version: 2,
+        order: ['networth', 'mystery'],
+        boxes: { networth: { x: 0, y: 0, w: 99, h: 0 } },
+        hidden: ['mystery'],
+      })
     );
-    expect(layout.order[0]).toBe('pulse');
-    expect(layout.order).toHaveLength(DEFAULT_ORDER.length);
-    expect(new Set(layout.order).size).toBe(DEFAULT_ORDER.length);
-    expect(layout.spans.pulse).toBe(OVERVIEW_CARDS.pulse.span);
-    expect(layout.spans.accounts).toBe(OVERVIEW_CARDS.accounts.span);
-    expect(layout.hidden).toEqual(['pulse']);
+    // An unknown card is dropped, its size is clamped, and cards the data never mentioned return.
+    expect(visibleCards(partial)).not.toContain('mystery');
+    expect(visibleCards(partial)).toContain('networth');
+    expect(partial.boxes.networth).toMatchObject({ w: GRID_COLUMNS, h: MIN_H });
+    expect(partial.boxes.budget).toMatchObject({ w: OVERVIEW_CARDS.budget.box.w, h: OVERVIEW_CARDS.budget.box.h });
+    expectTidy(partial);
   });
 
-  it('moves a card to an index, keeping the relative order of the rest', () => {
-    const layout = defaultLayout();
-    const moved = moveCardTo(layout, 'accounts', 0);
-    expect(moved.order[0]).toBe('accounts');
-    expect(moved.order.slice(1)).toEqual(DEFAULT_ORDER.filter((id) => id !== 'accounts'));
-    expect(moved.order).toHaveLength(DEFAULT_ORDER.length);
-  });
-
-  it('clamps a move that points past either end', () => {
-    const layout = defaultLayout();
-    expect(moveCardTo(layout, 'networth', -5).order[0]).toBe('networth');
-    expect(moveCardTo(layout, 'networth', 99).order.at(-1)).toBe('networth');
-  });
-
-  it('ignores a move for a card that is not in the layout', () => {
-    const layout = defaultLayout();
-    expect(moveCardTo(layout, 'ghost' as never, 0)).toBe(layout);
-    expect(nudgeCard(layout, 'ghost' as never, 1)).toBe(layout);
-  });
-
-  it('nudges by one place in either direction', () => {
-    const layout = defaultLayout();
-    expect(nudgeCard(layout, 'budget', -1).order[0]).toBe('budget');
-    expect(nudgeCard(layout, 'networth', 1).order[1]).toBe('networth');
-    expect(nudgeCard(layout, 'networth', -1)).toBe(layout);
-  });
-
-  it('steps through the offered widths and stops at the ends', () => {
-    const layout = defaultLayout();
-    expect(stepSpan(layout, 'budget', 1).spans.budget).toBe(6);
-    expect(stepSpan(layout, 'budget', -1).spans.budget).toBe(3);
-    expect(setSpan(layout, 'budget', 3).spans.budget).toBe(3);
-    const narrow = setSpan(layout, 'budget', 3);
-    expect(stepSpan(narrow, 'budget', -1).spans.budget).toBe(3);
-    const full = setSpan(layout, 'budget', 12);
-    expect(stepSpan(full, 'budget', 1).spans.budget).toBe(12);
-  });
-
-  it('snaps a dragged column count to the nearest offered width', () => {
-    expect(snapSpan(1)).toBe(3);
-    expect(snapSpan(3.4)).toBe(3);
-    expect(snapSpan(5)).toBe(4);
-    expect(snapSpan(7.9)).toBe(8);
-    expect(snapSpan(11)).toBe(12);
-  });
-
-  it('hides and restores a card without losing its place', () => {
-    const layout = defaultLayout();
-    const hidden = toggleCard(layout, 'trend');
-    expect(hidden.hidden).toEqual(['trend']);
-    expect(visibleCards(hidden)).not.toContain('trend');
-    expect(hidden.order).toEqual(DEFAULT_ORDER);
-    const back = toggleCard(hidden, 'trend');
-    expect(back.hidden).toEqual([]);
-  });
-
-  it('only accepts the spans the app can draw', () => {
-    expect(isSpan(4)).toBe(true);
-    expect(isSpan(5)).toBe(false);
-    expect(isSpan('4')).toBe(false);
+  it('pushes apart overlapping boxes in stored data', () => {
+    const overlap = JSON.stringify({
+      version: 2,
+      order: [...DEFAULT_ORDER],
+      boxes: Object.fromEntries(
+        DEFAULT_ORDER.map((id): [string, CardBox] => [id, { x: 0, y: 0, w: 4, h: 6 }])
+      ),
+      hidden: [],
+    });
+    const layout = parseLayout(overlap);
+    expectTidy(layout);
+    expect(new Set(visibleBoxes(layout).map((box) => box.y)).size).toBeGreaterThan(1);
   });
 });
