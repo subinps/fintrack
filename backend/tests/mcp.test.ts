@@ -699,3 +699,144 @@ describe('mcp feature tools', () => {
         }
     });
 });
+
+describe('mcp key editing, deletion, and audit log controls', () => {
+    it('edits permissions of an issued key and applies them on the next call', async () => {
+        const { token, id } = await createToken({
+            name: 'Initially read-only',
+            scopes: ['read'],
+            writeMode: 'DRAFT',
+            expiresInDays: 30,
+        });
+
+        const handle1 = await connect(token);
+        try {
+            const denied: any = await handle1.client.callTool({
+                name: 'quick_add_expense',
+                arguments: { amount: 100, category: 'Food' },
+            });
+            assert.equal(denied.isError, true);
+            assert.equal(textOf(denied).code, 'SCOPE_DENIED');
+        } finally {
+            await handle1.close();
+        }
+
+        const patched = await api(`/api/mcp/tokens/${id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: {
+                name: 'Upgraded direct key',
+                scopes: ['read', 'write:transactions'],
+                writeMode: 'DIRECT',
+                accountAllowList: [user.accounts.bank],
+                expiresInDays: null,
+            },
+        });
+        assert.equal(patched.status, 200, JSON.stringify(patched.body));
+        assert.equal(patched.body.data.name, 'Upgraded direct key');
+        assert.deepEqual(patched.body.data.scopes, ['read', 'write:transactions']);
+        assert.equal(patched.body.data.writeMode, 'DIRECT');
+        assert.deepEqual(patched.body.data.accountAllowList, [user.accounts.bank]);
+        assert.equal(patched.body.data.expiresAt, null);
+
+        const foreignPatch = await api(`/api/mcp/tokens/${id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { accountAllowList: [other.accounts.bank] },
+        });
+        assert.equal(foreignPatch.status, 400);
+
+        const handle2 = await connect(token);
+        try {
+            const direct: any = await handle2.client.callTool({
+                name: 'quick_add_expense',
+                arguments: { amount: 250, category: 'Food', paid_from: 'HDFC Bank' },
+            });
+            assert.equal(direct.isError, undefined);
+            assert.equal(textOf(direct).status, 'COMPLETED');
+        } finally {
+            await handle2.close();
+        }
+
+        await api(`/api/mcp/tokens/${id}`, { method: 'DELETE', token: user.token });
+        const revokedPatch = await api(`/api/mcp/tokens/${id}`, {
+            method: 'PATCH',
+            token: user.token,
+            body: { name: 'Should fail' },
+        });
+        assert.equal(revokedPatch.status, 400);
+    });
+
+    it('permanently deletes a key from the database when permanent=true', async () => {
+        const { token, id } = await createToken({ name: 'Disposable key' });
+        const del = await api(`/api/mcp/tokens/${id}?permanent=true`, {
+            method: 'DELETE',
+            token: user.token,
+        });
+        assert.equal(del.status, 200);
+        assert.equal(del.body.data.deleted, true);
+
+        const row = await prisma.personalAccessToken.findUnique({ where: { id } });
+        assert.equal(row, null);
+
+        const list = await api('/api/mcp/tokens', { token: user.token });
+        assert.equal(list.body.data.some((entry: any) => entry.id === id), false);
+
+        const mcpCall = await fetch(`${BASE_URL}/mcp`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+        assert.equal(mcpCall.status, 401);
+    });
+
+    it('toggles audit logging and clears audit logs for the current user only', async () => {
+        const { token } = await createToken({ name: 'Logged key' });
+        const otherTokenRes = await api('/api/mcp/tokens', {
+            method: 'POST',
+            token: other.token,
+            body: { name: 'Other user key', scopes: ['read'], writeMode: 'DRAFT' },
+        });
+        const otherHandle = await connect(otherTokenRes.body.data.token);
+        try {
+            await otherHandle.client.callTool({ name: 'list_accounts', arguments: {} });
+        } finally {
+            await otherHandle.close();
+        }
+
+        const otherLogsBefore = await prisma.mcpAuditLog.count({ where: { userId: other.id } });
+        assert.equal(otherLogsBefore > 0, true);
+
+        const cleared = await api('/api/mcp/audit', { method: 'DELETE', token: user.token });
+        assert.equal(cleared.status, 200);
+        assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 0);
+        assert.equal(await prisma.mcpAuditLog.count({ where: { userId: other.id } }), otherLogsBefore);
+
+        const disabled = await api('/api/mcp/settings', {
+            method: 'PATCH',
+            token: user.token,
+            body: { auditEnabled: false },
+        });
+        assert.equal(disabled.status, 200);
+        assert.equal(disabled.body.data.auditEnabled, false);
+
+        const handle = await connect(token);
+        try {
+            await handle.client.callTool({ name: 'list_accounts', arguments: {} });
+            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 0);
+
+            const reenabled = await api('/api/mcp/settings', {
+                method: 'PATCH',
+                token: user.token,
+                body: { auditEnabled: true },
+            });
+            assert.equal(reenabled.status, 200);
+            assert.equal(reenabled.body.data.auditEnabled, true);
+
+            await handle.client.callTool({ name: 'list_accounts', arguments: {} });
+            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 1);
+        } finally {
+            await handle.close();
+        }
+    });
+});

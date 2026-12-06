@@ -54,6 +54,20 @@ export interface CreateTokenPayload {
   accountAllowList?: number[];
 }
 
+export interface UpdateTokenPayload {
+  id: string;
+  name?: string;
+  scopes?: McpScope[];
+  writeMode?: McpWriteMode;
+  expiresInDays?: number | null;
+  accountAllowList?: number[];
+}
+
+export interface McpSettings {
+  auditEnabled: boolean;
+  auditCount: number;
+}
+
 export function useMcpTokens() {
   return useQuery<McpToken[]>({
     queryKey: ['mcp', 'tokens'],
@@ -93,6 +107,34 @@ export function useMcpAudit(limit = 50) {
   });
 }
 
+export function useMcpSettings() {
+  return useQuery<McpSettings>({
+    queryKey: ['mcp', 'settings'],
+    queryFn: async () => (await api.get('/mcp/settings')).data.data as McpSettings,
+  });
+}
+
+export function useUpdateMcpSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: { auditEnabled: boolean }) =>
+      (await api.patch('/mcp/settings', payload)).data.data as McpSettings,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'settings'] }),
+  });
+}
+
+export function useClearMcpAudit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      (await api.delete('/mcp/audit')).data.data as { ok: boolean; deletedCount: number },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mcp', 'audit'] });
+      queryClient.invalidateQueries({ queryKey: ['mcp', 'settings'] });
+    },
+  });
+}
+
 export function useCreateMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -102,11 +144,32 @@ export function useCreateMcpToken() {
   });
 }
 
+export function useUpdateMcpToken() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...payload }: UpdateTokenPayload) =>
+      (await api.patch(`/mcp/tokens/${id}`, payload)).data.data as McpToken,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
+  });
+}
+
 export function useRevokeMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => (await api.delete(`/mcp/tokens/${id}`)).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
+  });
+}
+
+export function useDeleteMcpToken() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      (await api.delete(`/mcp/tokens/${id}`, { params: { permanent: true } })).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] });
+      queryClient.invalidateQueries({ queryKey: ['mcp', 'audit'] });
+    },
   });
 }
 

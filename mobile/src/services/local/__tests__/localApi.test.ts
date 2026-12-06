@@ -519,7 +519,11 @@ describe('local API: server-only surfaces', () => {
         for (const [method, url] of [
             ['get', '/mcp/tokens'],
             ['get', '/mcp/audit'],
+            ['delete', '/mcp/audit'],
+            ['get', '/mcp/settings'],
+            ['patch', '/mcp/settings'],
             ['post', '/mcp/tokens'],
+            ['patch', '/mcp/tokens/1'],
             ['delete', '/mcp/tokens/1'],
         ]) {
             const response = await call(method, url, { name: 'Claude', scopes: ['read'] });

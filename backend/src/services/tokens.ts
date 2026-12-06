@@ -28,12 +28,16 @@ export interface AuthenticatedToken {
     scopes: string[];
     writeMode: WriteMode;
     accountAllowList: number[];
+    auditEnabled: boolean;
 }
 
 /** Looks up a bearer token. Returns null for unknown, revoked or expired tokens. */
 export async function authenticatePersonalToken(raw: string): Promise<AuthenticatedToken | null> {
     if (!raw.startsWith(TOKEN_PREFIX)) return null;
-    const record = await prisma.personalAccessToken.findUnique({ where: { tokenHash: hashToken(raw) } });
+    const record = await prisma.personalAccessToken.findUnique({
+        where: { tokenHash: hashToken(raw) },
+        include: { user: { select: { mcpAuditEnabled: true } } },
+    });
     if (!record || record.revokedAt) return null;
     if (record.expiresAt && record.expiresAt.getTime() < Date.now()) return null;
 
@@ -48,6 +52,7 @@ export async function authenticatePersonalToken(raw: string): Promise<Authentica
         scopes: record.scopes,
         writeMode: record.writeMode as WriteMode,
         accountAllowList: record.accountAllowList,
+        auditEnabled: record.user.mcpAuditEnabled,
     };
 }
 

@@ -41,6 +41,7 @@ async function audit(
     startedAt: number,
     details: { summary?: string; error?: string; ip?: string } = {}
 ) {
+    if (!token.auditEnabled) return;
     await prisma.mcpAuditLog
         .create({
             data: {
@@ -660,6 +661,7 @@ const CATALOG_TOKEN: AuthenticatedToken = {
     scopes: ['read', 'write:transactions'],
     writeMode: 'DRAFT',
     accountAllowList: [],
+    auditEnabled: true,
 };
 
 export function mcpToolCatalog(): McpToolEntry[] {

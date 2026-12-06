@@ -343,8 +343,12 @@ post('/user/import', async ({ body: input }) => {
 // --- server-only surfaces --------------------------------------------------
 get('/mcp/tokens', () => extra.serverOnly('MCP tokens'));
 get('/mcp/audit', () => extra.serverOnly('The MCP call log'));
+del('/mcp/audit', () => extra.serverOnly('The MCP call log'));
+get('/mcp/settings', () => extra.serverOnly('MCP settings'));
+patch('/mcp/settings', () => extra.serverOnly('MCP settings'));
 get('/mcp/setup', () => extra.serverOnly('MCP access'));
 post('/mcp/tokens', () => extra.serverOnly('MCP tokens'));
+patch('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
 del('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
 get('/connect-ai', () => extra.serverOnly('The AI assistant'));
 post('/connect-ai', () => extra.serverOnly('The AI assistant'));

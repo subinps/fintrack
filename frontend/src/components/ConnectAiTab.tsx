@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Ban,
   Check,
   CheckCircle2,
   ClipboardCopy,
   Clock3,
   KeyRound,
   Loader2,
+  Pencil,
   Plus,
+  Save,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -15,22 +18,38 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { formatINR } from '../lib/finance';
 import { useGetAccounts } from '../hooks/useQueries';
 import {
   useBulkTransactionAction,
+  useClearMcpAudit,
   useCreateMcpToken,
+  useDeleteMcpToken,
   useDraftTransactions,
   useMcpAudit,
+  useMcpSettings,
   useMcpSetup,
   useMcpTokens,
   useRevokeMcpToken,
+  useUpdateMcpSettings,
+  useUpdateMcpToken,
   type McpWriteMode,
   type McpToken,
   type McpTokenCreated,
@@ -137,40 +156,79 @@ function KeyReadyCard({ created, onDismiss }: { created: McpTokenCreated; onDism
   );
 }
 
-function CreateKeyDialog({
+function KeyEditorDialog({
   open,
+  editing,
   onOpenChange,
   onCreated,
 }: {
   open: boolean;
+  editing: McpToken | null;
   onOpenChange: (open: boolean) => void;
   onCreated: (created: McpTokenCreated) => void;
 }) {
   const { data: accounts } = useGetAccounts();
   const create = useCreateMcpToken();
+  const update = useUpdateMcpToken();
+  const isEditing = Boolean(editing);
+
   const [name, setName] = useState('');
   const [expiry, setExpiry] = useState('90');
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
   const [canWrite, setCanWrite] = useState(true);
   const [allowList, setAllowList] = useState<number[]>([]);
 
-  const reset = () => {
-    setName('');
-    setExpiry('90');
-    setWriteMode('DRAFT');
-    setCanWrite(true);
-    setAllowList([]);
-  };
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      setName(editing.name);
+      setExpiry('keep');
+      setWriteMode(editing.writeMode);
+      setCanWrite(editing.scopes.includes('write:transactions'));
+      setAllowList(editing.accountAllowList ?? []);
+    } else {
+      setName('');
+      setExpiry('90');
+      setWriteMode('DRAFT');
+      setCanWrite(true);
+      setAllowList([]);
+    }
+  }, [open, editing]);
+
+  const pending = create.isPending || update.isPending;
 
   const submit = () => {
     if (!name.trim()) {
       toast.error('Give the key a name so you can recognise it later');
       return;
     }
+
+    const scopes = canWrite ? (['read', 'write:transactions'] as const) : (['read'] as const);
+    if (editing) {
+      update.mutate(
+        {
+          id: editing.id,
+          name: name.trim(),
+          scopes: [...scopes],
+          writeMode,
+          accountAllowList: allowList,
+          ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
+        },
+        {
+          onSuccess: () => {
+            onOpenChange(false);
+            toast.success('Key permissions updated');
+          },
+          onError: () => toast.error('Could not update that key'),
+        }
+      );
+      return;
+    }
+
     create.mutate(
       {
         name: name.trim(),
-        scopes: canWrite ? ['read', 'write:transactions'] : ['read'],
+        scopes: [...scopes],
         writeMode,
         expiresInDays: expiry === 'never' ? null : Number(expiry),
         accountAllowList: allowList,
@@ -178,7 +236,6 @@ function CreateKeyDialog({
       {
         onSuccess: (data) => {
           onCreated(data);
-          reset();
           onOpenChange(false);
           toast.success('Key created — copy it now, it is shown once');
         },
@@ -188,133 +245,148 @@ function CreateKeyDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) reset();
-        onOpenChange(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[560px]">
         <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-primary" /> New access key
-              </DialogTitle>
-              <DialogDescription>
-                Keys let Claude, Cursor or any MCP client read your ledger and post entries on your behalf.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="key-name">Name</Label>
-                <Input
-                  id="key-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Claude Desktop"
-                  autoFocus
-                />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Expires</Label>
-                  <Select value={expiry} onValueChange={setExpiry}>
-                    <SelectTrigger aria-label="Expiry">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="30">In 30 days</SelectItem>
-                      <SelectItem value="90">In 90 days</SelectItem>
-                      <SelectItem value="365">In a year</SelectItem>
-                      <SelectItem value="never">Never</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>When AI posts a transaction</Label>
-                  <Select value={writeMode} onValueChange={(value) => setWriteMode(value as McpWriteMode)}>
-                    <SelectTrigger aria-label="Write mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="DRAFT">Save as draft for me to approve</SelectItem>
-                      <SelectItem value="DIRECT">Post straight to the ledger</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCanWrite((value) => !value)}
-                className="flex w-full items-start gap-3 rounded-xl border border-border bg-muted/30 p-3 text-left transition-colors hover:border-primary/40"
-                aria-pressed={canWrite}
-              >
-                <span
-                  className={cn(
-                    'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
-                    canWrite ? 'border-primary-solid bg-primary-solid text-primary-foreground' : 'border-border'
-                  )}
-                >
-                  {canWrite ? <Check className="h-3.5 w-3.5" /> : null}
-                </span>
-                <span>
-                  <span className="block text-sm font-medium">Allow writing</span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    Without this the key is read-only: balances, reports and budgets only.
-                  </span>
-                </span>
-              </button>
-              {accounts?.length ? (
-                <div className="space-y-2">
-                  <Label>Limit to accounts (optional)</Label>
-                  <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border p-2">
-                    {accounts.map((account) => {
-                      const on = allowList.includes(account.id);
-                      return (
-                        <button
-                          key={account.id}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() =>
-                            setAllowList((prev) =>
-                              prev.includes(account.id) ? prev.filter((id) => id !== account.id) : [...prev, account.id]
-                            )
-                          }
-                          className={cn(
-                            'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
-                            on
-                              ? 'border-primary/50 bg-primary/15 text-foreground'
-                              : 'border-border text-muted-foreground hover:border-primary/30'
-                          )}
-                        >
-                          {account.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Leave empty to allow every account.
-                  </p>
-                </div>
-              ) : null}
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-primary" /> {isEditing ? 'Edit key permissions' : 'New access key'}
+            </DialogTitle>
+            <DialogDescription>
+              {isEditing
+                ? 'Changes take effect on the next MCP request without regenerating the secret.'
+                : 'Keys let Claude, Cursor or any MCP client read your ledger and post entries on your behalf.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="key-name">Name</Label>
+              <Input
+                id="key-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Claude Desktop"
+                autoFocus
+              />
             </div>
-            <DialogFooter>
-              <Button variant="ghost" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button onClick={submit} disabled={create.isPending} className="gap-2">
-                {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                Create key
-              </Button>
-            </DialogFooter>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Expires</Label>
+                <Select value={expiry} onValueChange={setExpiry}>
+                  <SelectTrigger aria-label="Expiry">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {isEditing ? (
+                      <SelectItem value="keep">
+                        {editing?.expiresAt ? `Keep (${dateTime(editing.expiresAt)})` : 'Keep (No expiry)'}
+                      </SelectItem>
+                    ) : null}
+                    <SelectItem value="30">In 30 days</SelectItem>
+                    <SelectItem value="90">In 90 days</SelectItem>
+                    <SelectItem value="365">In a year</SelectItem>
+                    <SelectItem value="never">Never</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>When AI posts a transaction</Label>
+                <Select value={writeMode} onValueChange={(value) => setWriteMode(value as McpWriteMode)}>
+                  <SelectTrigger aria-label="Write mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DRAFT">Save as draft for me to approve</SelectItem>
+                    <SelectItem value="DIRECT">Post straight to the ledger</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCanWrite((value) => !value)}
+              className="flex w-full items-start gap-3 rounded-xl border border-border bg-muted/30 p-3 text-left transition-colors hover:border-primary/40"
+              aria-pressed={canWrite}
+            >
+              <span
+                className={cn(
+                  'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border',
+                  canWrite ? 'border-primary-solid bg-primary-solid text-primary-foreground' : 'border-border'
+                )}
+              >
+                {canWrite ? <Check className="h-3.5 w-3.5" /> : null}
+              </span>
+              <span>
+                <span className="block text-sm font-medium">Allow writing</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                  Without this the key is read-only: balances, reports and budgets only.
+                </span>
+              </span>
+            </button>
+            {accounts?.length ? (
+              <div className="space-y-2">
+                <Label>Limit to accounts (optional)</Label>
+                <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border p-2">
+                  {accounts.map((account) => {
+                    const on = allowList.includes(account.id);
+                    return (
+                      <button
+                        key={account.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          setAllowList((prev) =>
+                            prev.includes(account.id) ? prev.filter((id) => id !== account.id) : [...prev, account.id]
+                          )
+                        }
+                        className={cn(
+                          'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
+                          on
+                            ? 'border-primary/50 bg-primary/15 text-foreground'
+                            : 'border-border text-muted-foreground hover:border-primary/30'
+                        )}
+                      >
+                        {account.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground">Leave empty to allow every account.</p>
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button onClick={submit} disabled={pending} className="gap-2">
+              {pending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isEditing ? (
+                <Save className="h-4 w-4" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {isEditing ? 'Save changes' : 'Create key'}
+            </Button>
+          </DialogFooter>
         </>
       </DialogContent>
     </Dialog>
   );
 }
 
-function KeyCard({ token, onRevoke }: { token: McpToken; onRevoke: () => void }) {
+function KeyCard({
+  token,
+  onEdit,
+  onRevoke,
+  onDelete,
+}: {
+  token: McpToken;
+  onEdit: () => void;
+  onRevoke: () => void;
+  onDelete: () => void;
+}) {
   const revoked = Boolean(token.revokedAt);
   const expired = token.expiresAt ? new Date(token.expiresAt).getTime() < Date.now() : false;
   const dead = revoked || expired;
@@ -342,7 +414,13 @@ function KeyCard({ token, onRevoke }: { token: McpToken; onRevoke: () => void })
           ) : null}
         </div>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{token.scopes.includes('write:transactions') ? (token.writeMode === 'DRAFT' ? 'Read + write as drafts' : 'Read + write direct') : 'Read only'}</span>
+          <span>
+            {token.scopes.includes('write:transactions')
+              ? token.writeMode === 'DRAFT'
+                ? 'Read + write as drafts'
+                : 'Read + write direct'
+              : 'Read only'}
+          </span>
           <span aria-hidden="true">·</span>
           <span>Used {relative(token.lastUsedAt)}</span>
           <span aria-hidden="true">·</span>
@@ -350,38 +428,77 @@ function KeyCard({ token, onRevoke }: { token: McpToken; onRevoke: () => void })
           {token.accountAllowList.length ? (
             <>
               <span aria-hidden="true">·</span>
-              <span>{token.accountAllowList.length} account{token.accountAllowList.length === 1 ? '' : 's'} allowed</span>
+              <span>
+                {token.accountAllowList.length} account{token.accountAllowList.length === 1 ? '' : 's'} allowed
+              </span>
             </>
           ) : null}
         </p>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-9 shrink-0 gap-2 text-muted-foreground hover:text-destructive"
-        onClick={onRevoke}
-        disabled={dead}
-      >
-        <Trash2 className="h-3.5 w-3.5" /> Revoke
-      </Button>
+      <div className="flex shrink-0 flex-wrap items-center gap-1">
+        {!revoked ? (
+          <>
+            <Button variant="ghost" size="sm" className="h-9 gap-1.5" onClick={onEdit}>
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 text-muted-foreground hover:text-warning"
+              onClick={onRevoke}
+            >
+              <Ban className="h-3.5 w-3.5" /> Revoke
+            </Button>
+          </>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-9 gap-1.5 text-muted-foreground hover:text-destructive"
+          onClick={onDelete}
+          aria-label={`Delete ${token.name}`}
+        >
+          <Trash2 className="h-3.5 w-3.5" /> Delete
+        </Button>
+      </div>
     </div>
   );
 }
 
 export function ConnectAiTab() {
   const [panel, setPanel] = useState<Panel>('keys');
-  const [createOpen, setCreateOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingKey, setEditingKey] = useState<McpToken | null>(null);
   const [createdKey, setCreatedKey] = useState<McpTokenCreated | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<McpToken | null>(null);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+
   const tokens = useMcpTokens();
   const setup = useMcpSetup();
   const audit = useMcpAudit();
+  const settings = useMcpSettings();
   const drafts = useDraftTransactions();
   const revoke = useRevokeMcpToken();
+  const deleteToken = useDeleteMcpToken();
+  const updateSettings = useUpdateMcpSettings();
+  const clearAudit = useClearMcpAudit();
   const bulk = useBulkTransactionAction();
 
   const active = tokens.data?.filter((token) => !token.revokedAt) ?? [];
   const readTools = setup.data?.tools.filter((tool) => tool.access === 'read').length ?? 0;
   const writeTools = setup.data?.tools.filter((tool) => tool.access === 'write:transactions').length ?? 0;
+  const auditEnabled = settings.data?.auditEnabled ?? true;
+  const auditCount = settings.data?.auditCount ?? audit.data?.length ?? 0;
+
+  const openCreate = () => {
+    setEditingKey(null);
+    setEditorOpen(true);
+  };
+
+  const openEdit = (token: McpToken) => {
+    setEditingKey(token);
+    setEditorOpen(true);
+  };
 
   const total = (splits: { amount: string; account?: { type: string } }[]) =>
     splits
@@ -393,9 +510,9 @@ export function ConnectAiTab() {
       <SectionHeading
         eyebrow="AI access"
         title="Connect AI"
-        description="Hand your ledger to Claude, Cursor or any MCP client. Every call is logged, writes can land as drafts, and each key can be revoked in one tap."
+        description="Hand your ledger to Claude, Cursor or any MCP client. Edit key permissions anytime, control logging to save DB space, and revoke or delete keys in one tap."
         action={
-          <Button onClick={() => setCreateOpen(true)} className="gap-2">
+          <Button onClick={openCreate} className="gap-2">
             <Plus className="h-4 w-4" /> New key
           </Button>
         }
@@ -412,7 +529,7 @@ export function ConnectAiTab() {
               [
                 ['keys', 'Keys', active.length],
                 ['drafts', 'Drafts', drafts.data?.length ?? 0],
-                ['activity', 'Activity', null],
+                ['activity', 'Activity', auditCount || null],
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -449,12 +566,14 @@ export function ConnectAiTab() {
                   <KeyCard
                     key={token.id}
                     token={token}
+                    onEdit={() => openEdit(token)}
                     onRevoke={() =>
                       revoke.mutate(token.id, {
                         onSuccess: () => toast.success(`${token.name} revoked`),
                         onError: () => toast.error('Could not revoke that key'),
                       })
                     }
+                    onDelete={() => setDeleteTarget(token)}
                   />
                 ))}
               </div>
@@ -465,7 +584,7 @@ export function ConnectAiTab() {
                 <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                   Create a key and ask Claude “how much did I spend on food this month?” — it reads straight from your ledger.
                 </p>
-                <Button onClick={() => setCreateOpen(true)} variant="outline" className="mt-4 gap-2">
+                <Button onClick={openCreate} variant="outline" className="mt-4 gap-2">
                   <Plus className="h-4 w-4" /> Create the first key
                 </Button>
               </div>
@@ -543,59 +662,107 @@ export function ConnectAiTab() {
           ) : null}
 
           {panel === 'activity' ? (
-            audit.isLoading ? (
-              <SkeletonBlock className="h-48" />
-            ) : audit.isError ? (
-              <ErrorState title="Could not load activity" onRetry={() => audit.refetch()} />
-            ) : audit.data?.length ? (
-              <div className="-mx-2 overflow-x-auto">
-                <table className="w-full min-w-[520px] border-collapse text-sm">
-                  <thead>
-                    <tr className="text-left">
-                      <th className="eyebrow px-2 pb-2">Tool</th>
-                      <th className="eyebrow px-2 pb-2">Key</th>
-                      <th className="eyebrow px-2 pb-2">Status</th>
-                      <th className="eyebrow px-2 pb-2 text-right">When</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {audit.data.map((entry) => (
-                      <tr key={entry.id} className="border-t border-border/70">
-                        <td className="px-2 py-2.5">
-                          <p className="mono text-[12px]">{entry.tool}</p>
-                          {entry.summary ? (
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{entry.summary}</p>
-                          ) : null}
-                          {entry.error ? (
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{entry.error}</p>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-2.5 text-xs text-muted-foreground">{entry.tokenName ?? '—'}</td>
-                        <td className="px-2 py-2.5">
-                          <span
-                            className={cn(
-                              'rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-[0.1em]',
-                              statusStyles[entry.status] ?? 'border-border text-muted-foreground'
-                            )}
-                          >
-                            {entry.status}
-                          </span>
-                        </td>
-                        <td className="mono px-2 py-2.5 text-right text-[11px] text-muted-foreground">
-                          {relative(entry.createdAt)}
-                        </td>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3.5">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="mcp-audit-toggle"
+                    checked={auditEnabled}
+                    disabled={settings.isLoading || updateSettings.isPending}
+                    onCheckedChange={(checked) =>
+                      updateSettings.mutate(
+                        { auditEnabled: checked },
+                        {
+                          onSuccess: () =>
+                            toast.success(
+                              checked ? 'MCP call logging enabled' : 'MCP call logging disabled to save DB space'
+                            ),
+                          onError: () => toast.error('Could not update logging setting'),
+                        }
+                      )
+                    }
+                  />
+                  <div>
+                    <Label htmlFor="mcp-audit-toggle" className="cursor-pointer text-sm font-medium">
+                      Log MCP tool calls
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      {auditEnabled
+                        ? `Recording tool calls & args (${auditCount} stored in DB)`
+                        : `Logging paused (${auditCount} existing row${auditCount === 1 ? '' : 's'} in DB)`}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 gap-1.5 text-muted-foreground hover:text-destructive"
+                  disabled={auditCount === 0 || clearAudit.isPending}
+                  onClick={() => setClearConfirmOpen(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Clear logs
+                </Button>
+              </div>
+
+              {audit.isLoading ? (
+                <SkeletonBlock className="h-48" />
+              ) : audit.isError ? (
+                <ErrorState title="Could not load activity" onRetry={() => audit.refetch()} />
+              ) : audit.data?.length ? (
+                <div className="-mx-2 overflow-x-auto">
+                  <table className="w-full min-w-[520px] border-collapse text-sm">
+                    <thead>
+                      <tr className="text-left">
+                        <th className="eyebrow px-2 pb-2">Tool</th>
+                        <th className="eyebrow px-2 pb-2">Key</th>
+                        <th className="eyebrow px-2 pb-2">Status</th>
+                        <th className="eyebrow px-2 pb-2 text-right">When</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-border p-8 text-center">
-                <Clock3 className="mx-auto h-6 w-6 text-muted-foreground" />
-                <p className="mt-3 text-sm font-medium">No calls yet</p>
-                <p className="mt-1 text-xs text-muted-foreground">Every tool call from your AI client shows up here.</p>
-              </div>
-            )
+                    </thead>
+                    <tbody>
+                      {audit.data.map((entry) => (
+                        <tr key={entry.id} className="border-t border-border/70">
+                          <td className="px-2 py-2.5">
+                            <p className="mono text-[12px]">{entry.tool}</p>
+                            {entry.summary ? (
+                              <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{entry.summary}</p>
+                            ) : null}
+                            {entry.error ? (
+                              <p className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{entry.error}</p>
+                            ) : null}
+                          </td>
+                          <td className="px-2 py-2.5 text-xs text-muted-foreground">{entry.tokenName ?? '—'}</td>
+                          <td className="px-2 py-2.5">
+                            <span
+                              className={cn(
+                                'rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-[0.1em]',
+                                statusStyles[entry.status] ?? 'border-border text-muted-foreground'
+                              )}
+                            >
+                              {entry.status}
+                            </span>
+                          </td>
+                          <td className="mono px-2 py-2.5 text-right text-[11px] text-muted-foreground">
+                            {relative(entry.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border p-8 text-center">
+                  <Clock3 className="mx-auto h-6 w-6 text-muted-foreground" />
+                  <p className="mt-3 text-sm font-medium">{auditEnabled ? 'No calls yet' : 'Logging is disabled'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {auditEnabled
+                      ? 'Every tool call from your AI client shows up here.'
+                      : 'Turn logging back on above whenever you want to inspect tool calls.'}
+                  </p>
+                </div>
+              )}
+            </div>
           ) : null}
         </div>
 
@@ -677,7 +844,76 @@ export function ConnectAiTab() {
         </aside>
       </div>
 
-      <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={setCreatedKey} />
+      <KeyEditorDialog
+        open={editorOpen}
+        editing={editingKey}
+        onOpenChange={(next) => {
+          setEditorOpen(next);
+          if (!next) setEditingKey(null);
+        }}
+        onCreated={setCreatedKey}
+      />
+
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => (!open ? setDeleteTarget(null) : null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{deleteTarget?.name}” permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the key row from your database and immediately blocks any client using it. Past audit log
+              entries are kept unless you clear logs.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteToken.isPending}
+              onClick={() => {
+                if (!deleteTarget) return;
+                deleteToken.mutate(deleteTarget.id, {
+                  onSuccess: () => {
+                    toast.success(`${deleteTarget.name} deleted`);
+                    setDeleteTarget(null);
+                  },
+                  onError: () => toast.error('Could not delete that key'),
+                });
+              }}
+            >
+              Delete key
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear all MCP activity logs?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes {auditCount} stored MCP audit log{auditCount === 1 ? '' : 's'} from your database
+              to free space.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={clearAudit.isPending}
+              onClick={() => {
+                clearAudit.mutate(undefined, {
+                  onSuccess: (res) => {
+                    toast.success(`Cleared ${res.deletedCount} MCP log${res.deletedCount === 1 ? '' : 's'}`);
+                    setClearConfirmOpen(false);
+                  },
+                  onError: () => toast.error('Could not clear MCP logs'),
+                });
+              }}
+            >
+              Clear logs
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

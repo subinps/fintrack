@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Share, View } from 'react-native';
+import { Share, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -19,17 +19,26 @@ import {
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import {
+  useClearMcpAudit,
   useCreateMcpToken,
+  useDeleteMcpToken,
   useMcpAudit,
+  useMcpSettings,
   useMcpSetup,
   useMcpTokens,
   useRevokeMcpToken,
+  useUpdateMcpSettings,
+  useUpdateMcpToken,
   type McpScope,
+  type McpToken,
   type McpTokenCreated,
   type McpWriteMode,
 } from '../src/hooks/useMcp';
+import { useGetAccounts } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { useAuth } from '../src/context/AuthContext';
+
+type ExpiryChoice = 'keep' | '30' | '90' | '365' | 'never';
 
 export default function ConnectAiScreen() {
   const { colors } = useTheme();
@@ -38,25 +47,77 @@ export default function ConnectAiScreen() {
   const snackbar = useSnackbar();
   const { showAlert } = useAlert();
   const online = !isLocalMode;
+
   const tokens = useMcpTokens(online);
   const setup = useMcpSetup(online);
   const audit = useMcpAudit(10, online);
+  const settings = useMcpSettings(online);
+  const accounts = useGetAccounts();
+
   const createToken = useCreateMcpToken();
+  const updateToken = useUpdateMcpToken();
   const revokeToken = useRevokeMcpToken();
+  const deleteToken = useDeleteMcpToken();
+  const updateSettings = useUpdateMcpSettings();
+  const clearAudit = useClearMcpAudit();
 
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<McpToken | null>(null);
   const [name, setName] = useState('Claude Desktop');
   const [scope, setScope] = useState<McpScope>('read');
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
+  const [expiry, setExpiry] = useState<ExpiryChoice>('90');
+  const [allowList, setAllowList] = useState<number[]>([]);
   const [created, setCreated] = useState<McpTokenCreated | null>(null);
 
-  const issue = async () => {
+  const openCreate = () => {
+    setEditing(null);
+    setName('Claude Desktop');
+    setScope('read');
+    setWriteMode('DRAFT');
+    setExpiry('90');
+    setAllowList([]);
+    setShowForm(true);
+  };
+
+  const openEdit = (token: McpToken) => {
+    setEditing(token);
+    setName(token.name);
+    setScope(token.scopes.includes('write:transactions') ? 'write:transactions' : 'read');
+    setWriteMode(token.writeMode);
+    setExpiry('keep');
+    setAllowList(token.accountAllowList ?? []);
+    setShowForm(true);
+  };
+
+  const submitForm = async () => {
+    const scopes: McpScope[] = scope === 'write:transactions' ? ['read', 'write:transactions'] : ['read'];
     try {
-      const token = await createToken.mutateAsync({ name: name.trim() || 'MCP client', scopes: [scope], writeMode });
-      setCreated(token);
-      setShowForm(false);
-    } catch (error) {
-      snackbar.show({ message: 'Could not create the token', tone: 'expense' });
+      if (editing) {
+        await updateToken.mutateAsync({
+          id: editing.id,
+          name: name.trim() || editing.name,
+          scopes,
+          writeMode,
+          accountAllowList: allowList,
+          ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
+        });
+        setShowForm(false);
+        setEditing(null);
+        snackbar.show({ message: 'Key permissions updated', tone: 'income' });
+      } else {
+        const token = await createToken.mutateAsync({
+          name: name.trim() || 'MCP client',
+          scopes,
+          writeMode,
+          accountAllowList: allowList,
+          ...(expiry === 'never' || expiry === 'keep' ? {} : { expiresInDays: Number(expiry) }),
+        });
+        setCreated(token);
+        setShowForm(false);
+      }
+    } catch {
+      snackbar.show({ message: editing ? 'Could not update the token' : 'Could not create the token', tone: 'expense' });
     }
   };
 
@@ -65,7 +126,7 @@ export default function ConnectAiScreen() {
   };
 
   const confirmRevoke = (id: string, tokenName: string) => {
-    showAlert('Revoke token', `${tokenName} loses access immediately. You can issue a new one any time.`, [
+    showAlert('Revoke token', `${tokenName} loses access immediately. You can delete it afterwards to free DB space.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Revoke',
@@ -75,7 +136,60 @@ export default function ConnectAiScreen() {
     ]);
   };
 
-  const rows = (tokens.data ?? []).filter((token) => !token.revokedAt);
+  const confirmDelete = (id: string, tokenName: string) => {
+    showAlert('Delete token permanently', `Remove ${tokenName} from the database? Any client using it stops working immediately.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          deleteToken.mutate(id, {
+            onSuccess: () => snackbar.show({ message: `${tokenName} deleted`, tone: 'income' }),
+            onError: () => snackbar.show({ message: 'Could not delete token', tone: 'expense' }),
+          });
+        },
+      },
+    ]);
+  };
+
+  const confirmClearLogs = () => {
+    const count = settings.data?.auditCount ?? audit.data?.length ?? 0;
+    showAlert('Clear MCP logs', `Delete all ${count} stored MCP activity log${count === 1 ? '' : 's'} from your database?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear logs',
+        style: 'destructive',
+        onPress: () => {
+          clearAudit.mutate(undefined, {
+            onSuccess: (res) =>
+              snackbar.show({
+                message: `Cleared ${res.deletedCount} log${res.deletedCount === 1 ? '' : 's'}`,
+                tone: 'income',
+              }),
+            onError: () => snackbar.show({ message: 'Could not clear MCP logs', tone: 'expense' }),
+          });
+        },
+      },
+    ]);
+  };
+
+  const toggleLogging = (next: boolean) => {
+    updateSettings.mutate(
+      { auditEnabled: next },
+      {
+        onSuccess: () =>
+          snackbar.show({
+            message: next ? 'MCP logging enabled' : 'MCP logging disabled',
+            tone: 'income',
+          }),
+        onError: () => snackbar.show({ message: 'Could not update logging setting', tone: 'expense' }),
+      },
+    );
+  };
+
+  const rows = tokens.data ?? [];
+  const auditEnabled = settings.data?.auditEnabled ?? true;
+  const auditCount = settings.data?.auditCount ?? audit.data?.length ?? 0;
 
   if (isLocalMode) {
     return (
@@ -108,13 +222,13 @@ export default function ConnectAiScreen() {
     <Screen
       title="Connect AI"
       eyebrow="MCP access"
-      right={<Button label="New token" variant="tonal" size="sm" icon="add" onPress={() => setShowForm(true)} />}
+      right={<Button label="New token" variant="tonal" size="sm" icon="add" onPress={openCreate} />}
     >
       <Card padding={space.lg} style={{ gap: space.sm }}>
         <Text variant="title">Let an agent read your books</Text>
         <Text variant="body" tone="muted">
           Personal access tokens let Claude Desktop, Claude Code or any MCP client read — and with write access,
-          draft — transactions in this account. Revoke one and it stops working on the next call.
+          draft — transactions in this account. Edit permissions any time, or delete unused keys.
         </Text>
         {setup.data ? (
           <View style={{ gap: space.xs }}>
@@ -169,7 +283,7 @@ export default function ConnectAiScreen() {
       ) : null}
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Active tokens" hint="One per client is enough" />
+        <SectionHeader title="Access tokens" hint="Edit permissions, revoke, or delete" />
         {tokens.isLoading ? (
           <SkeletonList rows={3} />
         ) : rows.length === 0 ? (
@@ -178,41 +292,87 @@ export default function ConnectAiScreen() {
             title="No tokens yet"
             body="Issue a read-only token first; add write access only when an agent needs to draft transactions."
             actionLabel="Create token"
-            onAction={() => setShowForm(true)}
+            onAction={openCreate}
           />
         ) : (
           <Card padding={0}>
-            {rows.map((token, index) => (
-              <ListItem
-                key={token.id}
-                title={token.name}
-                subtitle={`${token.prefix}… · ${token.scopes.join(', ')} · ${token.writeMode === 'DRAFT' ? 'drafts only' : 'direct writes'}`}
-                meta={token.lastUsedAt ? `Last used ${new Date(token.lastUsedAt).toLocaleDateString('en-IN')}` : 'Never used'}
-                icon="key-outline"
-                iconTone={colors.primary}
-                trailing={
-                  <Button
-                    label="Revoke"
-                    variant="ghost"
-                    size="sm"
-                    accent={colors.expense}
-                    onPress={() => confirmRevoke(token.id, token.name)}
-                  />
-                }
-                divider={index < rows.length - 1}
-              />
-            ))}
+            {rows.map((token, index) => {
+              const revoked = Boolean(token.revokedAt);
+              const allowCount = token.accountAllowList?.length ?? 0;
+              return (
+                <ListItem
+                  key={token.id}
+                  title={revoked ? `${token.name} (Revoked)` : token.name}
+                  subtitle={`${token.prefix}… · ${token.scopes.includes('write:transactions') ? (token.writeMode === 'DRAFT' ? 'drafts' : 'direct') : 'read only'}${allowCount ? ` · ${allowCount} acct` : ''}`}
+                  meta={token.lastUsedAt ? `Last used ${new Date(token.lastUsedAt).toLocaleDateString('en-IN')}` : 'Never used'}
+                  icon="key-outline"
+                  iconTone={revoked ? colors.mutedForeground : colors.primary}
+                  trailing={
+                    <View style={{ flexDirection: 'row', gap: 4 }}>
+                      {!revoked ? (
+                        <>
+                          <Button label="Edit" variant="ghost" size="sm" onPress={() => openEdit(token)} />
+                          <Button
+                            label="Revoke"
+                            variant="ghost"
+                            size="sm"
+                            accent={colors.warning}
+                            onPress={() => confirmRevoke(token.id, token.name)}
+                          />
+                        </>
+                      ) : null}
+                      <Button
+                        label="Delete"
+                        variant="ghost"
+                        size="sm"
+                        accent={colors.expense}
+                        onPress={() => confirmDelete(token.id, token.name)}
+                      />
+                    </View>
+                  }
+                  divider={index < rows.length - 1}
+                />
+              );
+            })}
           </Card>
         )}
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Recent calls" hint="What the agents actually did" />
+        <SectionHeader title="Recent calls" hint="Control logging to save DB space" />
+        <Card padding={space.md} style={{ gap: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <Text variant="body">Log MCP tool calls</Text>
+              <Text variant="caption" tone="muted">
+                {auditEnabled
+                  ? `${auditCount} log${auditCount === 1 ? '' : 's'} stored in DB`
+                  : `Paused · ${auditCount} stored in DB`}
+              </Text>
+            </View>
+            <Switch
+              value={auditEnabled}
+              onValueChange={toggleLogging}
+              disabled={settings.isLoading || updateSettings.isPending}
+              trackColor={{ false: colors.surfaceStrong, true: colors.primary }}
+            />
+          </View>
+          <Button
+            label={auditCount > 0 ? `Clear all logs (${auditCount})` : 'Clear all logs'}
+            variant="outline"
+            size="sm"
+            icon="trash-outline"
+            accent={colors.expense}
+            disabled={auditCount === 0 || clearAudit.isPending}
+            onPress={confirmClearLogs}
+          />
+        </Card>
+
         {audit.isLoading ? (
           <SkeletonList rows={3} />
         ) : (audit.data ?? []).length === 0 ? (
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            No tool calls recorded yet.
+            {auditEnabled ? 'No tool calls recorded yet.' : 'Logging is paused — new tool calls are not saved.'}
           </Text>
         ) : (
           <Card padding={0}>
@@ -233,9 +393,16 @@ export default function ConnectAiScreen() {
 
       <Sheet
         visible={showForm}
-        onClose={() => setShowForm(false)}
-        title="New access token"
-        description="Start read-only. Write access can draft rather than post."
+        onClose={() => {
+          setShowForm(false);
+          setEditing(null);
+        }}
+        title={editing ? 'Edit key permissions' : 'New access token'}
+        description={
+          editing
+            ? 'Changes apply immediately on the next MCP call.'
+            : 'Start read-only. Write access can draft rather than post.'
+        }
       >
         <View style={{ gap: space.md }}>
           <TextField label="Name" value={name} onChangeText={setName} placeholder="e.g. Claude Desktop" autoFocus />
@@ -259,7 +426,49 @@ export default function ConnectAiScreen() {
               </View>
             </View>
           ) : null}
-          <Button label="Create token" fullWidth loading={createToken.isPending} onPress={() => void issue()} />
+          <View style={{ gap: space.xs }}>
+            <Text variant="caption" tone="muted">
+              Expires
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              {editing ? <Chip label="Keep" selected={expiry === 'keep'} onPress={() => setExpiry('keep')} /> : null}
+              <Chip label="30 days" selected={expiry === '30'} onPress={() => setExpiry('30')} />
+              <Chip label="90 days" selected={expiry === '90'} onPress={() => setExpiry('90')} />
+              <Chip label="1 year" selected={expiry === '365'} onPress={() => setExpiry('365')} />
+              <Chip label="Never" selected={expiry === 'never'} onPress={() => setExpiry('never')} />
+            </View>
+          </View>
+          {(accounts.data ?? []).length > 0 ? (
+            <View style={{ gap: space.xs }}>
+              <Text variant="caption" tone="muted">
+                Limit to accounts (empty = all)
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                {(accounts.data ?? []).map((acct) => {
+                  const selected = allowList.includes(acct.id);
+                  return (
+                    <Chip
+                      key={acct.id}
+                      label={acct.name}
+                      compact
+                      selected={selected}
+                      onPress={() =>
+                        setAllowList((prev) =>
+                          prev.includes(acct.id) ? prev.filter((id) => id !== acct.id) : [...prev, acct.id],
+                        )
+                      }
+                    />
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+          <Button
+            label={editing ? 'Save permissions' : 'Create token'}
+            fullWidth
+            loading={createToken.isPending || updateToken.isPending}
+            onPress={() => void submitForm()}
+          />
         </View>
       </Sheet>
     </Screen>

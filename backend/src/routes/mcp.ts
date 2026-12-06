@@ -20,6 +20,42 @@ const createTokenSchema = z.object({
     expiresInDays: z.coerce.number().int().min(1).max(3650).optional(),
 });
 
+const updateTokenSchema = z
+    .object({
+        name: z.string().trim().min(1).max(60).optional(),
+        scopes: scopesSchema.optional(),
+        writeMode: z.enum(['DRAFT', 'DIRECT']).optional(),
+        accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
+        expiresInDays: z.union([z.coerce.number().int().min(1).max(3650), z.null()]).optional(),
+    })
+    .refine((data) => Object.values(data).some((value) => value !== undefined), {
+        message: 'Provide at least one field to update',
+    });
+
+const updateSettingsSchema = z.object({
+    auditEnabled: z.boolean(),
+});
+
+const tokenSelect = {
+    id: true,
+    name: true,
+    prefix: true,
+    scopes: true,
+    writeMode: true,
+    accountAllowList: true,
+    expiresAt: true,
+    revokedAt: true,
+    lastUsedAt: true,
+    createdAt: true,
+} as const;
+
+async function allAccountsOwnedBy(userId: string, accountIds: number[] | undefined): Promise<boolean> {
+    if (!accountIds?.length) return true;
+    const unique = [...new Set(accountIds)];
+    const owned = await prisma.account.count({ where: { userId, id: { in: unique } } });
+    return owned === unique.length;
+}
+
 function publicSnippet(url: string, token: string) {
     return {
         url,
@@ -54,18 +90,7 @@ router.get('/tokens', readLimiter, async (req: AuthRequest, res) => {
     const tokens = await prisma.personalAccessToken.findMany({
         where: { userId: req.user!.id },
         orderBy: { createdAt: 'desc' },
-        select: {
-            id: true,
-            name: true,
-            prefix: true,
-            scopes: true,
-            writeMode: true,
-            accountAllowList: true,
-            expiresAt: true,
-            revokedAt: true,
-            lastUsedAt: true,
-            createdAt: true,
-        },
+        select: tokenSelect,
     });
     res.json({ data: tokens });
 });
@@ -74,9 +99,9 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(createTokenSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
-    if (parsed.data.accountAllowList?.length) {
-        const owned = await prisma.account.count({ where: { userId: req.user!.id, id: { in: parsed.data.accountAllowList } } });
-        if (owned !== parsed.data.accountAllowList.length) return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
+    const allowList = parsed.data.accountAllowList ? [...new Set(parsed.data.accountAllowList)] : [];
+    if (!(await allAccountsOwnedBy(req.user!.id, allowList))) {
+        return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
     }
 
     const issued = issueToken();
@@ -90,7 +115,7 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
             tokenHash: issued.tokenHash,
             scopes: parsed.data.scopes,
             writeMode: parsed.data.writeMode,
-            accountAllowList: parsed.data.accountAllowList ?? [],
+            accountAllowList: allowList,
             expiresAt,
         },
     });
@@ -103,6 +128,7 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
             prefix: created.prefix,
             scopes: created.scopes,
             writeMode: created.writeMode,
+            accountAllowList: created.accountAllowList,
             expiresAt: created.expiresAt,
             token: issued.token,
             setup: publicSnippet(`${origin}/mcp`, issued.token),
@@ -110,11 +136,52 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
     });
 });
 
+router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(updateTokenSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    const token = await prisma.personalAccessToken.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!token) return res.status(404).json({ error: 'Token not found', code: 'TOKEN_NOT_FOUND' });
+    if (token.revokedAt) return badRequest(res, 'Revoked keys cannot be edited', 'TOKEN_REVOKED');
+
+    const allowList =
+        parsed.data.accountAllowList !== undefined ? [...new Set(parsed.data.accountAllowList)] : undefined;
+    if (!(await allAccountsOwnedBy(req.user!.id, allowList))) {
+        return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
+    }
+
+    const data: Record<string, unknown> = {};
+    if (parsed.data.name !== undefined) data.name = parsed.data.name;
+    if (parsed.data.scopes !== undefined) data.scopes = parsed.data.scopes;
+    if (parsed.data.writeMode !== undefined) data.writeMode = parsed.data.writeMode;
+    if (allowList !== undefined) data.accountAllowList = allowList;
+    if (parsed.data.expiresInDays !== undefined) {
+        data.expiresAt =
+            parsed.data.expiresInDays === null
+                ? null
+                : new Date(Date.now() + parsed.data.expiresInDays * 86_400_000);
+    }
+
+    const updated = await prisma.personalAccessToken.update({
+        where: { id: token.id },
+        data,
+        select: tokenSelect,
+    });
+    res.json({ data: updated });
+});
+
 router.delete('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
     const token = await prisma.personalAccessToken.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
     if (!token) return res.status(404).json({ error: 'Token not found', code: 'TOKEN_NOT_FOUND' });
+
+    const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
+    if (permanent) {
+        await prisma.personalAccessToken.delete({ where: { id: token.id } });
+        return res.json({ data: { ok: true, deleted: true } });
+    }
+
     await prisma.personalAccessToken.update({ where: { id: token.id }, data: { revokedAt: new Date() } });
-    res.json({ data: { ok: true } });
+    res.json({ data: { ok: true, deleted: false } });
 });
 
 router.get('/audit', readLimiter, async (req: AuthRequest, res) => {
@@ -137,6 +204,31 @@ router.get('/audit', readLimiter, async (req: AuthRequest, res) => {
             createdAt: log.createdAt.toISOString(),
         })),
     });
+});
+
+router.delete('/audit', writeLimiter, async (req: AuthRequest, res) => {
+    const result = await prisma.mcpAuditLog.deleteMany({ where: { userId: req.user!.id } });
+    res.json({ data: { ok: true, deletedCount: result.count } });
+});
+
+router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
+    const [account, auditCount] = await Promise.all([
+        prisma.user.findUnique({ where: { id: req.user!.id }, select: { mcpAuditEnabled: true } }),
+        prisma.mcpAuditLog.count({ where: { userId: req.user!.id } }),
+    ]);
+    res.json({ data: { auditEnabled: account?.mcpAuditEnabled ?? true, auditCount } });
+});
+
+router.patch('/settings', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(updateSettingsSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    await prisma.user.update({
+        where: { id: req.user!.id },
+        data: { mcpAuditEnabled: parsed.data.auditEnabled },
+    });
+    const auditCount = await prisma.mcpAuditLog.count({ where: { userId: req.user!.id } });
+    res.json({ data: { auditEnabled: parsed.data.auditEnabled, auditCount } });
 });
 
 router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
