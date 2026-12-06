@@ -23,6 +23,8 @@ model User {
   automationPaused        Boolean   @default(false)
   /// Default categories were seeded once; renames/deletes of them stick
   categoriesSeeded        Boolean   @default(false)
+  /// Per-category push preferences JSON: { splits, recurring, billsDue, budgets, automation }
+  pushPrefs               Json?
 
   sessions           Session[]
   accounts           Account[]
@@ -44,6 +46,7 @@ model User {
   taxProfile         TaxProfile?
   splitGroups        SplitGroup[]
   splitMemberships   SplitMember[]
+  pushTokens         PushToken[]
 }
 
 model PersonalAccessToken {
@@ -468,6 +471,22 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([userId, createdAt(sort: Desc)])
+}
+
+model PushToken {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token      String    @unique
+  platform   String    @default("android")
+  deviceName String?
+  enabled    Boolean   @default(true)
+  lastError  String?
+  lastSentAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId, enabled])
 }
 
 model MarketPrice {

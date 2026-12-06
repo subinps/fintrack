@@ -1,5 +1,6 @@
 import { Stack, useRouter, type ErrorBoundaryProps } from 'expo-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
@@ -38,8 +39,16 @@ import {
   JetBrainsMono_500Medium,
   JetBrainsMono_600SemiBold,
 } from '@expo-google-fonts/jetbrains-mono';
-import { AuthProvider } from '../src/context/AuthContext';
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { AlertProvider } from '../src/context/AlertContext';
+import api from '../src/lib/api';
+import {
+  DEFAULT_PUSH_PREFERENCES,
+  ensureNotificationChannelsAsync,
+  registerForPushNotificationsAsync,
+  routeFromNotificationData,
+  syncLocalBillReminders,
+} from '../src/services/pushNotifications';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
@@ -82,6 +91,90 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   );
 }
 
+function PushNotificationBridge() {
+  const { token, isLocalMode } = useAuth();
+  const router = useRouter();
+  const client = useQueryClient();
+  const lastRegisteredTokenRef = useRef<string | null>(null);
+  const handledResponseIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    void ensureNotificationChannelsAsync();
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      lastRegisteredTokenRef.current = null;
+      return;
+    }
+
+    if (isLocalMode) {
+      void (async () => {
+        try {
+          const [prefsRes, recurringRes] = await Promise.all([
+            api.get('/notifications/preferences'),
+            api.get('/recurring'),
+          ]);
+          const prefs = { ...DEFAULT_PUSH_PREFERENCES, ...(prefsRes.data ?? {}) };
+          const rules = Array.isArray(recurringRes.data?.data) ? recurringRes.data.data : [];
+          await syncLocalBillReminders(rules, Boolean(prefs.enabled && prefs.billsDue));
+        } catch {
+          // Local reminder sync is best-effort on launch.
+        }
+      })();
+      return;
+    }
+
+    if (lastRegisteredTokenRef.current === token) return;
+    lastRegisteredTokenRef.current = token;
+    void registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+  }, [token, isLocalMode]);
+
+  useEffect(() => {
+    const navigateFromResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const identifier = response.notification.request.identifier;
+      if (handledResponseIdRef.current === identifier) return;
+      handledResponseIdRef.current = identifier;
+
+      const data = response.notification.request.content.data as Record<string, unknown> | undefined;
+      const target = routeFromNotificationData(data);
+      if (target) {
+        router.push(target as never);
+      }
+    };
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((response) => navigateFromResponse(response))
+      .catch(() => undefined);
+
+    const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as Record<string, unknown> | undefined;
+      const type = typeof data?.type === 'string' ? data.type.toLowerCase() : '';
+      client.invalidateQueries({ queryKey: ['notifications'] });
+      if (type.startsWith('split_')) {
+        client.invalidateQueries({ queryKey: ['splits'] });
+      } else if (type.startsWith('recurring')) {
+        client.invalidateQueries({ queryKey: ['recurring'] });
+        client.invalidateQueries({ queryKey: ['transactions'] });
+      } else if (type === 'budget') {
+        client.invalidateQueries({ queryKey: ['budgets'] });
+      }
+    });
+
+    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      navigateFromResponse(response);
+    });
+
+    return () => {
+      receivedSub.remove();
+      responseSub.remove();
+    };
+  }, [client, router]);
+
+  return null;
+}
+
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
@@ -103,6 +196,7 @@ function Shell() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
+      <PushNotificationBridge />
       <AppErrorBoundary onGoHome={() => router.replace('/(tabs)')}>
         <Stack
           screenOptions={{

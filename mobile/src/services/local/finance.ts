@@ -1297,6 +1297,51 @@ export async function unreadNotificationCount() {
     return { count: data.notifications.filter((n) => !n.readAt).length };
 }
 
+const DEFAULT_LOCAL_PUSH_PREFS = {
+    enabled: true,
+    splits: true,
+    recurring: true,
+    billsDue: true,
+    budgets: true,
+    automation: true,
+};
+
+export async function getPushPreferences() {
+    const data = await load();
+    const raw = data.meta?.pushPrefs;
+    if (!raw) return { ...DEFAULT_LOCAL_PUSH_PREFS };
+    try {
+        return { ...DEFAULT_LOCAL_PUSH_PREFS, ...(JSON.parse(raw) as Record<string, boolean>) };
+    } catch {
+        return { ...DEFAULT_LOCAL_PUSH_PREFS };
+    }
+}
+
+export async function updatePushPreferences(patch: Record<string, unknown>) {
+    return mutate((data) => {
+        const current = (() => {
+            try {
+                return data.meta?.pushPrefs
+                    ? { ...DEFAULT_LOCAL_PUSH_PREFS, ...(JSON.parse(data.meta.pushPrefs) as Record<string, boolean>) }
+                    : { ...DEFAULT_LOCAL_PUSH_PREFS };
+            } catch {
+                return { ...DEFAULT_LOCAL_PUSH_PREFS };
+            }
+        })();
+        const next = {
+            ...current,
+            ...(typeof patch.enabled === 'boolean' ? { enabled: patch.enabled } : {}),
+            ...(typeof patch.splits === 'boolean' ? { splits: patch.splits } : {}),
+            ...(typeof patch.recurring === 'boolean' ? { recurring: patch.recurring } : {}),
+            ...(typeof patch.billsDue === 'boolean' ? { billsDue: patch.billsDue } : {}),
+            ...(typeof patch.budgets === 'boolean' ? { budgets: patch.budgets } : {}),
+            ...(typeof patch.automation === 'boolean' ? { automation: patch.automation } : {}),
+        };
+        data.meta.pushPrefs = JSON.stringify(next);
+        return next;
+    });
+}
+
 export async function ensureNotification(data: Db, input: { type: string; title: string; body: string; href?: string | null }) {
     const id = nextId(data, 'notification');
     data.notifications.push({ id, type: input.type, title: input.title, body: input.body, href: input.href ?? null, readAt: null, createdAt: new Date().toISOString() });

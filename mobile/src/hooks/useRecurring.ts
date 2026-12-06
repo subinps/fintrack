@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { DEFAULT_PUSH_PREFERENCES, syncLocalBillReminders } from '../services/pushNotifications';
 
 export interface RecurringLine {
   accountId: number;
@@ -169,6 +170,19 @@ const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
   queryClient.invalidateQueries({ queryKey: ['transactions'] });
   queryClient.invalidateQueries({ queryKey: ['accounts'] });
   queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  void (async () => {
+    try {
+      const [prefsRes, recurringRes] = await Promise.all([
+        api.get('/notifications/preferences'),
+        api.get('/recurring'),
+      ]);
+      const prefs = { ...DEFAULT_PUSH_PREFERENCES, ...(prefsRes.data ?? {}) };
+      const rules = Array.isArray(recurringRes.data?.data) ? recurringRes.data.data : [];
+      await syncLocalBillReminders(rules, Boolean(prefs.enabled && prefs.billsDue));
+    } catch {
+      // Best-effort sync for device bill reminders.
+    }
+  })();
 };
 
 export function useCreateRecurringRule() {

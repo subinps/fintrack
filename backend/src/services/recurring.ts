@@ -548,12 +548,13 @@ export async function processRecurringRule(
                     },
                 });
                 postedTransactions.push({ userId: rule.userId, transactionId: transaction.id, status });
-                if (draft) {
-                    outcome.pending += 1;
-                    notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: true });
-                } else {
-                    outcome.posted += 1;
-                }
+            if (draft) {
+                outcome.pending += 1;
+                notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: true });
+            } else {
+                outcome.posted += 1;
+                notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: false });
+            }
             } catch (error) {
                 outcome.failed += 1;
                 logger.error({ err: error, ruleId: rule.id, dueDate }, 'recurring occurrence failed');
@@ -589,13 +590,23 @@ export async function processRecurringRule(
     }
 
     for (const notification of notifications) {
-        await createNotification({
-            userId: notification.userId,
-            type: 'RECURRING_CONFIRM',
-            title: `${notification.ruleName} is ready to approve`,
-            body: `A draft for ${dayKey(notification.date)} was created by your recurring rule. Review the amount and approve it.`,
-            href: `/?tab=transactions&draft=${notification.transactionId}`,
-        }).catch((error) => logger.error({ err: error }, 'recurring notification failed'));
+        if (notification.draft) {
+            await createNotification({
+                userId: notification.userId,
+                type: 'RECURRING_CONFIRM',
+                title: `${notification.ruleName} is ready to approve`,
+                body: `A draft for ${dayKey(notification.date)} was created by your recurring rule. Review the amount and approve it.`,
+                href: `/?tab=transactions&draft=${notification.transactionId}`,
+            }).catch((error) => logger.error({ err: error }, 'recurring notification failed'));
+        } else {
+            await createNotification({
+                userId: notification.userId,
+                type: 'RECURRING_POSTED',
+                title: `${notification.ruleName} posted`,
+                body: `Your recurring payment for ${dayKey(notification.date)} was posted automatically.`,
+                href: `/?tab=transactions`,
+            }).catch((error) => logger.error({ err: error }, 'recurring notification failed'));
+        }
     }
 
     return outcome;

@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { sendMail } from '../lib/mailer';
 import { escapeHtml } from '../lib/email';
+import { sendPushForNotification } from './push';
 
 export interface NotifyInput {
     userId: string;
@@ -32,6 +33,14 @@ export async function createNotification(input: NotifyInput) {
             await sendMail(user.email, input.title, `<p>${escapeHtml(input.body)}</p>`);
         }
     }
+    void sendPushForNotification({
+        userId: input.userId,
+        notificationId: notification.id,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        href: input.href ?? null,
+    });
 
     return notification;
 }

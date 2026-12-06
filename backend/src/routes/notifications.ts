@@ -1,9 +1,33 @@
 import express from 'express';
+import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { clearNotifications, listNotifications, markRead } from '../services/notifications';
+import {
+    getPushPreferences,
+    isExpoPushToken,
+    registerPushToken,
+    sendTestPush,
+    unregisterPushToken,
+    updatePushPreferences,
+} from '../services/push';
 import { prisma } from '../lib/prisma';
 
 const router = express.Router();
+
+const pushPrefsSchema = z.object({
+    enabled: z.boolean().optional(),
+    splits: z.boolean().optional(),
+    recurring: z.boolean().optional(),
+    billsDue: z.boolean().optional(),
+    budgets: z.boolean().optional(),
+    automation: z.boolean().optional(),
+});
+
+const pushTokenSchema = z.object({
+    token: z.string().min(10).max(255),
+    platform: z.string().max(32).optional(),
+    deviceName: z.string().max(120).optional().nullable(),
+});
 
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
@@ -29,6 +53,67 @@ router.post('/read', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const updated = await markRead(req.user!.id);
         res.json({ updated });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.get('/preferences', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const prefs = await getPushPreferences(req.user!.id);
+        res.json(prefs);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.put('/preferences', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const parsed = pushPrefsSchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({ error: 'Invalid notification preferences' });
+        }
+        const prefs = await updatePushPreferences(req.user!.id, parsed.data);
+        res.json(prefs);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.post('/push-token', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const parsed = pushTokenSchema.safeParse(req.body);
+        if (!parsed.success || !isExpoPushToken(parsed.data.token)) {
+            return res.status(400).json({ error: 'Valid Expo push token is required' });
+        }
+        const saved = await registerPushToken(req.user!.id, parsed.data);
+        res.status(201).json(saved);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.delete('/push-token', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const token = typeof req.body?.token === 'string'
+            ? req.body.token
+            : (typeof req.query.token === 'string' ? req.query.token : undefined);
+        await unregisterPushToken(req.user!.id, token);
+        res.json({ ok: true });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.post('/test-push', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const result = await sendTestPush(req.user!.id);
+        res.json(result);
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: 'Server error' });

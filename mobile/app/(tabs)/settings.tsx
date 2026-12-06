@@ -39,7 +39,16 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
-import { useGetUser, useChangePassword, useResetData, useDeleteUser } from '../../src/hooks/useQueries';
+import { useGetUser, useChangePassword, useResetData, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush } from '../../src/hooks/useQueries';
+import { useRecurringRules } from '../../src/hooks/useRecurring';
+import {
+  DEFAULT_PUSH_PREFERENCES,
+  registerForPushNotificationsAsync,
+  syncLocalBillReminders,
+  triggerLocalTestNotification,
+  unregisterPushTokenAsync,
+  type PushPreferences,
+} from '../../src/services/pushNotifications';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import api, { clearTokens } from '../../src/lib/api';
@@ -127,6 +136,13 @@ function SettingsScreenContent() {
   const [reminderTime, setReminderTime] = useState(new Date());
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [sendingTestPush, setSendingTestPush] = useState(false);
+
+  const { data: pushPrefsData } = usePushPreferences();
+  const pushPrefs = pushPrefsData ?? DEFAULT_PUSH_PREFERENCES;
+  const updatePushPrefs = useUpdatePushPreferences();
+  const sendTestPush = useSendTestPush();
+  const { data: recurringData } = useRecurringRules();
 
   const checkNotificationStatus = useCallback(async () => {
     const settings = await Notifications.getPermissionsAsync();
@@ -165,13 +181,23 @@ function SettingsScreenContent() {
     void init();
   }, [checkNotificationStatus]);
 
+  const cancelDailyRemindersOnly = async () => {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .filter((entry) => entry.content.title === REMINDER_TITLE)
+        .map((entry) => Notifications.cancelScheduledNotificationAsync(entry.identifier).catch(() => undefined))
+    );
+  };
+
   const scheduleDailyNotification = async (date: Date) => {
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await cancelDailyRemindersOnly();
     await Notifications.scheduleNotificationAsync({
       content: {
         title: REMINDER_TITLE,
         body: "Don't forget to log your transactions for today.",
         sound: true,
+        data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
@@ -193,8 +219,77 @@ function SettingsScreenContent() {
       await scheduleDailyNotification(reminderTime);
       snackbar.show({ message: `Daily reminder set for ${formatTime(reminderTime)}` });
     } else {
-      await Notifications.cancelAllScheduledNotificationsAsync();
+      await cancelDailyRemindersOnly();
       setNotificationsEnabled(false);
+    }
+  };
+
+  const togglePushEnabled = async (next: boolean) => {
+    void selectionHaptic();
+    try {
+      if (next) {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== 'granted') {
+          showAlert('Permission denied', 'Allow notifications in system settings to receive split and bill alerts.');
+          return;
+        }
+        if (!isLocalMode) {
+          await registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+        }
+      } else if (!isLocalMode) {
+        await unregisterPushTokenAsync();
+      }
+      const updated = await updatePushPrefs.mutateAsync({ enabled: next });
+      await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+    } catch (error) {
+      logError('settings', error);
+      snackbar.show({ message: 'Could not update push notification settings', tone: 'expense' });
+    }
+  };
+
+  const togglePushCategory = async (
+    key: keyof Omit<PushPreferences, 'enabled'>,
+    next: boolean
+  ) => {
+    void selectionHaptic();
+    try {
+      const updated = await updatePushPrefs.mutateAsync({ [key]: next });
+      if (key === 'billsDue') {
+        await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+      }
+    } catch (error) {
+      logError('settings', error);
+      snackbar.show({ message: 'Could not save alert preference', tone: 'expense' });
+    }
+  };
+
+  const handleTestPush = async () => {
+    void selectionHaptic();
+    setSendingTestPush(true);
+    try {
+      if (isLocalMode) {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== 'granted') {
+          showAlert('Permission denied', 'Allow notifications in system settings first.');
+          return;
+        }
+        await triggerLocalTestNotification();
+        snackbar.show({ message: 'Test notification sent on this device' });
+        return;
+      }
+      await registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+      const result = await sendTestPush.mutateAsync();
+      if (result.sent > 0) {
+        snackbar.show({ message: 'Test push notification sent' });
+      } else {
+        await triggerLocalTestNotification();
+        snackbar.show({ message: 'Sent local preview (remote push requires a physical dev build)' });
+      }
+    } catch (error) {
+      logError('settings', error);
+      snackbar.show({ message: 'Could not send test notification', tone: 'expense' });
+    } finally {
+      setSendingTestPush(false);
     }
   };
 
@@ -883,6 +978,116 @@ function SettingsScreenContent() {
                     />
                   }
                 />
+              ) : null}
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Push & bill alerts" hint="Get notified for splits, recurring bills & budgets" />
+            <Card padding={0}>
+              <ListItem
+                title="Push notifications"
+                subtitle={pushPrefs.enabled ? 'Alerts active on this device' : 'Paused'}
+                icon="notifications-circle-outline"
+                iconTone={colors.primary}
+                trailing={
+                  <Switch
+                    value={pushPrefs.enabled}
+                    onValueChange={(value) => void togglePushEnabled(value)}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider={pushPrefs.enabled}
+              />
+              {pushPrefs.enabled ? (
+                <>
+                  <ListItem
+                    title="Shared splits"
+                    subtitle="New expenses, approvals and settlements"
+                    icon="people-outline"
+                    iconTone={colors.investments}
+                    trailing={
+                      <Switch
+                        value={pushPrefs.splits}
+                        onValueChange={(value) => void togglePushCategory('splits', value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                    divider
+                  />
+                  <ListItem
+                    title="Recurring payments"
+                    subtitle="Auto-posted runs and draft approvals"
+                    icon="repeat"
+                    iconTone={colors.info}
+                    trailing={
+                      <Switch
+                        value={pushPrefs.recurring}
+                        onValueChange={(value) => void togglePushCategory('recurring', value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                    divider
+                  />
+                  <ListItem
+                    title="Bills due reminders"
+                    subtitle="Upcoming due-date alerts before charge day"
+                    icon="alarm-outline"
+                    iconTone={colors.warning}
+                    trailing={
+                      <Switch
+                        value={pushPrefs.billsDue}
+                        onValueChange={(value) => void togglePushCategory('billsDue', value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                    divider
+                  />
+                  <ListItem
+                    title="Budget alerts"
+                    subtitle="Near-limit and over-budget thresholds"
+                    icon="pie-chart-outline"
+                    iconTone={colors.expense}
+                    trailing={
+                      <Switch
+                        value={pushPrefs.budgets}
+                        onValueChange={(value) => void togglePushCategory('budgets', value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                    divider
+                  />
+                  <ListItem
+                    title="Automation & sync"
+                    subtitle="Parsed bank notifications & job warnings"
+                    icon="flash-outline"
+                    iconTone={colors.income}
+                    trailing={
+                      <Switch
+                        value={pushPrefs.automation}
+                        onValueChange={(value) => void togglePushCategory('automation', value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                    divider
+                  />
+                  <ListItem
+                    title={sendingTestPush ? 'Sending test push...' : 'Send test notification'}
+                    subtitle="Verify alert delivery on this device"
+                    icon="paper-plane-outline"
+                    iconTone={colors.primary}
+                    chevron
+                    onPress={() => {
+                      if (!sendingTestPush) void handleTestPush();
+                    }}
+                  />
+                </>
               ) : null}
             </Card>
           </View>

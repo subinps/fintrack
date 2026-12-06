@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import api from '../lib/api';
 import { minor, Paise } from '../lib/money';
 import { normalizeTransactionSource } from '../lib/transactionSources';
+import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from '../services/pushPreferences';
 
 
 // New Types
@@ -779,9 +780,46 @@ export function useGetNotifications() {
     queryKey: ['notifications'],
     queryFn: async () => {
       const res = await api.get('/notifications', { params: { limit: 30 } });
+      if (Array.isArray(res.data)) {
+        const items = res.data as AppNotification[];
+        return { items, unread: items.filter((n) => !n.readAt).length };
+      }
       return { items: res.data?.items ?? [], unread: res.data?.unread ?? 0 };
     },
     refetchInterval: 60_000,
+  });
+}
+
+export function usePushPreferences() {
+  return useQuery<PushPreferences>({
+    queryKey: ['notifications', 'preferences'],
+    queryFn: async () => {
+      const res = await api.get('/notifications/preferences');
+      return { ...DEFAULT_PUSH_PREFERENCES, ...(res.data ?? {}) };
+    },
+  });
+}
+
+export function useUpdatePushPreferences() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: Partial<PushPreferences>) => {
+      const res = await api.put('/notifications/preferences', patch);
+      return { ...DEFAULT_PUSH_PREFERENCES, ...(res.data ?? {}) } as PushPreferences;
+    },
+    onSuccess: (prefs) => {
+      queryClient.setQueryData(['notifications', 'preferences'], prefs);
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
+    },
+  });
+}
+
+export function useSendTestPush() {
+  return useMutation<{ tokens: number; sent: number; failed: number; local?: boolean }>({
+    mutationFn: async () => {
+      const res = await api.post('/notifications/test-push');
+      return res.data ?? { tokens: 0, sent: 0, failed: 0 };
+    },
   });
 }
 

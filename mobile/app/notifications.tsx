@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
+import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
@@ -15,6 +16,7 @@ import {
 } from '../src/design-system';
 import { useGetNotifications, useMarkNotificationsRead, useClearNotifications, type AppNotification } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
+import { routeFromNotificationData } from '../src/services/pushNotifications';
 
 const ICONS: Record<string, { icon: string; key: string }> = {
   NETWORTH: { icon: 'trending-up', key: 'networth' },
@@ -22,9 +24,23 @@ const ICONS: Record<string, { icon: string; key: string }> = {
   BUDGET: { icon: 'pie-chart', key: 'budget' },
   TRANSACTION: { icon: 'swap-horizontal', key: 'transaction' },
   ACCOUNT: { icon: 'wallet', key: 'account' },
+  RECURRING_CONFIRM: { icon: 'repeat', key: 'recurring' },
+  RECURRING_POSTED: { icon: 'repeat', key: 'recurring' },
+  RECURRING_REMINDER: { icon: 'alarm-outline', key: 'bills' },
+  AUTOMATION: { icon: 'flash-outline', key: 'automation' },
+  JOB_FAILED: { icon: 'warning-outline', key: 'automation' },
+  SPLIT_INVITE: { icon: 'people-outline', key: 'splits' },
+  SPLIT_INVITE_ACCEPTED: { icon: 'people-outline', key: 'splits' },
+  SPLIT_INVITE_DECLINED: { icon: 'people-outline', key: 'splits' },
+  SPLIT_APPROVAL: { icon: 'checkmark-done-outline', key: 'splits' },
+  SPLIT_APPROVAL_REJECTED: { icon: 'close-circle-outline', key: 'splits' },
+  SPLIT_EXPENSE: { icon: 'receipt-outline', key: 'splits' },
+  SPLIT_SETTLEMENT: { icon: 'cash-outline', key: 'splits' },
 };
 
-const groupOf = (type: string) => ICONS[type] ?? { icon: 'notifications-outline', key: 'other' };
+const groupOf = (type: string) =>
+  ICONS[type] ??
+  ICONS[type.toUpperCase()] ?? { icon: 'notifications-outline', key: 'other' };
 
 function relativeTime(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -44,6 +60,7 @@ type Row =
 
 export default function NotificationsScreen() {
   const { colors } = useTheme();
+  const router = useRouter();
   const snackbar = useSnackbar();
   const { data, isLoading, refetch, isRefetching } = useGetNotifications();
   const markRead = useMarkNotificationsRead();
@@ -164,6 +181,10 @@ export default function NotificationsScreen() {
               divider={divider}
               onPress={() => {
                 if (isUnread) void markRead.mutateAsync();
+                const target = routeFromNotificationData({ type: item.type, href: item.href });
+                if (target && target !== '/notifications') {
+                  router.push(target as never);
+                }
               }}
             />
           </Card>

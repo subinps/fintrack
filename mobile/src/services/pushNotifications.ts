@@ -1,0 +1,277 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import * as SecureStore from '../lib/secureStore';
+import api from '../lib/api';
+import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from './pushPreferences';
+
+export { DEFAULT_PUSH_PREFERENCES, type PushPreferences };
+
+const REMINDER_TAG = 'fintrack-bill-due';
+const DAILY_DIGEST_ID = 'fintrack-daily-digest';
+export const EXPO_PUSH_TOKEN_KEY = 'expo_push_token';
+
+export interface BillReminderRule {
+  id: string;
+  name: string;
+  nextRunAt: string;
+  isActive: boolean;
+  remindDaysBefore: number;
+  mode?: 'AUTO_POST' | 'CONFIRM';
+}
+
+export function resolveExpoProjectId(): string | undefined {
+  return (
+    Constants.expoConfig?.extra?.eas?.projectId ??
+    Constants.easConfig?.projectId ??
+    '0200b7e7-dd74-47e2-a2a7-202284c252e7'
+  );
+}
+
+export function channelForNotificationType(type?: string | null): string {
+  const normalized = (type ?? '').trim().toLowerCase();
+  if (normalized.startsWith('split_')) return 'splits';
+  if (normalized === 'recurring_reminder') return 'bills';
+  if (normalized.startsWith('recurring')) return 'recurring';
+  if (normalized === 'budget') return 'budgets';
+  return 'general';
+}
+
+export function routeFromNotificationData(data: Record<string, unknown> | undefined | null): string {
+  if (!data) return '/notifications';
+  const explicit = typeof data.route === 'string' ? data.route.trim() : '';
+  if (explicit.startsWith('/')) return explicit;
+
+  const type = typeof data.type === 'string' ? data.type.trim().toLowerCase() : '';
+  const href = typeof data.href === 'string' ? data.href.trim().toLowerCase() : '';
+
+  if (type.startsWith('split_') || href.includes('tab=shared') || href.includes('split')) {
+    return '/splits';
+  }
+  if (type.startsWith('recurring') || href.includes('recurring')) {
+    return '/recurring';
+  }
+  if (type === 'budget' || href.includes('tab=budgets') || href.includes('plan')) {
+    return '/(tabs)/plan';
+  }
+  if (type === 'automation' || type === 'job_failed') {
+    return '/automation';
+  }
+  if (href.includes('tab=transactions')) {
+    return '/(tabs)/transactions';
+  }
+  return '/notifications';
+}
+
+export async function ensureNotificationChannelsAsync(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+
+  await Promise.all([
+    Notifications.setNotificationChannelAsync('splits', {
+      name: 'Shared Splits',
+      description: 'New shared expenses, approvals, and settlements',
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 180, 100, 180],
+    }),
+    Notifications.setNotificationChannelAsync('bills', {
+      name: 'Bills Due',
+      description: 'Upcoming recurring bill due-date reminders',
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 200, 100, 200],
+    }),
+    Notifications.setNotificationChannelAsync('recurring', {
+      name: 'Recurring Payments',
+      description: 'Recurring draft approvals and auto-posted payments',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    }),
+    Notifications.setNotificationChannelAsync('budgets', {
+      name: 'Budget Alerts',
+      description: 'Budget warning and over-limit alerts',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    }),
+    Notifications.setNotificationChannelAsync('general', {
+      name: 'General & Automation',
+      description: 'Daily summaries, sync status, and test alerts',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    }),
+  ]);
+}
+
+export async function getPushPermissionStatus(): Promise<boolean> {
+  const perms = await Notifications.getPermissionsAsync();
+  return perms.status === 'granted';
+}
+
+export async function requestPushPermissionsAsync(): Promise<boolean> {
+  const existing = await Notifications.getPermissionsAsync();
+  if (existing.status === 'granted') return true;
+  const requested = await Notifications.requestPermissionsAsync();
+  return requested.status === 'granted';
+}
+
+export async function registerForPushNotificationsAsync(options?: {
+  promptPermission?: boolean;
+  isLocalMode?: boolean;
+}): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+
+  await ensureNotificationChannelsAsync();
+
+  const granted = options?.promptPermission
+    ? await requestPushPermissionsAsync()
+    : await getPushPermissionStatus();
+  if (!granted) return null;
+
+  if (options?.isLocalMode) return null;
+  if (Constants.isDevice === false) return null;
+
+  const projectId = resolveExpoProjectId();
+  const tokenResult = await Notifications.getExpoPushTokenAsync(
+    projectId ? { projectId } : undefined
+  );
+  const token = tokenResult.data;
+  if (!token) return null;
+
+  await api.post('/notifications/push-token', {
+    token,
+    platform: Platform.OS,
+    deviceName: Constants.deviceName ?? undefined,
+  });
+  await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
+
+  return token;
+}
+
+export async function unregisterPushTokenAsync(token?: string | null): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const stored = token ?? (await SecureStore.getItemAsync(EXPO_PUSH_TOKEN_KEY).catch(() => null));
+    await api.delete('/notifications/push-token', {
+      data: stored ? { token: stored } : undefined,
+    });
+    await SecureStore.deleteItemAsync(EXPO_PUSH_TOKEN_KEY).catch(() => undefined);
+  } catch {
+    // Best-effort cleanup during logout or push opt-out.
+  }
+}
+
+export async function triggerLocalTestNotification(): Promise<void> {
+  await ensureNotificationChannelsAsync();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'FinTrack Notifications Active',
+      body: 'You will be notified for upcoming bills, recurring payments, and split activity.',
+      sound: 'default',
+      data: { type: 'TEST_PUSH', route: '/notifications' },
+      ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
+    },
+    trigger: null,
+  });
+}
+
+export async function syncLocalBillReminders(
+  rules: BillReminderRule[],
+  enabled: boolean,
+  nowMs: number = Date.now()
+): Promise<number> {
+  if (Platform.OS === 'web') return 0;
+
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  const existingReminderIds = scheduled
+    .filter((req) => (req.content?.data as Record<string, unknown> | undefined)?.kind === REMINDER_TAG)
+    .map((req) => req.identifier);
+
+  await Promise.all(
+    existingReminderIds.map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined))
+  );
+
+  if (!enabled || rules.length === 0) return 0;
+
+  const granted = await getPushPermissionStatus();
+  if (!granted) return 0;
+
+  await ensureNotificationChannelsAsync();
+
+  let scheduledCount = 0;
+  const maxHorizonMs = nowMs + 30 * 24 * 60 * 60 * 1000;
+
+  for (const rule of rules) {
+    if (!rule.isActive) continue;
+    const dueMs = new Date(rule.nextRunAt).getTime();
+    if (!Number.isFinite(dueMs)) continue;
+
+    const leadDays = Math.max(0, Math.min(14, Number(rule.remindDaysBefore ?? 1)));
+    const remindDate = new Date(dueMs - leadDays * 24 * 60 * 60 * 1000);
+    // Aim for 9:00 AM local time on the reminder day.
+    remindDate.setHours(9, 0, 0, 0);
+
+    let triggerDate = remindDate;
+    if (triggerDate.getTime() <= nowMs) {
+      // If today's 9:00 AM passed but the bill is still upcoming, remind shortly if within window.
+      if (dueMs > nowMs && dueMs <= nowMs + (leadDays + 1) * 24 * 60 * 60 * 1000) {
+        triggerDate = new Date(nowMs + 60_000);
+      } else {
+        continue;
+      }
+    }
+
+    if (triggerDate.getTime() > maxHorizonMs) continue;
+
+    const dueLabel = new Date(dueMs).toISOString().slice(0, 10);
+    const title = leadDays === 0 ? `Bill due today: ${rule.name}` : `Upcoming bill: ${rule.name}`;
+    const body =
+      rule.mode === 'CONFIRM'
+        ? `Due on ${dueLabel}. Open Recurring & Bills to review and approve.`
+        : `Scheduled for ${dueLabel}. Make sure your account balance is ready.`;
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        sound: 'default',
+        data: {
+          kind: REMINDER_TAG,
+          type: 'RECURRING_REMINDER',
+          ruleId: rule.id,
+          route: '/recurring',
+        },
+        ...(Platform.OS === 'android' ? { channelId: 'bills' } : {}),
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: triggerDate,
+      },
+    });
+    scheduledCount += 1;
+  }
+
+  return scheduledCount;
+}
+
+export async function toggleDailySpendReminder(enable: boolean): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  await Notifications.cancelScheduledNotificationAsync(DAILY_DIGEST_ID).catch(() => undefined);
+
+  if (!enable) return false;
+
+  const granted = await requestPushPermissionsAsync();
+  if (!granted) return false;
+
+  await ensureNotificationChannelsAsync();
+  await Notifications.scheduleNotificationAsync({
+    identifier: DAILY_DIGEST_ID,
+    content: {
+      title: 'Daily Expense Check-in',
+      body: 'Take a moment to log today’s cash or card expenses in FinTrack.',
+      sound: 'default',
+      data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
+      ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DAILY,
+      hour: 20,
+      minute: 0,
+    },
+  });
+  return true;
+}

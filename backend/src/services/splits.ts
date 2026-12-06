@@ -885,6 +885,18 @@ export async function addExpense(
         }
         await autoPost(groupId, expense.id);
     }
+    if (mode === 'AUTO' || mode === 'DRAFT') {
+        for (const member of members) {
+            if (!member.userId || member.id === me.id) continue;
+            await createNotification({
+                userId: member.userId,
+                type: 'split_expense',
+                title: `New split in ${group.name}: ${expense.description}`,
+                body: `${me.name} added ₹${(Number(expense.amountPaise) / 100).toFixed(2)}. Open Shared Splits to view your share.`,
+                href: '/?tab=shared',
+            }).catch(() => undefined);
+        }
+    }
     if (mode === 'APPROVE') {
         for (const member of members) {
             if (!member.userId || member.id === me.id) continue;
@@ -933,10 +945,11 @@ export async function addSettlement(
     if (input.fromId === input.toId) {
         throw new LedgerError(400, 'SAME_MEMBER', 'A settlement needs two different people');
     }
-    const count = await prisma.splitMember.count({
+    const settlementMembers = await prisma.splitMember.findMany({
         where: { groupId, id: { in: [input.fromId, input.toId] } },
+        select: { id: true, name: true, userId: true },
     });
-    if (count !== 2) throw new LedgerError(400, 'UNKNOWN_MEMBER', 'Both people must be in this group');
+    if (settlementMembers.length !== 2) throw new LedgerError(400, 'UNKNOWN_MEMBER', 'Both people must be in this group');
 
     await prisma.splitSettlement.create({
         data: {
@@ -947,6 +960,27 @@ export async function addSettlement(
             note: input.note ?? null,
         },
     });
+
+    const fromMember = settlementMembers.find((m) => m.id === input.fromId);
+    const toMember = settlementMembers.find((m) => m.id === input.toId);
+    const groupInfo = await prisma.splitGroup.findUnique({
+        where: { id: groupId },
+        select: { name: true },
+    });
+    const amountLabel = `₹${(Number(input.amountPaise) / 100).toFixed(2)}`;
+    const notifiedUsers = new Set<string>([userId]);
+    for (const member of settlementMembers) {
+        if (!member.userId || notifiedUsers.has(member.userId)) continue;
+        notifiedUsers.add(member.userId);
+        await createNotification({
+            userId: member.userId,
+            type: 'split_settlement',
+            title: `Settlement recorded in ${groupInfo?.name ?? 'Shared Split'}`,
+            body: `${fromMember?.name ?? 'Member'} settled ${amountLabel} with ${toMember?.name ?? 'member'}.`,
+            href: '/?tab=shared',
+        }).catch(() => undefined);
+    }
+
     return groupDetail(userId, groupId);
 }
 

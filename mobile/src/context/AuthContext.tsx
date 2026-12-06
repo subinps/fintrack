@@ -3,6 +3,7 @@ import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
 import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessionExpiredHandler } from '../lib/api';
 import { readLocalProfile, startLocalSession } from '../services/local/session';
+import { unregisterPushTokenAsync } from '../services/pushNotifications';
 
 // Define the shape of the AuthContext
 interface AuthContextType {
@@ -145,8 +146,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
-      // Attempt server-side logout with refresh token
+      // Attempt server-side logout with refresh token and deactivate push token
       if (token && token !== 'local-token') {
+        await unregisterPushTokenAsync();
         const refreshToken = await getRefreshToken();
         if (refreshToken) {
           await api.post('/auth/logout', { refreshToken });

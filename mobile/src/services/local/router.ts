@@ -300,6 +300,11 @@ del('/import/views/[^/]+', ({ params }) => imports.deleteImportView(params[1]));
 // --- notifications ---------------------------------------------------------
 get('/notifications', () => finance.listNotifications());
 get('/notifications/unread-count', () => finance.unreadNotificationCount());
+get('/notifications/preferences', () => finance.getPushPreferences());
+put('/notifications/preferences', ({ body: input }) => finance.updatePushPreferences(body(input)));
+post('/notifications/push-token', () => ({ ok: true, local: true }));
+del('/notifications/push-token', () => ({ ok: true, local: true }));
+post('/notifications/test-push', () => ({ tokens: 1, sent: 1, failed: 0, local: true }));
 post('/notifications/read', () => finance.markAllNotificationsRead());
 post('/notifications/[^/]+/read', ({ params }) => finance.markNotificationRead(Number(params[1])));
 del('/notifications/[^/]+', ({ params }) => finance.deleteNotification(Number(params[1])));
