@@ -7,6 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetTransactionPage } from '../hooks/useQueries';
+import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
+import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react';
 import { formatINR, monthLabel } from '../lib/finance';
 import { cn } from '@/lib/utils';
@@ -22,6 +24,7 @@ import { PageHelpButton } from '@/components/system/PageGuide';
 
 export function BankAccountsTab({ initialType }: { initialType?: string | null } = {}) {
   const { data: accounts, isLoading } = useGetBankAccounts();
+  const barScope = useBarScope('bank-flow');
   const addAccount = useAddAccount();
   const editAccount = useEditAccount();
   const deleteAccount = useDeleteAccount();
@@ -313,17 +316,35 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
           </CardHeader>
           <CardContent className="h-[220px] pl-1">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2}>
-                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 4" />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
-                <YAxis tickLine={false} axisLine={false} width={52} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} tickFormatter={(value: number) => formatINR(value, { compact: true })} />
-                <Tooltip
-                  cursor={{ fill: 'hsl(var(--surface))' }}
-                  contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 12, fontSize: 12 }}
-                  formatter={(value: number, name: string) => [formatINR(value), name]}
+              <BarChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="28%">
+                {barGradientDefs({
+                  scope: barScope,
+                  series: [
+                    { key: 'inflow', color: barColor.income },
+                    { key: 'outflow', color: barColor.expense },
+                  ],
+                })}
+                <CartesianGrid {...barGrid} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={barAxisTick} interval="preserveStartEnd" padding={{ left: 8, right: 12 }} />
+                <YAxis
+                  tickLine={false}
+                  axisLine={false}
+                  width={52}
+                  tickMargin={6}
+                  tick={barAxisTick}
+                  tickFormatter={(value: number) => formatINR(value, { compact: true })}
                 />
-                <Bar dataKey="inflow" name="In" fill="hsl(var(--income))" radius={[4, 4, 0, 0]} maxBarSize={26} />
-                <Bar dataKey="outflow" name="Out" fill="hsl(var(--expense))" radius={[4, 4, 0, 0]} maxBarSize={26} />
+                <Tooltip
+                  cursor={barCursor}
+                  content={
+                    <ChartTooltip
+                      formatter={(value: number) => formatINR(value)}
+                      colors={{ inflow: barColor.income, outflow: barColor.expense }}
+                    />
+                  }
+                />
+                <Bar {...barProps({ scope: barScope, dataKey: 'inflow', name: 'In', color: barColor.income })} />
+                <Bar {...barProps({ scope: barScope, dataKey: 'outflow', name: 'Out', color: barColor.expense })} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

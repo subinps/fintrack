@@ -3,6 +3,7 @@ import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis
 import { ArrowDownRight, ArrowUpRight, Search, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { barProps, barGradientDefs, barAxisTick, barCursor, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { formatINR, formatPct, flowMonthSeries, flowStats, flowWindow, type FlowEntry, type FlowKind } from '@/lib/finance';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,7 @@ export function FlowDetailDialog({
 }) {
   const [category, setCategory] = useState<string | null>(initialCategory);
   const [month, setMonth] = useState<string>('all');
+  const barScope = useBarScope('flow-detail');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'date' | 'amount'>('date');
 
@@ -219,11 +221,23 @@ export function FlowDetailDialog({
             <h3 className="eyebrow text-muted-foreground">Month by month</h3>
             <div className="mt-1 h-[168px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+                <BarChart data={monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="30%">
+                  {barGradientDefs({ scope: barScope, series: [{ key: 'amount', color: accentFor(kind) }] })}
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={barAxisTick} interval="preserveStartEnd" padding={{ left: 6, right: 10 }} />
                   <YAxis hide domain={[0, 'auto']} />
-                  <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} />} cursor={{ fill: 'hsl(var(--surface))' }} />
-                  <Bar dataKey="amount" name={isIncome ? 'Income' : 'Expenses'} radius={[3, 3, 0, 0]} fill={accentFor(kind)} />
+                  <Tooltip
+                    content={<ChartTooltip formatter={(value: number) => formatINR(value)} colors={{ amount: accentFor(kind) }} />}
+                    cursor={barCursor}
+                  />
+                  <Bar
+                    {...barProps({
+                      scope: barScope,
+                      dataKey: 'amount',
+                      name: isIncome ? 'Income' : 'Expenses',
+                      color: accentFor(kind),
+                      maxBarSize: 28,
+                    })}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>

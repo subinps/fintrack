@@ -1,4 +1,3 @@
-import { cn } from '@/lib/utils';
 import { formatINR, trendBarHeight } from '@/lib/finance';
 
 export interface TrendPoint {
@@ -19,7 +18,13 @@ const LABEL_ROW_PX = 22;
 const BAR_TRACK_PX = TRACK_PX - LABEL_ROW_PX;
 
 const pointTone = (value: number, secondary?: number) =>
-  secondary === undefined ? 'bg-chart-1' : value >= secondary ? 'bg-chart-1' : 'bg-destructive/80';
+  secondary === undefined || value >= secondary ? 'hsl(var(--chart-1))' : 'hsl(var(--expense))';
+
+/** Same lit-capsule language as the recharts bars: hue at the cap, translucent foot. */
+const barPaint = (color: string, height: number) => ({
+  height,
+  background: `linear-gradient(to top, color-mix(in srgb, ${color} 28%, transparent), ${color})`,
+});
 
 /**
  * Monthly trend as bars. Bar heights are pixels of a fixed track, not
@@ -46,15 +51,21 @@ export function TrendBars({ points, title, caption }: TrendBarsProps) {
         {points.map((point) => (
           <div key={point.label} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
             <div className="flex w-full items-end justify-center gap-0.5" style={{ height: BAR_TRACK_PX }}>
-              <span
-                className={cn('w-full max-w-6 rounded-t-[3px]', pointTone(point.value, point.secondary))}
-                style={{ height: trendBarHeight(point.value, max, BAR_TRACK_PX) }}
-              />
-              {point.secondary === undefined ? null : (
+              <span className="relative flex h-full w-full max-w-6 items-end justify-center">
+                <span className="absolute inset-0 rounded-[4px] bg-foreground/[0.045]" aria-hidden="true" />
                 <span
-                  className="w-full max-w-6 rounded-t-[3px] bg-muted"
-                  style={{ height: trendBarHeight(point.secondary, max, BAR_TRACK_PX) }}
+                  className="relative w-full rounded-t-[4px] rounded-b-[2px] shadow-[inset_0_2px_0_rgba(255,255,255,0.22)]"
+                  style={barPaint(pointTone(point.value, point.secondary), trendBarHeight(point.value, max, BAR_TRACK_PX))}
                 />
+              </span>
+              {point.secondary === undefined ? null : (
+                <span className="relative flex h-full w-full max-w-6 items-end justify-center">
+                  <span className="absolute inset-0 rounded-[4px] bg-foreground/[0.045]" aria-hidden="true" />
+                  <span
+                    className="relative w-full rounded-t-[4px] rounded-b-[2px] shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]"
+                    style={barPaint('hsl(var(--foreground) / 0.24)', trendBarHeight(point.secondary, max, BAR_TRACK_PX))}
+                  />
+                </span>
               )}
             </div>
             <span className="mono w-full truncate text-center text-[9px] uppercase tracking-[0.08em] text-muted-foreground">

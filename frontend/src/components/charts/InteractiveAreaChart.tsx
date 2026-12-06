@@ -20,7 +20,7 @@ interface InteractiveAreaChartProps {
 const AXIS_TICK = {
     fill: 'hsl(var(--muted-foreground))',
     fontSize: 11,
-    fontFamily: 'JetBrains Mono Variable, monospace',
+    fontFamily: 'JetBrains Mono Variable, Lexend Variable, monospace',
 };
 
 export function InteractiveAreaChart({

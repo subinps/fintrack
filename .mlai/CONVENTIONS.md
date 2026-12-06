@@ -10,6 +10,7 @@
 - A check ending with the phone nav drawer open reports the whole page; click a nav item (the drawer closes) and measure after.
 - A link wrapping to two lines overlaps its own paragraph at 390px: keep "terms of service"/"privacy policy" on one line (LoginPage breaks before them).
 - The browser check's `clippedText`/`overlaps` samples that read "Locked. … reads this category" are the `sr-only` span inside a lock chip (visually hidden by design), not visible clipping; confirm via `horizontalOverflow: false` and the chip's own text.
+- A check ending with an insight sheet or dialog open also reports the page behind it; that is the overlay, not a layout bug.
 
 ## Categories: features read them by key
 
@@ -31,6 +32,13 @@
 - Shared primitives in `frontend/src/components/system/`: `IconBadge`, `Money`, `FeatureCard`, `AccentPicker`, `AppearanceSettings`, `PageGuide`, `ErrorBoundary`.
 - Feature help sits inside each window as a collapsed "How this page works" panel (`system/PageGuide.tsx` + `lib/page-help.ts`). Add an entry to `PAGE_HELP` and render `<PageGuide {...PAGE_HELP.<key>} />`; the trigger keeps one name everywhere.
 - Icon-onl
+
+## Charts: one bar language
+
+- Every bar chart goes through `frontend/src/components/charts/bars.tsx`: `useBarScope()` for stable unique gradient ids, `BarGradientDefs` for the gradient stops, `BarSeries` for the capsule (lit cap + faint full-height well), plus `barAxisTick`, `barGrid`, `barCursor`. A new chart passes the same keys to both, since the fill is `url(#bar-<scope>-<key>)`.
+- Money flow keeps its meaning: income is `--income`, expense is `--expense`, net is `--chart-1`. Never colour a flow series by palette order (`--chart-2/3`).
+- `ChartTooltip` takes `colors={{ dataKey: hue }}` whenever a series is gradient-filled; recharts reports `url(#…)` as the colour and the swatch would otherwise render empty.
+- The mobile `src/design-system/Charts.tsx` `ChartBars` is the same design; change both together.
 
 ## Guards (added after a mistake repeated)
 - Before calling UI work done, render it in the browser at 390px and 1280px and check overflow, clipped text, overlap and contrast.

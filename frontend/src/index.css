@@ -568,7 +568,7 @@
   }
 
   .mono {
-    font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'JetBrains Mono Variable', 'Lexend Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   /* Hairline panel: the workhorse surface of the system */
@@ -608,7 +608,7 @@
     border: 1px solid hsl(0 0% 100% / 0.08);
     color: hsl(214 25% 86%);
     border-radius: var(--radius-panel);
-    font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'JetBrains Mono Variable', 'Lexend Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   .glass-card {

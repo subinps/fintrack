@@ -47,12 +47,7 @@ export function CodeBlock({
           </button>
         ) : null}
       </div>
-      <pre
-        className={cn('overflow-x-auto px-3.5 py-3', dense && 'py-2 text-[12px]')}
-        tabIndex={0}
-        role="region"
-        aria-label="Code sample, scrolls sideways on narrow screens"
-      >
+      <pre className={cn('overflow-x-auto px-3.5 py-3', dense && 'py-2 text-[12px]')} tabIndex={0}>
         <code>{code}</code>
       </pre>
     </figure>

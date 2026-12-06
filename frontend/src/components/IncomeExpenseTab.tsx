@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useGetTransactionPage } from '../hooks/useQueries';
+import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from './charts/bars';
 import { ChartTooltip } from './charts/ChartTooltip';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
@@ -32,6 +33,7 @@ export function IncomeExpenseTab() {
   const { data: page, isLoading } = useGetTransactionPage({ limit: -1, history: 'all' });
   const [months, setMonths] = useState(6);
   const [dialog, setDialog] = useState<null | { kind: FlowKind; category: string | null }>(null);
+  const barScope = useBarScope('income-expense');
   const transactions = useMemo(() => page?.data ?? [], [page]);
 
   const income = useMemo(() => flowEntries(transactions, 'income'), [transactions]);
@@ -167,27 +169,43 @@ export function IncomeExpenseTab() {
             <h2 className="mt-0.5 text-[15px] font-semibold text-foreground">Income against expenses</h2>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[hsl(var(--income))]" aria-hidden="true" />Income</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px] bg-[hsl(var(--expense))]" aria-hidden="true" />Expenses</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[hsl(var(--chart-3))]" aria-hidden="true" />Net</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-[linear-gradient(to_top,color-mix(in_srgb,hsl(var(--income))_32%,transparent),hsl(var(--income)))]" aria-hidden="true" />Income</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-[linear-gradient(to_top,color-mix(in_srgb,hsl(var(--expense))_32%,transparent),hsl(var(--expense)))]" aria-hidden="true" />Expenses</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[hsl(var(--chart-1))]" aria-hidden="true" />Net</span>
           </div>
         </div>
         <div className="mt-3 h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="2 6" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }} interval="preserveStartEnd" />
+            <ComposedChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="26%">
+              {barGradientDefs({
+                scope: barScope,
+                series: [
+                  { key: 'income', color: barColor.income },
+                  { key: 'expense', color: barColor.expense },
+                ],
+              })}
+              <CartesianGrid {...barGrid} />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={barAxisTick} interval="preserveStartEnd" padding={{ left: 8, right: 12 }} />
               <YAxis
                 tickLine={false}
                 axisLine={false}
                 width={52}
-                tick={{ fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                tick={barAxisTick}
+                tickMargin={6}
                 tickFormatter={(value: number) => formatINR(value, { compact: true })}
               />
-              <Tooltip content={<ChartTooltip formatter={(value: number) => formatINR(value)} />} cursor={{ fill: 'hsl(var(--surface))' }} />
-              <Bar dataKey="income" name="Income" radius={[3, 3, 0, 0]} fill="hsl(var(--income))" maxBarSize={26} />
-              <Bar dataKey="expense" name="Expenses" radius={[3, 3, 0, 0]} fill="hsl(var(--expense))" maxBarSize={26} />
-              <Line type="monotone" dataKey="net" name="Net" stroke="hsl(var(--chart-3))" strokeWidth={2} dot={false} />
+              <Tooltip
+                content={
+                  <ChartTooltip
+                    formatter={(value: number) => formatINR(value)}
+                    colors={{ income: barColor.income, expense: barColor.expense }}
+                  />
+                }
+                cursor={barCursor}
+              />
+              <Bar {...barProps({ scope: barScope, dataKey: 'income', name: 'Income', color: barColor.income })} />
+              <Bar {...barProps({ scope: barScope, dataKey: 'expense', name: 'Expenses', color: barColor.expense })} />
+              <Line type="monotone" dataKey="net" name="Net" stroke="hsl(var(--chart-1))" strokeWidth={2} dot={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>

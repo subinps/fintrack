@@ -1,5 +1,35 @@
 # Changelog — FinTrack
 
+## Unreleased — one bar language for every chart
+
+### Changed
+
+- **Every bar chart now draws the same lit capsule**, through a new shared module
+  `frontend/src/components/charts/bars.tsx`: a vertical gradient from the full hue at the cap (1 at 0%,
+  0.88 at 62%) to a 34% translucent foot, a 1.5px white highlight on the cap, a 6px capsule radius (capped
+  at half the bar width), a 24px maximum bar size, a soft band cursor and a shared axis/grid rhythm. The web
+  bars now match the gradient capsule bars the phone app already draws. Applied to the overview cashflow,
+  `IncomeExpenseTab`, the bank cash-in/cash-out chart, the flow drill-down dialog and `InteractiveBarChart`.
+- **The gradients actually reach the SVG.** Recharts drops custom components placed inside a chart, so the
+  `<defs>` and the bar series are now built by `barGradientDefs()` and `barProps()` and spread onto a real
+  `<Bar>`; before this a chart drew no bar at all. Gradient ids are unique per chart instance
+  (`useBarScope`), and bar animation is skipped under `prefers-reduced-motion`.
+- **Bar colours carry meaning**: money in is `--income` green and money out is `--expense` rose everywhere,
+  where the overview previously used palette slots 2 and 3 for income and spend; net stays `--chart-1` blue
+  in both the line and its legend.
+- `ChartTooltip` accepts a `colors` map, so a gradient-filled bar's swatch shows its real hue instead of the
+  `url(#…)` fill recharts reports.
+- `overview/TrendBars` sparkline columns use the same gradient and cap, with `--expense` for a month
+  below its comparison instead of `--destructive/80`.
+- **Rupee signs render in figures.** The mono tick stack falls back to Lexend, which carries `₹`, so
+  `₹2,480` no longer shows a missing glyph in axis labels and chart captions.
+
+### Fixed
+
+- **Docs pages no longer declare dozens of identically named landmarks.** Every `CodeBlock` `<pre>` on
+  `/api-docs` and `/finscript` carried `role="region"` with one shared label; the role is gone and the
+  scrollable `<pre>` stays keyboard focusable (`frontend/src/components/editorial/CodeBlock.tsx`).
+
 ## Unreleased — public product guide, API reference and finScript manual
 
 ### Added

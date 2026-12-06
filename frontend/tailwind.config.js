@@ -21,7 +21,7 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['Lexend Variable', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
-                mono: ['JetBrains Mono Variable', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+                mono: ['JetBrains Mono Variable', 'Lexend Variable', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
             },
             transitionDuration: {
                 feedback: 'var(--dur-feedback)',

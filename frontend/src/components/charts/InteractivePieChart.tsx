@@ -23,7 +23,7 @@ interface InteractivePieChartProps {
     formatter?: (value: number) => string;
 }
 
-const MONO = 'JetBrains Mono Variable, monospace';
+const MONO = 'JetBrains Mono Variable, Lexend Variable, monospace';
 
 const renderActiveShape = (props: any) => {
     const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill, payload, value, percent } = props;

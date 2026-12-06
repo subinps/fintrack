@@ -1,4 +1,5 @@
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { barProps, barGradientDefs, barAxisTick, barCursor, barGrid, useBarScope } from './bars';
 import { ChartTooltip } from './ChartTooltip';
 
 interface DataItem {
@@ -21,12 +22,6 @@ interface InteractiveBarChartProps {
     xAxisKey?: string;
 }
 
-const AXIS_TICK = {
-    fill: 'hsl(var(--muted-foreground))',
-    fontSize: 11,
-    fontFamily: 'JetBrains Mono Variable, monospace',
-};
-
 export function InteractiveBarChart({
     data,
     bars,
@@ -35,12 +30,15 @@ export function InteractiveBarChart({
     formatter,
     xAxisKey = "name"
 }: InteractiveBarChartProps) {
+    const scope = useBarScope('interactive');
+
     return (
         <div style={{ width: '100%', height }}>
             <ResponsiveContainer>
                 <BarChart
                     data={data}
-                    barGap={4}
+                    barGap={3}
+                    barCategoryGap="26%"
                     margin={{ top: 8, right: 16, bottom: 0, left: 0 }}
                     onClick={(state) => {
                         if (state && state.activePayload && state.activePayload.length > 0) {
@@ -48,18 +46,11 @@ export function InteractiveBarChart({
                         }
                     }}
                 >
-                    <defs>
-                        {bars.map((bar) => (
-                            <linearGradient key={`grad-${bar.key}`} id={`bar-${bar.key}`} x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor={bar.color} stopOpacity={1} />
-                                <stop offset="100%" stopColor={bar.color} stopOpacity={0.55} />
-                            </linearGradient>
-                        ))}
-                    </defs>
-                    <CartesianGrid strokeDasharray="2 6" stroke="hsl(var(--border))" vertical={false} />
+                    {barGradientDefs({ scope, series: bars.map((bar) => ({ key: bar.key, color: bar.color })) })}
+                    <CartesianGrid {...barGrid} />
                     <XAxis
                         dataKey={xAxisKey}
-                        tick={AXIS_TICK}
+                        tick={barAxisTick}
                         tickLine={false}
                         axisLine={false}
                         dy={10}
@@ -68,33 +59,36 @@ export function InteractiveBarChart({
                         padding={{ left: 8, right: 8 }}
                     />
                     <YAxis
-                        tick={AXIS_TICK}
+                        tick={barAxisTick}
                         tickLine={false}
                         axisLine={false}
                         tickFormatter={formatter}
                         width={72}
                     />
                     <Tooltip
-                        content={<ChartTooltip formatter={formatter} />}
-                        cursor={{ fill: 'hsl(var(--muted-foreground))', opacity: 0.08, radius: 8 }}
+                        content={
+                            <ChartTooltip
+                                formatter={formatter}
+                                colors={Object.fromEntries(bars.map((bar) => [bar.key, bar.color]))}
+                            />
+                        }
+                        cursor={barCursor}
                     />
                     {bars.map((bar) => (
                         <Bar
                             key={bar.key}
-                            dataKey={bar.key}
-                            name={bar.name}
-                            fill={`url(#bar-${bar.key})`}
-                            stroke={bar.color}
-                            strokeOpacity={0.35}
-                            radius={[6, 6, 2, 2]}
-                            maxBarSize={54}
-                            stackId={bar.stackId}
-                            animationDuration={600}
-                            animationEasing="ease-out"
-                            className={`
+                            {...barProps({
+                                scope,
+                                dataKey: bar.key,
+                                name: bar.name,
+                                color: bar.color,
+                                stackId: bar.stackId,
+                                maxBarSize: 54,
+                                className: `
                                 cursor-pointer transition-opacity duration-feedback ease-vault hover:opacity-85
                                 ${bar.isActive ? 'animate-pulse-subtle' : ''}
-                            `}
+                            `,
+                            })}
                         />
                     ))}
                 </BarChart>

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { createElement, type ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Bar, ComposedChart, Line, XAxis, YAxis } from 'recharts';
 import { balanceSheetAccounts, buildSignals, detectRecurring, flowCategories, flowEntries, flowStats, flowWindow, summarizeAccounts, trendBarHeight, type AccountSummary, type CashflowPoint, type HealthScore, type RecurringPayment, type SignalTab } from '../finance';
 import { rootPercentTotal, toPlanLinesPayload, type EditableBudgetLine } from '../budget-lines';
 import { categoryKey, categoryLabel, defaultCategoryNames, featureFor, isSystemCategory } from '../categories';
 import { calendarDay, dayKey } from '../utils';
 import type { Account, Transaction } from '../../hooks/useQueries';
+import { barProps, barGradientDefs } from '../../components/charts/bars';
 
 const point = (key: string, expense: number): CashflowPoint => ({
   key,
@@ -379,5 +383,39 @@ describe('category catalog', () => {
   it('offers one picker entry per catalog row', () => {
     const names = defaultCategoryNames('ASSET');
     expect(names.filter((name) => name.toLowerCase() === 'mutual fund')).toHaveLength(1);
+  });
+});
+
+describe('bar chart gradients', () => {
+  const scope = 'income-expense-r1';
+  const color = 'hsl(152 60% 52%)';
+
+  it('paints real bars whose fill points at a gradient that reaches the SVG', () => {
+    // Recharts only renders its own chart parts inside a chart, so a <BarSeries />
+    // wrapper and a <GradientDefs /> component were both dropped: no bar and no
+    // gradient ever reached the DOM. This renders the chart the app builds.
+    const chart = (component: unknown) => component as ComponentType<Record<string, any>>;
+    const markup = renderToStaticMarkup(
+      createElement(
+        chart(ComposedChart),
+        {
+          width: 600,
+          height: 300,
+          data: [
+            { label: 'Jul', income: 100000, net: 50000 },
+            { label: 'Aug', income: 120000, net: 60000 },
+          ],
+        },
+        barGradientDefs({ scope, series: [{ key: 'income', color }] }),
+        createElement(chart(XAxis), { dataKey: 'label' }),
+        createElement(chart(YAxis), {}),
+        createElement(chart(Bar), barProps({ scope, dataKey: 'income', name: 'Income', color })),
+        createElement(chart(Line), { dataKey: 'net' }),
+      ),
+    );
+
+    expect(markup).toContain('recharts-bar-rectangle');
+    expect(markup).toContain(`<linearGradient id="bar-${scope}-income"`);
+    expect(markup).toContain(`fill="url(#bar-${scope}-income)"`);
   });
 });

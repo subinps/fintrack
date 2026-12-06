@@ -4,10 +4,24 @@ interface ChartTooltipProps {
     label?: string | number;
     formatter?: (value: number) => string;
     hideLabel?: boolean;
+    /** dataKey -> hue, for bars whose fill is a gradient (recharts reports `url(#...)`). */
+    colors?: Record<string, string>;
+}
+
+/** A gradient-filled bar reports `url(#…)` as its colour, so fall back to the solid hue. */
+function swatchColor(entry: any, colors?: Record<string, string>) {
+    if (entry.dataKey && colors?.[entry.dataKey]) {
+        return colors[entry.dataKey];
+    }
+    const value = entry.color || entry.fill || entry.payload?.color;
+    if (typeof value !== 'string' || value.startsWith('url(')) {
+        return 'hsl(var(--muted-foreground))';
+    }
+    return value;
 }
 
 /** Shared chart tooltip: colour dot, series name, amount and its share of the hovered total. */
-export function ChartTooltip({ active, payload, label, formatter, hideLabel }: ChartTooltipProps) {
+export function ChartTooltip({ active, payload, label, formatter, hideLabel, colors }: ChartTooltipProps) {
     if (!active || !payload || payload.length === 0) {
         return null;
     }
@@ -31,8 +45,8 @@ export function ChartTooltip({ active, payload, label, formatter, hideLabel }: C
                     return (
                         <div key={index} className="flex items-center gap-2 text-small">
                             <span
-                                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: entry.color || entry.fill || entry.payload?.color }}
+                                className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-white/15"
+                                style={{ backgroundColor: swatchColor(entry, colors) }}
                             />
                             <span className="min-w-0 flex-1 truncate text-muted-foreground">{entry.name}</span>
                             <span className="tabular text-small font-medium text-foreground">

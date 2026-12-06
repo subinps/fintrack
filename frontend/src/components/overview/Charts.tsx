@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { ArrowRight, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { cn } from '@/lib/utils';
 import {
@@ -28,12 +29,6 @@ import {
 import { useGetNetWorthTimeline, type NetWorthTimelinePoint } from '@/hooks/useQueries';
 import { CHART_COLORS, DeltaChip, ErrorState, SectionHeading, SkeletonBlock } from './primitives';
 
-const axisStyle = {
-  fontSize: 10,
-  fontFamily: 'JetBrains Mono Variable, monospace',
-  fill: 'hsl(var(--muted-foreground))',
-};
-
 export function CashflowChartCard({
   series,
   onOpenIncomeExpense,
@@ -42,6 +37,7 @@ export function CashflowChartCard({
   onOpenIncomeExpense: () => void;
 }) {
   const [view, setView] = useState<'both' | 'net'>('both');
+  const barScope = useBarScope('cashflow');
   const best = useMemo(() => {
     if (!series.length) return null;
     return series.reduce((max, point) => (point.net > max.net ? point : max), series[0]);
@@ -80,9 +76,9 @@ export function CashflowChartCard({
       />
 
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <LegendDot color="hsl(var(--chart-2))" label="Income" value={formatINR(totalIn, { compact: true })} />
-        <LegendDot color="hsl(var(--chart-3))" label="Spend" value={formatINR(totalOut, { compact: true })} />
-        <LegendDot color="hsl(var(--chart-1))" label="Net" value={formatINR(totalIn - totalOut, { compact: true, signed: true })} />
+        <LegendDot color={barColor.income} label="Income" value={formatINR(totalIn, { compact: true })} />
+        <LegendDot color={barColor.expense} label="Spend" value={formatINR(totalOut, { compact: true })} />
+        <LegendDot color={barColor.net} label="Net" value={formatINR(totalIn - totalOut, { compact: true, signed: true })} />
         {best ? (
           <span className="mono ml-auto hidden items-center gap-1.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:inline-flex">
             <Info className="h-3 w-3" aria-hidden="true" />
@@ -93,17 +89,21 @@ export function CashflowChartCard({
 
       <div className="mt-4 h-[248px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barGap={2}>
+          <ComposedChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barGap={2} barCategoryGap="26%">
             <defs>
               <linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="hsl(var(--chart-1))" stopOpacity={0.18} />
                 <stop offset="100%" stopColor="hsl(var(--chart-1))" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="2 6" />
+            {barGradientDefs({ scope: barScope, series: [
+              { key: 'income', color: barColor.income },
+              { key: 'expense', color: barColor.expense },
+            ] })}
+            <CartesianGrid {...barGrid} />
             <XAxis
               dataKey="label"
-              tick={axisStyle}
+              tick={barAxisTick}
               axisLine={false}
               tickLine={false}
               dy={6}
@@ -113,7 +113,7 @@ export function CashflowChartCard({
               padding={{ left: 8, right: 16 }}
             />
             <YAxis
-              tick={axisStyle}
+              tick={barAxisTick}
               axisLine={false}
               tickLine={false}
               width={56}
@@ -121,17 +121,18 @@ export function CashflowChartCard({
               tickFormatter={(value: number) => formatINR(value, { compact: true })}
             />
             <Tooltip
-              cursor={{ fill: 'hsl(var(--foreground) / 0.04)' }}
+              cursor={barCursor}
               content={
                 <ChartTooltip
                   formatter={(value: number) => formatINR(value)}
+                  colors={{ income: barColor.income, expense: barColor.expense, net: barColor.net }}
                 />
               }
             />
             {view === 'both' ? (
               <>
-                <Bar dataKey="income" name="Income" fill="hsl(var(--chart-2))" radius={[3, 3, 0, 0]} maxBarSize={26} />
-                <Bar dataKey="expense" name="Spend" fill="hsl(var(--chart-3))" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                <Bar {...barProps({ scope: barScope, dataKey: 'income', name: 'Income', color: barColor.income })} />
+                <Bar {...barProps({ scope: barScope, dataKey: 'expense', name: 'Spend', color: barColor.expense })} />
               </>
             ) : null}
             <Area
@@ -172,7 +173,11 @@ export function CashflowChartCard({
 function LegendDot({ color, label, value }: { color: string; label: string; value: string }) {
   return (
     <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-      <span className="h-2 w-2 rounded-[2px]" style={{ background: color }} aria-hidden="true" />
+      <span
+        className="h-2.5 w-2.5 rounded-[3px] ring-1 ring-inset ring-white/10"
+        style={{ background: `linear-gradient(to top, color-mix(in srgb, ${color} 32%, transparent), ${color})` }}
+        aria-hidden="true"
+      />
       {label}
       <span className="tabular font-medium text-foreground">{value}</span>
     </span>
@@ -265,10 +270,10 @@ export function NetWorthTrendCard({ months }: { months: number }) {
                     <stop offset="100%" stopColor={trendMeta.netWorth.color} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="2 6" />
+                <CartesianGrid {...barGrid} />
                 <XAxis
                   dataKey="label"
-                  tick={axisStyle}
+                  tick={barAxisTick}
                   axisLine={false}
                   tickLine={false}
                   dy={6}
@@ -277,7 +282,7 @@ export function NetWorthTrendCard({ months }: { months: number }) {
                   padding={{ left: 8, right: 16 }}
                 />
                 <YAxis
-                  tick={axisStyle}
+                  tick={barAxisTick}
                   axisLine={false}
                   tickLine={false}
                   width={52}
