@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, LayoutGrid, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,31 +36,46 @@ const MIN_SCALE = 0.45;
  * scaled from its top centre so charts, rows and captions keep their proportions and nothing is
  * ever hidden behind a scrollbar or spills into the card below.
  */
-function FitBox({ id, children }: { id: OverviewCardId; children: ReactNode }) {
+function FitBox({
+  id,
+  children,
+  onMeasure,
+}: {
+  id: OverviewCardId;
+  children: ReactNode;
+  onMeasure?: (id: OverviewCardId, height: number) => void;
+}) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const measureRef = useRef(onMeasure);
+  measureRef.current = onMeasure;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = frameRef.current;
     const content = contentRef.current;
     if (!frame || !content) return;
     let frameHandle = 0;
 
     const fit = () => {
+      content.style.transform = '';
+      const available = frame.clientHeight;
+      const natural = content.offsetHeight;
+      // Reported before the scale is applied, and read off the untransformed layout box, so the
+      // number is the space the content itself needs and does not depend on the card's height.
+      if (natural > 0) measureRef.current?.(id, natural);
+      if (!available || natural <= available + 1) return;
+      const scale = Math.max(available / natural, MIN_SCALE);
+      content.style.transformOrigin = 'top center';
+      content.style.transform = `scale(${scale})`;
+    };
+    const schedule = () => {
       cancelAnimationFrame(frameHandle);
-      frameHandle = requestAnimationFrame(() => {
-        content.style.transform = '';
-        const available = frame.clientHeight;
-        const natural = content.offsetHeight;
-        if (!available || natural <= available + 1) return;
-        const scale = Math.max(available / natural, MIN_SCALE);
-        content.style.transformOrigin = 'top center';
-        content.style.transform = `scale(${scale})`;
-      });
+      frameHandle = requestAnimationFrame(fit);
     };
 
+    // Measured once before the first paint, so a fitted height never flashes oversized.
     fit();
-    const observer = new ResizeObserver(fit);
+    const observer = new ResizeObserver(schedule);
     observer.observe(frame);
     observer.observe(content);
     return () => {
@@ -94,6 +109,7 @@ export function LayoutCard({
   onNudge,
   onNudgeSize,
   onHide,
+  onFit,
   style,
   className,
   children,
@@ -111,6 +127,8 @@ export function LayoutCard({
   onNudge: (id: OverviewCardId, dx: number, dy: number) => void;
   onNudgeSize: (id: OverviewCardId, dw: number, dh: number) => void;
   onHide: (id: OverviewCardId) => void;
+  /** Reports the height this card's content needs, so a card the person never sized fits it. */
+  onFit?: (id: OverviewCardId, height: number) => void;
   style?: CSSProperties;
   className?: string;
   children: ReactNode;
@@ -235,7 +253,13 @@ export function LayoutCard({
               'min-h-0 flex-1 overflow-y-auto rounded-panel [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           )}
         >
-          {canvas ? <FitBox id={id}>{children}</FitBox> : children}
+          {canvas ? (
+            <FitBox id={id} onMeasure={onFit}>
+              {children}
+            </FitBox>
+          ) : (
+            children
+          )}
         </div>
 
         {canvas && editing ? (

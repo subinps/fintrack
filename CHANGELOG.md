@@ -4,6 +4,17 @@
 
 ### Fixed
 
+- **Cards take the height their content needs, and Reset restores sizes too.** `lib/overview-layout.ts`
+  gains `rowsForHeight` and `fitCardHeight`: a card nobody sized reports the height its content needs
+  from `FitBox` (`LayoutChrome.tsx`, measured before the first paint and again whenever the content
+  resizes), and its box grows or shrinks to hold it, so no card keeps empty rows below its last line —
+  the large voids the hand-set default heights left are gone. On a canvas nobody has arranged the
+  columns close up after each fit; a hand-made arrangement (`arranged`) is only ever pushed down, never
+  re-tidied, so a gap you left on purpose stays until **Tidy up**. A size set by hand (`sized`) still
+  wins, and **Reset layout** drops both flags, restoring the default slots *and* default sizes.
+- **The money-flow card names itself on phones.** The pulse card's four figures now carry the card's
+  name and a one-line description when the cards are stacked (`OverviewTab.tsx`), like every
+  neighbouring card; on the wide canvas the card chrome already labels it.
 - **Tidy up never overlaps or pushes a card down.** `lib/overview-layout.ts` `compactLayout` now drops
   each card onto the lowest edge of the cards already above it in its own columns instead of climbing
   every card from row 0 in reading order, so tidying closes holes without growing the canvas. Reset
@@ -24,8 +35,10 @@
   A card nobody has resized follows the current default height on read (`adoptDefaultHeights`); a
   height set by hand is recorded in `sized` and kept. Every card's content is drawn inside
   `FitBox` (`LayoutChrome.tsx`), which scales the whole block from its top centre when the content
-  is taller than the box — no scrollbar, no overlap, nothing lost. Never re-introduce a
-  measure-and-grow pass: it fed on the stretched panel and inflated cards on every render.
+  is taller than the box — no scrollbar, no overlap, nothing lost. `FitBox` also reports the content's
+  own height, and `fitCardHeight` sizes automatic cards from it (see Fixed). Keep measuring the
+  content block, never the stretched card frame: a measure-and-grow pass on the frame feeds back on
+  itself and inflates every card on each render.
   Card bodies stay `overflow-y-auto` with the scrollbar hidden (`[scrollbar-width:none]`), so text
   slightly bigger than its own box is never clipped away.
   `components/overview/OverviewCanvas.tsx` drags a card at pixel precision with a dashed outline

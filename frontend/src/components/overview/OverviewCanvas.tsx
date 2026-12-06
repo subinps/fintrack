@@ -70,6 +70,7 @@ export function OverviewCanvas({
   onNudge,
   onNudgeSize,
   onHide,
+  onFit,
   onAnnounce,
 }: {
   layout: OverviewLayout;
@@ -82,6 +83,7 @@ export function OverviewCanvas({
   onNudge: (id: OverviewCardId, dx: number, dy: number) => void;
   onNudgeSize: (id: OverviewCardId, dw: number, dh: number) => void;
   onHide: (id: OverviewCardId) => void;
+  onFit: (id: OverviewCardId, height: number) => void;
   onAnnounce: (message: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -279,6 +281,7 @@ export function OverviewCanvas({
             onNudge={onNudge}
             onNudgeSize={onNudgeSize}
             onHide={onHide}
+            onFit={onFit}
           >
             {bodies[id]}
           </LayoutCard>

@@ -79,6 +79,11 @@ export interface OverviewLayout {
   hidden: OverviewCardId[];
   /** Cards whose height the person set by hand. Everything else follows the current default. */
   sized?: OverviewCardId[];
+  /**
+   * True once the person moved or resized a card by hand. A fresh or tidied canvas packs itself
+   * after a content fit; an arranged one only ever pushes cards down, so a gap they left stays.
+   */
+  arranged?: boolean;
 }
 
 export const LAYOUT_STORAGE_KEY = 'fintrack:overview-layout';
@@ -113,6 +118,11 @@ export function boxHeight(box: CardBox): number {
   return box.h * ROW_PITCH - GRID_GAP;
 }
 
+/** The box height, in rows, that holds `pixels` of card content without scaling it down. */
+export function rowsForHeight(pixels: number): number {
+  return clamp(Math.ceil((pixels + GRID_GAP) / ROW_PITCH), MIN_H, MAX_H);
+}
+
 export function defaultLayout(): OverviewLayout {
   return {
     version: 2,
@@ -122,6 +132,7 @@ export function defaultLayout(): OverviewLayout {
     ) as Record<OverviewCardId, CardBox>,
     hidden: [],
     sized: [],
+    arranged: false,
   };
 }
 
@@ -238,7 +249,7 @@ function fromOrderAndSpans(order: OverviewCardId[], spans: unknown, hidden: Over
     boxes[id] = { ...slot, w, h };
     placed.push(boxes[id]);
   }
-  return { version: 2, order, boxes, hidden, sized: [] };
+  return { version: 2, order, boxes, hidden, sized: [], arranged: false };
 }
 
 /**
@@ -278,7 +289,14 @@ export function parseLayout(raw: string | null | undefined): OverviewLayout {
   }
   const restored = adoptDefaultHeights(boxes, order, sized);
   const visible = order.filter((id) => !hidden.includes(id));
-  return { version: 2, order, boxes: settle(restored, visible), hidden, sized };
+  return {
+    version: 2,
+    order,
+    boxes: settle(restored, visible),
+    hidden,
+    sized,
+    arranged: source.arranged === true,
+  };
 }
 
 export function serializeLayout(layout: OverviewLayout): string {
@@ -318,7 +336,7 @@ export function moveBox(layout: OverviewLayout, id: OverviewCardId, x: number, y
   const visible = visibleCards(layout);
   const boxes = settle({ ...layout.boxes, [id]: box }, visible, id);
   if (sameBoxes(boxes, layout.boxes, visible)) return layout;
-  return { ...layout, boxes };
+  return { ...layout, boxes, arranged: true };
 }
 
 /** Changes a card's width and height, pushing whatever it grows into out of the way. */
@@ -331,7 +349,7 @@ export function resizeBox(layout: OverviewLayout, id: OverviewCardId, w: number,
   const visible = visibleCards(layout);
   const boxes = settle({ ...layout.boxes, [id]: box }, visible, id);
   if (sameBoxes(boxes, layout.boxes, visible)) return layout;
-  return { ...layout, boxes, sized };
+  return { ...layout, boxes, sized, arranged: true };
 }
 
 /** Keyboard move: one column sideways or one row up and down. */
@@ -346,6 +364,24 @@ export function nudgeSize(layout: OverviewLayout, id: OverviewCardId, dw: number
   const current = layout.boxes[id];
   if (!current) return layout;
   return resizeBox(layout, id, current.w + dw, current.h + dh);
+}
+
+/**
+ * Gives a card the height its measured content needs, then tidies the canvas so the space it
+ * frees never becomes a gap. A card the person sized by hand keeps that size — `sized` is the
+ * promise that their choice wins over the measurement — and a reset drops every hand size, which
+ * is what puts the sizes back to their default.
+ */
+export function fitCardHeight(layout: OverviewLayout, id: OverviewCardId, pixels: number): OverviewLayout {
+  const current = layout.boxes[id];
+  if (!current || !isNumber(pixels) || pixels <= 0) return layout;
+  if (layout.sized?.includes(id)) return layout;
+  const h = rowsForHeight(pixels);
+  if (current.h === h) return layout;
+  const next = { ...layout, boxes: { ...layout.boxes, [id]: { ...current, h } } };
+  // A fresh canvas packs itself again; one the person arranged only pushes down, so a gap they
+  // left on purpose is never closed behind their back.
+  return layout.arranged ? { ...next, boxes: settle(next.boxes, visibleCards(next), id) } : compactLayout(next);
 }
 
 /** Closes the holes a drag leaves behind without changing the left-to-right arrangement. */
@@ -370,8 +406,9 @@ export function compactLayout(layout: OverviewLayout): OverviewLayout {
     placed.push(settled);
   }
   for (const id of layout.order) if (!boxes[id]) boxes[id] = layout.boxes[id];
-  if (sameBoxes(boxes, layout.boxes, visible)) return layout;
-  return { ...layout, boxes };
+  if (sameBoxes(boxes, layout.boxes, visible) && layout.arranged !== true) return layout;
+  // A tidy is the person asking for a packed canvas, so content fits may pack again from here.
+  return { ...layout, boxes, arranged: false };
 }
 
 /** How many rows the canvas needs — the bottom edge of the lowest card. */

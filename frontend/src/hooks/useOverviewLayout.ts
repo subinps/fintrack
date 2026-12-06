@@ -4,6 +4,7 @@ import {
   canvasRows,
   compactLayout,
   defaultLayout,
+  fitCardHeight,
   hiddenCards,
   isDefaultLayout,
   moveBox,
@@ -70,6 +71,9 @@ export function useOverviewLayout() {
     setLayout((current) => (current.hidden.includes(id) ? restoreCard(current, id) : toggleCard(current, id)));
   }, []);
   const tidy = useCallback(() => setLayout((current) => compactLayout(current)), []);
+  const fit = useCallback((id: OverviewCardId, height: number) => {
+    setLayout((current) => fitCardHeight(current, id, height));
+  }, []);
   const reset = useCallback(() => setLayout(defaultLayout()), []);
 
   // A reset from another screen (Profile) must also reach the overview that is already open.
@@ -99,6 +103,7 @@ export function useOverviewLayout() {
     nudgeSize,
     toggle,
     tidy,
+    fit,
     reset,
     isDefault: isDefaultLayout(layout),
   };

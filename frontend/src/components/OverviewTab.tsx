@@ -523,12 +523,21 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     ),
     budget: <BudgetPulseCard onOpen={() => onNavigate?.('budgets')} />,
     pulse: (
-      <PulseGrid
-        cashflow={fullCashflow}
-        savingsRate={savingsRate}
-        savingsChange={savingsChange}
-        onOpen={setPulseInsight}
-      />
+      <div className="flex h-full flex-col gap-4">
+        {/* Stacked cards name themselves; on the canvas the card chrome already labels it. */}
+        <SectionHeading
+          eyebrow="Money flow"
+          title="Money in and out"
+          description="Income, spend, net and the savings rate for the latest month."
+          className="lg:hidden"
+        />
+        <PulseGrid
+          cashflow={fullCashflow}
+          savingsRate={savingsRate}
+          savingsChange={savingsChange}
+          onOpen={setPulseInsight}
+        />
+      </div>
     ),
     health: <HealthCompass health={health} onSelect={setHealthInsight} />,
     cashflow: (
@@ -606,6 +615,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
           onNudge={nudge}
           onNudgeSize={nudgeSize}
           onHide={overview.toggle}
+          onFit={overview.fit}
           onAnnounce={setMoving}
         />
       )}

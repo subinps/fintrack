@@ -73,14 +73,18 @@ Press **Customise** next to the range switch to edit the layout:
   customise bar; press one to bring it back.
 - **Tidy up** — closes the empty rows a drag leaves behind without changing which column each card
   is in.
-- **Reset layout** — returns every card to its default box, width, height and visibility.
+- **Reset layout** — returns every card to its default box, width, height and visibility, and
+  forgets every size you set by hand, so each card takes the height its content needs again.
 
-Nothing is pulled upwards on its own: if you drop a card low to leave space, the space stays. The
-canvas grows to fit the lowest card.
+Nothing is pulled upwards on its own in an arrangement you made: if you drop a card low to leave
+space, the space stays, and **Tidy up** is the one action that packs it. On a canvas you have not
+arranged — a fresh one, or just after **Reset layout** or **Tidy up** — the columns close up by
+themselves when a card changes height. The canvas grows to fit the lowest card.
 
-A card you have never resized keeps the app's default height. Resize one and its content shrinks or
-grows with it: the block is scaled as a whole from its top centre, so charts, rows and captions keep
-their proportions, nothing is ever hidden behind a scrollbar, and no card spills into the one below.
+A card's height follows its content: the overview measures each card after it draws and gives it the
+rows it needs, so a card never keeps empty space below its last line. Resize a card and that size is
+yours — its content is scaled as a whole from its top centre, so charts, rows and captions keep their
+proportions, nothing is ever hidden behind a scrollbar, and no card spills into the one below.
 
 On a phone, and on any screen narrower than 1024 pixels, cards stack full width in reading order
 (top to bottom, then left to right) and the edit bar offers up and down instead of dragging.

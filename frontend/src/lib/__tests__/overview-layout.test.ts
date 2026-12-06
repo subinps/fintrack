@@ -12,6 +12,8 @@ import {
   clampBox,
   compactLayout,
   defaultLayout,
+  fitCardHeight,
+  GRID_GAP,
   hiddenCards,
   isDefaultLayout,
   moveBox,
@@ -20,6 +22,8 @@ import {
   parseLayout,
   resizeBox,
   restoreCard,
+  ROW_PITCH,
+  rowsForHeight,
   serializeLayout,
   toggleCard,
   visibleCards,
@@ -303,5 +307,66 @@ describe('overview layout', () => {
     expect(reset.sized).toEqual([]);
     expect(reset.hidden).toEqual([]);
     expect(isDefaultLayout(reset)).toBe(true);
+  });
+
+  it('fits a card to its content instead of holding empty space, and repacks after it', () => {
+    const layout = defaultLayout();
+    // The opening pulse box is taller than the row of stats it holds, which is the empty space.
+    expect(layout.boxes.pulse.h).toBe(13);
+
+    const fitted = fitCardHeight(layout, 'pulse', 250);
+    expect(fitted.boxes.pulse.h).toBe(rowsForHeight(250));
+    expect(fitted.boxes.pulse.h).toBeLessThan(13);
+    // Same column and width: fitting is height-only.
+    expect(fitted.boxes.pulse).toMatchObject({ x: layout.boxes.pulse.x, w: layout.boxes.pulse.w });
+    expectTidy(fitted);
+    // The space it gave back is closed, not left as a gap.
+    expect(fitted.boxes.cashflow.y).toBe(fitted.boxes.pulse.y + fitted.boxes.pulse.h);
+    expect(fitted.boxes.cashflow.y).toBeLessThan(layout.boxes.cashflow.y);
+    expect(canvasRows(fitted)).toBeLessThanOrEqual(canvasRows(layout));
+    // Measuring again changes nothing, so the measurement can never oscillate.
+    expect(fitCardHeight(fitted, 'pulse', 250)).toBe(fitted);
+
+    // Taller content grows the card and pushes what sits below it, still tidily.
+    const taller = fitCardHeight(layout, 'pulse', 900);
+    expect(taller.boxes.pulse.h).toBe(rowsForHeight(900));
+    expect(taller.boxes.cashflow.y).toBeGreaterThanOrEqual(taller.boxes.pulse.y + taller.boxes.pulse.h);
+    expectTidy(taller);
+
+    // A size the person set by hand is never overridden.
+    const handSized = resizeBox(layout, 'pulse', 8, 7);
+    expect(handSized.sized).toContain('pulse');
+    expect(fitCardHeight(handSized, 'pulse', 900).boxes.pulse).toEqual(handSized.boxes.pulse);
+
+    // A reset drops every hand size, so the content decides the size again.
+    const reset = defaultLayout();
+    expect(reset.sized).toEqual([]);
+    expect(reset.arranged).toBe(false);
+    expect(fitCardHeight(handSized, 'pulse', 900).sized).toContain('pulse');
+    expect(fitCardHeight(reset, 'pulse', 900).boxes.pulse.h).toBe(rowsForHeight(900));
+
+    // An arrangement the person made by hand is never re-tidied behind their back: a card that
+    // shrinks leaves the gap instead of pulling the board up.
+    const arranged = moveBox(layout, 'pulse', 0, 30);
+    expect(arranged.arranged).toBe(true);
+    const fittedArranged = fitCardHeight(arranged, 'pulse', 250);
+    expect(fittedArranged.boxes.pulse.h).toBe(rowsForHeight(250));
+    expect(fittedArranged.boxes.cashflow.y).toBe(arranged.boxes.cashflow.y);
+    // A tidy is the person asking for a packed canvas, and packing resumes from there.
+    expect(compactLayout(fittedArranged).arranged).toBe(false);
+    expect(compactLayout(fittedArranged).boxes.cashflow.y).toBeLessThan(fittedArranged.boxes.cashflow.y);
+  });
+
+  it('translates content pixels into whole grid rows', () => {
+    // Below the smallest card the floor wins, above the tallest the ceiling does.
+    expect(rowsForHeight(0)).toBe(MIN_H);
+    expect(rowsForHeight(30)).toBe(MIN_H);
+    expect(rowsForHeight(100000)).toBe(MAX_H);
+    // The grid rule: h rows hold h * ROW_PITCH - GRID_GAP pixels, so the chosen h must hold the
+    // content and one row less must not.
+    const pixels = 900;
+    const h = rowsForHeight(pixels);
+    expect(h * ROW_PITCH - GRID_GAP).toBeGreaterThanOrEqual(pixels);
+    expect((h - 1) * ROW_PITCH - GRID_GAP).toBeLessThan(pixels);
   });
 });
