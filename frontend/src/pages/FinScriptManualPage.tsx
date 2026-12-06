@@ -28,13 +28,16 @@ import { DocShell } from '@/components/editorial/DocShell';
 const SECTIONS = [
   { id: 'start', label: 'Start here', group: 'Getting started' },
   { id: 'basics', label: 'Values & text', group: 'The language' },
+  { id: 'operators', label: 'Operators & truth', group: 'The language' },
   { id: 'logic', label: 'Logic & loops', group: 'The language' },
   { id: 'data', label: 'Data modules', group: 'The language' },
+  { id: 'methods', label: 'Methods', group: 'The language' },
   { id: 'actions', label: 'Actions', group: 'The language' },
   { id: 'functions', label: 'Function reference', group: 'Reference' },
   { id: 'recipes', label: 'Recipes', group: 'Reference' },
   { id: 'trouble', label: 'When it breaks', group: 'Reference' },
   { id: 'limits', label: 'Safety', group: 'Reference' },
+  { id: 'runs', label: 'How a run executes', group: 'Safety' },
   { id: 'sandbox', label: 'Live sandbox', group: 'Try it' },
 ] as const;
 
@@ -83,91 +86,144 @@ log("Would move ₹500 from " + first + " to " + second)`,
   },
 ];
 
-const REFERENCE_GROUPS: { group: string; items: { sig: string; desc: string }[] }[] = [
+const REFERENCE_GROUPS: {
+  group: string;
+  blurb?: string;
+  items: { sig: string; desc: string; ret?: string; ex?: { code: string; output: string } }[];
+}[] = [
   {
     group: 'Money',
+    blurb: 'Amounts are paise, always. These turn a rupee figure into paise and back, and format for people rather than arithmetic.',
     items: [
-      { sig: 'paise(rupees)', desc: 'Rupees to paise: paise(450) is 45000. Use it so you never miscount zeros.' },
-      { sig: 'rupees(paise)', desc: 'The other way: rupees(45000) is 450.' },
-      { sig: 'formatINR(paise)', desc: 'Readable money: ₹4,500.00. For messages and logs, never arithmetic.' },
-      { sig: 'percent(part, whole)', desc: 'Percentage of a whole, rounded to one decimal. 0 when whole is 0.' },
+      {
+        sig: 'paise(rupees)',
+        desc: 'Rupees to paise, rounded to the nearest paise. Use it on every literal amount so a rupee figure is never posted as paise. Numeric text is accepted, so paise(vars.amount) works on a value typed in the editor.',
+        ret: 'number (paise)',
+        ex: { code: 'paise(450)   paise("12.5")', output: '45000   1250' },
+      },
+      {
+        sig: 'rupees(paise)',
+        desc: 'The other way, for display and for arithmetic in rupee terms.',
+        ret: 'number (rupees)',
+        ex: { code: 'rupees(45000)', output: '450' },
+      },
+      {
+        sig: 'formatINR(paise)',
+        desc: 'Readable money with the rupee sign and Indian grouping. For messages and logs only — it returns text, so never add it to an amount. A numeric text is accepted: formatINR(vars.cap) reads ₹250.00 from "25000" because those are 25000 paise, not 25000 rupees.',
+        ret: 'text',
+        ex: { code: 'formatINR(250000)', output: '₹2,500.00' },
+      },
+      {
+        sig: 'percent(part, whole)',
+        desc: 'part as a percentage of whole, to one decimal. 0 when whole is 0, so a fresh budget does not divide by zero.',
+        ret: 'number',
+        ex: { code: 'percent(842000, 1500000)', output: '56.1' },
+      },
     ],
   },
   {
     group: 'Numbers',
+    blurb: 'Everything here returns a number unless it says otherwise. A text that is not numeric counts as 0 where a number is demanded.',
     items: [
-      { sig: 'round(n, digits?)', desc: 'Round to whole numbers by default, or to digits.' },
-      { sig: 'floor(n)  ceil(n)  abs(n)', desc: 'Round down, round up, drop the sign.' },
-      { sig: 'clamp(n, low, high)', desc: 'Keep n between low and high.' },
-      { sig: 'min(a, b, …)  max(a, b, …)', desc: 'Smallest or largest value; a single list works too.' },
-      { sig: 'number(value)', desc: 'Text or a variable to a number. 0 when it is not numeric.' },
+      { sig: 'round(n, digits?)', desc: 'Round to a whole number by default, or to digits. Half values go up.', ret: 'number', ex: { code: 'round(2.5)   round(2.345, 2)', output: '3   2.35' } },
+      { sig: 'floor(n)  ceil(n)  abs(n)', desc: 'Round down, round up, drop the sign.', ret: 'number', ex: { code: 'floor(2.9)   ceil(2.1)   abs(-45)', output: '2   3   45' } },
+      { sig: 'clamp(n, low, high)', desc: 'Keep n inside low…high. A cap applied to a projection or a sweep amount.', ret: 'number', ex: { code: 'clamp(120, 0, 100)', output: '100' } },
+      { sig: 'min(a, b, …)  max(a, b, …)', desc: 'Smallest or largest of the arguments, or of a single list.', ret: 'number', ex: { code: 'max([100, 250, 50])', output: '250' } },
+      { sig: 'number(value)', desc: 'Text, a variable or a boolean to a number. 0 when the text is not numeric at all, which hides a typo — assert() on the value first when it matters.', ret: 'number', ex: { code: 'number("42")   number("12abc")', output: '42   0' } },
+      { sig: 'type(value)', desc: 'The type name, for logs and assertions. A number is “number”, text is “string”, a list is “a list”, a record is “object”, a boolean is “boolean” and nothing is “nothing”.', ret: 'text', ex: { code: 'type(1)   type("a")   type([1])', output: 'number   string   a list' } },
+      { sig: 'isEmpty(value)  isNull(value)', desc: 'Whether text or a list has nothing in it, or whether a value is nothing — the difference between a field that is absent and one that holds 0.', ret: 'boolean' },
     ],
   },
   {
     group: 'Text',
+    blurb: 'Text is joined with +, compared letter by letter, and never indexed by position: slice() is how you take a piece.',
     items: [
-      { sig: 'text(value)', desc: 'Anything to text for joining messages.' },
-      { sig: '"{expr}" in a string', desc: 'Interpolation: "Spent {formatINR(total)} this month" puts the value inline.' },
-      { sig: 'upper(s)  lower(s)  trim(s)', desc: 'Case and surrounding spaces.' },
-      { sig: 'split(s, sep)  join(list, sep)', desc: 'Text to list and back.' },
-      { sig: 'replace(s, find, with)', desc: 'Replace every occurrence.' },
-      { sig: 'startsWith(s, p)  endsWith(s, p)', desc: 'Case-insensitive prefix and suffix checks.' },
-      { sig: 'slice(s, start, end?)', desc: 'A piece of text or list, positions starting at 0.' },
+      { sig: 'text(value)', desc: 'Anything to text for joining messages. A number keeps its own text, and nothing becomes the word “nothing”.', ret: 'text', ex: { code: '"Total: " + text(250000)', output: 'Total: 250000' } },
+      { sig: '"{expr}" in a string', desc: 'Interpolation: "Spent {formatINR(total)} this month" puts the value inline. The expression may call functions, but it may not contain a quote — build that piece in a variable first.', ret: 'text' },
+      { sig: 'upper(s)  lower(s)  trim(s)', desc: 'Case changes and surrounding spaces removed.', ret: 'text', ex: { code: 'upper("rent due")   trim("  padded  ")', output: 'RENT DUE   padded' } },
+      { sig: 'split(s, sep?)  join(list, sep?)', desc: 'Text to list and back. split defaults to a single space, join to ", ".', ret: 'list · text', ex: { code: 'join(split("a,b,c", ","), " | ")', output: 'a | b | c' } },
+      { sig: 'replace(s, find, with)', desc: 'Replace every occurrence, not just the first.', ret: 'text', ex: { code: 'replace("a-b-c", "-", " ")', output: 'a b c' } },
+      { sig: 'startsWith(s, p)  endsWith(s, p)', desc: 'Case-insensitive prefix and suffix checks — “SWIGGY” and “swiggy” answer the same.', ret: 'boolean', ex: { code: 'startsWith("EMI December", "emi")', output: 'true' } },
+      { sig: 'contains(s, x)', desc: 'On text: is the piece in there. Case-insensitive, like the checks above. Text has no indexOf() — that one is for lists.', ret: 'boolean', ex: { code: 'contains("EMI December", "december")', output: 'true' } },
+      { sig: 'slice(s, from, to?)', desc: 'A piece of text or list, positions starting at 0, the end excluded. A negative from counts back from the end: slice(name, -4) is the last four characters.', ret: 'text · list', ex: { code: 'slice("1234567890", 0, 4)', output: '1234' } },
+      { sig: 'len(text)', desc: 'Characters, not bytes: len("₹") is 1.', ret: 'number', ex: { code: 'len("EMI")', output: '3' } },
     ],
   },
   {
     group: 'Lists',
+    blurb: 'A list keeps its order. Most list functions return a new list, so they chain — cards.sortBy("daysToDue").map("name").',
     items: [
-      { sig: 'len(list)  count(list)', desc: 'How many items.' },
-      { sig: 'sum(list)  avg(list)', desc: 'Total and average of a list of numbers.' },
-      { sig: 'sumBy(list, field)  avgBy(list, field)', desc: 'Add up or average one field across records.' },
-      { sig: 'sort(list)  reverse(list)  unique(list)', desc: 'Ordered, flipped, or without duplicates.' },
-      { sig: 'sortBy(list, field)', desc: 'Sort records by one of their fields.' },
-      { sig: 'where(list, field, value)', desc: 'Only the records whose field equals value.' },
-      { sig: 'map(list, field)', desc: 'Pluck one field from every record.' },
-      { sig: 'first(list)  last(list)', desc: 'The ends of a list; an error when the list is empty.' },
-      { sig: 'contains(list, v)  indexOf(list, v)', desc: 'Is it in there, and at which position (-1 when missing).' },
-      { sig: 'range(from, to, step?)', desc: 'Numbers from..to-1, for counted loops.' },
-      { sig: 'keys(record)  values(record)', desc: 'The field names, or the field values.' },
+      { sig: 'len(list)  count(list)', desc: 'How many items. len() is the same call by another name.', ret: 'number', ex: { code: 'count(transactions({ days: 90 }))', output: 'the number of entries in the window' } },
+      { sig: 'sum(list)  avg(list)', desc: 'Total and average of a list of numbers. Text numbers are read as numbers; a record in the list stops the run.', ret: 'number', ex: { code: 'sum([100, 250, 50])   avg([100, 250, 50])', output: '400   133.33' } },
+      { sig: 'sumBy(list, field)  avgBy(list, field)', desc: 'Add up or average one field across records, without building the intermediate list first.', ret: 'number' },
+      { sig: 'sort(list)  reverse(list)  unique(list, field?)', desc: 'Ordered, flipped, or without duplicates. sort() is numeric when every value looks like a number and alphabetical otherwise; unique() compares whole values, or one field when you name it.', ret: 'list', ex: { code: 'sort(["10", 9, "100", 20])   sort(["Delta", "alpha", "Bravo"])', output: '9, 10, 20, 100   alpha, Bravo, Delta' } },
+      { sig: 'sortBy(list, field)', desc: 'Sort records by one of their fields, smallest first. A record missing the field sorts as nothing and lands first.', ret: 'list', ex: { code: 'cards.sortBy("outstandingPaise").map("name")', output: 'names, smallest balance first' } },
+      { sig: 'where(list, field, value)', desc: 'Only the records whose field equals value, exactly. Works on text fields, numbers and dates alike, and keeps nothing at all when no record matches.', ret: 'list', ex: { code: 'count(accounts.where("nope", 1))', output: '0' } },
+      { sig: 'map(list, field)', desc: 'Pluck one field from every record — the input to sum(), join() and a message.', ret: 'list', ex: { code: 'cards.map("outstandingPaise")', output: 'list of amounts' } },
+      { sig: 'first(list)  last(list)', desc: 'The ends of a list. An empty list stops the run rather than handing back nothing, so guard with len(list) > 0.', ret: 'any' },
+      { sig: 'contains(list, v)  indexOf(list, v)', desc: 'Is the value in the list, and at which position, counting from 0 (-1 when it is not there).', ret: 'boolean · number', ex: { code: 'indexOf([5, 6, 7], 6)   contains([5, 6, 7], 9)', output: '1   false' } },
+      { sig: 'join(list, sep?)  slice(list, from, to?)', desc: 'A list to text with a separator (", " by default), or a sub-list. slice() accepts a negative start.', ret: 'text · list', ex: { code: 'join(slice([1, 2, 3, 4], -2), ", ")', output: '3, 4' } },
+      { sig: 'range(from, to, step?)', desc: 'Numbers from..to-1 for a counted loop. A negative step counts down. step 0 is an error, and so is a range of more than 10,000 values.', ret: 'list', ex: { code: 'join(range(10, 0, -5), ", ")', output: '10, 5' } },
+      { sig: 'keys(record)  values(record)', desc: 'The field names, or the field values, in the order the record holds them.', ret: 'list', ex: { code: 'join(keys({ a: 1, b: 2 }), ", ")', output: 'a, b' } },
     ],
   },
   {
     group: 'Dates',
+    blurb: 'A date is text in YYYY-MM-DD, which is why dates compare and sort like text. Nothing here reads a timezone or a clock other than today().',
     items: [
-      { sig: 'today()', desc: 'Today as YYYY-MM-DD.' },
-      { sig: 'date(text)', desc: 'Check and normalise a date written as YYYY-MM-DD.' },
-      { sig: 'addDays(date, n)  addMonths(date, n)', desc: 'Move a date forward or back.' },
-      { sig: 'daysBetween(from, to)', desc: 'Whole days between two dates.' },
-      { sig: 'startOfMonth(d)  endOfMonth(d)', desc: 'First and last day of that month.' },
-      { sig: 'dayOfMonth(d)  monthOf(d)  yearOf(d)', desc: 'The pieces of a date.' },
-      { sig: 'monthName(n)  dayName(d)', desc: '"March" and "Monday", for readable messages.' },
+      { sig: 'today()', desc: 'The run date as YYYY-MM-DD, in the account timezone. Stable for the whole run, so every line agrees on “today”.', ret: 'text', ex: { code: 'today()', output: '2026-12-06' } },
+      { sig: 'date(text)', desc: 'Check a date and give it back. Strict: it must be YYYY-MM-DD with the zeros, so "2026-2-6" stops the run with “is not a date — write dates as "YYYY-MM-DD"”. Use it on a date that came out of a variable.', ret: 'text' },
+      { sig: 'addDays(date, n)  addMonths(date, n)', desc: 'Move a date forward (positive) or back (negative). Month arithmetic clamps to the end of the month: 31 January plus one month is 28 February.', ret: 'text', ex: { code: 'addDays("2026-12-06", 10)   addMonths("2026-01-31", 1)', output: '2026-12-16   2026-02-28' } },
+      { sig: 'daysBetween(from, to)', desc: 'Whole days from one date to another; negative when to is earlier.', ret: 'number' },
+      { sig: 'startOfMonth(d)  endOfMonth(d)', desc: 'The first and last day of that month — the usual pair for a monthly window.', ret: 'text', ex: { code: 'startOfMonth("2026-12-18")   endOfMonth("2026-02-10")', output: '2026-12-01   2026-02-28' } },
+      { sig: 'dayOfMonth(d)  monthOf(d)  yearOf(d)', desc: 'The pieces of a date, as numbers, for comparisons like monthOf(x) == monthOf(today()).', ret: 'number', ex: { code: 'dayOfMonth("2026-12-06")   monthOf("2026-12-06")   yearOf("2026-12-06")', output: '6   12   2026' } },
+      { sig: 'monthName(n)  dayName(d)', desc: '"March" for a month number, "Friday" for a date — for messages a person reads.', ret: 'text', ex: { code: 'monthName(12)', output: 'December' } },
     ],
   },
   {
     group: 'Your data',
+    blurb: 'These read the snapshot taken when the run started. A post made earlier in the same script does not change what they return.',
     items: [
-      { sig: 'balance(accountName)', desc: 'Current balance in paise; an error if no account matches.' },
-      { sig: 'account(name)  hasAccount(name)', desc: 'One account record, or whether a name exists.' },
-      { sig: 'budget(name)  goal(name)', desc: 'One budget or goal record by name.' },
-      { sig: 'loan(name)  investment(name)', desc: 'One loan or holding by name.' },
-      { sig: 'netWorth()', desc: 'assetsPaise, liabilitiesPaise and netWorthPaise.' },
-      { sig: 'transactions({ days?, since?, contains?, account? })', desc: 'Recent entries, newest kept, at most 200.' },
-      { sig: 'spending(days?)', desc: 'Expense per category over the last days, biggest first, with share %.' },
-      { sig: 'forecast(days?)', desc: 'Projected balance from recurring rules: date, inflowPaise, outflowPaise, balancePaise.' },
+      { sig: 'account(name)  hasAccount(name)', desc: 'One account record by name, or whether an account with that name exists. Names are matched case-insensitively; a miss on account() names the accounts you do have.', ret: 'record · boolean', ex: { code: 'hasAccount("hdfc savings")   hasAccount("ICICI")', output: 'true   false' } },
+      { sig: 'balance(accountName)', desc: 'Current balance in paise. Positive on an asset or an expense, positive owe on a liability — the account’s own sign, not an absolute value.', ret: 'number', ex: { code: 'formatINR(balance("HDFC Savings"))', output: '₹12,845.00' } },
+      { sig: 'budget(name)  goal(name)', desc: 'One budget or goal record by exact plan or goal name; an error listing nothing when no such plan exists.', ret: 'record' },
+      { sig: 'loan(name)  investment(name)', desc: 'One loan or holding record by name, for rates, dues and gains.', ret: 'record' },
+      { sig: 'netWorth()', desc: 'A record with assetsPaise, liabilitiesPaise and netWorthPaise, the same figures as the overview.', ret: 'record', ex: { code: 'formatINR(netWorth().netWorthPaise)', output: '-₹26,375.00' } },
+      {
+        sig: 'transactions({ days?, since?, contains?, account? })',
+        desc: 'The entries in the window, at most 200. days counts back from today; since is an exact start date; contains matches text in the description, case-insensitively; account keeps entries that touch that account. Filters combine.',
+        ret: 'list of records',
+        ex: { code: 'count(transactions({ days: 90, contains: "basket" }))', output: '1' },
+      },
+      {
+        sig: 'spending(days?, categories?)',
+        desc: 'Spend per category over the window (30 days when omitted), biggest first, each row with name, amountPaise and share — the percentage of the window’s total. Pass a category name or a list of names to narrow it.',
+        ret: 'list of records',
+      },
+      { sig: 'forecast(days?)', desc: 'The balance projected forward from recurring rules: one row per day with date, inflowPaise, outflowPaise and balancePaise.', ret: 'list of records' },
     ],
   },
   {
     group: 'Actions',
+    blurb: 'Actions queue work for the end of the run. A rehearsal reports them; a real run posts them. Nothing here writes while the script is still walking.',
     items: [
-      { sig: 'post(description, lines, options?)', desc: 'Queue a balanced entry. lines is [{ account, amount }] summing to zero; options { date?, status? }.' },
-      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut: money leaves account and lands in an expense category.' },
-      { sig: 'earn(account, category, amount, description?)', desc: 'Shortcut: income arrives in account, credited from a category.' },
-      { sig: 'transfer(from, to, amount, description?)', desc: 'Shortcut: move money between two accounts.' },
-      { sig: 'goalContribute(goalName, amount, fromAccount?)', desc: 'Move money into a goal’s linked account; picks your largest asset account when omitted.' },
-      { sig: 'notify(title, message)', desc: 'Send a notification to your inbox. At most 20 per run.' },
-      { sig: 'log(value, …)', desc: 'Write a line to the run log.' },
-      { sig: 'assert(value, message?)', desc: 'Stop with your message when value is falsy. Guards prerequisites.' },
-      { sig: 'throw message', desc: 'Stop the script immediately with your own error.' },
+      {
+        sig: 'post(description, lines, options?)',
+        desc: 'A balanced entry. lines is [{ account, amount }] and must sum to zero with at least two lines; amount is paise, positive on the debit side. options is { date?, status? } — date defaults to today, status to COMPLETED; "DRAFT" posts an entry you can finish in the UI. A misspelt key reads as 0, so rehearse before letting a script post a pair of zero lines.',
+        ret: 'nothing (queues the entry)',
+        ex: {
+          code: 'post("Rent", [ { account: "Rent", amount: paise(25000) }, { account: "HDFC Savings", amount: -paise(25000) } ], { date: "2026-12-01" })',
+          output: 'one entry, ₹25,000.00 from HDFC Savings to Rent, dated 1 December',
+        },
+      },
+      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut for money leaving account into an expense account or category. The amount is paise and positive; without a description the entry is named “Spend — category”.', ret: 'nothing', ex: { code: 'spend("HDFC Card", "Food", paise(450), "Lunch")', output: 'Food +₹4.50 · HDFC Card -₹4.50' } },
+      { sig: 'earn(account, category, amount, description?)', desc: 'The mirror of spend(): money arrives in account, credited from an income account. Without a description the entry is named “Earn — category”.', ret: 'nothing', ex: { code: 'earn("HDFC Savings", "Salary", paise(50000), "December salary")', output: 'HDFC Savings +₹500.00 · Salary -₹500.00' } },
+      { sig: 'transfer(from, to, amount, description?)', desc: 'Move money between two accounts, postings on both sides. The first account loses the amount, the second gains it.', ret: 'nothing' },
+      { sig: 'goalContribute(goalName, amount, fromAccount?)', desc: 'Move money into the goal’s linked account, or into your largest asset account when the goal has none. The goal’s saved amount follows the account balance, so this is the way to fund one from a script.', ret: 'nothing' },
+      { sig: 'notify(title, message)', desc: 'A notification in your inbox, with the automation as the source. At most 20 per run; the rest are dropped.', ret: 'nothing' },
+      { sig: 'log(value, …)', desc: 'A line in the run log, joined with spaces. Cut at 500 characters, and at most 200 lines per run. The quickest way to see what a script thinks.', ret: 'nothing', ex: { code: 'log("Card used", formatINR(45900), "today")', output: 'Card used ₹459.00 today' } },
+      { sig: 'assert(value, message?)', desc: 'Stop with your message when value is falsy — the guard that turns “the account is missing” into a sentence you wrote. It fails the real run and the rehearsal alike.', ret: 'nothing', ex: { code: 'assert(balance("HDFC Card") <= 0, "Card should be paid off")', output: 'line 2: Card should be paid off' } },
+      { sig: 'throw message', desc: 'A statement, not a function: stop the script immediately with your own error. Useful at the end of a check that found something.', ret: '—' },
     ],
   },
 ];
@@ -284,19 +340,64 @@ end
 let months = monthsOfRunway()
 log("At the last three months' pace you have " + text(months) + " months of cash")`,
   },
+  {
+    title: 'Pace report for every budget',
+    blurb: 'Uses the pace the app computes — ON_TRACK, WATCH or OVER — instead of guessing from the percentage.',
+    script: `#finScript
+for b in budgets
+  if b.pace != "ON_TRACK"
+    log(b.name + ": " + text(b.percentUsed) + "% used, " + formatINR(b.remainingPaise) + " left, " + text(b.daysLeft) + " days to go")
+  end
+end
+
+let over = budgets.where("pace", "OVER")
+if len(over) > 0
+  notify("Budget overrun", join(over.map("name"), " · "))
+end`,
+  },
 ];
 
 const TROUBLES: { message: string; fix: string }[] = [
-  { message: 'Start the script with #finScript on the first line', fix: 'Add #finScript as line 1. It marks the file as finScript and is required to save.' },
-  { message: 'Unknown name "x" — check the spelling', fix: 'Names are case-sensitive; define it with let first, or use a built-in from the reference.' },
-  { message: 'Unknown function "print"', fix: 'Printing is log(). Unknown functions also mean a missing fn definition.' },
-  { message: 'The transaction lines must sum to zero', fix: 'Debits are positive, credits negative, and both sides must be equal.' },
-  { message: 'No account named "X" — you have …', fix: 'Use the exact account name shown on the Accounts page. Every post() line must name a real account.' },
-  { message: 'Block needs a closing "end"', fix: 'Every if, for, while and fn closes with end on its own line.' },
-  { message: '"x" is already defined here', fix: 'Pick another name, or assign to it without let.' },
-  { message: 'Position 3 is outside the list (0 to 2)', fix: 'Positions start at 0; use first()/last() when in doubt.' },
-  { message: 'Script exceeded its step budget', fix: 'A loop never ends. Make sure the condition can become false.' },
-  { message: 'A transaction needs at least two lines', fix: 'post() needs one debit and one credit.' },
+  { message: 'Start the script with #finScript on the first line', fix: 'Add #finScript as line 1. It marks the file as finScript and saving is blocked without it.' },
+  { message: 'Block needs a closing "end"', fix: 'Every if, for, while and fn closes with end on its own line. The error names the block still open.' },
+  { message: 'Expected ), got "…" · Expected end, got "…"', fix: 'A bracket or a block was left open. A quote inside {…} of a string also breaks the call it sits in: build that piece in a variable first.' },
+  { message: 'Unexpected "…"', fix: 'A word where a value belongs — usually a missing and or or between two conditions, or a keyword misspelt.' },
+  { message: 'Unterminated string — close the quote', fix: 'A " was opened and never closed on that line.' },
+  { message: 'Bad number', fix: 'Two dots in one number, or a minus in the wrong place. Write 0.5 as 0.5, not .5.' },
+  { message: 'Unknown name "x" — check the spelling, or define it with let', fix: 'Names are case-sensitive and must be defined before use. The reference lists every built-in.' },
+  { message: 'Unknown name "x" — define it with let first', fix: 'You assigned to a name that was never declared. Declare it once with let, then assign.' },
+  { message: '"x" is already defined here — use a different name or assign it', fix: 'let declares a name once. To change it, write x = … without let.' },
+  { message: 'Only variables and vars.<name> can be assigned', fix: 'Only variables and automation variables are assignable. Records are read-only snapshots; post() is how you change the ledger.' },
+  { message: 'Unknown function "print" — check the manual, or define it with fn print(...)…end', fix: 'Printing is log(). The message lists the nearest names the language does have.' },
+  { message: 'Unknown method ".toFixed()" on number', fix: 'The method does not exist for that value, or the value on the left is not the type the method needs. Use the function form from the reference.' },
+  { message: '"value" has no field "len"', fix: 'Reading .field only works on a record. Lists count with len(list), not accounts.len.' },
+  { message: 'No field "nope"', fix: 'record["key"] must name a real key. record.key answers nothing instead, which is how an optional field is checked.' },
+  { message: 'Position 3 is outside the list (0 to 2)', fix: 'Positions start at 0 and there is no negative indexing. Use first()/last() or check len(list) first.' },
+  { message: 'List positions must be whole numbers, starting at 0', fix: 'list[-1] and list[0.5] are not positions. slice(list, -2) is how you count from the end.' },
+  { message: 'Only lists and records can be indexed with [ ]', fix: 'Text is not indexable. Use slice("text", 1, 2) or split() to work with pieces.' },
+  { message: 'The left side of + must be a number, not object', fix: '+ adds numbers, joins two lists or concatenates when either side is text. A record has no +.' },
+  { message: 'Cannot compare number with string', fix: 'Comparisons stay inside one type. Convert first: number(vars.cap) < 100.' },
+  { message: 'Cannot divide by zero', fix: 'Guard the divisor: if whole > 0 then … end.' },
+  { message: 'sum() must be a number, not object', fix: 'A list function was handed records. map("field") first: cards.map("outstandingPaise").sum().' },
+  { message: 'first() was given an empty list · last() was given an empty list', fix: 'An empty list has no ends. Guard with len(list) > 0.' },
+  { message: 'keys() needs a record · slice() needs text or a list', fix: 'The value on the left is not what the function reads. Look at the type with type(value).' },
+  { message: 'for needs a list to loop over, for example for a in accounts', fix: 'A for loop needs a list. Loop over split(text, " ") or range(0, len(text)) instead.' },
+  { message: 'range() needs a step other than 0 · range() produced more than 10,000 values', fix: 'Give range a real step and a span under 10,000 — a bigger list is a loop, not a range.' },
+  { message: 'f() takes 2 values, you passed 1', fix: 'Call your fn with every parameter it names. There are no optional parameters.' },
+  { message: '"2026-2-6" is not a date — write dates as "YYYY-MM-DD"', fix: 'Dates are strictly YYYY-MM-DD with leading zeros. Format the pieces first: yearOf(…) + "-0" + monthOf(…).' },
+  { message: 'No account named "HDFC" — you have HDFC Savings, HDFC Card', fix: 'Use an account name exactly as the Accounts page shows it. The message names the closest ones you have.' },
+  { message: 'No budget / goal / loan / investment named "X"', fix: 'The plan or holding name must match exactly what the page shows. Look it up once in a rehearsal.' },
+  { message: 'The goal "Goa trip" has no linked account — link one on the Goals page', fix: 'goalContribute() moves real money, so the goal needs an account to move it into.' },
+  { message: 'goalContribute() needs a source account — you have no other asset account', fix: 'Name the account to take the money from, or create a second asset account.' },
+  { message: 'The transaction lines must sum to zero (debits positive, credits negative)', fix: 'Debits are positive and credits negative, and both sides must be equal. paise() both sides from one amount.' },
+  { message: 'A transaction needs at least two lines (one debit, one credit)', fix: 'post() needs both sides, even when one amount is 0.' },
+  { message: 'Each post() line needs { account, amount } · needs an account name · needs a numeric amount', fix: 'Each line is a record with exactly those two keys. amountPaise is not read — the key is amount, in paise.' },
+  { message: 'post() needs (description, lines) or a record { description, lines }', fix: 'Pass the description and the list, or one record with both keys.' },
+  { message: 'notify() needs a title', fix: 'notify(title, message) — the title is required, the message may be empty.' },
+  { message: 'A run may post at most 100 transactions · may send at most 20 notifications', fix: 'The cap protects the ledger from a loop that posts on every pass. Batch inside the script instead of posting per row.' },
+  { message: 'Script exceeded its step budget of 100000 steps — check for a loop that never ends', fix: 'A while condition never becomes false. Change a variable inside the loop and confirm the exit on a rehearsal.' },
+  { message: 'Too many nested calls while running f() — is it calling itself forever?', fix: 'Calls may nest 32 deep. Give the recursion a base case that returns before it calls itself.' },
+  { message: 'break only works inside a loop · continue only works inside a loop · return only works inside a function', fix: 'Move the statement into the block it belongs to, or take it out.' },
 ];
 
 function CodeBlock({ code, onRun }: { code: string; onRun?: () => void }) {
@@ -345,11 +446,34 @@ function Section({ id, title, icon, children }: { id: string; title: string; ico
   );
 }
 
-function Ref({ signature, description }: { signature: string; description: string }) {
+function Ref({
+  signature,
+  description,
+  returns,
+  example,
+}: {
+  signature: string;
+  description: string;
+  returns?: string;
+  example?: { code: string; output: string };
+}) {
   return (
     <div className="grid grid-cols-1 gap-1 border-b border-border/60 py-2 last:border-0 sm:grid-cols-[260px_1fr] sm:gap-3">
       <code className="break-words font-mono text-[12px] text-foreground">{signature}</code>
-      <span className="text-[12.5px]">{description}</span>
+      <div className="space-y-0.5">
+        <span className="block text-[12.5px]">{description}</span>
+        {returns ? (
+          <span className="block text-[11.5px] text-muted-foreground">
+            Returns <span className="font-mono text-foreground/80">{returns}</span>
+          </span>
+        ) : null}
+        {example ? (
+          <div className="mt-0.5 space-y-0.5">
+            <code className="block break-words font-mono text-[11px] text-foreground/85">{example.code}</code>
+            <code className="block break-words font-mono text-[11px] text-muted-foreground">→ {example.output}</code>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -602,14 +726,14 @@ const DATA_MODULES: DataModule[] = [
     access: [
       { code: 'vars.monthlyCap', note: 'A value from the automation settings; an unknown name reads as empty text.' },
       { code: 'secrets.API_TOKEN', note: 'A stored secret; only ever read it into a header, never log() it.' },
-      { code: 'event.type', note: 'MANUAL, SCHEDULE or EVENT.' },
+      { code: 'event.type', note: 'MANUAL for a manual run, a rehearsal or a schedule; otherwise the ledger event, e.g. transaction.created.' },
       { code: 'event.transactionId', note: 'The transaction that triggered the run; absent on manual and scheduled runs.' },
       { code: 'today()', note: 'The run date as YYYY-MM-DD.' },
     ],
     fields: [
-      { name: 'vars.<name>', type: 'text | number', note: 'Set in the automation editor; numbers stay numbers.' },
+      { name: 'vars.<name>', type: 'text | number', note: 'Set in the automation editor; numbers stay numbers, but a value typed as text still works in arithmetic.' },
       { name: 'secrets.<name>', type: 'text', note: 'Encrypted at rest, decrypted only for the run.' },
-      { name: 'event.type', type: 'text', note: 'MANUAL, SCHEDULE or EVENT.' },
+      { name: 'event.type', type: 'text', note: 'MANUAL, or one of transaction.created, transaction.updated, transaction.voided, transaction.restored, transaction.completed, account.changed, budget.changed.' },
       { name: 'event.transactionId', type: 'number', note: 'Present only on transaction events; matches a transaction id.' },
       { name: 'today()', type: 'text', note: 'The date the run started, YYYY-MM-DD.' },
     ],
@@ -674,7 +798,10 @@ export function FinScriptManualPage() {
     return REFERENCE_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter(
-        (item) => item.sig.toLowerCase().includes(needle) || item.desc.toLowerCase().includes(needle)
+        (item) =>
+          item.sig.toLowerCase().includes(needle) ||
+          item.desc.toLowerCase().includes(needle) ||
+          (item.ret ?? '').toLowerCase().includes(needle)
       ),
     })).filter((group) => group.items.length > 0);
   }, [query]);
@@ -784,6 +911,83 @@ log("Joined: " + join(names, ", "))`}
               </p>
             </Section>
 
+            <Section id="operators" title="Operators, precedence and truth" icon={<Code2 className="h-5 w-5" />}>
+              <p>
+                The operators are the arithmetic ones, the comparisons and the three word operators. They bind in a fixed order, so you rarely need
+                brackets — but when two readings are possible, brackets are cheaper than a bug.
+              </p>
+              <div className="ed-hair my-1" />
+              {[
+                { op: 'not', binds: 'tightest — one value to its right', ex: 'not false and true  →  true' },
+                { op: '-  (unary)', binds: 'one value to its right', ex: 'text(-3 + 1)  →  -2' },
+                { op: '*  /  %', binds: 'left to right, over + and -', ex: '1 + 2 * 3  →  7' },
+                { op: '+  -', binds: 'left to right', ex: '10 - 4 - 3  →  3' },
+                { op: '==  !=  >  >=  <  <=', binds: 'left to right, below arithmetic', ex: '1 + 1 == 2  →  true' },
+                { op: 'and', binds: 'below comparisons', ex: 'true and 1 < 2  →  true' },
+                { op: 'or', binds: 'loosest', ex: 'false or true and false  →  false' },
+              ].map((row) => (
+                <div key={row.op} className="grid grid-cols-1 gap-x-3 gap-y-0.5 border-b border-border/50 py-2 last:border-0 sm:grid-cols-[188px_1fr]">
+                  <code className="font-mono text-[12px] text-foreground">{row.op}</code>
+                  <div className="text-[12.5px] text-muted-foreground">
+                    <span>{row.binds}</span>
+                    <code className="mt-0.5 block font-mono text-[11.5px] text-foreground/80">{row.ex}</code>
+                  </div>
+                </div>
+              ))}
+              <p className="mt-2 text-[12.5px]">
+                Two values are equal only when their types match: <code className="whitespace-nowrap font-mono text-foreground">10 == "10"</code> is
+                false, and no operator converts for you. Comparing a number with text stops the run with “Cannot compare number with string”, so
+                convert first. Text compares letter by letter, which is why dates sort correctly while they stay in YYYY-MM-DD.
+              </p>
+              <p className="text-[12.5px]">
+                <span className="font-medium text-foreground">
+                  <code className="whitespace-nowrap font-mono text-foreground">+</code> depends on its left side.
+                </span>{' '}
+                Numbers add, two lists join into one longer list, and if either side is text the result is text:{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"5" + 1</code> is{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"51"</code>, not{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">6</code>. A record has no{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">+</code> at all. Arithmetic other than{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">+</code> does read numeric text:{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"5" * 2</code> is{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">10</code>, which is why a variable typed as{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"25000"</code> still multiplies — but{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">number()</code> says what you mean.
+              </p>
+              <p className="text-[12.5px]">
+                <code className="whitespace-nowrap font-mono text-foreground">/</code> always divides to a fraction (7 / 2 is 3.5, never 3) and dividing
+                by zero stops the run instead of returning infinity. <code className="whitespace-nowrap font-mono text-foreground">%</code> gives the
+                remainder: 7 % 4 is 3.
+              </p>
+              <CodeBlock
+                code={`#finScript
+// truth: these are all false
+if 0
+  log("never")
+end
+if ""
+  log("never")
+end
+if []
+  log("never")
+end
+if null
+  log("never")
+end
+
+// everything else is true — including the text "0" and -1
+if "0"
+  log("text zero is true")
+end
+
+// the classic trap: text + number is text
+log(2 + 3 + "!" )                // 5!      numbers add, then the text joins
+log("Total: " + 250000)          // Total: 250000   a text left side joins
+log("100" + 50)                  // 10050   — not 150
+log(formatINR(250000))           // ₹2,500.00  (formatINR wants paise)`}
+              />
+            </Section>
+
             <Section id="logic" title="Logic, loops and your own functions" icon={<ListChecks className="h-5 w-5" />}>
               <CodeBlock
                 code={`#finScript
@@ -847,8 +1051,8 @@ log(text(shareOfTotal(2500, 10000)) + "%")`}
                     ['account("HDFC Savings")', 'Pick a single record by exact name: account, budget, goal, loan, investment.'],
                     ['for row in module … end', 'Walk the whole list, one record per pass.'],
                     [
-                      '.where("field", value)  .sortBy("field")  .map("field")  .sum("field")  .unique("field")',
-                      'List methods. where() matches exactly; len(), first() and last() take any list.',
+                      '.where("field", value)  .sortBy("field")  .map("field")  .sumBy("field")  .unique("field")',
+                      'List methods — the full table is under Methods. where() matches exactly; len(), first() and last() take any list.',
                     ],
                   ].map(([code, note]) => (
                     <div key={code} className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[330px_1fr]">
@@ -908,10 +1112,84 @@ end`}
               </div>
             </Section>
 
+            <Section id="methods" title="Methods: one value at a time" icon={<ChevronRight className="h-5 w-5" />}>
+              <p>
+                A method is a function written after a dot. <code className="whitespace-nowrap font-mono text-foreground">x.upper()</code> is exactly
+                the same call as <code className="whitespace-nowrap font-mono text-foreground">upper(x)</code>: the value on the left becomes the first
+                argument. That is the whole rule — nothing else changes, and there are no lambdas, so a step that a function cannot express is a{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">for</code> loop with an accumulator.
+              </p>
+              <div className="overflow-hidden rounded-panel border border-border">
+                <div className="divide-y divide-border/60">
+                  {[
+                    {
+                      kind: 'Text',
+                      items: '.upper()  .lower()  .trim()  .split(sep?)  .replace(find, with)  .startsWith(p)  .endsWith(p)  .contains(x)  .slice(from, to?)',
+                      note: 'split() defaults to a single space and returns a list; slice() counts characters from 0 and accepts a negative start. Text has contains() but no indexOf() — that one is for lists.',
+                    },
+                    {
+                      kind: 'List',
+                      items: '.len()  .count()  .first()  .last()  .join(sep?)  .contains(x)  .indexOf(x)  .slice(from, to?)  .reverse()',
+                      note: 'join() defaults to ", ". first() and last() stop the run on an empty list; contains() and indexOf() answer false and -1.',
+                    },
+                    {
+                      kind: 'List of records',
+                      items: '.map("field")  .where("field", value)  .sortBy("field")  .sumBy("field")  .avgBy("field")  .unique("field"?)',
+                      note: 'map() turns a list of records into a list of that field. where() keeps the records whose field equals the value exactly — the same field on the text side is fine, so where("date", today()) works.',
+                    },
+                    {
+                      kind: 'Numbers',
+                      items: '.sum()  .avg()  .sort()',
+                      note: 'sum() and avg() accept numbers only, so map first: cards.map("outstandingPaise").sum(). sort() orders numbers and text the same way sort() does everywhere else.',
+                    },
+                  ].map((row) => (
+                    <div key={row.kind} className="px-3 py-2">
+                      <div className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[110px_1fr]">
+                        <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{row.kind}</span>
+                        <code className="break-words font-mono text-[11.5px] text-foreground">{row.items}</code>
+                      </div>
+                      <p className="mt-1 text-[11.5px] text-muted-foreground">{row.note}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <CodeBlock
+                code={`#finScript
+// the two forms are the same call
+log(upper("rent due"))        // RENT DUE
+log("rent due".upper())       // RENT DUE
+
+// chains read left to right
+log("a,b,c".split(",").join(" + "))            // a + b + c
+log(join(sort(["Delta", "alpha", "Bravo"]), ", "))   // alpha, Bravo, Delta
+log(text(cards.map("outstandingPaise").sum()))      // total owed, in paise
+log(join(cards.sortBy("outstandingPaise").map("name"), " > "))
+
+// a field that a method needs but the record lacks counts as nothing,
+// and where() on that field keeps no records at all
+log(text(count(accounts.where("nope", 1))))    // 0
+
+// no lambdas: accumulate in a loop instead
+let due = 0
+for c in cards
+  if c.daysToDue <= 7
+    let due = due + c.minimumDuePaise
+  end
+end
+log("Due this week: " + formatINR(due))`}
+              />
+              <p className="text-[12.5px]">
+                A method that the value does not have stops the run —{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">[1].keys()</code> answers “Unknown method ".keys()" on a list”
+                rather than returning nothing, because a typo should be visible.
+              </p>
+            </Section>
+
             <Section id="actions" title="Actions: make something happen" icon={<Zap className="h-5 w-5" />}>
               <p>
-                A rehearsal reports what would happen and writes nothing. A real run hands the same posts to the ledger, inside one
-                database transaction: if any post fails, none of them apply.
+                A rehearsal reports what would happen and writes nothing. A real run checks every account name in the script first, then
+                hands each post to the ledger as a complete double-entry transaction — so a misspelled account name means nothing is
+                written at all, while a post that fails later leaves the entries before it applied and stops the rest.
               </p>
               <CodeBlock
                 code={`#finScript
@@ -959,10 +1237,17 @@ goalContribute("Goa trip", paise(2000))`}
                 groups.map((group) => (
                   <div key={group.group} className="space-y-1">
                     <h3 className="pt-2 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{group.group}</h3>
+                    {group.blurb ? <p className="text-[11.5px] text-muted-foreground">{group.blurb}</p> : null}
                     <div className="overflow-hidden rounded-panel border border-border">
                       <div className="divide-y divide-border/60 px-3">
                         {group.items.map((item) => (
-                          <Ref key={item.sig} signature={item.sig} description={item.desc} />
+                          <Ref
+                            key={item.sig}
+                            signature={item.sig}
+                            description={item.desc}
+                            returns={item.ret}
+                            example={item.ex}
+                          />
                         ))}
                       </div>
                     </div>
@@ -970,10 +1255,14 @@ goalContribute("Goa trip", paise(2000))`}
                 ))
               )}
               <p className="text-[12.5px]">
-                Text and lists also have methods: <code className="whitespace-nowrap font-mono text-foreground">"a,b".split(",")</code>,{' '}
+                The same functions are available as methods — <code className="whitespace-nowrap font-mono text-foreground">"a,b".split(",")</code>,{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">names.join(", ")</code>,{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">rows.sortBy("amountPaise")</code>,{' '}
-                <code className="whitespace-nowrap font-mono text-foreground">rows.where("name", "Food")</code>.
+                <code className="whitespace-nowrap font-mono text-foreground">rows.where("name", "Food")</code> — with the full list under{' '}
+                <a href="#methods" className="text-primary underline underline-offset-2 hover:no-underline">
+                  Methods
+                </a>
+                .
               </p>
             </Section>
 
@@ -999,8 +1288,8 @@ goalContribute("Goa trip", paise(2000))`}
 
             <Section id="trouble" title="When it breaks" icon={<AlertTriangle className="h-5 w-5" />}>
               <p>
-                finScript always names the line and says what it expected. This list covers the messages you are most likely to
-                meet.
+                finScript always names the line and says what it expected. These are the messages the interpreter can throw,
+                with the fix that clears each one — a rehearsal is the fastest way to meet the ones your script can reach.
               </p>
               <div className="overflow-hidden rounded-panel border border-border">
                 <div className="divide-y divide-border/60 px-3">
@@ -1017,16 +1306,102 @@ goalContribute("Goa trip", paise(2000))`}
             <Section id="limits" title="Safety and limits" icon={<ShieldCheck className="h-5 w-5" />}>
               <ul className="list-disc space-y-1.5 pl-5">
                 <li>Scripts have no network, no file access and no host objects. They only see the data listed above.</li>
-                <li>Every post goes through the same ledger as the UI, so balances, budgets and reports stay correct.</li>
-                <li>One run may make 100,000 steps, 100 posts, 20 notifications and 200 log lines; a runaway loop is stopped.</li>
+                <li>Every post goes through the same ledger as the UI and is stamped as made by the automation, so balances, budgets and reports stay correct.</li>
                 <li>
-                  A real run is all-or-nothing: posts are applied in one database transaction, so a failure halfway leaves nothing
-                  behind.
+                  One run may take 100,000 steps, post 100 transactions, send 20 notifications and write 200 log lines; one log line
+                  is cut at 500 characters. A loop that never ends is stopped at the step limit with “A run may make at most 100,000
+                  steps”.
                 </li>
+                <li>
+                  Blocks may nest 64 deep and function calls 32 deep — recursion is allowed, runaway recursion is not.
+                </li>
+                <li>
+                  A script is at most 20,000 characters. An automation variable holds text up to 200 characters or a number; a secret
+                  holds up to 400.
+                </li>
+                <li>
+                  Account names are resolved once, before anything is written: one unknown name in any line means the whole run posts
+                  nothing and fails with <code className="whitespace-nowrap font-mono text-foreground">No account matches "…"</code>. After
+                  that, each post is its own ledger transaction — posts already made stay if a later one fails, and the run is marked
+                  FAILED with the message that stopped it.
+                </li>
+                <li>
+                  Every post carries an idempotency key built from the automation, the hour and the position in the script, so a run
+                  that fires twice within the same hour posts once. That also means a manual re-run in that hour does not duplicate an
+                  hour's schedule run.
+                </li>
+                <li>Three failed real runs in a row pause the automation; a rehearsal never counts, and success resets the count.</li>
                 <li>The kill switch pauses schedules, events and webhooks for the whole account; rehearsals still work.</li>
-                <li>Secrets are injected per automation. Printing one writes it to the run log — do not do that.</li>
-                <li>Saving is blocked while the script has a syntax error, so a broken script never replaces a working one.</li>
+                <li>Secrets are injected per automation and are never shown again in the UI. Printing one writes it to the run log — do not do that.</li>
+                <li>Saving is blocked while the script has no <code className="whitespace-nowrap font-mono text-foreground">#finScript</code> line or has a syntax error, so a broken script never replaces a working one.</li>
               </ul>
+            </Section>
+
+            <Section id="runs" title="How a run executes" icon={<CheckCircle2 className="h-5 w-5" />}>
+              <p>
+                Knowing the order makes failures easy to read. A run happens in the same five steps whether you pressed Run, a
+                schedule fired, a transaction matched or a webhook arrived.
+              </p>
+              <div className="overflow-hidden rounded-panel border border-border">
+                <div className="divide-y divide-border/60">
+                  {[
+                    {
+                      step: '1 · Build the snapshot',
+                      detail:
+                        'The last 90 days of transactions (up to 500 rows), every account, budget, goal, loan, card, holding, recurring rule and net worth are read once. The script sees a still picture: a post it makes does not change what cards() returns later in the same run.',
+                    },
+                    {
+                      step: '2 · Parse, then walk',
+                      detail:
+                        'A missing #finScript line or a syntax error stops here, before any money moves. The walk counts steps; break out at 100,000 and the run is stopped, not hung.',
+                    },
+                    {
+                      step: '3 · Collect posts and notifications',
+                      detail:
+                        'post(), spend(), earn(), transfer() and goalContribute() queue their entries; notify() and log() queue their lines. Nothing is written yet, which is why a rehearsal can show you the lot.',
+                    },
+                    {
+                      step: '4 · Write',
+                      detail:
+                        'In a real run every account name is resolved first, then each post is written as a balanced transaction with source AUTOMATION. Notifications are sent only if no post failed.',
+                    },
+                    {
+                      step: '5 · Record the run',
+                      detail:
+                        'Status OK, FAILED, DRY_RUN or SKIPPED, the logs, the error, the transaction ids it wrote and the duration are stored on the automation and shown in its history. A FAILED run increments failCount; the third in a row pauses the automation.',
+                    },
+                  ].map((row) => (
+                    <div key={row.step} className="px-3 py-2">
+                      <p className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{row.step}</p>
+                      <p className="mt-0.5 text-[12.5px] text-foreground/90">{row.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[12.5px]">
+                The event that started the run is available as{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">event.type</code>. It is{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"MANUAL"</code> for a manual run, a rehearsal and a
+                schedule (a schedule has no ledger event to name), and otherwise the ledger event itself:{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">transaction.created</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">transaction.updated</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">transaction.voided</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">transaction.restored</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">transaction.completed</code>,{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">account.changed</code> or{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">budget.changed</code>. An event run also gets{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">event.transactionId</code>.
+              </p>
+              <CodeBlock
+                code={`#finScript
+// fire only for a new transaction, never for the others
+if event.type == "transaction.created"
+  log("a new entry arrived: " + text(event.transactionId))
+  notify("Automation", "Saw a new transaction")
+else
+  log("started by " + event.type)
+end`}
+              />
             </Section>
 
             <Section id="sandbox" title="Live sandbox" icon={<Play className="h-5 w-5" />}>
@@ -1126,13 +1501,13 @@ goalContribute("Goa trip", paise(2000))`}
             <div className="mt-10 flex flex-wrap gap-3 border-t border-[hsl(var(--ed-rule))] pt-6">
               <Link
                 to="/landing"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Product guide
               </Link>
               <Link
                 to="/api-docs"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
               >
                 <Code2 className="h-4 w-4" aria-hidden="true" /> API reference
               </Link>

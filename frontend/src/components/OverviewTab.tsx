@@ -176,7 +176,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     };
     byMonth.set(live.date.slice(0, 7), live);
     return [...byMonth.values()].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [priorSnapshots, summary]);
+  }, [priorSnapshots, summary, todayKey]);
 
   const months = RANGE_MONTHS[range];
   const windowCopy: Record<Range, { chip: string; span: string }> = {

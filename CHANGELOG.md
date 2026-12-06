@@ -50,6 +50,60 @@
   `POST /mcp` like its neighbours, and the reference row prints `{base}/mcp` with a note that the address
   speaks JSON-RPC only, so a link checker no longer reports a missing `/mcp` page.
 
+### Changed
+
+- **The public surfaces now run on the app's own canvas.** `/landing`, `/api-docs` and `/finscript` were
+  rebuilt on `Void Instrument`: `styles/editorial.css` re-points the app's token names at the OLED palette
+  (canvas `#080A0C`, plate `#0B0D10`, hairline `#1E222A`, signal `#1A8CF0`, value `#4ED8A0`) and sets a
+  two-radii scale (8 px controls, 14 px plates) instead of the paper system (canvas `#FAF6EF`, oxide red,
+  serif display, 3 px corners). One type family carries the page — Lexend for display and figures,
+  JetBrains Mono for labels — so the guide reads as the same product as the dashboard.
+- **The header is the dashboard's header.** The wordmark is the app's compass mark in `primary-soft` with
+  a value dot, the primary action is `--primary-solid` (white label at 4.9:1) rather than inverted ink,
+  and nav links carry an azure underline on the current route. The phone menu stays one control at every
+  width.
+- **Selection, focus and code follow the app.** Every control shows the azure focus ring, `.ed-code`
+  sits on the recessed fill with a hairline, and body code chips are neutral instead of cream.
+- **The hero states the direction.** Headline "The same ledger the app runs on.", the module/API/MCP
+  eyebrow, and the two actions ("Explore the modules", "API reference") over a 64 px instrument grid
+  under a signal glow.
+- **The rupee sign renders in mono.** JetBrains Mono carries no U+20B9 in any subset it ships, so figures
+  written in `.ed-num` fell back to a tofu box in every amount. `.ed-mono` now lists Lexend (whose
+  latin-ext face has the sign) behind JetBrains Mono, and `.editorial` applies the same stack to
+  `font-mono`, `code`, `pre`, `kbd` and `samp`.
+
+- **The header scrolls away, and the menu is a bar.** The public header is no longer sticky: on a page this
+  long it sat over whatever the reader had scrolled to, and the layout check counted that as text overlap.
+  "Open menu" now opens an in-flow strip under the header at every width — full-width, right-aligned links
+  on desktop (where it replaces the inline nav while open), the stacked sheet on a phone — so nothing is
+  ever covered.
+- **The finScript manual now documents the language it actually runs.** `FinScriptManualPage.tsx` gains
+  two sections ("Operators & truth", "Methods") and a third under Safety ("How a run executes"), and every
+  entry in the reference gained what it returns plus a worked example with its real output. The operator
+  section states the precedence ladder, why `10 == "10"` is false, what `+` does to text and lists, that
+  `/` never truncates and dividing by zero stops the run, which values are falsy, that text cannot be
+  indexed, and that a quote inside `{…}` breaks the call it sits in. Methods is the full table (text,
+  list, list of records, numbers) with the one rule that makes them predictable — `x.f(a)` is `f(x, a)` —
+  and why a step that needs a lambda is a `for` loop instead. "When it breaks" grew from ten rows to
+  forty: every message the interpreter throws, with the fix. "How a run executes" walks the five steps
+  (snapshot, parse, queue, write, record), the exact caps (100,000 steps, 64 nested blocks, 32-deep
+  calls, 100 posts, 20 notifications, 200 log lines of 500 characters, a 20,000-character script), the
+  idempotency key that stops an hour's double run posting twice, the auto-pause after three failures and
+  the fact that a rehearsal never counts. A new recipe reports budget pace from the app's own
+  ON_TRACK/WATCH/OVER value, and `spending()` is documented as taking a category or a list of them.
+- **`docs/FINSCRIPT.md` is the in-repo reference for the language**, linked from the README's
+  Documentation list: what a script is, the first script, how a run happens, syntax, the data modules
+  and their fields, actions, all 75 functions and 25 methods, the common errors and the limits, with the
+  source files named. Its three code blocks parse and run against the interpreter, and its function list
+  is checked against the registered built-ins (75 named, none missing, none invented).
+- **Two finScript manual claims that were not true are gone.** The manual said a real run applies its
+  posts in one database transaction, so a failure halfway leaves nothing behind, and that `event.type` is
+  `MANUAL`, `SCHEDULE` or `EVENT`. The run resolves every account name before writing, then posts each
+  entry as its own transaction — entries already made stay when a later one fails, and notifications are
+  not sent at all; and `event.type` is `MANUAL` for a manual run, a rehearsal and a schedule, otherwise
+  the ledger event itself (`transaction.created`, `account.changed`, …). A `.sum("field")` example that
+  does not exist became `sumBy("field")`, and the `for`/assignment/`+` error messages are the real ones.
+
 ## Unreleased — full MCP coverage, goals, investments, notifications and reports polished
 
 ### Added

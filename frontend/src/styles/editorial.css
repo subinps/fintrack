@@ -1,87 +1,111 @@
 /*
- * Ledger Editorial — the paper system for the public surfaces (landing, API reference,
- * finScript manual). The dashboard keeps OLED Void; this file re-declares the same
- * token names so shared primitives (Card, Button, Input) sit on paper without a fork.
+ * Void Instrument — the public surfaces (landing, API reference, finScript manual)
+ * on the same near-black canvas as the signed-in app. The dashboard keeps OLED
+ * Void; this file re-declares the same token names so shared primitives (Card,
+ * Button, Input) sit on this canvas without a fork.
  *
- * Paper #FAF6EF, ink #1B1A17, one oxide accent #A8431E, hairlines instead of shadows,
- * Newsreader for display, Lexend for prose, JetBrains Mono for figures and code.
- * Every value below is a token: no component adds its own hex.
+ * Canvas #080A0C, plate #0B0D10, hairlines instead of shadows, one blueprint
+ * signal #1A8CF0 for action and one mint #4ED8A0 for value, Lexend display with
+ * JetBrains Mono labels. Every value below is a token: no component adds its own hex.
  */
 .editorial {
-  /* Raw paper palette, for the few places that need a named colour */
-  --ed-paper: 38 52% 96%;          /* #FAF6EF */
-  --ed-paper-raised: 40 62% 99%;   /* #FFFDF8 */
-  --ed-ink: 45 8% 10%;             /* #1B1A17 */
-  --ed-ink-soft: 36 14% 26%;       /* #514A3E — 8.1:1 on paper */
-  --ed-rule: 38 33% 84%;           /* #E3D9C7 */
-  --ed-rule-strong: 38 24% 68%;    /* #BCAF93 */
-  --ed-accent: 16 70% 39%;         /* #A8431E — 5.9:1 on paper */
-  --ed-accent-strong: 15 74% 31%;  /* #8A3413 — 7.4:1 under white */
-  --ed-accent-wash: 26 62% 93%;    /* #F6E9E1 */
-  --ed-shadow: 0 1px 0 hsl(38 24% 68% / 0.35), 0 10px 26px -24px hsl(30 30% 15% / 0.5);
+  /* Raw instrument palette, for the few places that need a named colour */
+  --ed-paper: 220 20% 4%;          /* #080A0C the void */
+  --ed-paper-raised: 216 19% 5.5%; /* #0B0D10 plate */
+  --ed-paper-recessed: 220 24% 3%;  /* #05070A */
+  --ed-ink: 216 27% 92%;           /* #E6E9EE */
+  --ed-ink-soft: 215 20% 65%;      /* #94A3B8 — 7.9:1 on the plate */
+  --ed-rule: 220 14% 14%;          /* #1E222A hairline */
+  --ed-rule-strong: 220 12% 22%;   /* #313642 */
+  --ed-accent: 208 88% 52%;        /* #1A8CF0 the signal */
+  --ed-accent-strong: 208 80% 38%;  /* #135FA9 — 6.4:1 under a white label */
+  --ed-accent-wash: 210 62% 10%;   /* #0A1A2A lit wash */
+  --ed-signal: 158 65% 58%;        /* #4ED8A0 value */
+  --ed-shadow: 0 1px 0 hsl(0 0% 100% / 0.04), 0 18px 40px -30px hsl(0 0% 0% / 0.9);
 
-  /* The app's token names, re-pointed at paper */
+  /* The app's token names, re-pointed at the instrument canvas */
   --background: var(--ed-paper);
   --foreground: var(--ed-ink);
   --card: var(--ed-paper-raised);
   --card-foreground: var(--ed-ink);
-  --popover: var(--ed-paper-raised);
+  --popover: 220 18% 6.5%;
   --popover-foreground: var(--ed-ink);
-  --surface: 39 38% 94%;
-  --surface-strong: 39 28% 89%;
-  --surface-header: var(--ed-paper);
+  --surface: var(--ed-paper-recessed);
+  --surface-strong: 220 16% 9%;
+  --surface-header: 220 18% 6%;
 
   --primary: var(--ed-accent);
   --primary-foreground: 0 0% 100%;
   --primary-soft: var(--ed-accent-wash);
-  --primary-strong: var(--ed-accent-strong);
+  --primary-strong: 207 89% 73%;
   --primary-solid: var(--ed-accent-strong);
 
-  --secondary: 39 30% 92%;
+  --secondary: 220 16% 9%;
   --secondary-foreground: var(--ed-ink);
-  --muted: 39 30% 92%;
+  --muted: 220 16% 8%;
   --muted-foreground: var(--ed-ink-soft);
-  --accent: 39 30% 92%;
+  --accent: 220 16% 11%;
   --accent-foreground: var(--ed-ink);
 
   --border: var(--ed-rule);
   --border-strong: var(--ed-rule-strong);
   --input: var(--ed-rule-strong);
   --ring: var(--ed-accent);
-  --grid-line: 38 30% 89%;
+  --grid-line: 220 14% 11%;
 
-  --income: 158 52% 25%;
-  --expense: 4 58% 36%;  --assets: 207 60% 30%;
-  --liabilities: 30 80% 30%;
-  --equity: 258 45% 38%;
-  --investments: 188 70% 24%;
-  --savings: 83 55% 26%;
-  --warning: 35 84% 33%;
-  --warning-foreground: 0 0% 100%;
-  --success: 158 52% 25%;
-  --destructive: 2 66% 40%;
-  --destructive-foreground: 0 0% 100%;
+  /* Meaning, told the way the dashboard tells it */
+  --income: 158 64% 52%;           /* #34D399 */
+  --income-foreground: 160 100% 6%;
+  --expense: 351 94% 71%;          /* #FB7185 */
+  --expense-foreground: 350 100% 8%;
+  --assets: 198 93% 60%;
+  --liabilities: 43 96% 56%;
+  --equity: 255 92% 76%;
+  --investments: 188 86% 53%;
+  --savings: 83 78% 55%;
+  --info: 198 93% 60%;
+  --warning: 43 96% 56%;
+  --warning-foreground: 43 100% 8%;
+  --success: var(--income);
+  --success-foreground: 160 100% 6%;
+  --destructive: var(--expense);
+  --destructive-foreground: 350 100% 8%;
 
-  /* Editorial is a sharp system: four-pixel rules, not twenty-four-pixel pills */
-  --radius: 4px;
-  --radius-control: 3px;
-  --radius-panel: 4px;
+  /* Two radii only: 8px controls, 14px plates */
+  --radius: 8px;
+  --radius-control: 8px;
+  --radius-panel: 14px;
   --shadow-panel: var(--ed-shadow);
-  --shadow-lifted: 0 2px 0 hsl(38 24% 68% / 0.4), 0 30px 60px -40px hsl(30 30% 15% / 0.45);
+  --shadow-lifted: 0 2px 8px -2px hsl(0 0% 0% / 0.7), 0 40px 80px -44px hsl(0 0% 0% / 1);
 
-  /* Code sits on ink in both themes, like a printed appendix */
-  --ed-code-bg: 40 12% 8%;
-  --ed-code-ink: 40 30% 88%;
+  /* Code sits on the recessed fill, like an instrument readout */
+  --ed-code-bg: 220 24% 3.5%;
+  --ed-code-ink: 216 20% 88%;
 
+  /* JetBrains Mono has no rupee sign in any subset; Lexend carries U+20B9 in
+     its latin-ext face, so it sits in the stack as the money fallback. */
   font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
   color: hsl(var(--foreground));
   background: hsl(var(--background));
   font-feature-settings: 'ss01' 1;
+  color-scheme: dark;
+}
+
+.editorial {
+  --ed-mono: 'JetBrains Mono Variable', 'Lexend Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.editorial .font-mono,
+.editorial code,
+.editorial pre,
+.editorial kbd,
+.editorial samp {
+  font-family: var(--ed-mono);
 }
 
 .editorial ::selection {
-  background: hsl(var(--ed-accent) / 0.18);
-  color: hsl(var(--foreground));
+  background: hsl(var(--ed-accent) / 0.28);
+  color: hsl(0 0% 100%);
 }
 
 .editorial :focus-visible {
@@ -91,64 +115,61 @@
 
 /* ── Type ─────────────────────────────────────────────────────────────────── */
 
+/* One family, two voices: Lexend for display, JetBrains Mono for labels.
+   .ed-serif keeps its name because the markup uses it for figures. */
 .ed-serif {
-  font-family: 'Newsreader Variable', 'Iowan Old Style', Palatino, Georgia, serif;
-  font-optical-sizing: auto;
-  font-variation-settings: 'opsz' 48;
-  font-weight: 420;
-  letter-spacing: -0.015em;
+  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.028em;
 }
 
 .ed-display {
-  font-family: 'Newsreader Variable', 'Iowan Old Style', Palatino, Georgia, serif;
-  font-optical-sizing: auto;
-  font-variation-settings: 'opsz' 72;
-  font-weight: 400;
-  font-size: clamp(2.55rem, 1.55rem + 3.6vw, 4.5rem);
-  line-height: 0.98;
-  letter-spacing: -0.025em;
+  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(2.4rem, 1.6rem + 3.1vw, 4.1rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
   text-wrap: balance;
+  color: hsl(0 0% 100%);
 }
 
 .ed-display em,
 .ed-h2 em {
-  font-style: italic;
-  color: hsl(var(--ed-accent));
+  font-style: normal;
+  color: hsl(var(--ed-signal));
 }
 
 .ed-h2 {
-  font-family: 'Newsreader Variable', 'Iowan Old Style', Palatino, Georgia, serif;
-  font-optical-sizing: auto;
-  font-variation-settings: 'opsz' 40;
-  font-weight: 420;
-  font-size: clamp(1.75rem, 1.25rem + 1.8vw, 2.6rem);
-  line-height: 1.06;
-  letter-spacing: -0.02em;
+  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.65rem, 1.25rem + 1.6vw, 2.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.032em;
   text-wrap: balance;
+  color: hsl(0 0% 100%);
 }
 
 .ed-h3 {
-  font-family: 'Newsreader Variable', 'Iowan Old Style', Palatino, Georgia, serif;
-  font-optical-sizing: auto;
-  font-variation-settings: 'opsz' 24;
-  font-weight: 500;
-  font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.45rem);
-  line-height: 1.2;
-  letter-spacing: -0.012em;
+  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-size: clamp(1.15rem, 1.02rem + 0.5vw, 1.4rem);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 
 .ed-h4 {
   font-size: 0.9375rem;
   font-weight: 600;
-  letter-spacing: -0.005em;
-  line-height: 1.35;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
 }
 
 .ed-lede {
-  font-size: clamp(1.0625rem, 1rem + 0.45vw, 1.3125rem);
-  line-height: 1.6;
+  font-size: clamp(1.0625rem, 1rem + 0.45vw, 1.25rem);
+  line-height: 1.62;
   color: hsl(var(--ed-ink-soft));
-  max-width: 60ch;
+  max-width: 58ch;
   text-wrap: pretty;
 }
 
@@ -172,12 +193,13 @@
 
 .ed-prose code,
 .ed-code-inline {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: 0.86em;
-  padding: 0.1em 0.35em;
-  border-radius: 3px;
-  background: hsl(var(--ed-ink) / 0.06);
-  color: hsl(var(--foreground));
+  font-family: var(--ed-mono);
+  font-size: 0.84em;
+  padding: 0.1em 0.36em;
+  border-radius: 5px;
+  background: hsl(0 0% 100% / 0.06);
+  color: hsl(var(--ed-ink));
+  border: 1px solid hsl(0 0% 100% / 0.07);
   white-space: nowrap;
 }
 
@@ -190,34 +212,46 @@
 }
 
 .ed-eyebrow {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--ed-mono);
   font-size: 0.6875rem;
   font-weight: 500;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: hsl(var(--ed-accent));
+  color: hsl(var(--ed-ink-soft));
+}
+
+.ed-eyebrow::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 1px;
+  background: hsl(var(--ed-accent));
 }
 
 .ed-label {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--ed-mono);
   font-size: 0.6875rem;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: hsl(var(--ed-ink-soft));
 }
 
 .ed-num {
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  font-family: var(--ed-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
 
 .ed-link {
-  color: hsl(var(--foreground));
+  color: hsl(var(--ed-ink));
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  text-decoration-color: hsl(var(--ed-accent) / 0.5);
+  text-decoration-color: hsl(var(--ed-accent) / 0.55);
   transition: color var(--dur-feedback) var(--ease-out), text-decoration-color var(--dur-feedback) var(--ease-out);
 }
 
@@ -267,7 +301,7 @@
   align-items: baseline;
   gap: 0.9rem;
   padding-top: 1.1rem;
-  border-top: 1px solid hsl(var(--ed-ink) / 0.85);
+  border-top: 1px solid hsl(var(--ed-rule-strong));
 }
 
 /* ── Surfaces ─────────────────────────────────────────────────────────────── */
@@ -275,15 +309,15 @@
 .ed-card {
   background: hsl(var(--ed-paper-raised));
   border: 1px solid hsl(var(--ed-rule));
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
 }
 
 .ed-plate {
   background:
     linear-gradient(hsl(var(--ed-paper-raised)), hsl(var(--ed-paper-raised))) padding-box,
-    linear-gradient(160deg, hsl(var(--ed-rule-strong) / 0.7), hsl(var(--ed-rule) / 0.2)) border-box;
+    linear-gradient(165deg, hsl(0 0% 100% / 0.1), hsl(0 0% 100% / 0.02) 40%, hsl(0 0% 100% / 0) 70%) border-box;
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
   box-shadow: var(--ed-shadow);
 }
 
@@ -293,12 +327,23 @@
   gap: 0.4rem;
   border: 1px solid hsl(var(--ed-rule-strong));
   border-radius: 999px;
-  padding: 0.2rem 0.6rem;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  padding: 0.22rem 0.62rem;
+  font-family: var(--ed-mono);
   font-size: 0.6875rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: hsl(var(--ed-ink-soft));
-  background: hsl(var(--ed-paper));
+  background: hsl(0 0% 100% / 0.03);
+}
+
+/* The hero arena: a 64px instrument grid under a soft signal glow */
+.ed-arena {
+  background-color: hsl(var(--ed-paper));
+  background-image:
+    radial-gradient(90% 70% at 50% 0%, hsl(var(--ed-accent) / 0.13), transparent 62%),
+    linear-gradient(to right, hsl(0 0% 100% / 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(0 0% 100% / 0.028) 1px, transparent 1px);
+  background-size: auto, 64px 64px, 64px 64px;
+  background-position: center top, center top, center top;
 }
 
 /* ── Code ─────────────────────────────────────────────────────────────────── */
@@ -306,8 +351,9 @@
 .ed-code {
   background: hsl(var(--ed-code-bg));
   color: hsl(var(--ed-code-ink));
-  border-radius: var(--radius);
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
+  border: 1px solid hsl(var(--ed-rule));
+  border-radius: 10px;
+  font-family: var(--ed-mono);
   font-size: 0.8125rem;
   line-height: 1.7;
   overflow-x: auto;
@@ -323,13 +369,13 @@
 
 .ed-code::selection,
 .ed-code ::selection {
-  background: hsl(24 70% 55% / 0.3);
+  background: hsl(var(--ed-accent) / 0.32);
 }
 
 /* ── Motion: one entrance, no loops ───────────────────────────────────────── */
 
 .ed-rise {
-  animation: ed-rise 420ms var(--ease-out) both;
+  animation: ed-rise 380ms var(--ease-out) both;
 }
 
 @keyframes ed-rise {
@@ -349,7 +395,7 @@
   }
 }
 
-/* Printed page feel on wide screens: a faint gutter rule down the shell */
+/* Instrument rule down the shell on wide screens */
 .ed-gutter {
   position: relative;
 }
@@ -362,6 +408,6 @@
     bottom: 0;
     left: 0;
     width: 1px;
-    background: hsl(var(--ed-rule));
+    background: linear-gradient(hsl(var(--ed-rule)), hsl(var(--ed-rule) / 0));
   }
 }

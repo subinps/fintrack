@@ -264,29 +264,36 @@ export function LandingPage() {
 
 function Hero() {
   return (
-    <section className="relative overflow-hidden">
+    <section className="ed-arena relative overflow-hidden border-b border-[hsl(var(--ed-rule))]">
       <div className="ed-shell grid items-start gap-12 py-14 md:py-20 lg:grid-cols-[1.02fr_0.98fr] lg:gap-16">
         <div className="ed-rise">
-          <p className="ed-eyebrow">FinTrack — product guide and developer reference</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="ed-chip">
+              <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
+              Ledger · live
+            </span>
+            <span className="ed-label text-[10px]">v1.0</span>
+          </div>
+          <p className="ed-eyebrow mt-4">FinTrack · product guide · API · MCP</p>
           <h1 className="ed-display mt-4 text-foreground">
-            Every rupee has a <em>ledger line.</em>
+            The same ledger <em>the app runs on.</em>
           </h1>
           <p className="ed-lede mt-6">
-            Accounts, budgets, goals, loans, cards and shared splits all post to one double-entry core. Walk through
-            the whole product, then write your first finScript module against the same data the screens read.
+            Every screen is built on one double-entry core: accounts, budgets, goals, loans, cards and shared splits all
+            post to it. Walk the modules, then call the same data over HTTP or MCP.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
               to="/landing#modules"
-              className="group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[14px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
+              className="group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
             >
-              Read the product guide
+              Explore the modules
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <Link
               to="/api-docs"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))] hover:bg-[hsl(var(--ed-ink)/0.04)]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
             >
               API reference
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -363,7 +370,7 @@ function Doctrine() {
   return (
     <section className="ed-shell grid gap-10 py-16 md:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16">
       <figure className="m-0">
-        <div className="relative overflow-hidden rounded-[4px] border border-[hsl(var(--ed-rule-strong))]">
+        <div className="relative overflow-hidden rounded-[14px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))]">
           <img
             src="/stock/ledger-pages.jpg"
             alt="The open pages of a handwritten ledger, rows of figures in blue ink on ruled paper"
@@ -371,13 +378,14 @@ function Doctrine() {
             height={851}
             loading="lazy"
             decoding="async"
-            className="aspect-[4/3] w-full object-cover [filter:saturate(0.72)_sepia(0.16)_contrast(1.03)]"
+            className="aspect-[4/3] w-full object-cover [filter:grayscale(1)_contrast(1.1)_brightness(0.78)]"
           />
-          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,hsl(38_52%_96%/0.05),hsl(38_52%_96%/0.32))]" />
+          <div className="pointer-events-none absolute inset-0 bg-[hsl(208_88%_52%)] opacity-35 mix-blend-color" />
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,hsl(220_20%_4%/0.15),transparent_35%,hsl(220_20%_4%/0.85))]" />
         </div>
         <figcaption className="mt-2.5 max-w-[46ch] text-[12px] leading-relaxed text-muted-foreground">
-          Ledgers have kept books since 1494 because the method, not the software, is what survives. <span className="text-[hsl(var(--ed-rule-strong))]">·</span> Photo by
-          cpastrick / Pixabay
+          Ledgers have kept books since 1494 because the method, not the software, is what survives. <span aria-hidden="true" className="text-[hsl(var(--ed-rule-strong))]">·</span>{' '}
+          Photo by cpastrick / Pixabay
         </figcaption>
       </figure>
 
@@ -461,7 +469,7 @@ function Showcase() {
         </div>
 
         <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_1.15fr] lg:gap-14">
-          <div role="tablist" aria-orientation="vertical" aria-label="Modules" className="border-t border-[hsl(var(--ed-ink))]" onKeyDown={onKeyDown}>
+          <div role="tablist" aria-orientation="vertical" aria-label="Modules" className="border-t border-[hsl(var(--ed-rule-strong))]" onKeyDown={onKeyDown}>
             {SHOWCASE.map((item, index) => {
               const active = item.id === selected;
               return (
@@ -477,8 +485,11 @@ function Showcase() {
                   tabIndex={active ? 0 : -1}
                   onClick={() => setSelected(item.id)}
                   className={cn(
-                    'block w-full border-b border-[hsl(var(--ed-rule))] px-1 py-4 text-left transition-colors',
-                    active ? 'bg-[hsl(var(--ed-ink)/0.035)]' : 'hover:bg-[hsl(var(--ed-ink)/0.02)]'
+                    'relative block w-full border-b border-[hsl(var(--ed-rule))] px-3 py-4 text-left transition-colors',
+                    'before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:rounded-full before:transition-colors',
+                    active
+                      ? 'bg-white/[0.05] before:bg-[hsl(var(--ed-accent))]'
+                      : 'before:bg-transparent hover:bg-white/[0.025]'
                   )}
                 >
                   <span className="flex items-baseline gap-3">
@@ -526,7 +537,7 @@ function Showcase() {
         </div>
 
         <div className="mt-16">
-          <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-[hsl(var(--ed-ink))] pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-[hsl(var(--ed-rule-strong))] pt-4">
             <h3 className="ed-serif text-[24px] leading-tight text-foreground">The rest of the book</h3>
             <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">{REMAINING.length} more modules</p>
           </div>
@@ -578,13 +589,28 @@ function LedgerMap() {
               POST /mcp
             </Link>
           </div>
+
+          <ul className="mt-8 grid gap-2.5 border-t border-[hsl(var(--ed-rule))] pt-5">
+            {[
+              { title: 'Owned accounts only', body: 'Every line is checked against the signed-in user before it posts.' },
+              { title: 'Posted through services', body: 'Routes hand off to the ledger service; no handler writes a row.' },
+              { title: 'A refusal names the rule', body: 'A 409 carries the constraint that stopped the write.' },
+            ].map((item) => (
+              <li key={item.title} className="grid grid-cols-[1rem_1fr] gap-2.5">
+                <Check className="mt-0.5 h-3.5 w-3.5 text-[hsl(var(--ed-signal))]" aria-hidden="true" />
+                <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                  <span className="font-medium text-foreground">{item.title}.</span> {item.body}
+                </p>
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="min-w-0">
           <table className="w-full border-collapse text-left">
             <caption className="sr-only">Which accounts each screen reads and writes</caption>
             <thead>
-              <tr className="border-y border-[hsl(var(--ed-ink))]">
+              <tr className="border-y border-[hsl(var(--ed-rule-strong))]">
                 <th scope="col" className="py-2 pr-3 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Screen</th>
                 <th scope="col" className="py-2 pr-3 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Posts to</th>
                 <th scope="col" className="py-2 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Shows</th>
@@ -632,13 +658,13 @@ function Automations() {
           <div className="mt-6 flex flex-wrap gap-3">
             <Link
               to="/finscript"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)]"
             >
               <Braces className="h-4 w-4" aria-hidden="true" /> Read the manual
             </Link>
             <Link
               to="/finscript#sandbox"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
             >
               <Terminal className="h-4 w-4" aria-hidden="true" /> Try the sandbox
             </Link>
@@ -828,7 +854,7 @@ function Trust() {
             href="https://github.com/subinps/fintrack"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
           >
             <Github className="h-4 w-4" aria-hidden="true" /> Read the source
           </a>
@@ -861,7 +887,7 @@ function Trust() {
 function Closing() {
   return (
     <section className="ed-shell py-16 md:py-24">
-      <div className="grid gap-8 border-t border-[hsl(var(--ed-ink))] pt-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
+      <div className="grid gap-8 border-t border-[hsl(var(--ed-rule-strong))] pt-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
         <div>
           <p className="ed-eyebrow">Start</p>
           <h2 className="ed-display mt-3 max-w-[16ch] text-[clamp(2.1rem,1.5rem+2.4vw,3.4rem)] text-foreground">
@@ -874,13 +900,13 @@ function Closing() {
         <div className="flex flex-col gap-3 sm:flex-row lg:justify-end">
           <Link
             to="/login"
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-6 text-[14px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)]"
           >
             Sign in to FinTrack <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
             to="/api-docs"
-            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
           >
             Read the API <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
           </Link>

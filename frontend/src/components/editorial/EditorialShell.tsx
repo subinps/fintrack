@@ -12,17 +12,16 @@ const NAV = [
 
 const REPO = 'https://github.com/subinps/fintrack';
 
+/* The same mark the signed-in app puts in its header */
 function Mark() {
   return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-[3px] border border-[hsl(var(--ed-ink)/0.85)] bg-[hsl(var(--ed-ink))] text-[hsl(var(--ed-paper))]">
-      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-        <g stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
-          <path d="M3 3.2h10" />
-          <path d="M3 8h10" opacity="0.55" />
-          <path d="M3 12.8h10" opacity="0.55" />
-        </g>
-        <circle cx="12.4" cy="3.2" r="1.3" fill="hsl(var(--ed-accent))" stroke="none" />
+    <span className="relative flex h-8 w-8 items-center justify-center rounded-[8px] border border-primary/25 bg-primary-soft">
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] text-primary" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.25" opacity="0.5" />
+        <path d="M15.8 8.2 13.2 13.2 8.2 15.8l2.6-5z" fill="currentColor" />
+        <circle cx="12" cy="12" r="1.4" fill="hsl(var(--card))" />
       </svg>
+      <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
     </span>
   );
 }
@@ -31,17 +30,22 @@ export function Wordmark({ small = false }: { small?: boolean }) {
   return (
     <Link
       to="/landing"
-      className="group flex items-center gap-2.5 rounded-[3px] py-1 pr-1 focus-visible:outline-none"
+      className="group flex items-center gap-2.5 rounded-[8px] py-1 pr-1 focus-visible:outline-none"
       aria-label="FinTrack home"
     >
       <Mark />
-      <span
-        className={cn(
-          'ed-serif font-medium tracking-[-0.02em] text-foreground transition-colors group-hover:text-[hsl(var(--ed-accent))]',
-          small ? 'text-[17px]' : 'text-[19px]'
-        )}
-      >
-        FinTrack
+      <span className="flex flex-col gap-0.5">
+        <span
+          className={cn(
+            'ed-serif font-semibold tracking-[-0.02em] text-foreground transition-colors group-hover:text-primary',
+            small ? 'text-[15px]' : 'text-[16px]'
+          )}
+        >
+          FinTrack
+        </span>
+        <span className="hidden font-mono text-[9px] uppercase leading-[1.2] tracking-[0.18em] text-muted-foreground sm:block">
+          Private ledger
+        </span>
       </span>
     </Link>
   );
@@ -75,16 +79,16 @@ export function EditorialShell({
     <div className="editorial min-h-screen bg-background text-foreground">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[3px] focus:bg-foreground focus:px-4 focus:py-2 focus:text-sm focus:text-background"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-primary-solid focus:px-4 focus:py-2 focus:text-sm focus:text-white"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-40 relative border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] backdrop-blur-[6px]">
+      <header className="relative z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.82)] backdrop-blur-xl">
         <div className={cn('flex h-16 items-center justify-between gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
           <Wordmark />
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
+          <nav className={cn('hidden items-center gap-1 md:flex', open && 'md:hidden')} aria-label="Primary">
             {NAV.map((item) => {
               const active = pathname === item.to;
               return (
@@ -93,13 +97,17 @@ export function EditorialShell({
                   to={item.to}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'rounded-[3px] px-3 py-2 text-[13.5px] transition-colors',
-                    active
-                      ? 'text-foreground underline decoration-[hsl(var(--ed-accent))] decoration-1 underline-offset-[6px]'
-                      : 'text-muted-foreground hover:text-foreground'
+                    'relative rounded-[8px] px-3 py-2 text-[13.5px] transition-colors',
+                    active ? 'text-foreground' : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground'
                   )}
                 >
                   {item.label}
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-3 -bottom-[9px] h-[2px] rounded-full bg-[hsl(var(--ed-accent))]"
+                    />
+                  ) : null}
                 </Link>
               );
             })}
@@ -107,7 +115,7 @@ export function EditorialShell({
               href={REPO}
               target="_blank"
               rel="noreferrer"
-              className="ml-1 inline-flex items-center gap-1 rounded-[3px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:text-foreground"
+              className="ml-1 inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground"
             >
               GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
@@ -116,7 +124,7 @@ export function EditorialShell({
           <div className="flex items-center gap-2">
             <Link
               to={user ? '/' : '/login'}
-              className="hidden h-9 items-center rounded-[3px] bg-[hsl(var(--ed-ink))] px-4 text-[13px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:inline-flex"
+              className="inline-flex h-9 items-center rounded-[8px] bg-primary-solid px-3.5 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
             >
               {user ? 'Open dashboard' : 'Sign in'}
             </Link>
@@ -126,7 +134,7 @@ export function EditorialShell({
               aria-expanded={open}
               aria-controls="editorial-menu"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="flex h-11 w-11 items-center justify-center rounded-[3px] border border-[hsl(var(--ed-rule-strong))] text-foreground transition-colors hover:bg-[hsl(var(--ed-ink)/0.05)]"
+              className="flex h-11 w-11 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] text-foreground transition-colors hover:bg-white/[0.07]"
             >
               {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -136,24 +144,29 @@ export function EditorialShell({
         {open ? (
           <div
             id="editorial-menu"
-            className="border-t border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper))] md:absolute md:right-4 md:top-16 md:w-72 md:rounded-[4px] md:border md:shadow-[0_18px_44px_-28px_rgba(27,26,23,0.55)]"
+            className="border-t border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--popover))]"
           >
-            <div className="flex flex-col px-5 py-2 md:px-3">
+            <div className="flex flex-col px-5 py-2 md:mx-auto md:max-w-[1240px] md:flex-row md:items-center md:justify-end md:gap-1 md:px-8 md:py-2">
               {NAV.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
-                  className="border-b border-[hsl(var(--ed-rule)/0.6)] py-3.5 text-[15px] text-foreground last:border-0"
+                  className="border-b border-[hsl(var(--ed-rule)/0.6)] py-3.5 text-[15px] text-foreground last:border-0 md:rounded-[8px] md:border-0 md:px-3 md:py-2 md:text-[13.5px] md:text-muted-foreground md:transition-colors md:hover:bg-white/[0.04] md:hover:text-foreground"
                 >
                   {item.label}
                 </Link>
               ))}
-              <a href={REPO} target="_blank" rel="noreferrer" className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground">
+              <a
+                href={REPO}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground md:rounded-[8px] md:px-3 md:py-2 md:text-[13.5px] md:transition-colors md:hover:bg-white/[0.04] md:hover:text-foreground"
+              >
                 GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
               <Link
                 to={user ? '/' : '/login'}
-                className="mt-3 mb-2 flex h-11 items-center justify-center rounded-[3px] bg-[hsl(var(--ed-ink))] text-[14px] font-medium text-[hsl(var(--ed-paper))]"
+                className="mt-3 mb-2 flex h-11 items-center justify-center rounded-[8px] bg-primary-solid text-[14px] font-medium text-white md:hidden"
               >
                 {user ? 'Open dashboard' : 'Sign in'}
               </Link>
@@ -164,7 +177,7 @@ export function EditorialShell({
 
       <main id="main">{children}</main>
 
-      <footer className="mt-20 border-t border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper))]">
+      <footer className="mt-20 border-t border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))]">
         <div className={cn('py-12', wide ? 'ed-shell' : 'ed-shell-narrow')}>
           <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
             <div>

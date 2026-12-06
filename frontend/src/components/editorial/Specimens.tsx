@@ -52,7 +52,7 @@ export function Frame({
           <span
             className={cn(
               'truncate font-mono text-[10.5px] uppercase tracking-[0.14em]',
-              tone === 'paper' ? 'text-muted-foreground' : 'text-white/45'
+              tone === 'paper' ? 'text-muted-foreground' : 'text-white/60'
             )}
           >
             {title}
@@ -61,7 +61,7 @@ export function Frame({
             <span
               className={cn(
                 'shrink-0 font-mono text-[10.5px] tracking-[0.06em]',
-                tone === 'paper' ? 'text-muted-foreground' : 'text-white/40'
+                tone === 'paper' ? 'text-muted-foreground' : 'text-white/55'
               )}
             >
               {meta}
@@ -72,7 +72,7 @@ export function Frame({
       </div>
       {caption ? (
         <figcaption className="mt-2.5 flex gap-2 text-[12px] leading-relaxed text-muted-foreground">
-          <span className="ed-num mt-px shrink-0 text-[hsl(var(--ed-accent))]">§</span>
+          <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-[hsl(var(--ed-accent))]" />
           <span>{caption}</span>
         </figcaption>
       ) : null}
@@ -404,7 +404,7 @@ export function SplitsSpecimen() {
         ))}
       </ul>
 
-      <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-[3px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-rule))]">
+      <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-rule))]">
         <div className="bg-[hsl(var(--ed-paper-raised))] px-3 py-2">
           <p className="ed-label text-[9px]">Received</p>
           <p className="ed-num mt-0.5 text-[13px] text-[hsl(var(--income))]">₹10,350.00</p>
@@ -504,7 +504,7 @@ export function ReportsSpecimen() {
         </tbody>
       </table>
 
-      <div className="mt-4 rounded-[3px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper))] px-3 py-2.5">
+      <div className="mt-4 rounded-[8px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper))] px-3 py-2.5">
         <p className="ed-label text-[9.5px]">Old vs new regime</p>
         <div className="mt-1.5 flex items-end justify-between gap-2">
           <p className="ed-num text-[15px] text-foreground">₹1,24,800 <span className="text-[10px] font-normal text-muted-foreground">taxable, new regime</span></p>
@@ -522,17 +522,17 @@ export function McpSpecimen() {
     <div className="space-y-3 px-4 py-4 font-mono text-[11.5px] leading-relaxed">
       <p className="text-white/55"># a question, answered from your own ledger</p>
       <p className="text-white/85">&gt; how much did I spend on food in November?</p>
-      <div className="rounded-[3px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
+      <div className="rounded-[8px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
         <p className="text-[10px] uppercase tracking-[0.14em] text-[hsl(24_70%_62%)]">tool · spending_summary</p>
         <p className="mt-1 text-white/60">{'{ "from": "2026-11-01", "to": "2026-11-30", "category": "food" }'}</p>
-        <p className="mt-1.5 text-white/40">← ₹14,820.00 across 31 entries</p>
+        <p className="mt-1.5 text-white/55">← ₹14,820.00 across 31 entries</p>
       </div>
       <p className="text-white/85">You spent ₹14,820 on food in November — 18% of the month.</p>
       <p className="text-white/55"># propose, then confirm in the app</p>
-      <div className="rounded-[3px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
+      <div className="rounded-[8px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
         <p className="text-[10px] uppercase tracking-[0.14em] text-[hsl(24_70%_62%)]">tool · create_transaction</p>
         <p className="mt-1 text-white/60">{'{ "description": "Groceries", "splits": [ … ] }'}</p>
-        <p className="mt-1.5 text-white/40">← queued · needs your approval in FinTrack</p>
+        <p className="mt-1.5 text-white/55">← queued · needs your approval in FinTrack</p>
       </div>
     </div>
   );

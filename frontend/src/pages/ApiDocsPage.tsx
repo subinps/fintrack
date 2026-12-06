@@ -229,13 +229,13 @@ export function ApiDocsPage() {
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
               to="/finscript"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
             >
               <Braces className="h-4 w-4" aria-hidden="true" /> finScript manual
             </Link>
             <Link
               to="/landing"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
             >
               Back to the product guide <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>

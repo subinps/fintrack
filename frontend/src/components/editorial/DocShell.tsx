@@ -81,7 +81,7 @@ export function DocShell({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter sections"
-                className="h-9 w-full rounded-[3px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] pl-8 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:border-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[hsl(var(--ed-accent))]"
+                className="h-9 w-full rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] pl-8 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:border-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[hsl(var(--ed-accent))]"
               />
             </label>
 
@@ -151,7 +151,7 @@ export function Method({ method }: { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 
       ? 'text-[hsl(var(--assets))] border-[hsl(var(--assets)/0.35)] bg-[hsl(var(--assets)/0.07)]'
       : 'text-[hsl(var(--ed-accent))] border-[hsl(var(--ed-accent)/0.35)] bg-[hsl(var(--ed-accent-wash))]';
   return (
-    <span className={cn('inline-flex shrink-0 items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[10.5px] font-medium tracking-[0.08em]', tone)}>
+    <span className={cn('inline-flex shrink-0 items-center rounded-[8px] border px-1.5 py-0.5 font-mono text-[10.5px] font-medium tracking-[0.08em]', tone)}>
       {method}
     </span>
   );

@@ -28,6 +28,9 @@ export function DebtsTab() {
   const addDebt = useAddDebt();
   const editDebt = useEditDebt();
   const deleteDebt = useDeleteDebt();
+  // Shared-group people are read from the ledger, so their nature follows the closing
+  // balance: a receivable while they owe, a payable once the owner owes them.
+  const { data: people } = useSplitPeople();
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editingDebt, setEditingDebt] = useState<Account | null>(null);
@@ -151,9 +154,6 @@ export function DebtsTab() {
     );
   }
 
-  // Shared-group people are read from the ledger, so their nature follows the closing
-  // balance: a receivable while they owe, a payable once the owner owes them.
-  const { data: people } = useSplitPeople();
   const personAccountIds = new Set((people ?? []).map((person) => person.accountId));
   const liabilities = (debts || []).filter((debt) => !personAccountIds.has(debt.id));
   const assets = (receivables || []).filter((debt) => !personAccountIds.has(debt.id));
