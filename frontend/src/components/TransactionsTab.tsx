@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags } from '../hooks/useQueries';
+import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts } from '../hooks/useQueries';
 import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -14,8 +14,9 @@ import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { Check, ChevronsUpDown, FileInput, Hash } from 'lucide-react';
-import { ImportTransactionDialog } from './ImportTransactionDialog';
+import { Check, ChevronsUpDown, FileUp, Hash } from 'lucide-react';
+import { DraftsInbox } from './transactions/DraftsInbox';
+import { SourceBadge } from '@/components/system/SourceBadge';
 import { TransactionDialog } from './TransactionDialog';
 import { TransactionDetailDrawer } from './TransactionDetailDrawer';
 import { PageGuide } from '@/components/system/PageGuide';
@@ -41,8 +42,11 @@ export function TransactionsTab({
   const restoreTransaction = useRestoreTransaction();
 
   const [open, setOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [view, setView] = useState<'ledger' | 'drafts'>('ledger');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
   const entrySavedRef = useRef(false);
+  const { data: draftCount } = useTransactionDrafts();
+  const { data: sourceCounts } = useTransactionSources();
 
   // Filters
   const [filterAccountId, setFilterAccountId] = useState<string>(initialFilterAccountId || 'all');
@@ -76,7 +80,7 @@ export function TransactionsTab({
   }, [initialAddOpen, onInitialAddConsumed]);
 
   // Hybrid Query Logic
-  const isFiltered = filterAccountId !== 'all' || !!startDate || !!endDate || !!searchQuery || !!minAmount || !!maxAmount || transactionType !== 'all' || filterTag !== 'all';
+  const isFiltered = filterAccountId !== 'all' || !!startDate || !!endDate || !!searchQuery || !!minAmount || !!maxAmount || transactionType !== 'all' || filterTag !== 'all' || sourceFilter !== 'all';
 
   const {
     data: infiniteData,
@@ -150,11 +154,14 @@ export function TransactionsTab({
         // 6. Tag Filter
         const matchesTag = filterTag === 'all' || (t.tags ?? []).some((tag) => tag.toLowerCase() === filterTag.toLowerCase());
 
-        return matchesAccount && matchesDate && matchesSearch && matchesAmount && matchesType && matchesTag;
+        // 7. Source filter — who or what wrote the posting
+        const matchesSource = sourceFilter === 'all' || (t.source || 'MANUAL') === sourceFilter;
+
+        return matchesAccount && matchesDate && matchesSearch && matchesAmount && matchesType && matchesTag && matchesSource;
       });
     }
     return data;
-  }, [rawTransactions, isFiltered, filterAccountId, startDate, endDate, searchQuery, minAmount, maxAmount, transactionType, filterTag]);
+  }, [rawTransactions, isFiltered, filterAccountId, startDate, endDate, searchQuery, minAmount, maxAmount, transactionType, filterTag, sourceFilter]);
 
   const groupedTransactions = useMemo(() => {
     const groups: Record<string, Transaction[]> = {};
@@ -336,9 +343,11 @@ export function TransactionsTab({
             <Download className="h-4 w-4" />
             Export
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-            <FileInput className="h-4 w-4" />
-            Import
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/?tab=reconcile">
+              <FileUp className="h-4 w-4" />
+              Import statement
+            </Link>
           </Button>
           <Button size="sm" onClick={() => setOpen(true)}>
             <Plus className="h-4 w-4" />
@@ -347,8 +356,50 @@ export function TransactionsTab({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/40 p-1 text-[12px] font-medium">
+        <button
+          type="button"
+          onClick={() => setView('ledger')}
+          aria-pressed={view === 'ledger'}
+          className={cn(
+            'rounded-full px-3 py-1.5 transition-colors',
+            view === 'ledger' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Ledger
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('drafts')}
+          aria-pressed={view === 'drafts'}
+          className={cn(
+            'flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors',
+            view === 'drafts' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Drafts
+          <span
+            className={cn(
+              'mono rounded-full px-1.5 text-[10px] tabular-nums',
+              draftCount?.total ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+            )}
+          >
+            {draftCount?.total ?? 0}
+          </span>
+        </button>
+      </div>
+
       <PageGuide {...PAGE_HELP.transactions} />
 
+      {view === 'drafts' ? (
+        <DraftsInbox
+          onEdit={(draft) => {
+            setEditingTransaction(draft);
+            setOpen(true);
+          }}
+        />
+      ) : (
+        <>
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
@@ -447,6 +498,19 @@ export function TransactionsTab({
                 <SelectItem value="transfer">Transfer</SelectItem>
               </SelectContent>
             </Select>
+            <Select value={sourceFilter} onValueChange={setSourceFilter}>
+              <SelectTrigger aria-label="Filter by source">
+                <SelectValue placeholder="Entered by" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Any source</SelectItem>
+                {(sourceCounts ?? []).map((entry) => (
+                  <SelectItem key={entry.source} value={entry.source}>
+                    {entry.label} · {entry.count}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
               <DatePicker label="From date" placeholder="From" value={startDate} onChange={setStartDate} className="min-w-0 h-9" />
               <DatePicker label="To date" placeholder="To" value={endDate} onChange={setEndDate} className="min-w-0 h-9" />
@@ -491,7 +555,10 @@ export function TransactionsTab({
                         {hasIncome ? <Plus className="h-4 w-4 text-success" /> : hasExpense ? <ArrowRight className="h-4 w-4 text-destructive" /> : <ChevronsUpDown className="h-4 w-4 text-primary" />}
                       </div>
                       <div className="min-w-0 flex-1 overflow-hidden">
-                        <p className="line-clamp-2 text-[13px] font-medium text-foreground sm:line-clamp-1">{t.description}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="line-clamp-2 text-[13px] font-medium text-foreground sm:line-clamp-1">{t.description}</p>
+                          {t.source && t.source !== 'MANUAL' ? <SourceBadge source={t.source} /> : null}
+                        </div>
                         <div className="mt-1 flex min-w-0 flex-wrap gap-1.5 text-[11px] text-muted-foreground">
                           {t.splits.slice(0, 2).map((s: any, i: number) => (
                             <span key={i} className="shrink-0 whitespace-nowrap rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em]">
@@ -593,6 +660,8 @@ export function TransactionsTab({
           </div>
         )}
       </div>
+        </>
+      )}
 
       <Button
         className="fixed bottom-6 right-4 z-50 h-12 w-12 rounded-full p-0 shadow-lifted md:hidden"
@@ -692,8 +761,6 @@ export function TransactionsTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ImportTransactionDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
 }

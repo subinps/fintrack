@@ -278,7 +278,7 @@ function googleCallbackUri(req: express.Request): string {
     return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
 }
 
-function isAllowedGoogleRedirect(target: string): boolean {
+function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): boolean {
     if (!target || target.length > 512) return false;
     if (target.startsWith('fintrack://') || target.startsWith('exp://') || target.startsWith('exps://')) {
         return true;
@@ -286,12 +286,25 @@ function isAllowedGoogleRedirect(target: string): boolean {
     try {
         const parsed = new URL(target);
         if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
-        const allowed = [process.env.APP_URL, process.env.FRONTEND_URL]
+        const allowed = [process.env.APP_URL, process.env.FRONTEND_URL, ...extraOrigins]
             .filter(Boolean)
             .map((raw) => new URL(raw!).origin);
         return allowed.includes(parsed.origin);
     } catch {
         return false;
+    }
+}
+
+/** The origin this API was reached on, so a preview or LAN deployment can receive the callback. */
+function requestOrigin(req: express.Request): string | null {
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+    const host = forwardedHost || req.get('host');
+    if (!host) return null;
+    try {
+        return new URL(`${forwardedProto || req.protocol}://${host}`).origin;
+    } catch {
+        return null;
     }
 }
 
@@ -339,7 +352,7 @@ router.get('/google/start', (req, res) => {
     const redirect = typeof req.query.redirect === 'string' && req.query.redirect
         ? req.query.redirect
         : 'fintrack://auth/google';
-    if (!isAllowedGoogleRedirect(redirect)) {
+    if (!isAllowedGoogleRedirect(redirect, [requestOrigin(req)].filter((origin): origin is string => Boolean(origin)))) {
         return res.status(400).json({ error: 'Invalid Google sign-in redirect URI' });
     }
     const state = jwt.sign(
@@ -367,7 +380,7 @@ router.get('/google/callback', async (req, res) => {
             type?: string;
             redirect?: string;
         };
-        if (decoded.type !== 'google_state' || !decoded.redirect || !isAllowedGoogleRedirect(decoded.redirect)) {
+        if (decoded.type !== 'google_state' || !decoded.redirect || !isAllowedGoogleRedirect(decoded.redirect, [requestOrigin(req)].filter((origin): origin is string => Boolean(origin)))) {
             return res.status(400).send('Invalid OAuth state.');
         }
         redirect = decoded.redirect;

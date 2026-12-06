@@ -309,6 +309,10 @@ post('/price/batch', ({ body: input }) => {
     const request = body(input);
     return ledger.pricesFor(((request.symbols ?? []) as string[]).map(String));
 });
+get('/price/search', async ({ query }) => {
+    const text = query.get('q') ?? '';
+    return { query: text.trim(), results: await ledger.searchTickers(text) };
+});
 get('/price/[^/]+', async ({ params }) => (await ledger.pricesFor([decodeURIComponent(params[1])]))[0]);
 post('/price/[^/]+', ({ params, body: input }) => ledger.setManualPrice(decodeURIComponent(params[1]), Number(body(input).price)));
 

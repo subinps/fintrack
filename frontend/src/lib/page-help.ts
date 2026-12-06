@@ -137,6 +137,7 @@ export const PAGE_HELP = {
   reconcile: {
     title: 'How reconciliation works',
     steps: [
+      'Import statement adds the bank’s lines to the ledger; Reconcile matches lines you already recorded against the bank’s, so nothing is counted twice.',
       'Import the bank statement, then match each line against what the ledger recorded.',
       'A match links the two; a difference is either a missing entry you add or a bank fee you post as an expense.',
       'Import rules remember the category for a merchant, so the second import needs far less work than the first.',

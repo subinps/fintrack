@@ -316,7 +316,8 @@ export async function contributeToGoal(userId: string, id: string, input: GoalCo
             userId,
             description: `Goal · ${goal.name}`,
             date: input.date ? startOfUtcDay(input.date) : startOfUtcDay(new Date()),
-            source: 'MANUAL',
+            source: 'GOAL',
+            sourceId: goal.id,
             lines: [
                 { accountId: goal.linkedAccountId, amount },
                 { accountId: input.fromAccountId, amount: -amount },

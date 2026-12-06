@@ -132,3 +132,25 @@ export function useLookupSymbol() {
     },
   });
 }
+
+export interface TickerMatch {
+  symbol: string;
+  name: string | null;
+  exchange: string | null;
+  instrumentType: string | null;
+}
+
+export function useSearchTickers(query: string) {
+  const trimmed = query.trim();
+
+  return useQuery<TickerMatch[]>({
+    queryKey: ['tickerSearch', trimmed.toLowerCase()],
+    queryFn: async () => {
+      const res = await api.get('/price/search', { params: { q: trimmed } });
+      return (res.data?.results ?? []) as TickerMatch[];
+    },
+    enabled: trimmed.length >= 2,
+    staleTime: 1000 * 60 * 10,
+    retry: false,
+  });
+}

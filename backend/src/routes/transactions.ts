@@ -16,6 +16,7 @@ import {
     voidTransaction,
 } from '../services/ledger';
 import { serializeTransaction, serializeTransactions } from '../lib/serialize';
+import { transactionSourceLabel } from '../lib/transaction-sources';
 import { sanitizeTags, writeLimiter } from '../lib/validation';
 
 // File upload config with size limit (5MB max)
@@ -102,10 +103,12 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 
         const status = parseStatusFilter(req.query.status);
         const tagFilter = typeof req.query.tag === 'string' ? req.query.tag.trim().toLowerCase() : '';
+        const sourceFilter = typeof req.query.source === 'string' ? req.query.source.trim().toUpperCase() : '';
         const baseWhere: Prisma.TransactionWhereInput = {
             userId: req.user?.id,
             status,
             ...(tagFilter ? { tags: { has: tagFilter } } : {}),
+            ...(sourceFilter ? { source: sourceFilter } : {}),
         };
         const where: Prisma.TransactionWhereInput = cursor
             ? {
@@ -202,6 +205,56 @@ router.get('/dates', authenticateToken, async (req: AuthRequest, res) => {
             ORDER BY 1
         `;
         res.json({ data: rows.map((row) => ({ date: row.day, count: Number(row.count) })) });
+    } catch (error) {
+        sendLedgerError(res, error, 'Server error');
+    }
+});
+
+// Where the postings in the ledger came from, with counts — powers the source filter and the drafts inbox.
+router.get('/sources', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const rows = await prisma.transaction.groupBy({
+            by: ['source'],
+            where: { userId: req.user?.id, deletedAt: null },
+            _count: { _all: true },
+        });
+        res.json({
+            data: rows
+                .map((row) => ({
+                    source: row.source,
+                    label: transactionSourceLabel(row.source),
+                    count: row._count._all,
+                }))
+                .sort((a, b) => b.count - a.count),
+        });
+    } catch (error) {
+        sendLedgerError(res, error, 'Server error');
+    }
+});
+
+// Everything waiting for a human: drafts grouped by the module that wrote them.
+router.get('/drafts', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const drafts = await prisma.transaction.findMany({
+            where: { userId: req.user?.id, status: 'DRAFT', deletedAt: null },
+            include: { splits: { include: { account: { select: { id: true, name: true, type: true } } } } },
+            orderBy: [{ date: 'desc' }, { id: 'desc' }],
+            take: 200,
+        });
+        const counts = new Map<string, number>();
+        for (const draft of drafts) {
+            const key = draft.source || 'MANUAL';
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        res.json({
+            data: serializeTransactions(drafts),
+            total: drafts.length,
+            bySource: [...counts.entries()].map(([source, count]) => ({
+                source,
+                label: transactionSourceLabel(source),
+                count,
+            })),
+        });
     } catch (error) {
         sendLedgerError(res, error, 'Server error');
     }

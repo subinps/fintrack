@@ -52,6 +52,8 @@ export async function createAccount(userId: string, input: AccountInput & { open
                 userId,
                 description: 'Opening Balance',
                 date: new Date(),
+                source: 'OPENING',
+                sourceId: String(created.id),
                 lines: [
                     { accountId: created.id, amount: debit ? openingPaise : -openingPaise, units: input.units ?? null },
                     { accountId: equityAccount.id, amount: debit ? -openingPaise : openingPaise },
@@ -130,7 +132,7 @@ export async function transferBetweenAccounts(userId: string, input: TransferInp
         userId,
         description: input.description?.trim() || `Transfer to ${to.name}`,
         date: input.date ?? new Date(),
-        source: 'MANUAL',
+        source: 'TRANSFER',
         lines: [
             { accountId: input.fromAccountId, amount: -input.amountPaise },
             { accountId: input.toAccountId, amount: input.amountPaise },

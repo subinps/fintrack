@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -16,6 +16,18 @@ const guarantees = [
   { icon: Activity, label: 'Readable state', detail: 'Every figure is derived from posted ledger entries, not typed twice.' },
 ];
 
+/** Google's brand mark, drawn inline so it keeps its colours in both themes. */
+function GoogleMark() {
+    return (
+        <svg viewBox="0 0 48 48" className="h-4 w-4" aria-hidden="true" focusable="false">
+            <path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-2.8-.4-4H24v7.6h12.1c-.2 2-1.6 5-4.5 7l6.9 5.3c4-3.7 6.6-9.2 6.6-15.9z" />
+            <path fill="#34A853" d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.3c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.1 15.4 46 24 46z" />
+            <path fill="#FBBC05" d="M11.5 28.5A13.6 13.6 0 0 1 10.8 24c0-1.6.3-3.1.7-4.5l-7.1-5.5A22 22 0 0 0 2 24c0 3.6.9 6.9 2.4 9.9l7.1-5.4z" />
+            <path fill="#EA4335" d="M24 10.4c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.8 4.2 29.9 2 24 2 15.4 2 8 6.9 4.4 14.1l7.1 5.4C13.3 14.2 18.2 10.4 24 10.4z" />
+        </svg>
+    );
+}
+
 export function LoginPage() {
     const [isLogin, setIsLogin] = useState(true);
     const [email, setEmail] = useState('');
@@ -25,9 +37,30 @@ export function LoginPage() {
     const [showPassword, setShowPassword] = useState(false);
     const [showResendVerification, setShowResendVerification] = useState(false);
     const [shake, setShake] = useState(false);
+    const [googleEnabled, setGoogleEnabled] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
     const reduceMotion = useReducedMotion();
+
+    useEffect(() => {
+        let cancelled = false;
+        api.get('/auth/google/status')
+            .then((res) => {
+                if (!cancelled) setGoogleEnabled(Boolean(res.data?.enabled));
+            })
+            .catch(() => {
+                if (!cancelled) setGoogleEnabled(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const handleGoogle = () => {
+        const base = import.meta.env.VITE_API_URL || '/api';
+        const redirect = `${window.location.origin}/auth/google`;
+        window.location.href = `${base}/auth/google/start?redirect=${encodeURIComponent(redirect)}`;
+    };
 
     const handleResendVerification = async () => {
         if (!email) {
@@ -271,13 +304,28 @@ export function LoginPage() {
                             </Button>
                         </form>
 
-                        <div className="mt-6 flex items-center gap-3">
-                            <span className="h-px flex-1 bg-border" />
-                            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">or</span>
-                            <span className="h-px flex-1 bg-border" />
-                        </div>
+                        {googleEnabled && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="mt-4 h-11 w-full gap-2.5 text-sm"
+                                onClick={handleGoogle}
+                                disabled={loading}
+                            >
+                                <GoogleMark />
+                                {isLogin ? 'Continue with Google' : 'Sign up with Google'}
+                            </Button>
+                        )}
 
-                        <div className="mt-5 text-center text-[13px] text-muted-foreground">
+                        {googleEnabled && (
+                            <div className="mt-6 flex items-center gap-3">
+                                <span className="h-px flex-1 bg-border" />
+                                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">or</span>
+                                <span className="h-px flex-1 bg-border" />
+                            </div>
+                        )}
+
+                        <div className={`${googleEnabled ? 'mt-5' : 'mt-6'} text-center text-[13px] text-muted-foreground`}>
                             <button
                                 type="button"
                                 onClick={() => setIsLogin(!isLogin)}

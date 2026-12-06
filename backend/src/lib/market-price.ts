@@ -83,6 +83,78 @@ export interface SymbolProfile {
     price: number | null;
 }
 
+export interface TickerMatch {
+    /** Yahoo ticker, upper-cased, with its exchange suffix (RELIANCE.NS, BTC-USD). */
+    symbol: string;
+    name: string | null;
+    exchange: string | null;
+    instrumentType: string | null;
+}
+
+/** Quote kinds a holding can be priced from; Yahoo also returns news and unrelated instruments. */
+const SEARCHABLE_TYPES = new Set([
+    'EQUITY',
+    'ETF',
+    'MUTUALFUND',
+    'CRYPTOCURRENCY',
+    'INDEX',
+    'CURRENCY',
+    'FUTURE',
+]);
+
+function text(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * Maps a Yahoo search payload to the rows the ticker picker shows. Split out from the network
+ * call so the filtering rules — no news entries, no rows without a symbol, no duplicates and a
+ * fixed cap — can be tested without Yahoo.
+ */
+export function tickerMatchesFromSearch(payload: unknown, limit = 8): TickerMatch[] {
+    const quotes = (payload as { quotes?: unknown } | null)?.quotes;
+    if (!Array.isArray(quotes)) return [];
+
+    const seen = new Set<string>();
+    const matches: TickerMatch[] = [];
+
+    for (const quote of quotes) {
+        if (matches.length >= limit) break;
+        if (!quote || typeof quote !== 'object') continue;
+
+        const row = quote as Record<string, unknown>;
+        const symbol = text(row.symbol);
+        if (!symbol) continue;
+
+        const upper = symbol.toUpperCase();
+        if (seen.has(upper)) continue;
+
+        const instrumentType = text(row.quoteType)?.toUpperCase() ?? null;
+        if (instrumentType && !SEARCHABLE_TYPES.has(instrumentType)) continue;
+
+        seen.add(upper);
+        matches.push({
+            symbol: upper,
+            name: text(row.longname) ?? text(row.shortname),
+            exchange: text(row.exchDisp) ?? text(row.exchange),
+            instrumentType,
+        });
+    }
+
+    return matches;
+}
+
+/** Searches Yahoo Finance by company or fund name, so a holding can be added without knowing its suffix. */
+export async function searchTickers(query: string, limit = 8): Promise<TickerMatch[]> {
+    const result = await yahooFinance.search(
+        query,
+        { quotesCount: limit * 2, newsCount: 0, enableFuzzyQuery: true },
+        { fetchOptions: { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) } },
+    );
+
+    return tickerMatchesFromSearch(result, limit);
+}
+
 /**
  * Confirms a ticker exists on Yahoo Finance and returns what it is, so the form can show
  * "Reliance Industries Limited · NSE · INR ₹1,341.60" before the investment is saved.

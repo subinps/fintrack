@@ -1,20 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
   Chip,
+  ListItem,
   Money,
   Screen,
   SectionHeader,
   Text,
   TextField,
   useSnackbar,
+  useTheme,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import { useAddInvestment } from '../src/hooks/useQueries';
-import { useLookupSymbol } from '../src/hooks/useMarketData';
+import { useLookupSymbol, useSearchTickers } from '../src/hooks/useMarketData';
 import { decimalToMinor, minorToDecimal } from '../src/lib/money';
 
 const TYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'] as const;
@@ -34,6 +36,52 @@ export default function AddInvestmentScreen() {
   const [subType, setSubType] = useState<string>('stock');
   const [lookupMeta, setLookupMeta] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const { colors } = useTheme();
+  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const tickerSearch = useSearchTickers(searchTerm);
+  const matches = tickerSearch.data ?? [];
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const runLookup = async (raw?: string) => {
+    const cleaned = (raw ?? symbol).trim().toUpperCase();
+    if (!cleaned) {
+      setError('Enter a ticker symbol first, e.g. RELIANCE.NS.');
+      return;
+    }
+    setError(null);
+    setLookupMeta(null);
+    try {
+      const profile = await lookupSymbol.mutateAsync(cleaned);
+      if (!name.trim() && profile.name) setName(profile.name);
+      if (!purchasePrice.trim() && profile.price !== null) setPurchasePrice(profile.price.toFixed(2));
+      const kind = (profile.instrumentType ?? '').toUpperCase();
+      if (kind === 'ETF') setSubType('etf');
+      else if (kind === 'MUTUALFUND') setSubType('mutual-fund');
+      else if (kind === 'CRYPTOCURRENCY') setSubType('crypto');
+      else if (kind === 'EQUITY') setSubType('stock');
+      const bits = [profile.exchange, profile.currency, profile.price !== null ? `Last ${profile.price.toFixed(2)}` : null].filter(Boolean);
+      setLookupMeta(bits.length > 0 ? bits.join(' · ') : `Resolved ${profile.symbol}`);
+    } catch (lookupError: unknown) {
+      const msg = (lookupError as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error
+        || (lookupError as Error)?.message
+        || `Could not find "${cleaned}".`;
+      snackbar.show({ message: msg, tone: 'expense' });
+    }
+  };
+
+  const chooseTicker = (match: { symbol: string; name: string | null }) => {
+    setSymbol(match.symbol);
+    setSearch(match.symbol);
+    setSearchTerm(match.symbol);
+    if (!name.trim() && match.name) setName(match.name);
+    void runLookup(match.symbol);
+  };
 
   const handleLookup = async () => {
     const cleaned = symbol.trim().toUpperCase();
@@ -129,6 +177,45 @@ export default function AddInvestmentScreen() {
           autoFocus
           error={error ?? undefined}
         />
+        <TextField
+          label="Find a ticker"
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Type a name: reliance, hdfc bank, bitcoin"
+          autoCapitalize="none"
+          hint="Matches come from Yahoo Finance; picking one fills the name, symbol and last price."
+        />
+        {search.trim().length >= 2 ? (
+          <Card padding={space.xs}>
+            {tickerSearch.isFetching && matches.length === 0 ? (
+              <Text variant="caption" tone="muted" style={{ padding: space.md }}>
+                Searching Yahoo Finance…
+              </Text>
+            ) : matches.length === 0 ? (
+              <Text variant="caption" tone="muted" style={{ padding: space.md }}>
+                {tickerSearch.isError
+                  ? 'Yahoo Finance is unreachable right now — type the symbol below.'
+                  : `Nothing matches “${search.trim()}”. Try the full company name.`}
+              </Text>
+            ) : (
+              matches.map((match, index) => (
+                <ListItem
+                  key={match.symbol}
+                  title={match.name ?? match.symbol}
+                  subtitle={[match.symbol, match.exchange, match.instrumentType?.toLowerCase().replace(/_/g, ' ')]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  icon="trending-up-outline"
+                  iconTone={colors.primaryStrong}
+                  divider={index < matches.length - 1}
+                  chevron
+                  onPress={() => chooseTicker(match)}
+                  accessibilityLabel={`Use ${match.symbol}`}
+                />
+              ))
+            )}
+          </Card>
+        ) : null}
         <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
           <View style={{ flex: 1 }}>
             <TextField
@@ -148,7 +235,7 @@ export default function AddInvestmentScreen() {
             variant="tonal"
             size="sm"
             loading={lookupSymbol.isPending}
-            onPress={() => void handleLookup()}
+            onPress={() => void runLookup()}
             style={{ marginBottom: space.lg }}
           />
         </View>

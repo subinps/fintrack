@@ -603,6 +603,8 @@ async function postShareFor(
             userId,
             description: `Shared: ${expense.description}`,
             date: expense.date,
+            source: 'SPLIT',
+            sourceId: expense.id,
             lines: [
                 { accountId: toAccountId, amount: myShare.amountPaise },
                 { accountId, amount: -myShare.amountPaise },
@@ -676,6 +678,8 @@ export async function postOwnerEntry(ownerId: string, groupId: string, expenseId
             userId: ownerId,
             description: `Shared: ${expense.description}`,
             date: expense.date,
+            source: 'SPLIT',
+            sourceId: expense.id,
             lines,
             tags: ['split'],
             client: tx,

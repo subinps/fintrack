@@ -41,6 +41,9 @@ export interface Transaction {
   splits: TransactionSplit[];
   tags?: string[];
   status?: string;
+  /** Where the posting came from: MANUAL, RECURRING, AUTOMATION, MCP, IMPORT, … */
+  source?: string;
+  sourceId?: string | null;
 }
 
 // Account Queries
@@ -178,6 +181,43 @@ export function useTransactionTags() {
       return res.data.data || [];
     },
     staleTime: 60_000,
+  });
+}
+
+export interface TransactionSourceCount {
+  source: string;
+  label: string;
+  count: number;
+}
+
+/** Posting counts per source, for the ledger's "entered by" filter. */
+export function useTransactionSources(options?: { enabled?: boolean }) {
+  return useQuery<TransactionSourceCount[]>({
+    queryKey: ['transactions', 'sources'],
+    queryFn: async () => {
+      const res = await api.get('/transactions/sources');
+      return (res.data.data || []) as TransactionSourceCount[];
+    },
+    staleTime: 60_000,
+    enabled: options?.enabled,
+  });
+}
+
+export interface TransactionDrafts {
+  data: Transaction[];
+  total: number;
+  bySource: TransactionSourceCount[];
+}
+
+/** Every draft waiting for a human, from any module, with per-source counts. */
+export function useTransactionDrafts(options?: { enabled?: boolean }) {
+  return useQuery<TransactionDrafts>({
+    queryKey: ['transactions', 'drafts'],
+    queryFn: async () => {
+      const res = await api.get('/transactions/drafts');
+      return { data: res.data.data || [], total: res.data.total ?? 0, bySource: res.data.bySource || [] };
+    },
+    enabled: options?.enabled,
   });
 }
 

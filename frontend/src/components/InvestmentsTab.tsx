@@ -11,10 +11,25 @@ import { Plus, TrendingUp, TrendingDown, DollarSign, PieChart, Edit, Trash2, Arr
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { useRefreshAllPrices, useCachedMarketData, useLookupSymbol, type SymbolProfile } from '../hooks/useMarketData';
+import { useRefreshAllPrices, useCachedMarketData, useLookupSymbol, useSearchTickers, type SymbolProfile, type TickerMatch } from '../hooks/useMarketData';
 import type { Account } from '../hooks/useQueries';
 
 const TICKER_PATTERN = /^[A-Z0-9.\-^]{1,16}$/;
+
+/** Yahoo quote types in the words a person uses, so a row never reads "mutualfund". */
+const INSTRUMENT_LABELS: Record<string, string> = {
+  EQUITY: 'equity',
+  ETF: 'ETF',
+  MUTUALFUND: 'mutual fund',
+  CRYPTOCURRENCY: 'crypto',
+  INDEX: 'index',
+  CURRENCY: 'currency',
+  FUTURE: 'future',
+};
+
+function instrumentLabel(type: string): string {
+  return INSTRUMENT_LABELS[type.toUpperCase()] ?? type.toLowerCase().replace(/_/g, ' ');
+}
 const TICKER_EXAMPLES = ['RELIANCE.NS', 'BTC-USD', '0P0000YWL1.BO'];
 
 import { LedgerViewDialog } from './LedgerViewDialog';
@@ -45,6 +60,22 @@ export function InvestmentsTab() {
   const [profile, setProfile] = useState<SymbolProfile | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const tickerValid = formData.symbol.length === 0 || TICKER_PATTERN.test(formData.symbol);
+
+  const [tickerSearch, setTickerSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchActive, setSearchActive] = useState(0);
+  const tickerSearchResults = useSearchTickers(searchTerm);
+  const tickerMatches = tickerSearchResults.data ?? [];
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(tickerSearch), 250);
+    return () => clearTimeout(timer);
+  }, [tickerSearch]);
+
+  useEffect(() => {
+    setSearchActive(0);
+  }, [tickerSearchResults.dataUpdatedAt]);
 
   // Ledger Dialog State
   const [ledgerDialog, setLedgerDialog] = useState<{ open: boolean; accountId: number | null; accountName: string }>({
@@ -179,6 +210,41 @@ export function InvestmentsTab() {
     }
   };
 
+  const chooseTicker = async (match: TickerMatch) => {
+    setProfile(null);
+    setLookupError(null);
+    setFormData((current) => ({ ...current, symbol: match.symbol, name: current.name || match.name || '' }));
+    setTickerSearch(match.symbol);
+    setSearchTerm(match.symbol);
+    setSearchOpen(false);
+    try {
+      setProfile(await lookupSymbol.mutateAsync(match.symbol));
+    } catch {
+      setProfile({ ...match, currency: null, price: null });
+    }
+  };
+
+  const handleTickerSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      setSearchOpen(false);
+      return;
+    }
+    if (!tickerMatches.length) return;
+    const lastIndex = tickerMatches.length - 1;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setSearchOpen(true);
+      setSearchActive((index) => (index >= lastIndex ? 0 : index + 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setSearchOpen(true);
+      setSearchActive((index) => (index <= 0 ? lastIndex : index - 1));
+    } else if (event.key === 'Enter' && searchOpen) {
+      event.preventDefault();
+      void chooseTicker(tickerMatches[Math.min(searchActive, lastIndex)]);
+    }
+  };
+
   const handleDialogClose = (isOpen: boolean) => {
     setOpen(isOpen);
     if (!isOpen) {
@@ -186,6 +252,9 @@ export function InvestmentsTab() {
       setEditingInvestment(null);
       setProfile(null);
       setLookupError(null);
+      setTickerSearch('');
+      setSearchTerm('');
+      setSearchOpen(false);
       setFormData({ name: '', subType: 'stock', purchasePrice: '', symbol: '', units: '' });
     }
   };
@@ -346,7 +415,7 @@ export function InvestmentsTab() {
                       </Button>
                     </div>
                     <p id="symbol-help" className="text-xs leading-relaxed text-muted-foreground">
-                      Copy it from Yahoo Finance (finance.yahoo.com → search the stock or fund → the symbol shown). Examples:{' '}
+                      Type it yourself, or search by name below and pick a match. Examples:{' '}
                       {TICKER_EXAMPLES.map((example, index) => (
                         <span key={example}>
                           {index > 0 ? ', ' : ''}
@@ -377,7 +446,7 @@ export function InvestmentsTab() {
                         <p className="mono mt-0.5 text-[11px] text-muted-foreground">
                           {profile.symbol}
                           {profile.exchange ? ` · ${profile.exchange}` : ''}
-                          {profile.instrumentType ? ` · ${profile.instrumentType.toLowerCase().replace(/_/g, ' ')}` : ''}
+                          {profile.instrumentType ? ` · ${instrumentLabel(profile.instrumentType)}` : ''}
                           {profile.price !== null ? ` · ${profile.currency ?? ''} ${profile.price.toLocaleString('en-IN')}` : ''}
                         </p>
                         {!formData.name && profile.name ? (
@@ -391,6 +460,77 @@ export function InvestmentsTab() {
                             Use “{profile.name}” as the name
                           </Button>
                         ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="ticker-search">
+                      Find a ticker <span className="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
+                    <Input
+                      id="ticker-search"
+                      role="combobox"
+                      aria-expanded={searchOpen && tickerMatches.length > 0}
+                      aria-controls="ticker-search-results"
+                      aria-autocomplete="list"
+                      aria-activedescendant={
+                        searchOpen && tickerMatches.length ? `ticker-match-${Math.min(searchActive, tickerMatches.length - 1)}` : undefined
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Type a name: reliance, hdfc bank, bitcoin"
+                      value={tickerSearch}
+                      onChange={(e) => {
+                        setTickerSearch(e.target.value);
+                        setSearchOpen(true);
+                      }}
+                      onFocus={() => setSearchOpen(true)}
+                      onKeyDown={handleTickerSearchKeyDown}
+                    />
+                    {searchOpen && tickerSearch.trim().length >= 2 ? (
+                      <div
+                        id="ticker-search-results"
+                        role="listbox"
+                        aria-label="Ticker matches"
+                        className="max-h-56 overflow-y-auto rounded-control border border-border/70 bg-popover"
+                      >
+                        {tickerSearchResults.isFetching && !tickerMatches.length ? (
+                          <div className="space-y-1 p-2">
+                            <Skeleton className="h-9 w-full" />
+                            <Skeleton className="h-9 w-full" />
+                          </div>
+                        ) : tickerMatches.length ? (
+                          tickerMatches.map((match, index) => (
+                            <div
+                              key={match.symbol}
+                              id={`ticker-match-${index}`}
+                              role="option"
+                              aria-selected={index === searchActive}
+                              tabIndex={-1}
+                              className={`cursor-pointer px-3 py-2 transition-colors ${
+                                index === searchActive ? 'bg-surface' : 'hover:bg-surface/60'
+                              } ${formData.symbol === match.symbol ? 'ring-1 ring-inset ring-primary/40' : ''}`}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onMouseEnter={() => setSearchActive(index)}
+                              onClick={() => void chooseTicker(match)}
+                            >
+                              <p className="truncate text-[13px] font-medium text-foreground">{match.name ?? match.symbol}</p>
+                              <p className="mono truncate text-[11px] text-muted-foreground">
+                                {match.symbol}
+                                {match.exchange ? ` · ${match.exchange}` : ''}
+                                {match.instrumentType ? ` · ${instrumentLabel(match.instrumentType)}` : ''}
+                              </p>
+                            </div>
+                          ))
+                        ) : tickerSearchResults.isError ? (
+                          <p className="px-3 py-2 text-[12px] text-muted-foreground">
+                            Yahoo Finance search is unreachable — type the ticker below instead.
+                          </p>
+                        ) : (
+                          <p className="px-3 py-2 text-[12px] text-muted-foreground">
+                            Nothing matches “{tickerSearch.trim()}”. Try the full company name, or type the ticker below.
+                          </p>
+                        )}
                       </div>
                     ) : null}
                   </div>

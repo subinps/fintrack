@@ -1,7 +1,7 @@
 import express from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
-import { fetchLastClosingPrice, lookupSymbol } from '../lib/market-price';
+import { fetchLastClosingPrice, lookupSymbol, searchTickers } from '../lib/market-price';
 
 const router = express.Router();
 
@@ -27,6 +27,21 @@ router.get('/lookup/:symbol', authenticateToken, async (req, res) => {
         res.status(404).json({
             error: `Yahoo Finance has no ticker "${String(req.params.symbol).toUpperCase()}". Check the exchange suffix — RELIANCE.NS, BTC-USD, 0P0000YWL1.BO.`,
         });
+    }
+});
+
+// GET /api/price/search?q=reliance — name-to-ticker suggestions for the add-investment form.
+// Declared before '/:symbol' so "search" is never treated as a ticker.
+router.get('/search', authenticateToken, async (req, res) => {
+    const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (!query) return res.status(400).json({ error: 'Type at least one letter to search.' });
+    if (query.length > 48) return res.status(400).json({ error: 'Search text is too long.' });
+
+    try {
+        res.json({ query, results: await searchTickers(query) });
+    } catch (error) {
+        console.error('Error searching tickers:', error);
+        res.status(502).json({ error: 'Yahoo Finance search is unavailable right now. Type the ticker yourself.' });
     }
 });
 

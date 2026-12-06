@@ -1,5 +1,52 @@
 # Changelog — FinTrack
 
+## Unreleased — ticker search, Google sign-in, posting sources, a drafts inbox and a readable recurring tab
+
+### Added
+
+- **Find a ticker by name while adding an investment.** The Add Investment dialog has a
+  "Find a ticker" field backed by `GET /api/price/search?q=` (`routes/price.ts`), which asks Yahoo
+  Finance's search for company and fund names and answers `{ query, results: [{ symbol, name,
+  exchange, instrumentType }] }` — filtered and de-duplicated by the pure
+  `tickerMatchesFromSearch()` in `lib/market-price.ts`, so `hdfc bank` offers HDB (NYSE),
+  HDFCBANK.NS (NSE) and HDFCBANK.BO (Bombay) side by side. Picking a row fills the ticker and the
+  name (when blank) and looks the live price up, so the quote card appears without pressing Check
+  ticker. The field lists matches as you type (250 ms debounce, arrow keys, Enter, Escape, `role=combobox`
+  with `aria-activedescendant`), says so plainly when Yahoo is unreachable, and leaves manual entry
+  untouched for anyone who already knows the symbol. The phone app has the same search on Add
+  Investment (`app/add-investment.tsx`, served by `GET /price/search` in the mobile local API, which
+  asks Yahoo directly and answers `{ query, results }`); picking a row fills the symbol, the name and
+  the last price, and sets the type when Yahoo says ETF, fund or crypto.
+- **Continue with Google on the web login.** `/login` asks `GET /api/auth/google/status` and, when the
+  server reports Google configured, shows one outlined button under the form (`LoginPage.tsx`) that sends
+  the browser to `/api/auth/google/start` with the current origin as the redirect. The server sends it back
+  to the new `/auth/google` page (`GoogleAuthPage.tsx`), which exchanges the one-time code for a session,
+  signs the user in and lands on the dashboard; `?error=` codes are mapped to plain sentences with a way
+  back to sign-in. The button stays hidden when no client id is set, so nothing offers a door that 503s.
+- **A drafts inbox for everything a machine wrote.** `GET /api/transactions/drafts` groups every `DRAFT`
+  posting by its source and the Transactions screen gained a Ledger/Drafts switch
+  (`transactions/DraftsInbox.tsx`): each waiting entry can be edited before approval, approved one at a
+  time, rejected, or approved in bulk, and approving posts it through the normal action endpoint.
+- **Every posting says where it came from.** `Transaction.source` is returned by the API and rendered as a
+  chip on ledger rows and in the detail drawer, with a `?source=` filter and `GET /api/transactions/sources`
+  counts behind it (`backend/src/lib/transaction-sources.ts`, `frontend/src/lib/transaction-sources.ts`).
+- **The recurring tab answers questions instead of just listing rules.** Its four summary cards are now
+  buttons: Active rules lists every rule that posts on its own, Monthly commitment shows each rule
+  normalised to a month with the total, Next run lists the earliest dates across all rules, and the balance
+  card breaks the forecast into liquid today, scheduled in, scheduled out and the closing figure. Any day
+  in the five-week calendar opens the entries it will post, with the amount and whether it posts or waits
+  for approval.
+
+### Changed
+
+- **Rules now sit above the detected suggestions** in the recurring tab, so what is already scheduled comes
+  before what might be, and every icon in a rule row carries a title saying what it does (pause, skip the
+  next date, post now, history, edit, delete).
+- **Reconcile explains how it differs from import** in its help panel: importing a statement adds the
+  bank's lines to the ledger, reconciling matches lines already recorded against the bank's so nothing is
+  counted twice. The old standalone import dialog is no longer reachable from Transactions; the statement
+  desk owns both steps.
+
 ## Unreleased — one bar language for every chart
 
 ### Changed

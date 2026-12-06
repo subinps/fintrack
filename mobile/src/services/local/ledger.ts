@@ -809,6 +809,74 @@ export async function setManualPrice(symbol: string, price: number) {
     });
 }
 
+export interface TickerMatch {
+    symbol: string;
+    name: string | null;
+    exchange: string | null;
+    instrumentType: string | null;
+}
+
+const SEARCHABLE_TYPES = new Set(['EQUITY', 'ETF', 'MUTUALFUND', 'CRYPTOCURRENCY', 'INDEX', 'CURRENCY', 'FUTURE']);
+
+function searchText(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** Yahoo's search payload in the rows the picker shows. Pure, so the rules are testable offline. */
+export function tickerMatchesFromSearch(payload: unknown, limit = 8): TickerMatch[] {
+    const quotes = (payload as { quotes?: unknown } | null)?.quotes;
+    if (!Array.isArray(quotes)) return [];
+
+    const seen = new Set<string>();
+    const matches: TickerMatch[] = [];
+    for (const quote of quotes) {
+        if (matches.length >= limit) break;
+        if (!quote || typeof quote !== 'object') continue;
+        const row = quote as Record<string, unknown>;
+        const symbol = searchText(row.symbol);
+        if (!symbol) continue;
+        const upper = symbol.toUpperCase();
+        if (seen.has(upper)) continue;
+        const instrumentType = searchText(row.quoteType)?.toUpperCase() ?? null;
+        if (instrumentType && !SEARCHABLE_TYPES.has(instrumentType)) continue;
+        seen.add(upper);
+        matches.push({
+            symbol: upper,
+            name: searchText(row.longname) ?? searchText(row.shortname),
+            exchange: searchText(row.exchDisp) ?? searchText(row.exchange),
+            instrumentType,
+        });
+    }
+    return matches;
+}
+
+/** Finds a ticker from a company or fund name, so a holding can be added without knowing its suffix. */
+export async function searchTickers(query: string, limit = 8): Promise<TickerMatch[]> {
+    const trimmed = query.trim();
+    if (!trimmed) throw new ApiError(400, 'Type at least one letter to search.');
+    if (trimmed.length > 48) throw new ApiError(400, 'Search text is too long.');
+
+    if (typeof fetch !== 'function') {
+        throw new ApiError(503, 'This device cannot reach Yahoo Finance. Type the ticker instead.');
+    }
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    try {
+        const res = await fetch(
+            `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(trimmed)}&quotesCount=${limit * 2}&newsCount=0`,
+            controller ? { signal: controller.signal } : undefined,
+        );
+        if (!res.ok) throw new ApiError(502, 'Yahoo Finance search is unavailable right now. Type the ticker instead.');
+        return tickerMatchesFromSearch((await res.json()) as unknown, limit);
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(502, 'Yahoo Finance search is unavailable right now. Type the ticker instead.');
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 export async function lookupSymbol(symbol: string) {
     const upper = symbol.trim().toUpperCase();
     if (!/^[A-Za-z0-9.\-^]{1,16}$/.test(upper)) {

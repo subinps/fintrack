@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGetTransaction, type Transaction } from '@/hooks/useQueries';
+import { SourceBadge } from '@/components/system/SourceBadge';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 
@@ -76,8 +77,14 @@ export function TransactionDetailDrawer({
               <SheetTitle className="truncate text-lg leading-tight">
                 {transaction?.description || (isLoading ? 'Loading…' : 'Untitled entry')}
               </SheetTitle>
-              <SheetDescription className="text-xs">
-                {transaction ? formatEntryDate(transaction.date) : ' '}
+              <SheetDescription className="flex flex-wrap items-center gap-2 text-xs">
+                <span>{transaction ? formatEntryDate(transaction.date) : ' '}</span>
+                {transaction ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="text-muted-foreground/60">·</span>
+                    <SourceBadge source={transaction.source} />
+                  </span>
+                ) : null}
               </SheetDescription>
             </div>
             {transaction?.status && (

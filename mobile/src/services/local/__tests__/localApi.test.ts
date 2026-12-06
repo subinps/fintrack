@@ -1,6 +1,7 @@
 import { handleRequest } from '../router';
 import { mutate, useTestBackend } from '../store';
 import { seedLocalData } from '../extra';
+import { tickerMatchesFromSearch } from '../ledger';
 
 const call = (method: string, url: string, data?: unknown) => handleRequest(method, url, data);
 function ok<T>(response: { status: number; data: unknown }): T {
@@ -677,5 +678,70 @@ describe('local API: server-only surfaces', () => {
         expect(detail.history[0]?.amountPaise).toBe('100000');
         expect(detail.series.length).toBeGreaterThanOrEqual(1);
         expect(detail.untrackedPaise).toBe('0');
+    });
+});
+
+describe('local API: ticker search', () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+        globalThis.fetch = originalFetch;
+    });
+
+    it('maps Yahoo rows to the picker shape and drops news, duplicates and codeless rows', () => {
+        expect(
+            tickerMatchesFromSearch({
+                quotes: [
+                    { symbol: 'hdfcbank.ns', longname: 'HDFC Bank Limited', exchDisp: 'NSE', quoteType: 'EQUITY' },
+                    { title: 'HDFC Bank beats estimates', quoteType: 'NEWS' },
+                    { shortname: 'No ticker', quoteType: 'EQUITY' },
+                    { symbol: 'hdfcbank.ns', shortname: 'Duplicate', quoteType: 'EQUITY' },
+                    { symbol: 'BTC-USD', shortname: 'Bitcoin USD', exchDisp: 'CCC', quoteType: 'CRYPTOCURRENCY' },
+                ],
+            }),
+        ).toEqual([
+            { symbol: 'HDFCBANK.NS', name: 'HDFC Bank Limited', exchange: 'NSE', instrumentType: 'EQUITY' },
+            { symbol: 'BTC-USD', name: 'Bitcoin USD', exchange: 'CCC', instrumentType: 'CRYPTOCURRENCY' },
+        ]);
+    });
+
+    it('serves /price/search from Yahoo and asks for text when the query is empty', async () => {
+        await bootstrap();
+
+        const empty = await call('get', '/price/search?q=');
+        expect(empty.status).toBe(400);
+        expect((empty.data as { error: string }).error).toMatch(/at least one letter/i);
+
+        const requested: string[] = [];
+        globalThis.fetch = (async (url: string) => {
+            requested.push(String(url));
+            return {
+                ok: true,
+                json: async () => ({
+                    quotes: [
+                        { symbol: 'RELIANCE.NS', longname: 'Reliance Industries Limited', exchDisp: 'NSE', quoteType: 'EQUITY' },
+                        { symbol: 'RELIANCE.BO', longname: 'Reliance Industries Limited', exchDisp: 'Bombay', quoteType: 'EQUITY' },
+                    ],
+                }),
+            };
+        }) as unknown as typeof fetch;
+
+        const found = ok<{ query: string; results: { symbol: string; exchange: string }[] }>(
+            await call('get', '/price/search?q=reliance%20industries'),
+        );
+        expect(found.results.map((row) => row.symbol)).toEqual(['RELIANCE.NS', 'RELIANCE.BO']);
+        expect(found.results[0]?.exchange).toBe('NSE');
+        expect(requested[0]).toContain('query1.finance.yahoo.com/v1/finance/search?q=reliance%20industries');
+    });
+
+    it('answers 502 when Yahoo is unreachable, so the screen can fall back to typing', async () => {
+        await bootstrap();
+        globalThis.fetch = (async () => {
+            throw new Error('offline');
+        }) as unknown as typeof fetch;
+
+        const failed = await call('get', '/price/search?q=reliance');
+        expect(failed.status).toBe(502);
+        expect((failed.data as { error: string }).error).toMatch(/type the ticker/i);
     });
 });

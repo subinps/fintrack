@@ -115,6 +115,41 @@ function OccurrenceHistoryDialog({ ruleId, onClose }: { ruleId: string | null; o
   );
 }
 
+function ruleAmountPaise(rule: RecurringRule) {
+  return rule.template.lines.filter((line) => Number(line.amountPaise) > 0).reduce((sum, line) => sum + Number(line.amountPaise), 0);
+}
+
+/** One honest monthly figure, so a weekly transfer and a yearly bill compare. */
+function monthlyPaise(rule: RecurringRule) {
+  const total = ruleAmountPaise(rule);
+  if (rule.rrule.includes('FREQ=DAILY')) return total * 30;
+  if (rule.rrule.includes('FREQ=WEEKLY')) return total * (rule.rrule.includes('INTERVAL=2') ? 2 : 4);
+  if (rule.rrule.includes('INTERVAL=3')) return total / 3;
+  if (rule.rrule.includes('FREQ=YEARLY')) return total / 12;
+  return total;
+}
+
+function StatCard({ label, value, hint, onClick }: { label: string; value: string | number; hint: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group rounded-panel text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      <Card className="h-full transition-colors group-hover:border-primary/40 group-focus-visible:border-primary/40">
+        <CardContent className="p-5">
+          <p className="eyebrow">{label}</p>
+          <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">{value}</p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-[12px] text-muted-foreground">{hint}</p>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" aria-hidden="true" />
+          </div>
+        </CardContent>
+      </Card>
+    </button>
+  );
+}
+
 export function RecurringTab() {
   const { data, isLoading } = useRecurringRules();
   const { data: accounts } = useGetAccounts();
@@ -128,22 +163,16 @@ export function RecurringTab() {
   const [editing, setEditing] = useState<RecurringRule | null>(null);
   const [seed, setSeed] = useState<RecurringSuggestion | null>(null);
   const [historyRuleId, setHistoryRuleId] = useState<string | null>(null);
+  const [statView, setStatView] = useState<'active' | 'commitment' | 'next' | 'balance' | null>(null);
+  const [dayKey, setDayKey] = useState<string | null>(null);
 
   const rules = useMemo(() => data?.data ?? [], [data?.data]);
   const upcoming = useMemo(() => data?.upcoming ?? {}, [data?.upcoming]);
 
-  const monthlyCommitment = useMemo(() => {
-    return rules
-      .filter((rule) => rule.isActive)
-      .reduce((sum, rule) => {
-        const total = rule.template.lines.filter((line) => Number(line.amountPaise) > 0).reduce((inner, line) => inner + Number(line.amountPaise), 0);
-        if (rule.rrule.includes('FREQ=DAILY')) return sum + total * 30;
-        if (rule.rrule.includes('FREQ=WEEKLY')) return sum + total * (rule.rrule.includes('INTERVAL=2') ? 2 : 4);
-        if (rule.rrule.includes('INTERVAL=3')) return sum + total / 3;
-        if (rule.rrule.includes('FREQ=YEARLY')) return sum + total / 12;
-        return sum + total;
-      }, 0);
-  }, [rules]);
+  const monthlyCommitment = useMemo(
+    () => rules.filter((rule) => rule.isActive).reduce((sum, rule) => sum + monthlyPaise(rule), 0),
+    [rules]
+  );
 
   const nextRule = useMemo(
     () =>
@@ -152,6 +181,25 @@ export function RecurringTab() {
         .slice()
         .sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt))[0] ?? null,
     [rules]
+  );
+
+  const activeRules = useMemo(() => rules.filter((rule) => rule.isActive), [rules]);
+
+  const commitmentRows = useMemo(
+    () =>
+      activeRules
+        .map((rule) => ({ rule, monthlyPaise: monthlyPaise(rule) }))
+        .sort((a, b) => b.monthlyPaise - a.monthlyPaise),
+    [activeRules]
+  );
+
+  const nextOccurrences = useMemo(
+    () =>
+      rules
+        .flatMap((rule) => (upcoming[rule.id] ?? []).filter((entry) => entry.status === 'PENDING').map((entry) => ({ rule, dueDate: entry.dueDate })))
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+        .slice(0, 6),
+    [rules, upcoming]
   );
 
   const upcomingDays = useMemo(() => {
@@ -216,36 +264,25 @@ export function RecurringTab() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
-          <CardContent className="p-5">
-            <p className="eyebrow">Active rules</p>
-            <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">{rules.filter((rule) => rule.isActive).length}</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">{rules.length} total</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="eyebrow">Monthly commitment</p>
-            <p className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-foreground">{formatINR(monthlyCommitment, { compact: true })}</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">Normalised per month</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="eyebrow">Next run</p>
-            <p className="mt-2 text-lg font-semibold tracking-[-0.02em] text-foreground">{nextRule ? nextRule.name : 'Nothing scheduled'}</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">{nextRule ? nextDateLabel(nextRule.nextRunAt) : 'Create a rule to get started'}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5">
-            <p className="eyebrow">Balance in {days} days</p>
-            <p className={`mt-2 text-2xl font-semibold tracking-[-0.03em] ${endBalance !== null && endBalance < 0 ? 'text-destructive' : 'text-foreground'}`}>
-              {endBalance === null ? '—' : formatINR(Math.round(endBalance * 100), { compact: true })}
-            </p>
-            <p className="mt-1 text-[12px] text-muted-foreground">Bank and cash after scheduled money</p>
-          </CardContent>
-        </Card>
+        <StatCard label="Active rules" value={activeRules.length} hint={`${rules.length} total`} onClick={() => setStatView('active')} />
+        <StatCard
+          label="Monthly commitment"
+          value={formatINR(monthlyCommitment, { compact: true })}
+          hint="Normalised per month"
+          onClick={() => setStatView('commitment')}
+        />
+        <StatCard
+          label="Next run"
+          value={nextRule ? nextRule.name : 'Nothing scheduled'}
+          hint={nextRule ? nextDateLabel(nextRule.nextRunAt) : 'Create a rule to get started'}
+          onClick={() => setStatView('next')}
+        />
+        <StatCard
+          label={`Balance in ${days} days`}
+          value={endBalance === null ? '—' : formatINR(Math.round(endBalance * 100), { compact: true })}
+          hint="After scheduled money"
+          onClick={() => setStatView('balance')}
+        />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
@@ -295,24 +332,33 @@ export function RecurringTab() {
             <p className="mt-1 text-[12px] text-muted-foreground">The next five weeks.</p>
           </CardHeader>
           <CardContent className="space-y-2">
-            <div className="grid grid-cols-7 gap-1" role="list" aria-label="Upcoming recurring days">
-              {upcomingDays.map((day) => (
-                <div
-                  key={day.key}
-                  role="listitem"
-                  title={day.rules.length ? `${day.key}: ${day.rules.map((rule) => rule.name).join(', ')}` : day.key}
-                  className={`flex h-9 flex-col items-center justify-center rounded-md border text-[10px] ${
-                    day.rules.length
-                      ? 'border-primary/35 bg-primary-soft text-primary-strong'
-                      : 'border-border/60 bg-surface/40 text-muted-foreground'
-                  }`}
-                >
-                  <span className="mono leading-none">{day.date.getUTCDate()}</span>
-                  <span className="mt-1 leading-none" aria-hidden="true">
-                    {day.rules.length ? '•'.repeat(Math.min(day.rules.length, 3)) : ''}
-                  </span>
-                </div>
-              ))}
+            <div className="grid grid-cols-7 gap-1" aria-label="Upcoming recurring days">
+              {upcomingDays.map((day) => {
+                const label = day.rules.length
+                  ? `${new Date(`${day.key}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}: ${day.rules
+                      .map((rule) => rule.name)
+                      .join(', ')}`
+                  : `${day.key}: nothing scheduled`;
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => setDayKey(day.key)}
+                    aria-label={label}
+                    title={label}
+                    className={`flex h-9 flex-col items-center justify-center rounded-md border text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      day.rules.length
+                        ? 'border-primary/35 bg-primary-soft text-primary-strong hover:border-primary/70'
+                        : 'border-border/60 bg-surface/40 text-muted-foreground hover:border-border hover:text-foreground'
+                    }`}
+                  >
+                    <span className="mono leading-none">{day.date.getUTCDate()}</span>
+                    <span className="mt-1 leading-none" aria-hidden="true">
+                      {day.rules.length ? '•'.repeat(Math.min(day.rules.length, 3)) : ''}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <div className="mt-3 space-y-2">
               {upcomingDays
@@ -329,46 +375,10 @@ export function RecurringTab() {
         </Card>
       </div>
 
-      {suggestions && suggestions.length > 0 ? (
-        <div className="space-y-3">
-          <SectionHeading eyebrow="Detected" title="Looks recurring to us" description="Repeated entries from your history. One click turns them into a rule." />
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {suggestions.map((suggestion) => (
-              <Card key={suggestion.id} className="border-dashed">
-                <CardContent className="space-y-2 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 truncate text-[13px] font-medium text-foreground">{suggestion.description}</p>
-                    <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
-                      {Math.round(suggestion.confidence * 100)}%
-                    </Badge>
-                  </div>
-                  <p className="text-[12px] text-muted-foreground">
-                    {suggestion.occurrences} times · {describeRRule(suggestion.rrule)} · {formatINR(Number(suggestion.lines.filter((line) => Number(line.amountPaise) > 0).reduce((sum, line) => sum + Number(line.amountPaise), 0)))}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => {
-                      setEditing(null);
-                      setSeed(suggestion);
-                      setEditorOpen(true);
-                    }}
-                  >
-                    <Wand2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Create rule
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
-            <CardTitle className="text-[15px]">Rules</CardTitle>
+            <CardTitle className="text-[15px]">Recurring rules</CardTitle>
             <p className="mt-1 text-[12px] text-muted-foreground">Pause, skip or run any rule immediately.</p>
           </div>
           <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -426,23 +436,43 @@ export function RecurringTab() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        title={rule.isActive ? 'Pause this rule — nothing more is posted until you resume' : 'Resume this rule — it picks up the next scheduled date'}
                         aria-label={rule.isActive ? `Pause ${rule.name}` : `Resume ${rule.name}`}
                         onClick={() => runAction(rule.id, rule.isActive ? 'pause' : 'resume')}
                       >
                         {rule.isActive ? <CirclePause className="h-4 w-4" aria-hidden="true" /> : <CirclePlay className="h-4 w-4" aria-hidden="true" />}
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label={`Skip next ${rule.name}`} onClick={() => runAction(rule.id, 'skip-next')}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Skip the next date only — the rule stays active from the one after"
+                        aria-label={`Skip next ${rule.name}`}
+                        onClick={() => runAction(rule.id, 'skip-next')}
+                      >
                         <ChevronRight className="h-4 w-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label={`Run ${rule.name} now`} onClick={() => runAction(rule.id, 'run-now')}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Post the next occurrence now, before its due date"
+                        aria-label={`Run ${rule.name} now`}
+                        onClick={() => runAction(rule.id, 'run-now')}
+                      >
                         <Zap className="h-4 w-4" aria-hidden="true" />
                       </Button>
-                      <Button variant="ghost" size="icon" aria-label={`History for ${rule.name}`} onClick={() => setHistoryRuleId(rule.id)}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="See every date this rule has posted, skipped or failed"
+                        aria-label={`History for ${rule.name}`}
+                        onClick={() => setHistoryRuleId(rule.id)}
+                      >
                         <History className="h-4 w-4" aria-hidden="true" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon"
+                        title="Edit the amount, dates and accounts of this rule"
                         aria-label={`Edit ${rule.name}`}
                         onClick={() => {
                           setEditing(rule);
@@ -454,7 +484,7 @@ export function RecurringTab() {
                       </Button>
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
-                          <Button variant="ghost" size="icon" aria-label={`Delete ${rule.name}`}>
+                          <Button variant="ghost" size="icon" title="Delete this rule; past postings stay in the ledger" aria-label={`Delete ${rule.name}`}>
                             <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                           </Button>
                         </AlertDialogTrigger>
@@ -490,6 +520,177 @@ export function RecurringTab() {
           )}
         </CardContent>
       </Card>
+
+      {suggestions && suggestions.length > 0 ? (
+        <div className="space-y-3">
+          <SectionHeading eyebrow="Detected" title="Looks recurring to us" description="Repeated entries from your history. One click turns them into a rule." />
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {suggestions.map((suggestion) => (
+              <Card key={suggestion.id} className="border-dashed">
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 truncate text-[13px] font-medium text-foreground">{suggestion.description}</p>
+                    <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
+                      {Math.round(suggestion.confidence * 100)}%
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-muted-foreground">
+                    {suggestion.occurrences} times · {describeRRule(suggestion.rrule)} · {formatINR(Number(suggestion.lines.filter((line) => Number(line.amountPaise) > 0).reduce((sum, line) => sum + Number(line.amountPaise), 0)))}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setEditing(null);
+                      setSeed(suggestion);
+                      setEditorOpen(true);
+                    }}
+                  >
+                    <Wand2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Create rule
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <Dialog open={statView !== null} onOpenChange={(open) => !open && setStatView(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {statView === 'active'
+                ? 'Active rules'
+                : statView === 'commitment'
+                  ? 'What a month costs you'
+                  : statView === 'next'
+                    ? 'Next scheduled entries'
+                    : `Balance in ${days} days`}
+            </DialogTitle>
+            <DialogDescription>
+              {statView === 'active'
+                ? 'Every rule that will post without you doing anything.'
+                : statView === 'commitment'
+                  ? 'Each rule normalised to a month, so a yearly bill and a weekly transfer compare honestly.'
+                  : statView === 'next'
+                    ? 'The earliest dates across all rules, in order.'
+                    : 'Liquid balance today, plus everything scheduled in and out over the window.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-[55vh] space-y-1 overflow-y-auto pr-1">
+            {statView === 'active' &&
+              (activeRules.length === 0 ? (
+                <p className="py-6 text-center text-[13px] text-muted-foreground">No active rules. Create one below.</p>
+              ) : (
+                activeRules.map((rule) => (
+                  <div key={rule.id} className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5 last:border-0">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] text-foreground">{rule.name}</p>
+                      <p className="text-[11px] text-muted-foreground">{nextDateLabel(rule.nextRunAt)}</p>
+                    </div>
+                    <span className="mono shrink-0 text-[12px] text-foreground">{rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(ruleAmountPaise(rule))}</span>
+                  </div>
+                ))
+              ))}
+
+            {statView === 'commitment' &&
+              (commitmentRows.length === 0 ? (
+                <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing is committed yet.</p>
+              ) : (
+                <>
+                  {commitmentRows.map((row) => (
+                    <div key={row.rule.id} className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5 last:border-0">
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] text-foreground">{row.rule.name}</p>
+                        <p className="text-[11px] text-muted-foreground">{describeRRule(row.rule.rrule)}</p>
+                      </div>
+                      <span className="mono shrink-0 text-[12px] text-foreground">{formatINR(Math.round(row.monthlyPaise))}</span>
+                    </div>
+                  ))}
+                  <div className="flex items-baseline justify-between gap-3 pt-3">
+                    <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Per month</span>
+                    <span className="mono text-[13px] font-semibold text-foreground">{formatINR(Math.round(monthlyCommitment))}</span>
+                  </div>
+                </>
+              ))}
+
+            {statView === 'next' &&
+              (nextOccurrences.length === 0 ? (
+                <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled in the next five weeks.</p>
+              ) : (
+                nextOccurrences.map((entry) => (
+                  <div key={`${entry.rule.id}-${entry.dueDate}`} className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5 last:border-0">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] text-foreground">{entry.rule.name}</p>
+                      <p className="text-[11px] text-muted-foreground">{nextDateLabel(entry.dueDate)}</p>
+                    </div>
+                    <span className="mono shrink-0 text-[12px] text-foreground">{entry.rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(ruleAmountPaise(entry.rule))}</span>
+                  </div>
+                ))
+              ))}
+
+            {statView === 'balance' && forecast && forecast.length > 0 ? (
+              <>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5">
+                  <span className="text-[13px] text-muted-foreground">Liquid today</span>
+                  <span className="mono text-[13px] text-foreground">{formatINR(Math.round(forecast[0].balance * 100))}</span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5">
+                  <span className="text-[13px] text-muted-foreground">Scheduled in</span>
+                  <span className="mono text-[13px] text-income">
+                    {formatINR(Math.round(forecast.reduce((sum, point) => sum + Math.max(0, point.inflow), 0) * 100))}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5">
+                  <span className="text-[13px] text-muted-foreground">Scheduled out</span>
+                  <span className="mono text-[13px] text-expense">
+                    {formatINR(Math.round(forecast.reduce((sum, point) => sum + Math.max(0, point.outflow), 0) * 100))}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 pt-3">
+                  <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-muted-foreground">In {days} days</span>
+                  <span className={`mono text-[13px] font-semibold ${(endBalance ?? 0) < 0 ? 'text-destructive' : 'text-foreground'}`}>
+                    {endBalance === null ? '—' : formatINR(Math.round(endBalance * 100))}
+                  </span>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dayKey !== null} onOpenChange={(open) => !open && setDayKey(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {dayKey ? new Date(`${dayKey}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : ''}
+            </DialogTitle>
+            <DialogDescription>What the rules will post on this day, before it happens.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            {(() => {
+              const day = upcomingDays.find((entry) => entry.key === dayKey);
+              if (!day || day.rules.length === 0) {
+                return <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled this day.</p>;
+              }
+              return day.rules.map((rule) => (
+                <div key={rule.id} className="rounded-panel border border-border bg-surface/40 p-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 truncate text-[13px] font-medium text-foreground">{rule.name}</p>
+                    <span className="mono shrink-0 text-[12px] text-foreground">{rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(ruleAmountPaise(rule))}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {rule.mode === 'AUTO_POST' ? 'Posts automatically' : 'Waits for your approval'} · {rule.template.description || 'No description'}
+                  </p>
+                </div>
+              ));
+            })()}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <RuleEditorDialog
         open={editorOpen}
