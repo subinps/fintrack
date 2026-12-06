@@ -962,4 +962,45 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         });
         assert.equal(revokeRes.status, 200);
     });
+
+    it('advertises https discovery URLs under proxy headers, sanitizes empty metadata on DCR, and supports pre-registered OAuth clients', async () => {
+        for (const path of [
+            '/.well-known/oauth-authorization-server',
+            '/.well-known/oauth-authorization-server/mcp',
+            '/.well-known/openid-configuration',
+            '/.well-known/openid-configuration/mcp',
+        ]) {
+            const metaRes = await fetch(`${BASE_URL}${path}`, {
+                headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https' },
+            });
+            assert.equal(metaRes.status, 200, `${path} returned ${metaRes.status}`);
+            const meta = (await metaRes.json()) as { registration_endpoint: string; authorization_endpoint: string };
+            assert.equal(meta.registration_endpoint, 'https://mcp.example.com/register');
+            assert.equal(meta.authorization_endpoint, 'https://mcp.example.com/authorize');
+        }
+
+        const sanitizedDcr = await fetch(`${BASE_URL}/register`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.10' },
+            body: JSON.stringify({
+                client_name: 'ChatGPT Connector',
+                redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+                client_uri: '',
+                logo_uri: '',
+                scope: '',
+            }),
+        });
+        assert.equal(sanitizedDcr.status, 201, JSON.stringify(await sanitizedDcr.clone().text()));
+
+        const preReg = await api('/api/mcp/oauth-clients', {
+            method: 'POST',
+            token: user.token,
+            headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https' },
+            body: { name: 'Manual ChatGPT' },
+        });
+        assert.equal(preReg.status, 201, JSON.stringify(preReg.body));
+        assert.ok(preReg.body.data.clientId);
+        assert.ok(preReg.body.data.clientSecret);
+        assert.equal(preReg.body.data.authorizationUrl, 'https://mcp.example.com/authorize');
+    });
 });

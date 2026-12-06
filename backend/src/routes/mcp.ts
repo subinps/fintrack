@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -77,12 +78,26 @@ function safeHost(value: string | undefined): string | null {
     return HOST_PATTERN.test(host) ? host : null;
 }
 
+function forwardedHttps(req: Pick<AuthRequest, 'headers' | 'protocol'>): boolean {
+    if (req.protocol === 'https') return true;
+    const protoHeader = String(req.headers['x-forwarded-proto'] ?? '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+    if (protoHeader === 'https') return true;
+    const sslHeader = String(req.headers['x-forwarded-ssl'] ?? '').trim().toLowerCase();
+    if (sslHeader === 'on') return true;
+    const cfVisitor = String(req.headers['cf-visitor'] ?? '');
+    if (cfVisitor.includes('"https"')) return true;
+    return false;
+}
+
 export function requestOrigin(req: Pick<AuthRequest, 'headers' | 'get' | 'protocol'>) {
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
     // Only forward headers that pass a strict host check, so an injected
     // X-Forwarded-Host cannot land an attacker's URL in the setup snippet.
     const host = safeHost(String(req.headers['x-forwarded-host'] ?? '')) ?? safeHost(req.get('host')) ?? 'localhost:3005';
-    const proto = req.protocol === 'https' ? 'https' : 'http';
+    const proto = forwardedHttps(req) ? 'https' : 'http';
     return `${proto}://${host}`;
 }
 
@@ -238,7 +253,68 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
             url: `${origin}/mcp`,
             transport: 'streamable-http',
             auth: 'OAuth 2.1 (ChatGPT) or Bearer token created in Settings › Connect AI',
+            oauth: {
+                issuer: origin,
+                authorizationUrl: `${origin}/authorize`,
+                tokenUrl: `${origin}/token`,
+                registrationUrl: `${origin}/register`,
+                resourceMetadataUrl: `${origin}/.well-known/oauth-protected-resource/mcp`,
+            },
             tools: mcpToolCatalog(),
+        },
+    });
+});
+
+const createOAuthClientSchema = z.object({
+    name: z.string().trim().min(1).max(80).default('ChatGPT Connector'),
+    redirectUris: z
+        .array(z.string().url())
+        .min(1)
+        .max(10)
+        .default(['https://chatgpt.com/connector_platform_oauth_redirect']),
+});
+
+router.post('/oauth-clients', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(createOAuthClientSchema, req.body ?? {});
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    const clientId = crypto.randomUUID();
+    const clientSecret = crypto.randomBytes(32).toString('hex');
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const origin = requestOrigin(req);
+
+    await prisma.mcpOAuthClient.create({
+        data: {
+            clientId,
+            clientSecret,
+            clientSecretExpiresAt: 0,
+            clientIdIssuedAt: issuedAt,
+            redirectUris: parsed.data.redirectUris,
+            clientName: parsed.data.name,
+            tokenEndpointAuthMethod: 'client_secret_post',
+            metadata: {
+                client_id: clientId,
+                client_name: parsed.data.name,
+                redirect_uris: parsed.data.redirectUris,
+                grant_types: ['authorization_code', 'refresh_token'],
+                response_types: ['code'],
+                token_endpoint_auth_method: 'client_secret_post',
+                client_id_issued_at: issuedAt,
+                client_secret_expires_at: 0,
+            },
+        },
+    });
+
+    res.status(201).json({
+        data: {
+            clientId,
+            clientSecret,
+            clientName: parsed.data.name,
+            redirectUris: parsed.data.redirectUris,
+            authorizationUrl: `${origin}/authorize`,
+            tokenUrl: `${origin}/token`,
+            registrationUrl: `${origin}/register`,
+            scope: 'read write:transactions',
         },
     });
 });

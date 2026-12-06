@@ -11,7 +11,17 @@ const proxy = {
         changeOrigin: true,
         xfwd: true,
     },
-    '^/mcp$': {
+    '^/mcp(?:/|$)': {
+        target: 'http://localhost:3005',
+        changeOrigin: true,
+        xfwd: true,
+    },
+    '^/\\.well-known/': {
+        target: 'http://localhost:3005',
+        changeOrigin: true,
+        xfwd: true,
+    },
+    '^/(?:register|authorize(?:/confirm)?|token|revoke|oauth/register)$': {
         target: 'http://localhost:3005',
         changeOrigin: true,
         xfwd: true,

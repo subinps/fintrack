@@ -15,6 +15,7 @@ import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprot
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { prisma } from '../lib/prisma';
+import { logger } from '../lib/logger';
 import { authenticatePersonalToken, hashToken, issueToken } from '../services/tokens';
 import { requestOrigin } from './mcp';
 
@@ -179,18 +180,23 @@ const clientsStore: OAuthRegisteredClientsStore = {
             client_id: clientId,
             client_id_issued_at: issuedAt,
         };
-        await prisma.mcpOAuthClient.create({
-            data: {
-                clientId,
-                clientSecret: full.client_secret ?? null,
-                clientSecretExpiresAt: full.client_secret_expires_at ?? null,
-                clientIdIssuedAt: issuedAt,
-                redirectUris: full.redirect_uris.map(String),
-                clientName: full.client_name ?? null,
-                tokenEndpointAuthMethod: full.token_endpoint_auth_method ?? 'client_secret_post',
-                metadata: JSON.parse(JSON.stringify(full)),
-            },
-        });
+        try {
+            await prisma.mcpOAuthClient.create({
+                data: {
+                    clientId,
+                    clientSecret: full.client_secret ?? null,
+                    clientSecretExpiresAt: full.client_secret_expires_at ?? null,
+                    clientIdIssuedAt: issuedAt,
+                    redirectUris: full.redirect_uris.map(String),
+                    clientName: full.client_name ?? null,
+                    tokenEndpointAuthMethod: full.token_endpoint_auth_method ?? 'client_secret_post',
+                    metadata: JSON.parse(JSON.stringify(full)),
+                },
+            });
+        } catch (err) {
+            logger.error({ err, clientId }, 'Failed to persist registered MCP OAuth client');
+            throw err;
+        }
         return full;
     },
 };
@@ -426,6 +432,20 @@ const confirmBodySchema = z.object({
     write_mode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
 });
 
+/** Strip empty-string optional URLs or scopes so strict RFC 7591 schema validation succeeds for all MCP clients. */
+function sanitizeRegistrationBody(req: Request, _res: Response, next: NextFunction) {
+    if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+        const body = { ...(req.body as Record<string, unknown>) };
+        for (const urlKey of ['client_uri', 'logo_uri', 'tos_uri', 'policy_uri', 'jwks_uri']) {
+            if (body[urlKey] === '' || body[urlKey] === null) delete body[urlKey];
+        }
+        if (body.scope === '' || body.scope === null) delete body.scope;
+        if (body.client_name === '') delete body.client_name;
+        req.body = body;
+    }
+    next();
+}
+
 export function buildMcpOAuthRouter(): express.Router {
     const router = express.Router();
 
@@ -441,10 +461,7 @@ export function buildMcpOAuthRouter(): express.Router {
         });
     };
 
-    router.get('/.well-known/oauth-protected-resource', cors(), protectedResourceHandler);
-    router.get('/.well-known/oauth-protected-resource/mcp', cors(), protectedResourceHandler);
-
-    router.get('/.well-known/oauth-authorization-server', cors(), (req, res) => {
+    const authServerMetadataHandler = (req: Request, res: Response) => {
         const origin = requestOrigin(req);
         res.setHeader('Cache-Control', 'no-store');
         res.json({
@@ -454,15 +471,43 @@ export function buildMcpOAuthRouter(): express.Router {
             registration_endpoint: `${origin}/register`,
             revocation_endpoint: `${origin}/revoke`,
             response_types_supported: ['code'],
+            response_modes_supported: ['query'],
             grant_types_supported: ['authorization_code', 'refresh_token'],
             code_challenge_methods_supported: ['S256'],
             token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic', 'none'],
             revocation_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic', 'none'],
             scopes_supported: [...SUPPORTED_SCOPES],
         });
-    });
+    };
 
-    router.use('/register', clientRegistrationHandler({ clientsStore, clientSecretExpirySeconds: 0 }));
+    const publicCors = cors();
+
+    router.options('/.well-known/*', publicCors);
+    router.options('/mcp/.well-known/*', publicCors);
+    router.options(['/register', '/oauth/register', '/mcp/register', '/token', '/revoke', '/authorize'], publicCors);
+
+    router.get('/.well-known/oauth-protected-resource', publicCors, protectedResourceHandler);
+    router.get('/.well-known/oauth-protected-resource/mcp', publicCors, protectedResourceHandler);
+    router.get('/mcp/.well-known/oauth-protected-resource', publicCors, protectedResourceHandler);
+
+    router.get('/.well-known/oauth-authorization-server', publicCors, authServerMetadataHandler);
+    router.get('/.well-known/oauth-authorization-server/mcp', publicCors, authServerMetadataHandler);
+    router.get('/.well-known/openid-configuration', publicCors, authServerMetadataHandler);
+    router.get('/.well-known/openid-configuration/mcp', publicCors, authServerMetadataHandler);
+
+    const registrationHandler = clientRegistrationHandler({
+        clientsStore,
+        clientSecretExpirySeconds: 0,
+        rateLimit: {
+            windowMs: 60 * 60 * 1000,
+            max: 60,
+            validate: false,
+        },
+    });
+    const dcrJson = express.json({ type: ['application/json', 'application/*+json'] });
+    router.use('/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
+    router.use('/oauth/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
+    router.use('/mcp/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
 
     const confirmLimiter = rateLimit({
         windowMs: 15 * 60 * 1000,

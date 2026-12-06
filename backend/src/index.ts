@@ -105,9 +105,13 @@ app.use(helmet());
 const trustProxyEnv = process.env.TRUST_PROXY;
 const trustProxy = trustProxyEnv === undefined
     ? 'loopback'
-    : /^\d+$/.test(trustProxyEnv.trim())
-        ? Number(trustProxyEnv.trim())
-        : trustProxyEnv.trim();
+    : trustProxyEnv.trim().toLowerCase() === 'true'
+        ? true
+        : trustProxyEnv.trim().toLowerCase() === 'false'
+            ? false
+            : /^\d+$/.test(trustProxyEnv.trim())
+                ? Number(trustProxyEnv.trim())
+                : trustProxyEnv.trim();
 app.set('trust proxy', trustProxy);
 app.use(cors({
     origin: process.env.FRONTEND_URL || 'http://localhost:5173', // Restrict to frontend domain if set
@@ -136,7 +140,12 @@ app.use(buildMcpOAuthRouter());
 
 // MCP endpoint: AI clients authenticate with a personal token or OAuth Bearer token.
 // Stateless streamable HTTP: one transport and server per request.
-app.post('/mcp', async (req, res) => {
+const mcpCors = cors({
+    exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id'],
+});
+app.options('/mcp', mcpCors);
+
+app.post('/mcp', mcpCors, async (req, res) => {
     const header = req.headers.authorization ?? '';
     const bearer = Array.isArray(header) ? header[0] : header;
     const raw = bearer.startsWith('Bearer ') ? bearer.slice(7) : String(req.headers['x-api-key'] ?? '');
@@ -172,7 +181,7 @@ app.post('/mcp', async (req, res) => {
     }
 });
 
-app.get('/mcp', async (req, res) => {
+app.get('/mcp', mcpCors, async (req, res) => {
     const header = req.headers.authorization ?? '';
     const bearer = Array.isArray(header) ? header[0] : header;
     const raw = bearer.startsWith('Bearer ') ? bearer.slice(7) : String(req.headers['x-api-key'] ?? '');

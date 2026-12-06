@@ -40,6 +40,7 @@ import { useGetAccounts } from '../hooks/useQueries';
 import {
   useBulkTransactionAction,
   useClearMcpAudit,
+  useCreateMcpOAuthClient,
   useCreateMcpToken,
   useDeleteMcpToken,
   useDraftTransactions,
@@ -50,6 +51,7 @@ import {
   useRevokeMcpToken,
   useUpdateMcpSettings,
   useUpdateMcpToken,
+  type McpOAuthClientCreated,
   type McpWriteMode,
   type McpToken,
   type McpTokenCreated,
@@ -470,6 +472,7 @@ export function ConnectAiTab() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingKey, setEditingKey] = useState<McpToken | null>(null);
   const [createdKey, setCreatedKey] = useState<McpTokenCreated | null>(null);
+  const [oauthClient, setOauthClient] = useState<McpOAuthClientCreated | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpToken | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
@@ -483,6 +486,7 @@ export function ConnectAiTab() {
   const updateSettings = useUpdateMcpSettings();
   const clearAudit = useClearMcpAudit();
   const bulk = useBulkTransactionAction();
+  const createOAuthClient = useCreateMcpOAuthClient();
 
   const active = tokens.data?.filter((token) => !token.revokedAt) ?? [];
   const readTools = setup.data?.tools.filter((tool) => tool.access === 'read').length ?? 0;
@@ -829,9 +833,51 @@ export function ConnectAiTab() {
             </p>
             <ol className="space-y-2 text-[11px] leading-relaxed text-muted-foreground">
               <li>1. In ChatGPT → Apps &amp; Connectors (Developer Mode) → Create connector.</li>
-              <li>2. Paste the <span className="font-medium text-foreground">Endpoint</span> URL above and pick <span className="font-medium text-foreground">OAuth</span> (leave Client ID &amp; Secret empty).</li>
-              <li>3. Sign in with your FinTrack email &amp; password when asked.</li>
+              <li>2. Paste the <span className="font-medium text-foreground">Endpoint</span> URL above and pick <span className="font-medium text-foreground">OAuth</span>.</li>
+              <li>3. If registration fails behind a proxy, generate client credentials below for <span className="font-medium text-foreground">Advanced OAuth settings</span>:</li>
             </ol>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 w-full gap-1.5"
+              disabled={createOAuthClient.isPending}
+              onClick={() =>
+                createOAuthClient.mutate(undefined, {
+                  onSuccess: (client) => {
+                    setOauthClient(client);
+                    toast.success('OAuth client credentials generated');
+                  },
+                  onError: () => toast.error('Could not generate OAuth credentials'),
+                })
+              }
+            >
+              {createOAuthClient.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+              Generate ChatGPT OAuth Client
+            </Button>
+            {oauthClient ? (
+              <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/[0.04] p-3 text-[11px]">
+                <div className="space-y-1">
+                  <p className="eyebrow">Client ID</p>
+                  <div className="flex items-center gap-1.5">
+                    <code className="mono min-w-0 flex-1 truncate rounded border border-border bg-background/70 px-2 py-1">{oauthClient.clientId}</code>
+                    <CopyButton value={oauthClient.clientId} label="Copy" />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <p className="eyebrow">Client Secret</p>
+                  <div className="flex items-center gap-1.5">
+                    <code className="mono min-w-0 flex-1 truncate rounded border border-border bg-background/70 px-2 py-1">{oauthClient.clientSecret}</code>
+                    <CopyButton value={oauthClient.clientSecret} label="Copy" />
+                  </div>
+                </div>
+                <div className="space-y-1 text-[10.5px] text-muted-foreground">
+                  <p>Auth URL: <code className="mono text-foreground">{oauthClient.authorizationUrl}</code></p>
+                  <p>Token URL: <code className="mono text-foreground">{oauthClient.tokenUrl}</code></p>
+                  <p>Scopes: <code className="mono text-foreground">{oauthClient.scope}</code></p>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="panel space-y-2 p-5">

@@ -43,7 +43,25 @@ export interface McpSetup {
   url: string;
   transport: string;
   auth: string;
+  oauth?: {
+    issuer: string;
+    authorizationUrl: string;
+    tokenUrl: string;
+    registrationUrl: string;
+    resourceMetadataUrl: string;
+  };
   tools: { name: string; access: McpScope }[];
+}
+
+export interface McpOAuthClientCreated {
+  clientId: string;
+  clientSecret: string;
+  clientName: string;
+  redirectUris: string[];
+  authorizationUrl: string;
+  tokenUrl: string;
+  registrationUrl: string;
+  scope: string;
 }
 
 export interface CreateTokenPayload {
@@ -194,5 +212,12 @@ export function useBulkTransactionAction() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
     },
+  });
+}
+
+export function useCreateMcpOAuthClient() {
+  return useMutation({
+    mutationFn: async (payload?: { name?: string; redirectUris?: string[] }) =>
+      (await api.post('/mcp/oauth-clients', payload ?? {})).data.data as McpOAuthClientCreated,
   });
 }
