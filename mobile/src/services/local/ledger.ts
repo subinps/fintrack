@@ -12,6 +12,7 @@ import {
     load,
 } from './store';
 import { canonicalSubType, defaultCategoryRows, featureFor, findCategoryDef, OPENING_BALANCE_ACCOUNT, OPENING_BALANCE_KEY, slugify } from '../../lib/categories';
+import { normalizeTransactionSource, transactionSourceLabel } from '../../lib/transactionSources';
 
 export class ApiError extends Error {
     status: number;
@@ -92,6 +93,8 @@ export function serializeTransaction(data: Db, transaction: TransactionDoc) {
         notes: transaction.notes ?? null,
         status: transaction.status,
         tags: transaction.tags ?? [],
+        source: normalizeTransactionSource(transaction.source),
+        sourceId: transaction.sourceId ?? null,
         splits: data.splits.filter((split) => split.transactionId === transaction.id).map((split) => serializeSplit(data, split)),
         createdAt: transaction.createdAt,
         updatedAt: transaction.updatedAt,
@@ -162,7 +165,7 @@ function openingBalanceAccount(data: Db, excludeAccountId?: number): AccountDoc 
 
 function postTransaction(
     data: Db,
-    input: { description: string; date: string; status?: 'COMPLETED' | 'DRAFT'; tags?: string[]; source?: string },
+    input: { description: string; date: string; status?: 'COMPLETED' | 'DRAFT'; tags?: string[]; source?: string; sourceId?: string | null },
     lines: { accountId: number; amount: number; units?: number | null }[],
 ) {
     if (lines.length < 2) throw new ApiError(400, 'A transaction needs at least two lines');
@@ -180,7 +183,8 @@ function postTransaction(
         description: String(input.description ?? '').trim() || 'Transaction',
         status: input.status ?? 'COMPLETED',
         tags: (input.tags ?? []).map((tag) => String(tag).trim()).filter(Boolean),
-        source: input.source ?? 'manual',
+        source: normalizeTransactionSource(input.source ?? 'MANUAL'),
+        sourceId: input.sourceId ?? null,
         createdAt: now,
         updatedAt: now,
     };
@@ -235,7 +239,7 @@ export async function createAccount(body: Record<string, unknown>) {
                 const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
-                    { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
+                    { description: 'Opening balance', date: new Date().toISOString(), source: 'OPENING', sourceId: String(account.id) },
                     [
                         { accountId: account.id, amount: opening },
                         { accountId: equity.id, amount: -opening },
@@ -245,7 +249,7 @@ export async function createAccount(body: Record<string, unknown>) {
                 const equity = openingBalanceAccount(data, account.id);
                 postTransaction(
                     data,
-                    { description: 'Opening balance', date: new Date().toISOString(), source: 'opening' },
+                    { description: 'Opening balance', date: new Date().toISOString(), source: 'OPENING', sourceId: String(account.id) },
                     [
                         { accountId: account.id, amount: -Math.abs(opening) },
                         { accountId: equity.id, amount: Math.abs(opening) },
@@ -458,6 +462,7 @@ export async function listTransactions(params: {
     status?: string;
     limit?: number;
     tag?: string;
+    source?: string;
     cursor?: string;
     accountId?: number;
     q?: string;
@@ -470,6 +475,10 @@ export async function listTransactions(params: {
     const status = params.status ?? 'COMPLETED';
     let rows = data.transactions.filter((transaction) => matchesStatus(transaction, status));
     if (params.tag) rows = rows.filter((transaction) => (transaction.tags ?? []).includes(params.tag as string));
+    if (params.source) {
+        const expectedSource = normalizeTransactionSource(params.source);
+        rows = rows.filter((transaction) => normalizeTransactionSource(transaction.source) === expectedSource);
+    }
     if (params.startDate) {
         const start = new Date(params.startDate).getTime();
         rows = rows.filter((transaction) => new Date(transaction.date).getTime() >= start);
@@ -545,7 +554,7 @@ export async function createTransaction(body: Record<string, unknown>) {
                 date: body.date ? String(body.date) : new Date().toISOString(),
                 status: body.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
                 tags: Array.isArray(body.tags) ? (body.tags as string[]) : [],
-                source: String(body.source ?? 'manual'),
+                source: normalizeTransactionSource(body.source ? String(body.source) : 'MANUAL'),
             },
             parseLines((body.splits ?? []) as SplitInput[]),
         );
@@ -744,14 +753,21 @@ export async function pricesFor(symbols: string[]) {
     });
 }
 
-export async function postTransfer(fromAccountId: number, toAccountId: number, amount: number, description: string) {
+export async function postTransfer(
+    fromAccountId: number,
+    toAccountId: number,
+    amount: number,
+    description: string,
+    source = 'TRANSFER',
+    sourceId: string | null = null,
+) {
     return mutate((data) => {
         if (!data.accounts.some((account) => account.id === fromAccountId) || !data.accounts.some((account) => account.id === toAccountId)) {
             throw new ApiError(400, 'Unknown account');
         }
         const transaction = postTransaction(
             data,
-            { description, date: new Date().toISOString(), source: 'transfer' },
+            { description, date: new Date().toISOString(), source, sourceId },
             [
                 { accountId: fromAccountId, amount: -Math.abs(amount) },
                 { accountId: toAccountId, amount: Math.abs(amount) },
@@ -764,11 +780,52 @@ export async function postTransfer(fromAccountId: number, toAccountId: number, a
 /** Post a balanced transaction from another module (recurring, splits, automation). */
 export function postLines(
     data: Db,
-    input: { description: string; date: string; tags?: string[]; source?: string; status?: 'COMPLETED' | 'DRAFT' },
+    input: { description: string; date: string; tags?: string[]; source?: string; sourceId?: string | null; status?: 'COMPLETED' | 'DRAFT' },
     lines: { accountId: number; amount: number }[],
 ) {
     const transaction = postTransaction(data, input, lines);
     return serializeTransaction(data, transaction);
+}
+
+export async function listTransactionSources() {
+    const data = await load();
+    const counts = new Map<string, number>();
+    for (const tx of data.transactions) {
+        if (tx.status === 'VOIDED') continue;
+        const source = normalizeTransactionSource(tx.source);
+        counts.set(source, (counts.get(source) ?? 0) + 1);
+    }
+    return {
+        data: [...counts.entries()]
+            .map(([source, count]) => ({
+                source,
+                label: transactionSourceLabel(source),
+                count,
+            }))
+            .sort((a, b) => b.count - a.count),
+    };
+}
+
+export async function listTransactionDrafts() {
+    const data = await load();
+    const drafts = data.transactions
+        .filter((tx) => tx.status === 'DRAFT')
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id - a.id)
+        .slice(0, 200);
+    const counts = new Map<string, number>();
+    for (const draft of drafts) {
+        const key = normalizeTransactionSource(draft.source);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return {
+        data: drafts.map((draft) => serializeTransaction(data, draft)),
+        total: drafts.length,
+        bySource: [...counts.entries()].map(([source, count]) => ({
+            source,
+            label: transactionSourceLabel(source),
+            count,
+        })),
+    };
 }
 
 export async function listTransactionTags() {

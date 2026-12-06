@@ -124,6 +124,7 @@ get('/transactions', ({ query }) =>
         status: query.get('status') ?? 'COMPLETED',
         limit: numberParam(query.get('limit'), 50),
         tag: query.get('tag') ?? undefined,
+        source: query.get('source') ?? undefined,
         cursor: query.get('cursor') ?? undefined,
         accountId: query.get('accountId') ? Number(query.get('accountId')) : undefined,
         q: query.get('q') ?? undefined,
@@ -134,6 +135,8 @@ get('/transactions', ({ query }) =>
 post('/transactions', ({ body: input }) => ledger.createTransaction(input));
 get('/transactions/tags', () => ledger.listTransactionTags());
 get('/transactions/dates', () => ledger.transactionDates());
+get('/transactions/sources', () => ledger.listTransactionSources());
+get('/transactions/drafts', () => ledger.listTransactionDrafts());
 post('/transactions/bulk', ({ body: input }) => ledger.bulkTransactionAction(input));
 get('/transactions/[^/]+/history', ({ params }) => ledger.transactionHistory(Number(params[1])));
 put('/transactions/[^/]+/approve', ({ params }) => ledger.approveTransaction(Number(params[1])));

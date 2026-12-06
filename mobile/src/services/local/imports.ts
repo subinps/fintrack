@@ -274,7 +274,7 @@ export async function commitImport(accountId: number, rows: { date: string; desc
             if (offset && offset.type !== 'ASSET') {
                 postLines(
                     data,
-                    { description: String(row.description).slice(0, 200), date, source: 'import' },
+                    { description: String(row.description).slice(0, 200), date, source: 'IMPORT' },
                     [
                         { accountId, amount },
                         { accountId: offset.id, amount: -amount },
@@ -284,7 +284,7 @@ export async function commitImport(accountId: number, rows: { date: string; desc
                 const category = ensureAccount(amount > 0 ? 'Uncategorised income' : 'Uncategorised', amount > 0 ? 'INCOME' : 'EXPENSE');
                 postLines(
                     data,
-                    { description: String(row.description).slice(0, 200), date, source: 'import' },
+                    { description: String(row.description).slice(0, 200), date, source: 'IMPORT' },
                     [
                         { accountId, amount },
                         { accountId: category.id, amount: -amount },

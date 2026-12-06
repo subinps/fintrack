@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Chip,
+  ListItem,
   Money,
   Screen,
   SectionHeader,
@@ -12,9 +13,11 @@ import {
   Text,
   TextField,
   useSnackbar,
+  useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useDeleteInvestment, useEditInvestment, useGetInvestments } from '../../src/hooks/useQueries';
+import { useLookupSymbol, useSearchTickers } from '../../src/hooks/useMarketData';
 import { useAlert } from '../../src/context/AlertContext';
 import { decimalToMinor, minor, minorToDecimal } from '../../src/lib/money';
 
@@ -28,8 +31,10 @@ export default function EditInvestmentScreen() {
   const investmentId = Number(id);
   const snackbar = useSnackbar();
 
+  const { colors } = useTheme();
   const editInvestment = useEditInvestment();
   const deleteInvestment = useDeleteInvestment();
+  const lookupSymbol = useLookupSymbol();
   const { data: investments, isLoading } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
 
@@ -38,16 +43,62 @@ export default function EditInvestmentScreen() {
   const [units, setUnits] = useState('');
   const [balance, setBalance] = useState('');
   const [subType, setSubType] = useState('stock');
+  const [lookupMeta, setLookupMeta] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const tickerSearch = useSearchTickers(searchTerm);
+  const matches = tickerSearch.data ?? [];
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     if (!investment) return;
     setName(investment.name);
     setSymbol(investment.symbol ?? '');
+    setSearch(investment.symbol ?? '');
+    setSearchTerm(investment.symbol ?? '');
     setUnits(investment.units != null ? String(investment.units) : '');
     setBalance(minorToDecimal(minor(investment.balance)));
     setSubType(investment.subType || 'stock');
   }, [investment]);
+
+  const runLookup = async (raw?: string) => {
+    const cleaned = (raw ?? symbol).trim().toUpperCase();
+    if (!cleaned) {
+      setError('Enter a ticker symbol first, e.g. RELIANCE.NS.');
+      return;
+    }
+    setError(null);
+    setLookupMeta(null);
+    try {
+      const profile = await lookupSymbol.mutateAsync(cleaned);
+      if (!name.trim() && profile.name) setName(profile.name);
+      const kind = (profile.instrumentType ?? '').toUpperCase();
+      if (kind === 'ETF') setSubType('etf');
+      else if (kind === 'MUTUALFUND') setSubType('mutual-fund');
+      else if (kind === 'CRYPTOCURRENCY') setSubType('crypto');
+      else if (kind === 'EQUITY') setSubType('stock');
+      const bits = [profile.exchange, profile.currency, profile.price !== null ? `Last ${profile.price.toFixed(2)}` : null].filter(Boolean);
+      setLookupMeta(bits.length > 0 ? bits.join(' · ') : `Resolved ${profile.symbol}`);
+    } catch (lookupError: unknown) {
+      const msg = (lookupError as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error
+        || (lookupError as Error)?.message
+        || `Could not find "${cleaned}".`;
+      snackbar.show({ message: msg, tone: 'expense' });
+    }
+  };
+
+  const chooseTicker = (match: { symbol: string; name: string | null }) => {
+    setSymbol(match.symbol);
+    setSearch(match.symbol);
+    setSearchTerm(match.symbol);
+    if (!name.trim() && match.name) setName(match.name);
+    void runLookup(match.symbol);
+  };
 
   const save = async () => {
     if (!name.trim()) {
@@ -129,12 +180,67 @@ export default function EditInvestmentScreen() {
           error={error ?? undefined}
         />
         <TextField
-          label="Symbol"
-          value={symbol}
-          onChangeText={(text) => setSymbol(text.toUpperCase())}
-          placeholder="e.g. RELIANCE.BSE"
-          autoCapitalize="characters"
+          label="Find a ticker"
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Type a name: reliance, hdfc bank, bitcoin"
+          autoCapitalize="none"
+          hint="Matches come from Yahoo Finance; picking one updates the symbol and looks up live quotes."
         />
+        {search.trim().length >= 2 && search.trim().toUpperCase() !== symbol.trim().toUpperCase() ? (
+          <Card padding={space.xs}>
+            {tickerSearch.isFetching && matches.length === 0 ? (
+              <Text variant="caption" tone="muted" style={{ padding: space.md }}>
+                Searching Yahoo Finance…
+              </Text>
+            ) : matches.length === 0 ? (
+              <Text variant="caption" tone="muted" style={{ padding: space.md }}>
+                {tickerSearch.isError
+                  ? 'Yahoo Finance is unreachable right now — type the symbol below.'
+                  : `Nothing matches “${search.trim()}”. Try the full company name.`}
+              </Text>
+            ) : (
+              matches.map((match, index) => (
+                <ListItem
+                  key={match.symbol}
+                  title={match.name ?? match.symbol}
+                  subtitle={[match.symbol, match.exchange, match.instrumentType?.toLowerCase().replace(/_/g, ' ')]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  icon="trending-up-outline"
+                  iconTone={colors.primaryStrong}
+                  divider={index < matches.length - 1}
+                  chevron
+                  onPress={() => chooseTicker(match)}
+                  accessibilityLabel={`Use ${match.symbol}`}
+                />
+              ))
+            )}
+          </Card>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="Symbol"
+              value={symbol}
+              onChangeText={(text) => {
+                setSymbol(text.toUpperCase());
+                setLookupMeta(null);
+              }}
+              placeholder="e.g. RELIANCE.NS"
+              autoCapitalize="characters"
+              hint={lookupMeta ?? undefined}
+            />
+          </View>
+          <Button
+            label={lookupSymbol.isPending ? 'Looking…' : 'Lookup'}
+            variant="tonal"
+            size="sm"
+            loading={lookupSymbol.isPending}
+            onPress={() => void runLookup()}
+            style={{ marginBottom: lookupMeta ? space.lg : 0 }}
+          />
+        </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
             <TextField label="Units" value={units} onChangeText={setUnits} keyboardType="decimal-pad" />

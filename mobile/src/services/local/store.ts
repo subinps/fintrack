@@ -51,6 +51,7 @@ export interface TransactionDoc {
     status: TxStatus;
     tags: string[];
     source: string;
+    sourceId?: string | null;
     createdAt: string;
     updatedAt: string;
     voidedAt?: string | null;

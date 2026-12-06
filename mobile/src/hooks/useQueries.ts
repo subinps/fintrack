@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import api from '../lib/api';
 import { minor, Paise } from '../lib/money';
+import { normalizeTransactionSource } from '../lib/transactionSources';
 
 
 // New Types
@@ -36,6 +37,9 @@ export interface Transaction {
   splits: TransactionSplit[];
   status: 'COMPLETED' | 'DRAFT' | 'VOIDED';
   tags?: string[];
+  /** Canonical posting origin: MANUAL, RECURRING, AUTOMATION, MCP, IMPORT, SPLIT, GOAL, TRANSFER, OPENING */
+  source?: string;
+  sourceId?: string | null;
 }
 
 // Account Queries
@@ -212,6 +216,7 @@ export function useGetTransactions(
 export interface TransactionQuery {
   status?: 'COMPLETED' | 'DRAFT' | 'VOIDED' | 'ALL';
   tag?: string;
+  source?: string | null;
   limit?: number;
   cursor?: string | null;
   /** Client-side (the API has no text search): payee, note, amount or account name. */
@@ -274,6 +279,9 @@ export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor'> = {})
       if (filters.from && new Date(row.date) < new Date(filters.from)) return false;
       if (filters.to && new Date(row.date) > new Date(`${filters.to}T23:59:59`)) return false;
       if (filters.type && filters.type !== 'ALL' && transactionKind(row) !== filters.type) return false;
+      if (filters.source && normalizeTransactionSource(row.source) !== normalizeTransactionSource(filters.source)) {
+        return false;
+      }
       if (filters.tag && !(row.tags ?? []).some((t) => t.toLowerCase() === filters.tag!.toLowerCase())) {
         return false;
       }
@@ -286,7 +294,7 @@ export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor'> = {})
       }
       return true;
     });
-  }, [request.data, filters.search, filters.accountId, filters.from, filters.to, filters.type, filters.tag, filters.minAmount, filters.maxAmount]);
+  }, [request.data, filters.search, filters.accountId, filters.from, filters.to, filters.type, filters.source, filters.tag, filters.minAmount, filters.maxAmount]);
 
   return { ...request, data: enabled ? items : [], all: request.data ?? [] };
 }
@@ -326,6 +334,45 @@ export function useTransactionTags() {
       return res.data?.data ?? (Array.isArray(res.data) ? res.data : []);
     },
     staleTime: 60_000,
+  });
+}
+
+export interface TransactionSourceCount {
+  source: string;
+  label: string;
+  count: number;
+}
+
+export function useTransactionSources(options?: { enabled?: boolean }) {
+  return useQuery<TransactionSourceCount[]>({
+    queryKey: ['transactions', 'sources'],
+    queryFn: async () => {
+      const res = await api.get('/transactions/sources');
+      return (res.data?.data ?? []) as TransactionSourceCount[];
+    },
+    staleTime: 60_000,
+    enabled: options?.enabled,
+  });
+}
+
+export interface TransactionDrafts {
+  data: Transaction[];
+  total: number;
+  bySource: TransactionSourceCount[];
+}
+
+export function useTransactionDrafts(options?: { enabled?: boolean }) {
+  return useQuery<TransactionDrafts>({
+    queryKey: ['transactions', 'drafts'],
+    queryFn: async () => {
+      const res = await api.get('/transactions/drafts');
+      return {
+        data: (res.data?.data ?? []) as Transaction[],
+        total: res.data?.total ?? 0,
+        bySource: (res.data?.bySource ?? []) as TransactionSourceCount[],
+      };
+    },
+    enabled: options?.enabled,
   });
 }
 

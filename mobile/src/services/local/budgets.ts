@@ -688,7 +688,7 @@ export async function getGoal(id: string) {
             if (split.accountId !== goal.linkedAccountId) continue;
             const tx = txById.get(split.transactionId);
             if (!tx || tx.status !== 'COMPLETED') continue;
-            if (!goalPrefixes.includes(tx.description) && tx.source !== 'goal') continue;
+            if (!goalPrefixes.includes(tx.description) && (tx.source ?? '').toUpperCase() !== 'GOAL') continue;
             const existing = byTx.get(tx.id) ?? { date: tx.date, amount: 0, description: tx.description };
             existing.amount += split.amount;
             byTx.set(tx.id, existing);
@@ -804,7 +804,7 @@ export async function contributeToGoal(id: string, body: Record<string, unknown>
     const goal = await load().then((data) => data.goals.find((row) => row.id === id));
     if (!goal) throw new ApiError(404, 'Goal not found');
     if (fromAccountId !== null && goal.linkedAccountId) {
-        await postTransfer(fromAccountId, goal.linkedAccountId, amount, `Saved towards ${goal.name}`);
+        await postTransfer(fromAccountId, goal.linkedAccountId, amount, `Saved towards ${goal.name}`, 'GOAL', goal.id);
     }
     return mutate((data) => {
         const row = data.goals.find((item) => item.id === id);

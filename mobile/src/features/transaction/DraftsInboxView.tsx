@@ -1,0 +1,236 @@
+import React, { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Money,
+  SkeletonList,
+  Text,
+  lockParentSwipe,
+  useSnackbar,
+  useTheme,
+} from '../../design-system';
+import { space } from '../../design-system/tokens';
+import { useBulkTransactionAction } from '../../hooks/useMcp';
+import {
+  transactionAmount,
+  transactionKind,
+  useTransactionDrafts,
+  type Transaction,
+} from '../../hooks/useQueries';
+import { normalizeTransactionSource, transactionSourceLabel } from '../../lib/transactionSources';
+import { relativeDay } from '../../lib/format';
+import { minor } from '../../lib/money';
+import { SourceBadge } from '../../components/SourceBadge';
+
+/**
+ * Everything a machine or rule staged that still awaits human sign-off:
+ * automation alerts, recurring prompts, MCP writes, or imports saved as drafts.
+ */
+export function DraftsInboxView() {
+  const router = useRouter();
+  const { locale } = useTheme();
+  const snackbar = useSnackbar();
+  const drafts = useTransactionDrafts();
+  const bulk = useBulkTransactionAction();
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+
+  const rows = drafts.data?.data ?? [];
+  const bySource = drafts.data?.bySource ?? [];
+
+  const filtered = useMemo(() => {
+    if (sourceFilter === 'ALL') return rows;
+    return rows.filter((entry) => normalizeTransactionSource(entry.source) === sourceFilter);
+  }, [rows, sourceFilter]);
+
+  const totalPaise = useMemo(
+    () => filtered.reduce((sum, entry) => sum + transactionAmount(entry), 0n),
+    [filtered],
+  );
+
+  const visibleIds = useMemo(() => filtered.map((entry) => entry.id), [filtered]);
+
+  const approve = (ids: number[]) => {
+    if (ids.length === 0) return;
+    bulk.mutate(
+      { ids, action: 'approve' },
+      {
+        onSuccess: () => {
+          snackbar.show({
+            message: ids.length === 1 ? 'Draft approved and posted' : `${ids.length} drafts approved and posted`,
+            tone: 'income',
+          });
+        },
+        onError: () => snackbar.show({ message: 'Could not approve draft', tone: 'expense' }),
+      },
+    );
+  };
+
+  const reject = (ids: number[]) => {
+    if (ids.length === 0) return;
+    bulk.mutate(
+      { ids, action: 'void' },
+      {
+        onSuccess: () => {
+          snackbar.show({
+            message: ids.length === 1 ? 'Draft rejected' : `${ids.length} drafts rejected`,
+          });
+        },
+        onError: () => snackbar.show({ message: 'Could not reject draft', tone: 'expense' }),
+      },
+    );
+  };
+
+  if (drafts.isLoading) {
+    return <SkeletonList rows={4} />;
+  }
+
+  if (drafts.error) {
+    return <ErrorState message="Could not load pending drafts." onRetry={() => void drafts.refetch()} />;
+  }
+
+  if (rows.length === 0) {
+    return (
+      <Card>
+        <EmptyState
+          icon="checkmark-done-outline"
+          title="No drafts waiting"
+          body="Pending notification captures, recurring prompts, and agent drafts appear here before hitting your ledger."
+        />
+      </Card>
+    );
+  }
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+      {bySource.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          onScrollBeginDrag={() => lockParentSwipe(500)}
+          contentContainerStyle={styles.chipRow}
+        >
+          <Chip
+            label={`All (${rows.length})`}
+            compact
+            selected={sourceFilter === 'ALL'}
+            onPress={() => setSourceFilter('ALL')}
+          />
+          {bySource.map((group) => (
+            <Chip
+              key={group.source}
+              label={`${group.label} (${group.count})`}
+              compact
+              selected={sourceFilter === group.source}
+              onPress={() => setSourceFilter(sourceFilter === group.source ? 'ALL' : group.source)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      <Card padding={space.lg} style={styles.bulkCard}>
+        <View style={styles.bulkTop}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text variant="eyebrow" tone="muted">
+              {filtered.length} {filtered.length === 1 ? 'DRAFT WAITING' : 'DRAFTS WAITING'}
+            </Text>
+            <Money value={totalPaise} size="h2" />
+          </View>
+          <View style={styles.bulkActions}>
+            <Button
+              label="Approve all"
+              size="sm"
+              icon="checkmark-done-outline"
+              disabled={bulk.isPending || visibleIds.length === 0}
+              onPress={() => approve(visibleIds)}
+            />
+            <Button
+              label="Reject"
+              size="sm"
+              variant="outline"
+              disabled={bulk.isPending || visibleIds.length === 0}
+              onPress={() => reject(visibleIds)}
+            />
+          </View>
+        </View>
+      </Card>
+
+      {filtered.map((entry: Transaction) => {
+        const kind = transactionKind(entry);
+        const amount = transactionAmount(entry);
+        const accounts = entry.splits
+          .map((split) => split.account?.name)
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(' · ');
+        const signedValue = kind === 'EXPENSE' ? -minor(amount) : minor(amount);
+        return (
+          <Card key={entry.id} padding={space.lg} style={styles.draftCard}>
+            <View style={styles.draftHead}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <View style={styles.titleRow}>
+                  <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {entry.description || 'Untitled draft'}
+                  </Text>
+                  <SourceBadge source={entry.source} showManual />
+                </View>
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {relativeDay(entry.date, locale)}
+                  {accounts ? ` · ${accounts}` : ''}
+                  {` · ${transactionSourceLabel(entry.source)}`}
+                </Text>
+              </View>
+              <Money
+                value={signedValue}
+                size="title"
+                signed
+                tone={kind === 'INCOME' ? 'income' : kind === 'EXPENSE' ? 'expense' : 'default'}
+              />
+            </View>
+            <View style={styles.cardActions}>
+              <Button
+                label="Edit"
+                size="sm"
+                variant="outline"
+                icon="create-outline"
+                onPress={() => router.push(`/edit-transaction/${entry.id}`)}
+              />
+              <Button
+                label="Approve"
+                size="sm"
+                variant="tonal"
+                icon="checkmark"
+                disabled={bulk.isPending}
+                onPress={() => approve([entry.id])}
+              />
+              <Button
+                label="Reject"
+                size="sm"
+                variant="ghost"
+                icon="close"
+                disabled={bulk.isPending}
+                onPress={() => reject([entry.id])}
+              />
+            </View>
+          </Card>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  listContent: { gap: space.md, paddingBottom: 112 },
+  chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
+  bulkCard: { gap: space.sm },
+  bulkTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
+  bulkActions: { flexDirection: 'row', gap: space.xs },
+  draftCard: { gap: space.md },
+  draftHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
+  cardActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
+});

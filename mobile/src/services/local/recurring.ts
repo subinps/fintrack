@@ -141,7 +141,7 @@ function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number) {
         const restTotal = rest.reduce((sum, line) => sum + line.amount, 0);
         if (first) first.amount = -restTotal;
     }
-    return postLines(data, { description: rule.template.description || rule.name, date: rule.nextRunAt, source: 'recurring' }, lines);
+    return postLines(data, { description: rule.template.description || rule.name, date: rule.nextRunAt, source: 'RECURRING', sourceId: rule.id }, lines);
 }
 
 /** Materialise every run that is due, oldest first, honouring catch-up policy. */

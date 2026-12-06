@@ -8,6 +8,7 @@ import {
   ChartLine,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   ErrorState,
   IconButton,
@@ -80,6 +81,19 @@ function friendlyRule(rule: RecurringRule) {
   return RRULE_LABEL[freq] ?? 'Repeating';
 }
 
+function monthlyEquivalentPaise(rule: RecurringRule): bigint {
+  const base = minor(rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n)?.amountPaise ?? rule.template.lines[0]?.amountPaise);
+  const absBase = base < 0n ? -base : base;
+  const upper = rule.rrule.toUpperCase();
+  if (upper.includes('DAILY')) return absBase * 30n;
+  if (upper.includes('WEEKLY')) return (absBase * 52n) / 12n;
+  if (upper.includes('INTERVAL=3')) return absBase / 3n;
+  if (upper.includes('YEARLY')) return absBase / 12n;
+  return absBase;
+}
+
+type StatModalKind = 'active' | 'commitment' | 'next' | 'balance' | null;
+
 export default function RecurringScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ fromTransactionId?: string; create?: string }>();
@@ -87,7 +101,8 @@ export default function RecurringScreen() {
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
 
-  const [tab, setTab] = useState<Tab>('UPCOMING');
+  const [tab, setTab] = useState<Tab>('BILLS');
+  const [statView, setStatView] = useState<StatModalKind>(null);
   const [selected, setSelected] = useState<RecurringRule | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
   const [historyRule, setHistoryRule] = useState<RecurringRule | null>(null);
@@ -182,6 +197,29 @@ export default function RecurringScreen() {
   const lowDay = points.find((point) => decimalToMinor(point.balance) === lowest)?.date;
   const allRules = rules.data?.data ?? [];
   const activeRules = allRules.filter((rule) => rule.isActive);
+  const monthlyCommitment = useMemo(
+    () => activeRules.reduce((sum, rule) => sum + monthlyEquivalentPaise(rule), 0n),
+    [activeRules],
+  );
+  const nextRule = useMemo(
+    () =>
+      [...activeRules].sort(
+        (a, b) => new Date(a.nextRunAt).getTime() - new Date(b.nextRunAt).getTime(),
+      )[0] ?? null,
+    [activeRules],
+  );
+  const forecastSummary = useMemo(() => {
+    const first = points[0];
+    const last = points[points.length - 1];
+    const scheduledIn = points.reduce((sum, pt) => sum + decimalToMinor(pt.inflow), 0n);
+    const scheduledOut = points.reduce((sum, pt) => sum + decimalToMinor(pt.outflow), 0n);
+    return {
+      opening: first ? decimalToMinor(first.balance) : 0n,
+      closing: last ? decimalToMinor(last.balance) : 0n,
+      scheduledIn,
+      scheduledOut,
+    };
+  }, [points]);
 
   async function runRule(rule: RecurringRule, next: 'pause' | 'resume' | 'skip-next' | 'run-now') {
     try {
@@ -243,10 +281,60 @@ export default function RecurringScreen() {
         void suggestions.refetch();
       }}
     >
+      <View style={styles.statGrid}>
+        <Card padding={space.md} onPress={() => setStatView('active')} style={styles.statCell}>
+          <Text variant="eyebrow" tone="muted">
+            ACTIVE RULES
+          </Text>
+          <Text variant="h2" tabular>
+            {activeRules.length}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {allRules.length} total
+          </Text>
+        </Card>
+        <Card padding={space.md} onPress={() => setStatView('commitment')} style={styles.statCell}>
+          <Text variant="eyebrow" tone="muted">
+            MONTHLY PACE
+          </Text>
+          <Money value={monthlyCommitment} size="h2" compact />
+          <Text variant="caption" tone="muted">
+            Normalised / mo
+          </Text>
+        </Card>
+        <Card padding={space.md} onPress={() => setStatView('next')} style={styles.statCell}>
+          <Text variant="eyebrow" tone="muted">
+            NEXT RUN
+          </Text>
+          <Text variant="title" numberOfLines={1}>
+            {nextRule ? nextRule.name : 'None'}
+          </Text>
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {nextRule
+              ? new Date(nextRule.nextRunAt).toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+              : 'Create a rule'}
+          </Text>
+        </Card>
+        <Card padding={space.md} onPress={() => setStatView('balance')} style={styles.statCell}>
+          <Text variant="eyebrow" tone="muted">
+            30D CLOSING
+          </Text>
+          <Money
+            value={forecastSummary.closing}
+            size="h2"
+            compact
+            color={forecastSummary.closing < 0n ? colors.expense : colors.foreground}
+          />
+          <Text variant="caption" tone="muted">
+            Tap for cash breakdown
+          </Text>
+        </Card>
+      </View>
+
       <SegmentedControl
         options={[
-          { value: 'UPCOMING', label: 'Upcoming' },
           { value: 'BILLS', label: 'Rules', count: activeRules.length },
+          { value: 'UPCOMING', label: 'Upcoming' },
           { value: 'SUGGESTED', label: 'Suggested', count: suggestions.data?.length },
         ]}
         value={tab}
@@ -436,6 +524,122 @@ export default function RecurringScreen() {
           )}
         </View>
       )}
+
+      {/* Interactive Summary Breakdown Sheet */}
+      <Sheet
+        visible={statView !== null}
+        onClose={() => setStatView(null)}
+        title={
+          statView === 'active'
+            ? 'Active recurring rules'
+            : statView === 'commitment'
+              ? 'Monthly commitment'
+              : statView === 'next'
+                ? 'Next scheduled runs'
+                : '30-day cash breakdown'
+        }
+        description={
+          statView === 'active'
+            ? 'Every scheduled rule and whether it posts automatically.'
+            : statView === 'commitment'
+              ? 'Each rule normalised per month so weekly, monthly and yearly rules compare fairly.'
+              : statView === 'next'
+                ? 'Earliest upcoming scheduled runs in order.'
+                : 'Liquid balance today plus every scheduled inflow and bill over the next 30 days.'
+        }
+      >
+        <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+          {statView === 'active' ? (
+            activeRules.length === 0 ? (
+              <Text variant="body" tone="muted">
+                No active rules yet.
+              </Text>
+            ) : (
+              activeRules.map((rule, index) => (
+                <ListItem
+                  key={rule.id}
+                  padded={false}
+                  title={rule.name}
+                  subtitle={`${friendlyRule(rule)} · ${rule.mode === 'AUTO_POST' ? 'Auto-posts' : 'Asks first'}`}
+                  divider={index < activeRules.length - 1}
+                  trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="body" />}
+                  onPress={() => {
+                    setStatView(null);
+                    setSelected(rule);
+                  }}
+                />
+              ))
+            )
+          ) : statView === 'commitment' ? (
+            <>
+              {activeRules.map((rule, index) => (
+                <ListItem
+                  key={rule.id}
+                  padded={false}
+                  title={rule.name}
+                  subtitle={friendlyRule(rule)}
+                  divider={index < activeRules.length - 1}
+                  trailing={<Money value={monthlyEquivalentPaise(rule)} size="body" />}
+                />
+              ))}
+              <Divider />
+              <ListItem
+                padded={false}
+                title="Total monthly commitment"
+                trailing={<Money value={monthlyCommitment} size="title" />}
+              />
+            </>
+          ) : statView === 'next' ? (
+            [...activeRules]
+              .sort((a, b) => new Date(a.nextRunAt).getTime() - new Date(b.nextRunAt).getTime())
+              .map((rule, index, list) => (
+                <ListItem
+                  key={rule.id}
+                  padded={false}
+                  title={rule.name}
+                  subtitle={new Date(rule.nextRunAt).toLocaleDateString(locale, {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                  })}
+                  divider={index < list.length - 1}
+                  trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="body" />}
+                  onPress={() => {
+                    setStatView(null);
+                    setSelected(rule);
+                  }}
+                />
+              ))
+          ) : statView === 'balance' ? (
+            <>
+              <ListItem padded={false} title="Liquid today" divider trailing={<Money value={forecastSummary.opening} size="body" />} />
+              <ListItem
+                padded={false}
+                title="Scheduled in"
+                divider
+                trailing={<Money value={forecastSummary.scheduledIn} signed size="body" color={colors.income} />}
+              />
+              <ListItem
+                padded={false}
+                title="Scheduled out"
+                divider
+                trailing={<Money value={-forecastSummary.scheduledOut} signed size="body" color={colors.expense} />}
+              />
+              <ListItem
+                padded={false}
+                title="Closing balance (30d)"
+                trailing={
+                  <Money
+                    value={forecastSummary.closing}
+                    size="title"
+                    color={forecastSummary.closing < 0n ? colors.expense : colors.foreground}
+                  />
+                }
+              />
+            </>
+          ) : null}
+        </View>
+      </Sheet>
 
       {/* Selected Rule Actions Sheet */}
       <Sheet
@@ -702,4 +906,6 @@ export default function RecurringScreen() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  statCell: { width: '48.5%', flexGrow: 1, gap: 2 },
 });

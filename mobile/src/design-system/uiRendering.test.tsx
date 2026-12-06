@@ -23,6 +23,7 @@ import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
+import { SourceBadge } from '../components/SourceBadge';
 import api from '../lib/api';
 
 jest.mock('expo-secure-store', () => ({
@@ -475,5 +476,18 @@ describe('UI rendering and native interaction components', () => {
     expect(getByText('Food')).toBeTruthy();
     expect(getByText('62%')).toBeTruthy();
     expect(getByText('₹6.2K')).toBeTruthy();
+  });
+
+  it('renders transaction SourceBadge pills and hides MANUAL unless showManual is set', () => {
+    const { getByText, queryByText } = wrap(
+      <>
+        <SourceBadge source="MANUAL" />
+        <SourceBadge source="AUTOMATION" />
+        <SourceBadge source="RECURRING" />
+      </>,
+    );
+    expect(queryByText('Manual')).toBeNull();
+    expect(getByText('Automation')).toBeTruthy();
+    expect(getByText('Recurring')).toBeTruthy();
   });
 });

@@ -37,15 +37,21 @@ import {
   useDeleteTransaction,
   useGetAccounts,
   useRestoreTransaction,
+  useTransactionDrafts,
   useTransactionFeed,
+  useTransactionSources,
   useTransactionTags,
 } from '../../src/hooks/useQueries';
 import { cashFlow, monthBounds } from '../../src/lib/finance';
 import { currencySymbol, formatPaise, majorToMinor, sanitizeAmountInput } from '../../src/lib/money';
 import { relativeDay } from '../../src/lib/format';
 import { errorMessage, notifyError } from '../../src/lib/notify';
+import { transactionSourceLabel } from '../../src/lib/transactionSources';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
+import { SourceBadge } from '../../src/components/SourceBadge';
+import { DraftsInboxView } from '../../src/features/transaction/DraftsInboxView';
 
+type ActivityView = 'LEDGER' | 'DRAFTS';
 type Kind = 'ALL' | 'EXPENSE' | 'INCOME' | 'TRANSFER';
 type Period = 'MONTH' | 'DAYS30' | 'DAYS90' | 'ALL' | 'CUSTOM';
 
@@ -77,9 +83,11 @@ function ActivityScreenContent() {
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
+  const [view, setView] = useState<ActivityView>('LEDGER');
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [kind, setKind] = useState<Kind>('ALL');
+  const [source, setSource] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>('MONTH');
   const [customFrom, setCustomFrom] = useState<string>('');
   const [customTo, setCustomTo] = useState<string>('');
@@ -91,10 +99,13 @@ function ActivityScreenContent() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [tagSheetOpen, setTagSheetOpen] = useState(false);
+  const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
   const [calendarTarget, setCalendarTarget] = useState<'from' | 'to' | null>(null);
 
   const accounts = useGetAccounts();
   const tagsQuery = useTransactionTags();
+  const sourcesQuery = useTransactionSources();
+  const draftsQuery = useTransactionDrafts();
   const addAccount = useAddAccount();
 
   const fromDate = useMemo(() => {
@@ -116,6 +127,7 @@ function ActivityScreenContent() {
   const feed = useTransactionFeed({
     search,
     type: kind,
+    source,
     tag: tag ?? undefined,
     from: fromDate ? fromDate.toISOString() : undefined,
     to: toDateStr,
@@ -123,6 +135,7 @@ function ActivityScreenContent() {
     minAmount: minPaise,
     maxAmount: maxPaise,
     limit: 200,
+    enabled: view === 'LEDGER',
   });
   const rows = useMemo(() => feed.data ?? [], [feed.data]);
   const flow = useMemo(
@@ -175,6 +188,7 @@ function ActivityScreenContent() {
 
   const resetAllFilters = () => {
     setKind('ALL');
+    setSource(null);
     setPeriod('MONTH');
     setCustomFrom('');
     setCustomTo('');
@@ -187,6 +201,7 @@ function ActivityScreenContent() {
 
   const activeFilterCount =
     (kind !== 'ALL' ? 1 : 0) +
+    (source !== null ? 1 : 0) +
     (period !== 'MONTH' ? 1 : 0) +
     (accountId !== null ? 1 : 0) +
     (tag !== null ? 1 : 0) +
@@ -237,7 +252,22 @@ function ActivityScreenContent() {
       }
       contentStyle={{ flex: 1, gap: space.sm }}
     >
-      {searchOpen ? (
+      <SegmentedControl<ActivityView>
+        value={view}
+        onChange={setView}
+        dense
+        accessibilityLabel="Activity view"
+        options={[
+          { value: 'LEDGER', label: 'Ledger' },
+          { value: 'DRAFTS', label: 'Drafts', count: draftsQuery.data?.total ?? 0 },
+        ]}
+      />
+
+      {view === 'DRAFTS' ? (
+        <DraftsInboxView />
+      ) : (
+        <>
+          {searchOpen ? (
         <TextField
           icon="search"
           placeholder="Payee, note, tag, amount or account"
@@ -297,6 +327,16 @@ function ActivityScreenContent() {
           onPress={() => {
             Keyboard.dismiss();
             setAccountPickerOpen(true);
+          }}
+        />
+        <Chip
+          label={source ? transactionSourceLabel(source) : 'Source'}
+          icon="git-network-outline"
+          compact
+          selected={source !== null}
+          onPress={() => {
+            Keyboard.dismiss();
+            setSourceSheetOpen(true);
           }}
         />
         <Chip
@@ -412,9 +452,12 @@ function ActivityScreenContent() {
                       />
                     </View>
                     <View style={styles.rowMain}>
-                      <Text variant="title" numberOfLines={1}>
-                        {entry.description || 'Untitled'}
-                      </Text>
+                      <View style={styles.rowTitleWrap}>
+                        <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+                          {entry.description || 'Untitled'}
+                        </Text>
+                        <SourceBadge source={entry.source} />
+                      </View>
                       <Text variant="caption" tone="muted" numberOfLines={1} style={styles.legs}>
                         {debits.length > 0 ? `DR ${debits.map((s) => s.account?.name).join(', ')}` : ''}
                         {debits.length > 0 && credits.length > 0 ? '  ·  ' : ''}
@@ -451,6 +494,8 @@ function ActivityScreenContent() {
             );
           }}
         />
+      )}
+        </>
       )}
 
       <Fab
@@ -574,6 +619,25 @@ function ActivityScreenContent() {
 
           <View style={{ gap: space.xs }}>
             <Text variant="eyebrow" tone="muted">
+              ENTERED BY
+            </Text>
+            <View style={styles.wrapRow}>
+              <Chip label="Any source" compact selected={source === null} onPress={() => setSource(null)} />
+              {(sourcesQuery.data ?? []).map((s) => (
+                <Chip
+                  key={s.source}
+                  label={s.label}
+                  trailing={String(s.count)}
+                  compact
+                  selected={source === s.source}
+                  onPress={() => setSource(source === s.source ? null : s.source)}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
               TAG
             </Text>
             <View style={styles.wrapRow}>
@@ -637,6 +701,38 @@ function ActivityScreenContent() {
               onPress={() => {
                 setTag(tag === t.name ? null : t.name);
                 setTagSheetOpen(false);
+              }}
+            />
+          ))}
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={sourceSheetOpen}
+        onClose={() => setSourceSheetOpen(false)}
+        title="Filter by source"
+        description="See entries typed manually or posted by rules, imports, and agents."
+      >
+        <View style={styles.wrapRow}>
+          <Chip
+            label="Any source"
+            compact
+            selected={source === null}
+            onPress={() => {
+              setSource(null);
+              setSourceSheetOpen(false);
+            }}
+          />
+          {(sourcesQuery.data ?? []).map((s) => (
+            <Chip
+              key={s.source}
+              label={s.label}
+              trailing={String(s.count)}
+              compact
+              selected={source === s.source}
+              onPress={() => {
+                setSource(source === s.source ? null : s.source);
+                setSourceSheetOpen(false);
               }}
             />
           ))}
@@ -732,6 +828,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowMain: { flex: 1, minWidth: 0, gap: 2 },
+  rowTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   legs: { fontSize: 11.5 * FONT_MULT, lineHeight: 15 * FONT_MULT },
   rowRight: { alignItems: 'flex-end', gap: 1, flexShrink: 0, maxWidth: '42%' },
   amount: { fontFamily: fontFamily.mono, fontSize: 15 * FONT_MULT, lineHeight: 20 * FONT_MULT },

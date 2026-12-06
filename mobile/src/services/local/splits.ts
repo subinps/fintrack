@@ -353,7 +353,7 @@ function postOwnerEntryInDb(data: Db, groupId: string, expenseId: string, accoun
 
     const transaction = postLines(
         data,
-        { description: `Shared: ${expense.description}`, date: expense.date, source: 'splits' },
+        { description: `Shared: ${expense.description}`, date: expense.date, source: 'SPLIT', sourceId: expense.id },
         lines,
     );
     expense.transactionId = transaction.id;

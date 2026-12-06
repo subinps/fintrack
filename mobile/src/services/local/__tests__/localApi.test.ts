@@ -254,7 +254,9 @@ describe('local API: reports and tax', () => {
         expect(pnl.totalExpenses).toBe('1500.00');
         expect(pnl.netProfit).toBe('8500.00');
 
-        const sheet = ok<{ totalAssets: string; balanced: boolean }>(await call('get', '/reports/balance-sheet?asOf=2026-11-30'));
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const asOf = todayIso > '2026-11-30' ? todayIso : '2026-11-30';
+        const sheet = ok<{ totalAssets: string; balanced: boolean }>(await call('get', `/reports/balance-sheet?asOf=${asOf}`));
         expect(sheet.totalAssets).toBe('13500.00');
         expect(sheet.balanced).toBe(true);
     });
@@ -743,5 +745,64 @@ describe('local API: ticker search', () => {
         const failed = await call('get', '/price/search?q=reliance');
         expect(failed.status).toBe(502);
         expect((failed.data as { error: string }).error).toMatch(/type the ticker/i);
+    });
+
+    it('tracks transaction sources, filters by source, and groups pending drafts by source', async () => {
+        const { food, bank } = await bootstrap();
+
+        const manual = ok<{ id: number; source: string }>(
+            await call('post', '/transactions', {
+                description: 'Street coffee',
+                date: '2026-12-01',
+                splits: [
+                    { accountId: food.id, amount: '5000' },
+                    { accountId: bank.id, amount: '-5000' },
+                ],
+            }),
+        );
+        expect(manual.source).toBe('MANUAL');
+
+        const draft = ok<{ id: number; source: string; status: string }>(
+            await call('post', '/transactions', {
+                description: 'HDFC SMS alert',
+                date: '2026-12-02',
+                status: 'DRAFT',
+                source: 'AUTOMATION',
+                splits: [
+                    { accountId: food.id, amount: '24000' },
+                    { accountId: bank.id, amount: '-24000' },
+                ],
+            }),
+        );
+        expect(draft.source).toBe('AUTOMATION');
+        expect(draft.status).toBe('DRAFT');
+
+        const openingBank = ok<{ id: number }>(
+            await call('post', '/accounts', {
+                name: 'Reserve Cash',
+                type: 'ASSET',
+                subType: 'cash',
+                openingBalance: '1000',
+            }),
+        );
+        expect(openingBank.id).toBeGreaterThan(0);
+
+        const sources = ok<{ data: { source: string; label: string; count: number }[] }>(
+            await call('get', '/transactions/sources'),
+        );
+        expect(sources.data.some((entry) => entry.source === 'OPENING' && entry.label === 'Opening balance')).toBe(true);
+        expect(sources.data.some((entry) => entry.source === 'AUTOMATION' && entry.label === 'Automation')).toBe(true);
+
+        const filtered = ok<{ data: { id: number; source: string }[] }>(
+            await call('get', '/transactions?status=ALL&source=AUTOMATION'),
+        );
+        expect(filtered.data.map((row) => row.id)).toEqual([draft.id]);
+
+        const draftsInbox = ok<{ data: { id: number }[]; total: number; bySource: { source: string; count: number }[] }>(
+            await call('get', '/transactions/drafts'),
+        );
+        expect(draftsInbox.total).toBe(1);
+        expect(draftsInbox.data[0]?.id).toBe(draft.id);
+        expect(draftsInbox.bySource).toEqual([{ source: 'AUTOMATION', label: 'Automation', count: 1 }]);
     });
 });

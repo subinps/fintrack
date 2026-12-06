@@ -40,6 +40,7 @@ import { radius, space } from '../../design-system/tokens';
 import {
   useAddAccount,
   useAddTransaction,
+  useApproveTransaction,
   useDeleteTransaction,
   useEditTransaction,
   useGetAccounts,
@@ -67,7 +68,9 @@ import {
 import { errorMessage, notifyError, notifySuccess } from '../../lib/notify';
 import * as SecureStore from '../../lib/secureStore';
 import { selectionHaptic } from '../../lib/haptics';
+import { transactionSourceDetail } from '../../lib/transactionSources';
 import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
+import { SourceBadge } from '../../components/SourceBadge';
 import { JournalView } from './JournalView';
 
 export interface EntryScreenProps {
@@ -139,6 +142,7 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const addAccount = useAddAccount();
   const addTransaction = useAddTransaction();
   const editTransaction = useEditTransaction();
+  const approveTransaction = useApproveTransaction();
   const deleteTransaction = useDeleteTransaction();
 
   const sourceId = mode === 'edit' ? transactionId ?? 0 : duplicateId ?? 0;
@@ -879,6 +883,20 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
           />
         ) : (
           <>
+            {mode === 'edit' && loaded.data ? (
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
+                  <SourceBadge source={loaded.data.source} showManual />
+                  {loaded.data.status === 'DRAFT' ? (
+                    <Chip label="Draft · awaiting approval" compact tone={colors.warning} />
+                  ) : null}
+                </View>
+                <Text variant="caption" tone="muted">
+                  {transactionSourceDetail(loaded.data.source)}
+                </Text>
+              </Card>
+            ) : null}
+
             <View style={{ gap: space.xs }}>
               <SegmentedControl
                 options={[
@@ -1439,6 +1457,24 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
             size="md"
             disabled={saving || loading}
             onPress={() => void save(true)}
+          />
+        ) : loaded.data?.status === 'DRAFT' && transactionId ? (
+          <Button
+            label={approveTransaction.isPending ? 'Posting…' : 'Approve & post'}
+            variant="tonal"
+            size="md"
+            icon="checkmark-done-outline"
+            loading={approveTransaction.isPending}
+            disabled={saving || loading || approveTransaction.isPending}
+            onPress={async () => {
+              try {
+                await approveTransaction.mutateAsync(transactionId);
+                notifySuccess('Draft approved and posted');
+                router.back();
+              } catch (err) {
+                notifyError(errorMessage(err, 'Could not approve draft'));
+              }
+            }}
           />
         ) : null}
         <Button
