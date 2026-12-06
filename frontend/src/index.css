@@ -1,5 +1,7 @@
 @import '@fontsource-variable/lexend';
 @import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/newsreader';
+@import './styles/editorial.css';
 
 @tailwind base;
 @tailwind components;

@@ -13,6 +13,7 @@ import {
     type TestUser,
 } from './harness';
 import ExcelJS from 'exceljs';
+import { mcpToolCatalog } from '../src/mcp/server';
 
 /**
  * Guards the hardening pass: auth input validation, JSON 404s on unknown API
@@ -85,6 +86,71 @@ describe('routing', () => {
         const result = await api('/api/this-route-does-not-exist', { token: user.token });
         assert.equal(result.status, 404);
         assert.equal(result.body.code, 'NOT_FOUND');
+    });
+});
+
+describe('public tool catalog', () => {
+    it('serves the registered MCP tool list without a session', async () => {
+        const result = await api<{ data: { tools: { name: string; access: string }[]; counts: { total: number; read: number; write: number } } }>(
+            '/api/catalog/mcp-tools'
+        );
+
+        assert.equal(result.status, 200);
+        const { tools, counts } = result.body.data;
+        assert.ok(tools.length > 0);
+        assert.equal(counts.total, tools.length);
+        assert.equal(counts.read + counts.write, counts.total);
+        assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length, 'tool names are unique');
+        assert.deepEqual(
+            tools.map((tool) => tool.name),
+            [...tools.map((tool) => tool.name)].sort((a, b) => a.localeCompare(b)),
+            'names come back sorted'
+        );
+        assert.ok(
+            tools.every((tool) => Object.keys(tool).sort().join(',') === 'access,name'),
+            'entries carry only a name and an access level'
+        );
+    });
+
+    it('matches the tool list the server registers', async () => {
+        const catalog = await api<{ data: { tools: { name: string }[] } }>('/api/catalog/mcp-tools');
+        const registered = mcpToolCatalog()
+            .map((tool) => tool.name)
+            .sort();
+
+        assert.deepEqual(
+            catalog.body.data.tools.map((tool) => tool.name),
+            registered,
+            'the public catalog must be the registration list, not a copy'
+        );
+    });
+});
+
+describe('public route catalog', () => {
+    it('lists the routes the server answers, without a session', async () => {
+        const result = await api<{ data: { routes: { method: string; path: string }[]; counts: { total: number } } }>(
+            '/api/catalog/routes'
+        );
+
+        assert.equal(result.status, 200);
+        const { routes, counts } = result.body.data;
+        assert.equal(counts.total, routes.length);
+        assert.ok(routes.length > 50, 'the app registers more than a handful of routes');
+        assert.ok(
+            routes.some((route) => route.method === 'GET' && route.path === '/api/accounts'),
+            'a mounted router keeps its prefix in the catalog'
+        );
+        assert.ok(routes.every((route) => route.path.startsWith('/')), 'every path is absolute');
+        assert.ok(routes.every((route) => route.method === route.method.toUpperCase()), 'methods are upper case');
+        assert.equal(new Set(routes.map((route) => `${route.method} ${route.path}`)).size, routes.length, 'no duplicates');
+    });
+
+    it('contains no route the app does not serve', async () => {
+        const result = await api<{ data: { routes: { method: string; path: string }[] } }>('/api/catalog/routes');
+        const known = new Set(result.body.data.routes.map((route) => `${route.method} ${route.path}`));
+
+        assert.ok(known.has('GET /api/health'));
+        assert.equal(known.has('GET /api/this-route-does-not-exist'), false);
     });
 });
 

@@ -1,0 +1,1 @@
+- ledger-pages.jpg: Photo by cpastrick on Pixabay (https://pixabay.com/photos/ledger-accounting-business-money-1428230/)

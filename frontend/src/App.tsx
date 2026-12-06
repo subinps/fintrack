@@ -69,7 +69,7 @@ function AppContent() {
         <Route path="/welcome" element={<LandingPage />} />
         <Route path="/api-docs" element={<ApiDocsPage />} />
         <Route path="/finscript" element={<FinScriptManualPage />} />
-        <Route path="/" element={user ? <Dashboard /> : <LoginPage />} />
+        <Route path="/" element={user ? <Dashboard /> : <LandingPage />} />
       </Routes>
     </Suspense>
   );

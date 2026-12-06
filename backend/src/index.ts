@@ -37,6 +37,7 @@ import investmentRoutes from './routes/investments';
 import loanRoutes from './routes/loans';
 import splitRoutes from './routes/splits';
 import insightRoutes from './routes/insights';
+import catalogRoutes from './routes/catalog';
 import { buildMcpServer } from './mcp/server';
 import { authenticatePersonalToken } from './services/tokens';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -209,6 +210,7 @@ app.use('/api', insightRoutes);
 // Health is served both at /health (spec, for uptime probes) and /api/health (existing clients).
 app.use('/health', healthRoutes);
 app.use('/api/health', healthRoutes);
+app.use('/api/catalog', catalogRoutes);
 
 // Unknown API routes answer JSON. Without this they fell through to the SPA
 // shell below, so `GET /api/typo` returned 200 HTML and clients parsed a page.

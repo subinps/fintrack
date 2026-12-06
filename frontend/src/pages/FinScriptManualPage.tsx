@@ -22,19 +22,20 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/context/AuthContext';
 import { useFinScriptEval, type FinScriptEvalResult } from '@/hooks/useAutomations';
-import { cn } from '@/lib/utils';
+import { EditorialShell } from '@/components/editorial/EditorialShell';
+import { DocShell } from '@/components/editorial/DocShell';
 
 const SECTIONS = [
-  { id: 'start', label: 'Start here' },
-  { id: 'basics', label: 'Values & text' },
-  { id: 'logic', label: 'Logic & loops' },
-  { id: 'data', label: 'Data modules' },
-  { id: 'actions', label: 'Actions' },
-  { id: 'functions', label: 'Function reference' },
-  { id: 'recipes', label: 'Recipes' },
-  { id: 'trouble', label: 'When it breaks' },
-  { id: 'limits', label: 'Safety' },
-  { id: 'sandbox', label: 'Live sandbox' },
+  { id: 'start', label: 'Start here', group: 'Getting started' },
+  { id: 'basics', label: 'Values & text', group: 'The language' },
+  { id: 'logic', label: 'Logic & loops', group: 'The language' },
+  { id: 'data', label: 'Data modules', group: 'The language' },
+  { id: 'actions', label: 'Actions', group: 'The language' },
+  { id: 'functions', label: 'Function reference', group: 'Reference' },
+  { id: 'recipes', label: 'Recipes', group: 'Reference' },
+  { id: 'trouble', label: 'When it breaks', group: 'Reference' },
+  { id: 'limits', label: 'Safety', group: 'Reference' },
+  { id: 'sandbox', label: 'Live sandbox', group: 'Try it' },
 ] as const;
 
 const STARTER = `#finScript
@@ -334,12 +335,12 @@ function CodeBlock({ code, onRun }: { code: string; onRun?: () => void }) {
 
 function Section({ id, title, icon, children }: { id: string; title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-24">
-      <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-        <span className="text-primary">{icon}</span>
+    <section id={id} className="scroll-mt-24 border-t border-[hsl(var(--ed-rule))] pt-9 first:border-0 first:pt-0">
+      <h2 className="ed-h3 mb-4 flex items-center gap-2.5 text-[clamp(1.3rem,1.15rem+0.6vw,1.7rem)] text-foreground">
+        <span className="shrink-0 text-[hsl(var(--ed-accent))] [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
         {title}
       </h2>
-      <div className="space-y-4 text-[13.5px] leading-relaxed text-muted-foreground">{children}</div>
+      <div className="ed-prose space-y-4">{children}</div>
     </section>
   );
 }
@@ -702,67 +703,24 @@ export function FinScriptManualPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b border-border bg-background">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <Link
-            to="/"
-            className="flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4 shrink-0" />
-            <span className="truncate">Back to FinTrack</span>
-          </Link>
-          <div className="flex shrink-0 items-center gap-2">
-            <Code2 className="h-4 w-4 text-primary" />
-            <span className="font-mono text-[12px] tracking-[0.08em] text-primary">finScript</span>
-            <span className="hidden rounded-control border border-border px-2 py-0.5 text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground sm:inline-block">
-              Field manual
-            </span>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-10">
-        <div className="mb-8 max-w-2xl">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.16em] text-primary">Automations</p>
-          <h1 className="mb-3 text-[26px] font-bold leading-tight tracking-[-0.03em] text-foreground sm:text-[32px]">
-            Write one small script. The ledger does the rest.
-          </h1>
-          <p className="text-[13.5px] leading-relaxed text-muted-foreground">
-            finScript is the language every automation runs on. It reads your accounts, budgets, goals, loans, cards, investments
-            and transactions, then posts balanced double-entry transactions. No JavaScript, no punctuation puzzles: one statement
-            per line, blocks closed with <code className="whitespace-nowrap font-mono text-foreground">end</code>.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button asChild className="h-10 gap-2">
-              <a href="#start">
-                <Sparkles className="h-4 w-4" /> First script in a minute
-              </a>
-            </Button>
-            <Button asChild variant="outline" className="h-10 gap-2">
-              <a href="#sandbox">
-                <Play className="h-4 w-4" /> Try the sandbox
-              </a>
-            </Button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[190px_1fr]">
-          <nav aria-label="Manual sections" className="lg:sticky lg:top-20 lg:self-start">
-            <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
-              {SECTIONS.map((section) => (
-                <li key={section.id} className="shrink-0">
-                  <a
-                    href={`#${section.id}`}
-                    className="flex min-h-8 items-center gap-1 rounded-control px-2 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    {section.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-
+    <EditorialShell wide>
+      <DocShell
+        eyebrow="Automations · finScript"
+        title={
+          <>
+            Write one small script. <em>The ledger does the rest.</em>
+          </>
+        }
+        lede="finScript is the language every automation runs on. It reads your accounts, budgets, goals, loans, cards, investments and transactions, then posts balanced double-entry transactions. No JavaScript, no punctuation puzzles: one statement per line, blocks closed with end."
+        meta={
+          <>
+            <span className="ed-chip">#finScript on line 1</span>
+            <span className="ed-chip">money is paise</span>
+            <span className="ed-chip">rehearsal, never a write</span>
+          </>
+        }
+        sections={SECTIONS.map((section) => ({ id: section.id, label: section.label, group: section.group }))}
+      >
           <div className="min-w-0 space-y-10">
             <Section id="start" title="Start here" icon={<Sparkles className="h-5 w-5" />}>
               <p>
@@ -1165,22 +1123,23 @@ goalContribute("Goa trip", paise(2000))`}
               </section>
             </Section>
 
-            <div className="flex flex-wrap gap-2 border-t border-border pt-6">
-              <Button asChild variant="outline" className="h-10 gap-2">
-                <Link to="/">
-                  <ArrowLeft className="h-4 w-4" /> Back to automations
-                </Link>
-              </Button>
-              <Button asChild className={cn('h-10 gap-2')}>
-                <Link to="/?tab=automations">
-                  <Sparkles className="h-4 w-4" /> Write an automation
-                </Link>
-              </Button>
+            <div className="mt-10 flex flex-wrap gap-3 border-t border-[hsl(var(--ed-rule))] pt-6">
+              <Link
+                to="/landing"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Product guide
+              </Link>
+              <Link
+                to="/api-docs"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+              >
+                <Code2 className="h-4 w-4" aria-hidden="true" /> API reference
+              </Link>
             </div>
           </div>
-        </div>
-      </main>
-    </div>
+      </DocShell>
+    </EditorialShell>
   );
 }
 

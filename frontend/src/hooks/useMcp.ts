@@ -68,6 +68,24 @@ export function useMcpSetup() {
   });
 }
 
+export interface McpToolCatalog {
+  tools: { name: string; access: McpScope }[];
+  counts: { total: number; read: number; write: number };
+}
+
+/**
+ * The tool list the running server registers, read from the public catalog
+ * endpoint. The reference page compares it with its own table so a tool added
+ * or removed on the server cannot leave the docs stale.
+ */
+export function useMcpToolCatalog() {
+  return useQuery<McpToolCatalog>({
+    queryKey: ['mcp', 'catalog'],
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => (await api.get('/catalog/mcp-tools')).data.data as McpToolCatalog,
+  });
+}
+
 export function useMcpAudit(limit = 50) {
   return useQuery<McpAuditEntry[]>({
     queryKey: ['mcp', 'audit', limit],

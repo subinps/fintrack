@@ -1,360 +1,278 @@
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-    ArrowLeft, BarChart2
-} from 'lucide-react';
-import { Footer } from '@/components/Footer';
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Braces } from 'lucide-react';
+import { EditorialShell } from '@/components/editorial/EditorialShell';
+import { CodeBlock } from '@/components/editorial/CodeBlock';
+import { DocSection, DocShell, Endpoint } from '@/components/editorial/DocShell';
+import { API_SECTIONS, ERROR_CODES } from '@/lib/docs/api-reference';
+import { useMcpToolCatalog } from '@/hooks/useMcp';
+import { useRouteCatalog } from '@/hooks/useRouteCatalog';
+
+function documentedEndpoints(): { method: string; path: string }[] {
+  return API_SECTIONS.flatMap((section) =>
+    (section.endpoints ?? []).map((endpoint) => ({ method: endpoint.method, path: endpoint.path }))
+  ).filter((endpoint) => endpoint.path.startsWith('/api'));
+}
+
+const key = (endpoint: { method: string; path: string }) => `${endpoint.method} ${endpoint.path}`;
+
+/** The endpoint table, checked against the routes the running server answers. */
+function RouteCatalogCheck() {
+  const { data, isLoading, isError } = useRouteCatalog();
+  const documented = useMemo(documentedEndpoints, []);
+
+  if (isLoading) {
+    return (
+      <p className="mb-8 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
+        Checking this page against the running API…
+      </p>
+    );
+  }
+
+  if (isError || !data) return null;
+
+  const live = data.routes.filter((route) => route.path.startsWith('/api'));
+  const liveKeys = new Set(live.map(key));
+  const missing = documented.filter((endpoint) => !liveKeys.has(key(endpoint)));
+
+  return (
+    <div
+      role="status"
+      className="mb-10 rounded-[4px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] px-4 py-3 text-[12.5px] leading-relaxed"
+    >
+      <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground">
+        Live check · GET /api/catalog/routes
+      </p>
+      {missing.length === 0 ? (
+        <p className="mt-1.5 text-foreground">
+          All {documented.length} endpoints on this page answer on the server, which registers {live.length} API routes
+          in total.
+        </p>
+      ) : (
+        <div className="mt-1.5 space-y-1 text-foreground">
+          <p>
+            {documented.length - missing.length} of {documented.length} endpoints on this page answer on the server.
+            Documented but not registered: {missing.slice(0, 6).map(key).join(', ')}
+            {missing.length > 6 ? ` and ${missing.length - 6} more` : ''}.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function documentedToolNames(): string[] {
+  const section = API_SECTIONS.find((item) => item.id === 'mcp-tools');
+  return (section?.rows?.body ?? []).flatMap((row) =>
+    row[1]
+      .split('·')
+      .map((name) => name.trim())
+      .filter(Boolean)
+  );
+}
+
+/** The tool table, checked against the list the running server registers. */
+function ToolCatalogCheck() {
+  const { data, isError, isLoading } = useMcpToolCatalog();
+  const documented = useMemo(documentedToolNames, []);
+
+  if (isLoading) {
+    return (
+      <p className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
+        Checking this table against the running server…
+      </p>
+    );
+  }
+
+  if (isError || !data) return null;
+
+  const live = new Set(data.tools.map((tool) => tool.name));
+  const missing = documented.filter((name) => !live.has(name));
+  const undocumented = data.tools.map((tool) => tool.name).filter((name) => !documented.includes(name));
+
+  return (
+    <div
+      role="status"
+      className="mt-3 rounded-[4px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] px-4 py-3 text-[12.5px] leading-relaxed"
+    >
+      <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground">
+        Live check · GET /api/catalog/mcp-tools
+      </p>
+      {missing.length === 0 && undocumented.length === 0 ? (
+        <p className="mt-1.5 text-foreground">
+          All {documented.length} tools in this table are registered by the server: {data.counts.read} read,{' '}
+          {data.counts.write} write.
+        </p>
+      ) : (
+        <div className="mt-1.5 space-y-1 text-foreground">
+          {missing.length ? <p>Documented but not registered: {missing.join(', ')}.</p> : null}
+          {undocumented.length ? <p>Registered but not documented yet: {undocumented.join(', ')}.</p> : null}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ApiDocsPage() {
-    const navigate = useNavigate();
+  const sections = useMemo(
+    () => API_SECTIONS.map((section) => ({ id: section.id, label: section.title, group: section.group })),
+    []
+  );
+  const catalog = useMcpToolCatalog();
+  const toolCount = catalog.data?.counts.total ?? documentedToolNames().length;
 
-    const scrollToSection = (id: string) => {
-        const element = document.getElementById(id);
-        if (element) {
-            element.scrollIntoView({ behavior: 'smooth' });
+  return (
+    <EditorialShell wide>
+      <DocShell
+        eyebrow="Reference · REST + MCP"
+        title={
+          <>
+            The API, in the <em>order you meet it.</em>
+          </>
         }
-    };
+        lede="Every resource the dashboard and the phone app use, with the payloads they send and the responses they read back. Money is integer paise in a string; a transaction that does not balance is refused."
+        meta={
+          <>
+            <span className="ed-chip">Bearer access token</span>
+            <span className="ed-chip">paise as strings</span>
+            <span className="ed-chip">cursor pagination</span>
+            <span className="ed-chip">{toolCount} MCP tools</span>
+          </>
+        }
+        sections={sections}
+      >
+        <RouteCatalogCheck />
 
-    return (
-        <div className="min-h-screen bg-background text-foreground selection:bg-primary/20">
-            {/* Header */}
-            <header className="fixed top-0 z-50 w-full border-b border-border bg-background/85 backdrop-blur-md">
-                <div className="container flex h-14 items-center justify-between">
-                    <button type="button" className="flex items-center gap-2.5" onClick={() => navigate('/')}>
-                        <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
-                            <BarChart2 className="h-4 w-4 text-primary" />
-                        </span>
-                        <span className="text-[15px] font-semibold tracking-[-0.02em]">FinTrack</span>
-                        <span className="ml-1 rounded-full border border-border bg-surface px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-                            API
-                        </span>
-                    </button>
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
-                        <ArrowLeft className="h-4 w-4" /> Back to home
-                    </Button>
-                </div>
-            </header>
+        {API_SECTIONS.map((section) => (
+          <DocSection key={section.id} id={section.id} title={section.title} kicker={section.group}>
+            {section.intro ? <p className="ed-prose text-[14.5px]">{section.intro}</p> : null}
+            {section.paragraphs?.map((paragraph) => (
+              <p key={paragraph.slice(0, 32)} className="ed-prose">
+                {paragraph}
+              </p>
+            ))}
 
-            <div className="container flex gap-8 pb-12 pt-24">
-                {/* Sidebar Navigation */}
-                <aside className="hidden lg:block w-64 shrink-0 sticky top-24 h-[calc(100vh-8rem)] overflow-y-auto pr-4">
-                    <div className="space-y-1">
-                        <h4 className="font-semibold mb-2 px-2">Getting Started</h4>
-                        <NavItem onClick={() => scrollToSection('intro')} active>Introduction</NavItem>
-                        <NavItem onClick={() => scrollToSection('auth')}>Authentication</NavItem>
+            {section.rows ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] border-collapse text-left">
+                  <thead>
+                    <tr className="border-y border-[hsl(var(--ed-ink))]">
+                      {section.rows.head.map((cell) => (
+                        <th
+                          key={cell}
+                          scope="col"
+                          className="py-2 pr-4 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground"
+                        >
+                          {cell}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {section.rows.body.map((row) => (
+                      <tr key={row[0]} className="border-b border-[hsl(var(--ed-rule))] align-top">
+                        <th scope="row" className="py-2.5 pr-4 text-[13px] font-medium text-foreground">
+                          {row[0]}
+                        </th>
+                        <td className="py-2.5 pr-4 text-[12.5px] leading-relaxed text-muted-foreground">
+                          {section.id === 'mcp-tools' ? (
+                            <span className="font-mono text-[11.5px] leading-relaxed text-foreground">{row[1]}</span>
+                          ) : (
+                            row[1]
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
-                        <h4 className="font-semibold mt-6 mb-2 px-2">Resources</h4>
-                        <NavItem onClick={() => scrollToSection('accounts')}>Accounts</NavItem>
-                        <NavItem onClick={() => scrollToSection('transactions')}>Transactions</NavItem>
-                        <NavItem onClick={() => scrollToSection('categories')}>Categories</NavItem>
-                        <NavItem onClick={() => scrollToSection('prices')}>Market Prices</NavItem>
-                        <NavItem onClick={() => scrollToSection('analytics')}>Analytics</NavItem>
+            {section.id === 'mcp-tools' ? <ToolCatalogCheck /> : null}
 
-                        <h4 className="font-semibold mt-6 mb-2 px-2">Guides</h4>
-                        <NavItem onClick={() => scrollToSection('integration')}>n8n Integration</NavItem>
-                    </div>
-                </aside>
+            {section.code ? <CodeBlock code={section.code.code} label={section.code.label} dense /> : null}
 
-                {/* Main Content */}
-                <main className="flex-1 min-w-0">
-                    <div className="space-y-12 max-w-4xl">
+            {section.note ? (
+              <p className="flex gap-2 border-l-2 border-[hsl(var(--ed-accent))] pl-3 text-[12.5px] leading-relaxed text-muted-foreground">
+                {section.note}
+              </p>
+            ) : null}
 
-                        {/* Introduction */}
-                        <section id="intro" className="scroll-mt-24">
-                            <p className="eyebrow mb-3">Reference</p>
-                            <h1 className="mb-3 text-display-sm">API documentation</h1>
-                            <p className="mb-6 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-                                The same endpoints the dashboard calls. Authenticate with a JWT and manage every account,
-                                transaction and category programmatically.
-                            </p>
-                            <Card className="bg-surface">
-                                <CardContent className="p-4">
-                                    <div className="grid gap-2 font-mono text-[12px]">
-                                        <div className="flex flex-wrap gap-2 sm:gap-4">
-                                            <span className="w-32 text-muted-foreground">Local base URL</span>
-                                            <span className="text-foreground">http://localhost:3000/api</span>
-                                        </div>
-                                        <div className="flex flex-wrap gap-2 sm:gap-4">
-                                            <span className="w-32 text-muted-foreground">Production URL</span>
-                                            <span className="text-foreground">https://your-domain.com/api</span>
-                                        </div>
-                                    </div>
-                                </CardContent>
-                            </Card>
-                        </section>
+            {section.endpoints ? (
+              <div className="mt-2 rounded-[4px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper))] px-4 py-1">
+                {section.endpoints.map((endpoint) => (
+                  <Endpoint
+                    key={`${endpoint.method} ${endpoint.path}`}
+                    method={endpoint.method}
+                    path={endpoint.path}
+                    auth={endpoint.auth ?? 'Bearer'}
+                    note={endpoint.note}
+                  >
+                    {endpoint.request ? <CodeBlock code={endpoint.request.code} label={endpoint.request.label} dense /> : null}
+                    {endpoint.response ? <CodeBlock code={endpoint.response.code} label={endpoint.response.label} dense /> : null}
+                  </Endpoint>
+                ))}
+              </div>
+            ) : null}
 
-                        {/* Authentication */}
-                        <section id="auth" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <LockIcon className="mr-2 h-6 w-6 text-primary" /> Authentication
-                            </h2>
-                            <p className="mb-4 text-muted-foreground">
-                                All API requests (except login/register) require a Bearer token in the header.
-                            </p>
+            {section.id === 'conventions' ? <ErrorTable /> : null}
+          </DocSection>
+        ))}
 
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="POST"
-                                    path="/auth/login"
-                                    description="Authenticate and receive a JWT token."
-                                    payload={`{
-  "email": "john@example.com",
-  "password": "securePassword123"
-}`}
-                                    response={`{
-  "token": "eyJhbGciOiJIUzI1NiIsInR...",
-  "user": { "id": 1, "name": "John Doe" }
-}`}
-                                />
-                                <div className="bg-warning/10 border border-warning/30 rounded-lg p-4 text-sm text-warning">
-                                    <strong>Important:</strong> Include the token in all subsequent requests:
-                                    <code className="block mt-2 bg-black/20 p-2 rounded">Authorization: Bearer &lt;token&gt;</code>
-                                </div>
-                            </div>
-                        </section>
-
-                        {/* Accounts */}
-                        <section id="accounts" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <WalletIcon className="mr-2 h-6 w-6 text-primary" /> Accounts
-                            </h2>
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="GET"
-                                    path="/accounts"
-                                    description="List all accounts with current balances."
-                                    response={`[
-  {
-    "id": 10,
-    "name": "Chase Checking",
-    "type": "ASSET",
-    "balance": "150050", // In cents ($1500.50)
-    "symbol": "USD"
-  }
-]`}
-                                />
-                                <EndpointBlock
-                                    method="POST"
-                                    path="/accounts"
-                                    description="Create a new account."
-                                    payload={`{
-  "name": "Robinhood",
-  "type": "ASSET", // ASSET, LIABILITY, INCOME, EXPENSE, EQUITY
-  "subType": "stock",
-  "openingBalance": "5000.00",
-  "symbol": "USD"
-}`}
-                                />
-                            </div>
-                        </section>
-
-                        {/* Transactions */}
-                        <section id="transactions" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <ArrowLeftRightIcon className="mr-2 h-6 w-6 text-primary" /> Transactions
-                            </h2>
-                            <p className="mb-4 text-muted-foreground">
-                                FinTrack uses <strong>Double-Entry Bookkeeping</strong>. Every transaction must have at least two splits that sum to zero.
-                            </p>
-
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="POST"
-                                    path="/transactions"
-                                    description="Create a transaction with splits."
-                                    payload={`{
-  "description": "Grocery Shopping",
-  "date": "2024-03-20",
-  "splits": [
-    {
-      "accountId": 10, // Bank (Asset)
-      "amount": "-5000" // -$50.00 (Credit)
-    },
-    {
-      "accountId": 25, // Groceries (Expense)
-      "amount": "5000" // +$50.00 (Debit)
-    }
-  ]
-}`}
-                                />
-                                <EndpointBlock
-                                    method="POST"
-                                    path="/transactions/import"
-                                    description="Bulk import transactions from Excel."
-                                    payload={`FormData:
-- file: transactions.xlsx
-- accountId: 10`}
-                                />
-                            </div>
-                        </section>
-
-                        {/* Categories */}
-                        <section id="categories" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <TagsIcon className="mr-2 h-6 w-6 text-primary" /> Categories
-                            </h2>
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="GET"
-                                    path="/categories"
-                                    description="List all categories (Income/Expense accounts)."
-                                />
-                                <EndpointBlock
-                                    method="POST"
-                                    path="/categories"
-                                    description="Create a new category."
-                                    payload={`{
-  "name": "Dining Out",
-  "type": "EXPENSE"
-}`}
-                                />
-                            </div>
-                        </section>
-
-                        {/* Market Prices */}
-                        <section id="prices" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <TrendingUpIcon className="mr-2 h-6 w-6 text-primary" /> Market Prices
-                            </h2>
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="GET"
-                                    path="/price/:symbol"
-                                    description="Get the last closing price for a symbol from Yahoo Finance (e.g., AAPL, RELIANCE.NS, BTC-USD)."
-                                />
-                            </div>
-                        </section>
-
-                        {/* Analytics */}
-                        <section id="analytics" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <PieChartIcon className="mr-2 h-6 w-6 text-primary" /> Analytics
-                            </h2>
-                            <div className="space-y-6">
-                                <EndpointBlock
-                                    method="GET"
-                                    path="/analytics/net-worth-history"
-                                    description="Get historical net worth data for charting."
-                                />
-                            </div>
-                        </section>
-
-                        {/* Integration Guide */}
-                        <section id="integration" className="scroll-mt-24">
-                            <h2 className="mb-5 flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                                <WorkflowIcon className="mr-2 h-6 w-6 text-primary" /> n8n Integration
-                            </h2>
-                            <Card className="code-block overflow-hidden">
-                                <CardContent className="p-6">
-                                    <h3 className="mb-4 text-base font-semibold text-[hsl(210_22%_92%)]">Automate expense tracking</h3>
-                                    <ol className="list-decimal list-inside space-y-3 text-[13px] leading-relaxed text-[hsl(216_13%_70%)]">
-                                        <li>
-                                            <strong className="text-[hsl(210_22%_92%)]">Get a token:</strong> call the login endpoint and keep the access token.
-                                        </li>
-                                        <li>
-                                            <strong className="text-[hsl(210_22%_92%)]">Find IDs:</strong> <code className="text-[hsl(222_89%_75%)]">GET /accounts</code> returns your account and category IDs.
-                                        </li>
-                                        <li>
-                                            <strong className="text-[hsl(210_22%_92%)]">Configure the n8n HTTP request:</strong>
-                                            <ul className="list-disc list-inside ml-6 mt-2 space-y-1">
-                                                <li>Method: <code>POST</code></li>
-                                                <li>URL: <code>https://your-app.com/api/transactions</code></li>
-                                                <li>Header: <code>Authorization: Bearer &lt;token&gt;</code></li>
-                                                <li>Body: JSON payload with splits (see Transactions section).</li>
-                                            </ul>
-                                        </li>
-                                    </ol>
-                                </CardContent>
-                            </Card>
-                        </section>
-
-                    </div>
-                </main>
-            </div>
-            <Footer />
-        </div>
-    );
+        <section className="mt-12 border-t border-[hsl(var(--ed-ink))] pt-8">
+          <p className="ed-eyebrow">Next</p>
+          <h2 className="ed-h2 mt-3 text-[clamp(1.6rem,1.3rem+1vw,2.1rem)]">The same services, from a script.</h2>
+          <p className="ed-prose mt-3">
+            finScript runs against the modules these endpoints read, with the same write path. The manual documents the
+            language, every module and every attribute, with a sandbox.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link
+              to="/finscript"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[3px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+            >
+              <Braces className="h-4 w-4" aria-hidden="true" /> finScript manual
+            </Link>
+            <Link
+              to="/landing"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[3px] border border-[hsl(var(--ed-rule-strong))] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-ink))]"
+            >
+              Back to the product guide <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </section>
+      </DocShell>
+    </EditorialShell>
+  );
 }
 
-function NavItem({ children, active, onClick }: { children: React.ReactNode, active?: boolean, onClick?: () => void }) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-current={active ? 'location' : undefined}
-            className={`flex min-h-8 w-full items-center rounded-control px-2 py-1.5 text-left text-[13px] transition-colors ${active
-                ? 'bg-primary-soft text-primary font-medium'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-                }`}
-        >
-            {children}
-        </button>
-    );
-}
-
-function EndpointBlock({ method, path, description, payload, response }: { method: string, path: string, description: string, payload?: string, response?: string }) {
-    const color = method === 'GET' ? 'border-primary/25 bg-primary-soft text-primary' :
-        method === 'POST' ? 'border-success/25 bg-success/10 text-success' :
-            method === 'DELETE' ? 'border-destructive/25 bg-destructive/10 text-destructive' : 'border-warning/25 bg-warning/10 text-warning';
-
-    return (
-        <Card className="overflow-hidden">
-            <div className="p-4 border-b bg-muted/30 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                    <span className={`rounded-control border px-2 py-0.5 font-mono text-[10px] font-medium tracking-[0.08em] ${color}`}>{method}</span>
-                    <code className="text-sm font-mono font-semibold">{path}</code>
-                </div>
-            </div>
-            <CardContent className="p-4 space-y-4">
-                <p className="text-sm text-muted-foreground">{description}</p>
-
-                {payload && (
-                    <div>
-                        <div className="text-xs font-semibold mb-2 text-muted-foreground uppercase tracking-wider">Payload</div>
-                        <pre className="code-block overflow-x-auto whitespace-pre-wrap break-words p-3 text-[11.5px] leading-relaxed">
-                            {payload}
-                        </pre>
-                    </div>
-                )}
-
-                {response && (
-                    <div>
-                        <div className="text-xs font-semibold mb-2 text-muted-foreground uppercase tracking-wider">Response</div>
-                        <pre className="code-block overflow-x-auto whitespace-pre-wrap break-words p-3 text-[11.5px] leading-relaxed">
-                            {response}
-                        </pre>
-                    </div>
-                )}
-            </CardContent>
-        </Card>
-    );
-}
-
-function LockIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-}
-
-function WalletIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" /></svg>
-}
-
-function ArrowLeftRightIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></svg>
-}
-
-function TagsIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19" /><path d="M9.586 5.586A2 2 0 0 0 8.172 5H3a1 1 0 0 0-1 1v5.172a2 2 0 0 0 .586 1.414L8.29 18.29a2.426 2.426 0 0 0 3.42 0l3.58-3.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="6.5" cy="9.5" r=".5" fill="currentColor" /></svg>
-}
-
-function TrendingUpIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>
-}
-
-function PieChartIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /><path d="M22 12A10 10 0 0 0 12 2v10z" /></svg>
-}
-
-function WorkflowIcon({ className }: { className?: string }) {
-    return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><rect width="8" height="8" x="3" y="3" rx="2" /><rect width="8" height="8" x="13" y="13" rx="2" /><path d="m8 11 3 3 2.5-2.5" /></svg>
+function ErrorTable() {
+  return (
+    <div className="mt-8">
+      <h3 className="ed-h3 text-[17px]">Error codes</h3>
+      <p className="ed-prose mt-2 text-[13px]">
+        Every error carries a machine code next to the human message. These are the ones a client should branch on.
+      </p>
+      <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Error codes">
+        <table className="w-full min-w-[520px] border-collapse text-left">
+          <thead>
+            <tr className="border-y border-[hsl(var(--ed-ink))]">
+              <th scope="col" className="py-2 pr-4 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Code</th>
+              <th scope="col" className="py-2 pr-4 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Status</th>
+              <th scope="col" className="py-2 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ERROR_CODES.map((row) => (
+              <tr key={row.code} className="border-b border-[hsl(var(--ed-rule))] align-top">
+                <th scope="row" className="whitespace-nowrap py-2.5 pr-4 font-mono text-[11.5px] font-medium text-foreground">{row.code}</th>
+                <td className="ed-num py-2.5 pr-4 text-[12px] text-[hsl(var(--ed-accent))]">{row.status}</td>
+                <td className="py-2.5 text-[12.5px] leading-relaxed text-muted-foreground">{row.meaning}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }

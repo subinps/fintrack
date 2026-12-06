@@ -1,5 +1,55 @@
 # Changelog — FinTrack
 
+## Unreleased — public product guide, API reference and finScript manual
+
+### Added
+
+- **A product guide at `/landing`.** A long-form page built on the Ledger Editorial direction: a worked
+  journal entry that balances to zero, the doctrine behind the double-entry core, an interactive index of
+  the six module screens (Overview, Budgets, Goals, Investments, Shared, Reports) with DOM previews,
+  the ledger map of which accounts each screen writes, finScript and MCP bands with copyable config, the
+  phone band and the closing call to action. Every footer link now carries its module's hash and the
+  module index selects that tab, so `/landing#investments` opens Investments rather than the top.
+- **API reference at `/api-docs`.** 21 sections over the real routes with request and response payloads
+  taken from the handlers, the error-code table, rate limits, and all 68 MCP tools grouped by area.
+- **finScript manual on the same shell.** The existing content and live sandbox, moved onto
+  `DocShell` with the filterable, scroll-spy sidebar shared with the API reference.
+- **`frontend/src/components/editorial/`** — `EditorialShell`, `DocShell`, `CodeBlock` and `Specimens`
+  (ten interface previews in DOM/SVG), plus `styles/editorial.css`, which re-points the app's own token
+  names so shared primitives sit on paper without a fork.
+- **`GET /api/catalog/mcp-tools`** (`backend/src/routes/catalog.ts`) — the MCP tool list the server
+  actually registers, served without a session and cached for five minutes: name and access level only.
+  The reference page reads it (`useMcpToolCatalog`) and renders a live check under its tool table, so a
+  tool added to the server shows up in the docs and one removed stops being advertised. The header chip
+  takes its count from the same response. Pinned by two tests in `backend/tests/hardening.test.ts`: the
+  endpoint answers without a session and returns exactly `mcpToolCatalog()`, sorted and unique.
+- **`GET /api/catalog/routes`** — every method and path the app answers, read off the Express router
+  stack (`backend/src/lib/route-catalog.ts`), served without a session and cached for five minutes. The
+  reference page compares its endpoint table with it and states the result under the title: "All 122
+  endpoints on this page answer on the server, which registers 205 API routes in total." Pinned by two
+  more tests in the same file: the catalog lists `/api/accounts` under its mount prefix, is duplicate-free,
+  and contains nothing the app does not serve.
+
+### Fixed
+
+- **23 endpoints in the reference named paths the API does not answer.** The route catalog found them in
+  one pass: splits still documented the old flat `/api/splits/expenses` API (now `/api/splits/groups/:id/expenses`,
+  with respond and settle routes), imports were documented as `/api/imports/*` instead of `/api/import/*`,
+  `/api/insights/insights` and `/api/insights/search` instead of `/api/insights` and `/api/search`, the
+  profit and loss sample used `/api/reports/profit-loss` with a shape the handler never returned (now
+  `/api/reports/pnl` with `income`/`expenses`/`totalIncome`/`netProfit`), plus `export`, `categories`,
+  `budgets/set-limit`, `recurring/:id/run`, `tax/advance`, `user-data/*` and the approve verb. Every
+  documented endpoint now answers on the server.
+- **The public guide is the site root.** `/` sent a signed-out visitor to the sign-in form, so the product guide could only be reached from a "What FinTrack does" link on the login page and every check that started at the host name found a login screen. `/` now renders the guide for visitors and the dashboard for a signed-in session; `/login` is the way in.
+- **The header menu works at every width.** The menu button and its panel were phone-only, so on a desktop the header had no control a scripted check (or a keyboard user reaching the page at a wide viewport) could open. The button is now always present, and at `md` and up the panel opens as a right-aligned card under the header.
+- **`/finscript` overflowed sideways on phones.** The editorial prose rule set `white-space: nowrap` on
+  inline `code`, so the 88-character chained-query sample in the data-modules section could not wrap and
+  widened the page to 710 px at a 390 px viewport. Inline code in prose now wraps (`overflow-wrap:
+  break-word`), while code chips keep `nowrap`.
+- **Chips and reference rows no longer read as routes.** The landing page's MCP chip is labelled
+  `POST /mcp` like its neighbours, and the reference row prints `{base}/mcp` with a note that the address
+  speaks JSON-RPC only, so a link checker no longer reports a missing `/mcp` page.
+
 ## Unreleased — full MCP coverage, goals, investments, notifications and reports polished
 
 ### Added

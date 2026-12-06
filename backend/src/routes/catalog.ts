@@ -1,0 +1,42 @@
+import { Router } from 'express';
+import { mcpToolCatalog } from '../mcp/server';
+import { readLimiter } from '../lib/validation';
+import { collectRoutes } from '../lib/route-catalog';
+
+const router = Router();
+
+/**
+ * The published tool list, without a session. The API reference page reads this
+ * instead of hard-coding its tool table, so a tool added to the server shows up
+ * in the docs and a tool removed from the server stops being advertised. Names
+ * and access levels only: no descriptions, no token data.
+ */
+router.get('/mcp-tools', readLimiter, (_req, res) => {
+    const tools = mcpToolCatalog()
+        .map((tool) => ({ name: tool.name, access: tool.access }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    const read = tools.filter((tool) => tool.access === 'read').length;
+
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({
+        data: {
+            tools,
+            counts: { total: tools.length, read, write: tools.length - read },
+        },
+    });
+});
+
+/**
+ * Every method and path the app answers, read off its own router stack. The
+ * API reference compares its endpoint table with this list, so a route that
+ * ships without documentation (or a documented route that was removed) shows
+ * up on the page instead of failing at a client.
+ */
+router.get('/routes', readLimiter, (req, res) => {
+    const routes = collectRoutes(req.app);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ data: { routes, counts: { total: routes.length } } });
+});
+
+export default router;
+
