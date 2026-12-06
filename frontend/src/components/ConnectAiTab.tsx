@@ -819,6 +819,21 @@ export function ConnectAiTab() {
             </ol>
           </div>
 
+          <div className="panel space-y-3 p-5">
+            <div className="flex items-center gap-2">
+              <Terminal className="h-4 w-4 text-primary" />
+              <p className="eyebrow">ChatGPT (OAuth)</p>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+              ChatGPT connectors require OAuth instead of an API key. Use your public HTTPS URL:
+            </p>
+            <ol className="space-y-2 text-[11px] leading-relaxed text-muted-foreground">
+              <li>1. In ChatGPT → Apps &amp; Connectors (Developer Mode) → Create connector.</li>
+              <li>2. Paste the <span className="font-medium text-foreground">Endpoint</span> URL above and pick <span className="font-medium text-foreground">OAuth</span> (leave Client ID &amp; Secret empty).</li>
+              <li>3. Sign in with your FinTrack email &amp; password when asked.</li>
+            </ol>
+          </div>
+
           <div className="panel space-y-2 p-5">
             <p className="eyebrow">What you can ask</p>
             <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">

@@ -243,7 +243,7 @@ export default function ConnectAiScreen() {
               onPress={() => void share(setup.data!.url, 'MCP endpoint')}
             />
             <Text variant="caption" tone="muted">
-              {setup.data.tools.length} tools exposed · auth via Bearer token
+              {setup.data.tools.length} tools exposed · Bearer token or ChatGPT OAuth (leave Client ID/Secret blank &amp; sign in with FinTrack)
             </Text>
           </View>
         ) : null}

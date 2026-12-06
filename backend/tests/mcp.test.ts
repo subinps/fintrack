@@ -1,5 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { accountBalance, api, chartOfAccounts, createUser, prisma, postTransactionViaApi, startServer, stopServer, type TestUser, BASE_URL } from './harness';
@@ -838,5 +839,127 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         } finally {
             await handle.close();
         }
+    });
+
+    it('creates a key with never expiry when expiresInDays is null', async () => {
+        const res = await api('/api/mcp/tokens', {
+            method: 'POST',
+            token: user.token,
+            body: { name: 'Never expires', scopes: ['read'], writeMode: 'DRAFT', expiresInDays: null },
+        });
+        assert.equal(res.status, 201, JSON.stringify(res.body));
+        assert.equal(res.body.data.expiresAt, null);
+    });
+
+    it('supports MCP OAuth 2.1 discovery, DCR, PKCE authorize, token exchange, refresh and revoke', async () => {
+        const unauth = await fetch(`${BASE_URL}/mcp`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+        });
+        assert.equal(unauth.status, 401);
+        assert.match(unauth.headers.get('www-authenticate') ?? '', /resource_metadata=/);
+
+        const prm = await fetch(`${BASE_URL}/.well-known/oauth-protected-resource/mcp`);
+        assert.equal(prm.status, 200);
+        const prmBody = (await prm.json()) as { resource: string; authorization_servers: string[] };
+        assert.equal(prmBody.resource.endsWith('/mcp'), true);
+
+        const asMeta = await fetch(`${BASE_URL}/.well-known/oauth-authorization-server`);
+        assert.equal(asMeta.status, 200);
+        const asBody = (await asMeta.json()) as { registration_endpoint: string; authorization_endpoint: string; token_endpoint: string };
+        assert.equal(asBody.registration_endpoint.endsWith('/register'), true);
+
+        const reg = await fetch(`${BASE_URL}/register`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                client_name: 'ChatGPT Test',
+                redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+                grant_types: ['authorization_code', 'refresh_token'],
+                response_types: ['code'],
+                token_endpoint_auth_method: 'none',
+            }),
+        });
+        assert.equal(reg.status, 201);
+        const client = (await reg.json()) as { client_id: string };
+
+        const verifier = crypto.randomBytes(32).toString('base64url');
+        const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+
+        const authPage = await fetch(
+            `${BASE_URL}/authorize?response_type=code&client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent('https://chatgpt.com/connector_platform_oauth_redirect')}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256&scope=read&state=abc123`
+        );
+        assert.equal(authPage.status, 200);
+        const html = await authPage.text();
+        const tokenMatch = html.match(/name="request_token"\s+value="([^"]+)"/);
+        assert.ok(tokenMatch, 'expected hidden request_token input on consent page');
+
+        const confirm = await fetch(`${BASE_URL}/authorize/confirm`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            redirect: 'manual',
+            body: new URLSearchParams({
+                request_token: tokenMatch[1],
+                decision: 'approve',
+                email: user.email,
+                password: user.password,
+                access_scope: 'read',
+                write_mode: 'DRAFT',
+            }),
+        });
+        assert.equal(confirm.status, 302);
+        const location = new URL(confirm.headers.get('location')!);
+        assert.equal(location.searchParams.get('state'), 'abc123');
+        const code = location.searchParams.get('code')!;
+        assert.ok(code);
+
+        const tokenRes = await fetch(`${BASE_URL}/token`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                grant_type: 'authorization_code',
+                client_id: client.client_id,
+                code,
+                code_verifier: verifier,
+                redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+            }),
+        });
+        assert.equal(tokenRes.status, 200);
+        const tokens = (await tokenRes.json()) as { access_token: string; refresh_token: string; token_type: string };
+        assert.equal(tokens.token_type, 'Bearer');
+        assert.match(tokens.access_token, /^ft_pat_/);
+        assert.ok(tokens.refresh_token);
+
+        const handle = await connect(tokens.access_token);
+        try {
+            const accountsRes = await handle.client.callTool({ name: 'list_accounts', arguments: {} });
+            assert.equal(Boolean(accountsRes.isError), false);
+        } finally {
+            await handle.close();
+        }
+
+        const refreshedRes = await fetch(`${BASE_URL}/token`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                grant_type: 'refresh_token',
+                client_id: client.client_id,
+                refresh_token: tokens.refresh_token,
+            }),
+        });
+        assert.equal(refreshedRes.status, 200);
+        const refreshed = (await refreshedRes.json()) as { access_token: string };
+        assert.match(refreshed.access_token, /^ft_pat_/);
+
+        const revokeRes = await fetch(`${BASE_URL}/revoke`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                client_id: client.client_id,
+                token: refreshed.access_token,
+            }),
+        });
+        assert.equal(revokeRes.status, 200);
     });
 });

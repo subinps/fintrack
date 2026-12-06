@@ -26,7 +26,8 @@ import recurringRoutes from './routes/recurring';
 import budgetRoutes from './routes/budgets';
 import budgetPlanRoutes from './routes/budget-plans';
 import goalRoutes from './routes/goals';
-import mcpRoutes from './routes/mcp';
+import mcpRoutes, { requestOrigin } from './routes/mcp';
+import { buildMcpOAuthRouter } from './routes/mcp-oauth';
 import automationRoutes from './routes/automations';
 import reconciliationRoutes from './routes/reconciliation';
 import importRoutes from './routes/imports';
@@ -130,7 +131,10 @@ const limiter = rateLimit({
 });
 app.use('/api/', limiter);
 
-// MCP endpoint: AI clients authenticate with a personal token (Settings > Connect to AI).
+// OAuth 2.1 metadata, Dynamic Client Registration, authorize/consent, token & revocation for MCP clients (ChatGPT, etc.).
+app.use(buildMcpOAuthRouter());
+
+// MCP endpoint: AI clients authenticate with a personal token or OAuth Bearer token.
 // Stateless streamable HTTP: one transport and server per request.
 app.post('/mcp', async (req, res) => {
     const header = req.headers.authorization ?? '';
@@ -139,9 +143,14 @@ app.post('/mcp', async (req, res) => {
     const token = raw ? await authenticatePersonalToken(raw).catch(() => null) : null;
 
     if (!token) {
+        const origin = requestOrigin(req);
+        res.setHeader(
+            'WWW-Authenticate',
+            `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read write:transactions"`
+        );
         res.status(401).json({
             jsonrpc: '2.0',
-            error: { code: -32001, message: 'Missing or invalid FinTrack token. Create one in Settings › Connect AI.' },
+            error: { code: -32001, message: 'Missing or invalid FinTrack token. Create one in Settings › Connect AI or connect via OAuth.' },
             id: null,
         });
         return;
@@ -163,7 +172,24 @@ app.post('/mcp', async (req, res) => {
     }
 });
 
-app.get('/mcp', (_req, res) => {
+app.get('/mcp', async (req, res) => {
+    const header = req.headers.authorization ?? '';
+    const bearer = Array.isArray(header) ? header[0] : header;
+    const raw = bearer.startsWith('Bearer ') ? bearer.slice(7) : String(req.headers['x-api-key'] ?? '');
+    const token = raw ? await authenticatePersonalToken(raw).catch(() => null) : null;
+    if (!token) {
+        const origin = requestOrigin(req);
+        res.setHeader(
+            'WWW-Authenticate',
+            `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read write:transactions"`
+        );
+        res.status(401).json({
+            jsonrpc: '2.0',
+            error: { code: -32001, message: 'Authentication required' },
+            id: null,
+        });
+        return;
+    }
     res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Use POST for MCP requests' }, id: null });
 });
 

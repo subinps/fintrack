@@ -88,6 +88,8 @@ function SettingsScreenContent() {
     setStartTab,
     motionPreference,
     setMotionPreference,
+    resetOverviewLayout,
+    setOverviewCustomiseOpen,
     privacy,
     togglePrivacy,
     reduceMotion,
@@ -744,6 +746,29 @@ function SettingsScreenContent() {
                     thumbColor={colors.onPrimary}
                   />
                 }
+                divider
+              />
+              <ListItem
+                title="Customise overview cards"
+                subtitle="Reorder or hide cards on the home screen"
+                icon="grid-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => {
+                  setOverviewCustomiseOpen(true);
+                  router.navigate('/(tabs)');
+                }}
+              />
+              <ListItem
+                title="Reset overview layout"
+                subtitle="Restore default card order and visibility"
+                icon="refresh-outline"
+                iconTone={colors.mutedForeground}
+                onPress={() => {
+                  resetOverviewLayout();
+                  snackbar.show({ message: 'Overview layout reset' });
+                }}
               />
             </Card>
           </View>
@@ -876,6 +901,15 @@ function SettingsScreenContent() {
           <View style={{ gap: space.sm }}>
             <SectionHeader title="Automation & ledger utilities" />
             <Card padding={0}>
+              <ListItem
+                title="FinScript Automations"
+                subtitle={isLocalMode ? 'Server scripts need a FinTrack server' : 'Schedules, webhooks & event triggers'}
+                icon="code-slash-outline"
+                iconTone={colors.investments}
+                chevron
+                divider
+                onPress={() => router.push('/automations')}
+              />
               <ListItem
                 title="AI & Notification Automation"
                 subtitle="Auto-parse bank notifications & local LLM"

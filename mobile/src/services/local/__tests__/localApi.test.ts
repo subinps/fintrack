@@ -532,6 +532,26 @@ describe('local API: server-only surfaces', () => {
         }
     });
 
+    it('refuses FinScript automations in local mode with a server-only message', async () => {
+        await bootstrap();
+        for (const [method, url] of [
+            ['get', '/automations'],
+            ['get', '/automations/templates'],
+            ['get', '/automations/1'],
+            ['post', '/automations'],
+            ['patch', '/automations/1'],
+            ['delete', '/automations/1'],
+            ['post', '/automations/1/run'],
+            ['post', '/automations/finscript/eval'],
+            ['post', '/automations/1/versions/v1/restore'],
+            ['patch', '/automations/settings'],
+        ]) {
+            const response = await call(method, url, { script: '#finScript\nlog("ok")' });
+            expect(response.status).toBe(501);
+            expect((response.data as { error: string }).error).toMatch(/needs a FinTrack server/i);
+        }
+    });
+
     it('does not pretend to change a password or sign other devices out', async () => {
         await bootstrap();
         for (const url of ['/auth/change-password', '/auth/forgot-password', '/auth/resend-verification']) {

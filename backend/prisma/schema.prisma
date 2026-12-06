@@ -49,6 +49,8 @@ model User {
   splitGroups        SplitGroup[]
   splitMemberships   SplitMember[]
   pushTokens         PushToken[]
+  mcpOAuthCodes      McpOAuthCode[]
+  mcpOAuthRefreshes  McpOAuthRefreshToken[]
 }
 
 model PersonalAccessToken {
@@ -87,6 +89,51 @@ model McpAuditLog {
 
   @@index([userId, createdAt])
   @@index([tokenId, createdAt])
+}
+
+model McpOAuthClient {
+  clientId                String   @id
+  clientSecret            String?
+  clientSecretExpiresAt   Int?
+  clientIdIssuedAt        Int
+  redirectUris            String[]
+  clientName              String?
+  tokenEndpointAuthMethod String   @default("client_secret_post")
+  metadata                Json
+  createdAt               DateTime @default(now())
+}
+
+model McpOAuthCode {
+  code          String    @id
+  clientId      String
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  codeChallenge String
+  scopes        String[]  @default(["read"])
+  writeMode     String    @default("DRAFT")
+  resource      String?
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([clientId, expiresAt])
+}
+
+model McpOAuthRefreshToken {
+  tokenHash String    @id
+  clientId  String
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  patId     String?
+  scopes    String[]  @default(["read"])
+  writeMode String    @default("DRAFT")
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([patId])
 }
 
 model Automation {

@@ -354,6 +354,16 @@ get('/connect-ai', () => extra.serverOnly('The AI assistant'));
 post('/connect-ai', () => extra.serverOnly('The AI assistant'));
 get('/automation/settings', () => extra.serverOnly('Automations'));
 put('/automation/settings', () => extra.serverOnly('Automations'));
+get('/automations', () => extra.serverOnly('FinScript automations'));
+post('/automations', () => extra.serverOnly('FinScript automations'));
+get('/automations/templates', () => extra.serverOnly('FinScript automations'));
+patch('/automations/settings', () => extra.serverOnly('FinScript automations'));
+post('/automations/finscript/eval', () => extra.serverOnly('FinScript automations'));
+get('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
+patch('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
+del('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
+post('/automations/[^/]+/run', () => extra.serverOnly('FinScript automations'));
+post('/automations/[^/]+/versions/[^/]+/restore', () => extra.serverOnly('FinScript automations'));
 
 export async function handleRequest(method: string, url: string, payload: unknown): Promise<LocalResponse> {    const [path, search] = url.split('?');
     const clean = `/${path.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '/');

@@ -28,6 +28,13 @@ import {
   elevation,
 } from './tokens';
 import { setHapticsEnabled as syncHapticsFlag } from '../lib/haptics';
+import {
+  defaultOverviewLayout,
+  isOverviewRange,
+  parseOverviewLayout,
+  type OverviewLayout,
+  type OverviewRange,
+} from '../lib/overviewLayout';
 
 export type ThemeMode = 'system' | ThemeName;
 export type DensityMode = 'comfortable' | 'compact';
@@ -60,6 +67,8 @@ const PRIVACY_KEY = 'privacy_mode';
 const CURRENCY_KEY = 'display_currency';
 const LOCALE_KEY = 'display_locale';
 const NUMBER_SYSTEM_KEY = 'number_system';
+const OVERVIEW_RANGE_KEY = 'overview_range';
+const OVERVIEW_LAYOUT_KEY = 'overview_layout';
 
 export const CURRENCIES = [
   { code: 'INR', locale: 'en-IN', label: 'Indian rupee' },
@@ -103,6 +112,13 @@ interface ThemeValue {
   wide: boolean;
   setCurrency: (code: CurrencyCode) => void;
   setNumberSystem: (system: NumberSystem) => void;
+  overviewRange: OverviewRange;
+  setOverviewRange: (range: OverviewRange) => void;
+  overviewLayout: OverviewLayout;
+  setOverviewLayout: (next: OverviewLayout | ((prev: OverviewLayout) => OverviewLayout)) => void;
+  resetOverviewLayout: () => void;
+  overviewCustomiseOpen: boolean;
+  setOverviewCustomiseOpen: (open: boolean) => void;
   shadow: (level: 1 | 2) => ReturnType<typeof elevation>;
 }
 
@@ -153,6 +169,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
   const [locale, setLocale] = useState('en-IN');
   const [numberSystem, setNumberSystemState] = useState<NumberSystem>('indian');
+  const [overviewRange, setOverviewRangeState] = useState<OverviewRange>('3M');
+  const [overviewLayout, setOverviewLayoutState] = useState<OverviewLayout>(() => defaultOverviewLayout());
+  const [overviewCustomiseOpen, setOverviewCustomiseOpen] = useState(false);
 
   useEffect(() => {
     setDefaultNumberSystem(numberSystem);
@@ -178,6 +197,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storedCurrency,
         storedLocale,
         storedNumberSystem,
+        storedOverviewRange,
+        storedOverviewLayout,
       ] = await Promise.all([
         storage.getItemAsync(MODE_KEY),
         storage.getItemAsync(ACCENT_KEY),
@@ -191,6 +212,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storage.getItemAsync(CURRENCY_KEY),
         storage.getItemAsync(LOCALE_KEY),
         storage.getItemAsync(NUMBER_SYSTEM_KEY),
+        storage.getItemAsync(OVERVIEW_RANGE_KEY),
+        storage.getItemAsync(OVERVIEW_LAYOUT_KEY),
       ]);
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
@@ -219,6 +242,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         setNumberSystemState(inferred);
         setDefaultNumberSystem(inferred);
       }
+      if (isOverviewRange(storedOverviewRange)) setOverviewRangeState(storedOverviewRange);
+      if (storedOverviewLayout) setOverviewLayoutState(parseOverviewLayout(storedOverviewLayout));
     })();
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => alive && setSystemReduceMotion(enabled))
@@ -298,6 +323,28 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     void storage.setItemAsync(NUMBER_SYSTEM_KEY, next);
   }, []);
 
+  const setOverviewRange = useCallback((next: OverviewRange) => {
+    setOverviewRangeState(next);
+    void storage.setItemAsync(OVERVIEW_RANGE_KEY, next);
+  }, []);
+
+  const setOverviewLayout = useCallback(
+    (next: OverviewLayout | ((prev: OverviewLayout) => OverviewLayout)) => {
+      setOverviewLayoutState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(resolved));
+        return resolved;
+      });
+    },
+    [],
+  );
+
+  const resetOverviewLayout = useCallback(() => {
+    const fresh = defaultOverviewLayout();
+    setOverviewLayoutState(fresh);
+    void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(fresh));
+  }, []);
+
   const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
   const fonts = useMemo(() => resolveFontSet(fontPreset), [fontPreset]);
   const textScale = useMemo(
@@ -338,6 +385,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       wide,
       setCurrency,
       setNumberSystem,
+      overviewRange,
+      setOverviewRange,
+      overviewLayout,
+      setOverviewLayout,
+      resetOverviewLayout,
+      overviewCustomiseOpen,
+      setOverviewCustomiseOpen,
       shadow: (level: 1 | 2) => elevation(theme, level),
     }),
     [
@@ -371,6 +425,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       wide,
       setCurrency,
       setNumberSystem,
+      overviewRange,
+      setOverviewRange,
+      overviewLayout,
+      setOverviewLayout,
+      resetOverviewLayout,
+      overviewCustomiseOpen,
     ],
   );
 

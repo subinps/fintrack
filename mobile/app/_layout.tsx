@@ -225,6 +225,8 @@ function Shell() {
           <Stack.Screen name="ledger/[id]" />
           <Stack.Screen name="automation/index" />
           <Stack.Screen name="automation/settings" />
+          <Stack.Screen name="automations/index" />
+          <Stack.Screen name="automations/[id]" />
           <Stack.Screen name="settings/automation-history" />
           <Stack.Screen name="settings/categories" />
           <Stack.Screen name="settings/sessions" />

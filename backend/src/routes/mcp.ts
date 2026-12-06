@@ -17,7 +17,7 @@ const createTokenSchema = z.object({
     scopes: scopesSchema.default(['read']),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
-    expiresInDays: z.coerce.number().int().min(1).max(3650).optional(),
+    expiresInDays: z.union([z.coerce.number().int().min(1).max(3650), z.null()]).optional(),
 });
 
 const updateTokenSchema = z
@@ -77,7 +77,7 @@ function safeHost(value: string | undefined): string | null {
     return HOST_PATTERN.test(host) ? host : null;
 }
 
-function requestOrigin(req: AuthRequest) {
+export function requestOrigin(req: Pick<AuthRequest, 'headers' | 'get' | 'protocol'>) {
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
     // Only forward headers that pass a strict host check, so an injected
     // X-Forwarded-Host cannot land an attacker's URL in the setup snippet.
@@ -237,7 +237,7 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
         data: {
             url: `${origin}/mcp`,
             transport: 'streamable-http',
-            auth: 'Bearer token created in Settings › Connect AI',
+            auth: 'OAuth 2.1 (ChatGPT) or Bearer token created in Settings › Connect AI',
             tools: mcpToolCatalog(),
         },
     });
