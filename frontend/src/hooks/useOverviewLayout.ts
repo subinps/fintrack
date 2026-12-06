@@ -18,7 +18,7 @@ import {
   type OverviewCardId,
   type OverviewLayout,
 } from '@/lib/overview-layout';
-import { CUSTOMISE_OVERVIEW_EVENT, clearCustomiseRequest, customiseRequested, applyMotionPreference, readMotionPreference, writeMotionPreference, type MotionPreference } from '@/lib/ui-prefs';
+import { CUSTOMISE_OVERVIEW_EVENT, OVERVIEW_LAYOUT_RESET_EVENT, clearCustomiseRequest, customiseRequested, applyMotionPreference, readMotionPreference, writeMotionPreference, type MotionPreference } from '@/lib/ui-prefs';
 
 /**
  * The overview layout as the person arranged it. Stored in this browser only, repaired on
@@ -71,6 +71,20 @@ export function useOverviewLayout() {
   }, []);
   const tidy = useCallback(() => setLayout((current) => compactLayout(current)), []);
   const reset = useCallback(() => setLayout(defaultLayout()), []);
+
+  // A reset from another screen (Profile) must also reach the overview that is already open.
+  useEffect(() => {
+    const onReset = () => {
+      setLayout(defaultLayout());
+      try {
+        window.localStorage.setItem(LAYOUT_STORAGE_KEY, serializeLayout(defaultLayout()));
+      } catch {
+        /* storage disabled: the arrangement still applies for this visit */
+      }
+    };
+    window.addEventListener(OVERVIEW_LAYOUT_RESET_EVENT, onReset);
+    return () => window.removeEventListener(OVERVIEW_LAYOUT_RESET_EVENT, onReset);
+  }, []);
 
   return {
     layout,

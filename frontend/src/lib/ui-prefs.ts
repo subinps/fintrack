@@ -7,6 +7,16 @@ export type MotionPreference = 'system' | 'reduced';
 
 export const MOTION_STORAGE_KEY = 'fintrack:motion';
 export const RANGE_STORAGE_KEY = 'fintrack:overview-range';
+
+/**
+ * Asks the overview to drop its current arrangement and restore the default one. The hook owns
+ * the live state, so a screen that only sees storage (Profile) cannot reset it by deleting the
+ * key: the next change would save the old layout straight back.
+ */
+export const OVERVIEW_LAYOUT_RESET_EVENT = 'fintrack:overview-layout-reset';
+export function requestOverviewLayoutReset() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(OVERVIEW_LAYOUT_RESET_EVENT));
+}
 export const CUSTOMISE_OVERVIEW_EVENT = 'fintrack:customise-overview';
 export const CUSTOMISE_FLAG_KEY = 'fintrack:overview-customise';
 

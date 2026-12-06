@@ -9,6 +9,7 @@ import { AppearanceSettings } from '@/components/system/AppearanceSettings';
 import { PAGE_HELP } from '@/lib/page-help';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
+import { requestOverviewLayoutReset } from '@/lib/ui-prefs';
 import { requestOverviewCustomise } from '@/lib/ui-prefs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -358,6 +359,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                 } catch {
                   /* storage disabled: nothing stored to clear */
                 }
+                requestOverviewLayoutReset();
                 toast.success('Overview layout reset');
               }}
             >

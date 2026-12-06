@@ -2,6 +2,14 @@
 
 ## Unreleased — a customisable overview and a guided automation tab
 
+### Fixed
+
+- **Reset layout restores the opening arrangement exactly.** `hooks/useOverviewLayout.ts` writes the
+  default layout back to storage when a reset fires, and Profile's "Reset overview layout" button
+  (`requestOverviewLayoutReset` in `lib/ui-prefs.ts`) now reaches the overview that is already open —
+  previously it only cleared the storage key, so the live page kept its old boxes and saved them
+  straight back on the next edit.
+
 ### Added
 
 - **The overview is a free canvas, sized in both directions.** `frontend/src/lib/overview-layout.ts`
