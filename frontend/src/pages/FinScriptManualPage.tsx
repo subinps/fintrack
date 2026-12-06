@@ -24,6 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useFinScriptEval, type FinScriptEvalResult } from '@/hooks/useAutomations';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { DocShell } from '@/components/editorial/DocShell';
+import { FinScriptEditor } from '@/components/automations/FinScriptEditor';
 
 const SECTIONS = [
   { id: 'start', label: 'Start here', group: 'Getting started' },
@@ -189,6 +190,7 @@ const REFERENCE_GROUPS: {
       { sig: 'budget(name)  goal(name)', desc: 'One budget or goal record by exact plan or goal name; an error listing nothing when no such plan exists.', ret: 'record' },
       { sig: 'loan(name)  investment(name)', desc: 'One loan or holding record by name, for rates, dues and gains.', ret: 'record' },
       { sig: 'netWorth()', desc: 'A record with assetsPaise, liabilitiesPaise and netWorthPaise, the same figures as the overview.', ret: 'record', ex: { code: 'formatINR(netWorth().netWorthPaise)', output: '-₹26,375.00' } },
+      { sig: 'transaction(id?)', desc: 'One Transaction record { id, date, description, lines } by ledger id (or the triggering event transaction when id is omitted). Returns null when missing.', ret: 'record · null' },
       {
         sig: 'transactions({ days?, since?, contains?, account? })',
         desc: 'The entries in the window, at most 200. days counts back from today; since is an exact start date; contains matches text in the description, case-insensitively; account keeps entries that touch that account. Filters combine.',
@@ -727,7 +729,8 @@ const DATA_MODULES: DataModule[] = [
       { code: 'vars.monthlyCap', note: 'A value from the automation settings; an unknown name reads as empty text.' },
       { code: 'secrets.API_TOKEN', note: 'A stored secret; only ever read it into a header, never log() it.' },
       { code: 'event.type', note: 'MANUAL for a manual run, a rehearsal or a schedule; otherwise the ledger event, e.g. transaction.created.' },
-      { code: 'event.transactionId', note: 'The transaction that triggered the run; absent on manual and scheduled runs.' },
+      { code: 'event.transactionId', note: 'The transaction id that triggered the run; absent on manual and scheduled runs.' },
+      { code: 'event.transaction', note: 'The full triggering Transaction { id, date, description, lines }, or null on non-transaction runs.' },
       { code: 'today()', note: 'The run date as YYYY-MM-DD.' },
     ],
     fields: [
@@ -735,6 +738,7 @@ const DATA_MODULES: DataModule[] = [
       { name: 'secrets.<name>', type: 'text', note: 'Encrypted at rest, decrypted only for the run.' },
       { name: 'event.type', type: 'text', note: 'MANUAL, or one of transaction.created, transaction.updated, transaction.voided, transaction.restored, transaction.completed, account.changed, budget.changed.' },
       { name: 'event.transactionId', type: 'number', note: 'Present only on transaction events; matches a transaction id.' },
+      { name: 'event.transaction', type: 'record', note: 'Full triggering Transaction record { id, date, description, lines }, or null.' },
       { name: 'today()', type: 'text', note: 'The date the run started, YYYY-MM-DD.' },
     ],
   },
@@ -1427,15 +1431,15 @@ end`}
                         </button>
                       ))}
                     </div>
-                    <textarea
+                    <FinScriptEditor
                       value={script}
-                      onChange={(event) => setScript(event.target.value)}
-                      spellCheck={false}
-                      aria-label="finScript sandbox"
-                      className="code-block min-h-[220px] w-full resize-y p-3 text-[12px] leading-relaxed outline-none focus:border-primary/50"
+                      onChange={setScript}
+                      height={300}
+                      ariaLabel="finScript sandbox"
+                      onRunRehearsal={() => run()}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11.5px] text-muted-foreground">{lines} lines · rehearsal only</span>
+                      <span className="text-[11.5px] text-muted-foreground">{lines} lines · rehearsal only · Ctrl+Enter to run</span>
                       <Button className="h-10 gap-2" onClick={() => run()} disabled={evaluate.isPending || !user}>
                         <Play className="h-4 w-4" />
                         {evaluate.isPending ? 'Running…' : 'Run rehearsal'}

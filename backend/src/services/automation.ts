@@ -247,7 +247,7 @@ export interface ScriptContext {
     accounts: { name: string; type: string; subType: string | null; balancePaise: number }[];
     budgets: FinScriptEnv['budgets'];
     transactions: FinScriptEnv['transactions'];
-    event: { type: string; transactionId?: number };
+    event: FinScriptEnv['event'];
     today: string;
 }
 
@@ -257,6 +257,12 @@ export function buildScriptEnv(
     wealth: WealthSnapshot,
     hooks: { log: (message: string) => void; post: FinScriptEnv['post']; notify?: FinScriptEnv['notify'] }
 ): FinScriptEnv {
+    const triggeredTx =
+        context.event.transaction !== undefined
+            ? context.event.transaction
+            : context.event.transactionId != null
+              ? (context.transactions.find((row) => row.id === context.event.transactionId) ?? null)
+              : null;
     return {
         vars: context.vars,
         secrets: context.secrets,
@@ -268,7 +274,7 @@ export function buildScriptEnv(
         })),
         budgets: context.budgets,
         transactions: context.transactions,
-        event: context.event,
+        event: { ...context.event, transaction: triggeredTx },
         today: context.today,
         goals: wealth.goals,
         loans: wealth.loans,
@@ -543,7 +549,7 @@ export interface RehearsalResult {
 export async function rehearseFinScript(
     userId: string,
     script: string,
-    options: { now?: Date; variables?: Record<string, string | number> } = {}
+    options: { now?: Date; variables?: Record<string, string | number>; event?: { type: string; transactionId?: number } } = {}
 ): Promise<RehearsalResult> {
     const now = options.now ?? new Date();
     const [accounts, transactions, budgets, wealth] = await Promise.all([
@@ -572,7 +578,7 @@ export async function rehearseFinScript(
                     pace: budget.pace,
                 })),
                 transactions,
-                event: { type: 'MANUAL' },
+                event: options.event ?? { type: 'MANUAL' },
                 today: now.toISOString().slice(0, 10),
             },
             wealth,
@@ -649,6 +655,8 @@ export async function runEventAutomations(userId: string, event: { type: LedgerE
 /** Subscribe the automation engine to the ledger bus; call once when the API boots. */
 export function registerAutomationEventHandlers(): void {
     onLedgerEvent((event) => {
+        // Prevent feedback loops when an automation posts a transaction of its own.
+        if (event.actor === 'AUTOMATION') return;
         void runEventAutomations(event.userId, { type: event.type, transactionId: event.transactionId });
     });
 }

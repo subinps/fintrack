@@ -118,7 +118,7 @@ export interface FinScriptEnv {
     accounts: FinScriptAccount[];
     budgets: FinScriptBudget[];
     transactions: FinScriptTransaction[];
-    event: { type: string; transactionId?: number };
+    event: { type: string; transactionId?: number; transaction?: FinScriptTransaction | null };
     today: string;
     goals?: FinScriptGoal[];
     loans?: FinScriptLoan[];
@@ -1419,6 +1419,18 @@ class Interpreter {
             }
             case 'netWorth':
                 return this.netWorthRecord();
+            case 'transaction': {
+                const targetId =
+                    args.length > 0 && first !== null && first !== undefined
+                        ? this.requireNumber(first, line, 'transaction()')
+                        : this.env.event.transactionId;
+                if (targetId == null) return null;
+                if (this.env.event.transaction && this.env.event.transaction.id === targetId) {
+                    return this.env.event.transaction as unknown as Value;
+                }
+                const match = this.env.transactions.find((row) => row.id === targetId);
+                return (match ? { ...match } : null) as unknown as Value;
+            }
             case 'transactions': {
                 const filter = isPlainObject(first) ? first : {};
                 const days = typeof filter.days === 'number' ? filter.days : null;
@@ -1781,10 +1793,16 @@ class Interpreter {
 
 function makeGlobals(env: FinScriptEnv): Scope {
     const values = new Map<string, Value>();
+    const triggeredTx =
+        env.event.transaction !== undefined
+            ? env.event.transaction
+            : env.event.transactionId != null
+              ? (env.transactions.find((row) => row.id === env.event.transactionId) ?? null)
+              : null;
     values.set('accounts', env.accounts as unknown as Value);
     values.set('budgets', env.budgets as unknown as Value);
     values.set('transactions', env.transactions as unknown as Value);
-    values.set('event', env.event as unknown as Value);
+    values.set('event', { ...env.event, transaction: triggeredTx } as unknown as Value);
     values.set('vars', { ...env.vars } as unknown as Value);
     values.set('secrets', { ...env.secrets } as unknown as Value);
     if (env.goals) values.set('goals', env.goals as unknown as Value);

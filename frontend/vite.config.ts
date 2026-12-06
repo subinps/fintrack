@@ -31,6 +31,7 @@ export default defineConfig({
             output: {
                 manualChunks(id) {
                     if (!id.includes('node_modules')) return;
+                    if (id.includes('monaco-editor')) return 'monaco';
                     if (id.includes('recharts') || id.includes('victory')) return 'charts';
                     if (id.includes('@radix-ui')) return 'radix';
                     if (id.includes('@tanstack')) return 'query';

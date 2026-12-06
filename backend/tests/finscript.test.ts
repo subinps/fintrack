@@ -508,4 +508,70 @@ describe('finScript: actions and whole-app data', () => {
         const result = runScript('#finScript\nlet x = 1\nlet x = 2');
         assert.match(result.error ?? '', /already defined here/);
     });
+
+    it('exposes event.transaction and transaction() for round-up goal automations', () => {
+        const posts: FinScriptPost[] = [];
+        const env = makeEnv({
+            accounts: [
+                { name: 'Slice Savings Bank', type: 'ASSET', subType: 'Bank', balancePaise: 500000 },
+                { name: 'Emergency Goal Vault', type: 'ASSET', subType: 'Savings', balancePaise: 100000 },
+                { name: 'Dining', type: 'EXPENSE', subType: 'Food', balancePaise: 0 },
+            ],
+            goals: [
+                {
+                    name: 'Emergency Fund',
+                    targetPaise: 500000,
+                    savedPaise: 100000,
+                    remainingPaise: 400000,
+                    percentComplete: 20,
+                    status: 'ON_TRACK',
+                    targetDate: null,
+                    monthsLeft: null,
+                    requiredMonthlyPaise: null,
+                    account: 'Emergency Goal Vault',
+                },
+            ],
+            transactions: [
+                {
+                    id: 77,
+                    date: '2026-12-06',
+                    description: 'Cafe Coffee',
+                    lines: [
+                        { account: 'Dining', amountPaise: 23000 },
+                        { account: 'Slice Savings Bank', amountPaise: -23000 },
+                    ],
+                },
+            ],
+            event: { type: 'transaction.created', transactionId: 77 },
+            post: (entry) => posts.push(entry),
+        });
+
+        const result = runFinScript(
+            [
+                '#finScript',
+                'let tx = event.transaction',
+                'assert(tx != null and transaction().id == 77)',
+                'let paidPaise = 0',
+                'for line in tx.lines',
+                '  if lower(line.account) == lower("Slice Savings Bank") and line.amountPaise < 0',
+                '    paidPaise = paidPaise + (-line.amountPaise)',
+                '  end',
+                'end',
+                'let stepPaise = paise(50)',
+                'let rem = paidPaise % stepPaise',
+                'if rem > 0',
+                '  let roundUpPaise = stepPaise - rem',
+                '  goalContribute("Emergency Fund", roundUpPaise, "Slice Savings Bank")',
+                'end',
+            ].join('\n'),
+            env
+        );
+
+        assert.equal(result.error, null);
+        assert.equal(posts.length, 1);
+        assert.deepEqual(posts[0].lines, [
+            { account: 'Emergency Goal Vault', amountPaise: 2000n },
+            { account: 'Slice Savings Bank', amountPaise: -2000n },
+        ]);
+    });
 });

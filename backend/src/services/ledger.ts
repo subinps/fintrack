@@ -192,9 +192,15 @@ export async function postTransaction(input: PostTransactionInput) {
         type: created.status === 'VOIDED' ? 'transaction.voided' : 'transaction.created',
         userId: input.userId,
         transactionId: created.id,
+        actor: input.actor,
     });
     if (created.status === 'COMPLETED') {
-        emitLedgerEvent({ type: 'transaction.completed', userId: input.userId, transactionId: created.id });
+        emitLedgerEvent({
+            type: 'transaction.completed',
+            userId: input.userId,
+            transactionId: created.id,
+            actor: input.actor,
+        });
     }
     return created;
 }

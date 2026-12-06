@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -9,36 +9,51 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock3,
   Code2,
+  Copy,
+  Database,
   FlaskConical,
   History,
   KeyRound,
   Loader2,
-  ArrowRight,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Save,
   Search,
+  Settings2,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Trash2,
+  Wand2,
   Webhook,
   Zap,
 } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
+import { useGetAccounts, useGetTransactions } from '@/hooks/useQueries';
+import { useGoals } from '@/hooks/useBudgets';
+import { useBudgetPlans } from '@/hooks/useBudgetPlans';
 import {
   describeTrigger,
   useArchiveAutomation,
@@ -46,68 +61,68 @@ import {
   useAutomationTemplates,
   useAutomations,
   useCreateAutomation,
+  useFinScriptEval,
   useKillSwitch,
   useRestoreVersion,
   useRunAutomation,
   useUpdateAutomation,
   type Automation,
   type AutomationInput,
-  type AutomationRun,
   type AutomationTemplate,
+  type FinScriptEvalResult,
   type PlannedPost,
   type RunStatus,
   type TriggerType,
 } from '../hooks/useAutomations';
+import { FinScriptEditor, type FinScriptEditorHandle } from './automations/FinScriptEditor';
+import { ScriptExplorerPanel } from './automations/ScriptExplorerPanel';
+import type { DiagnosticMarker, FinScriptRuntimeContext } from './automations/FinScriptLanguage';
 
 const EVENT_OPTIONS = [
-  { id: 'transaction.created', label: 'Transaction posted' },
+  { id: 'transaction.created', label: 'Transaction created' },
   { id: 'transaction.updated', label: 'Transaction edited' },
   { id: 'transaction.voided', label: 'Transaction voided' },
   { id: 'transaction.restored', label: 'Transaction restored' },
   { id: 'transaction.completed', label: 'Transaction completed' },
   { id: 'account.changed', label: 'Account changed' },
+  { id: 'budget.changed', label: 'Budget changed' },
 ];
 
 const CRON_PRESETS = [
-  { label: 'Every day, 9am', value: '0 9 * * *' },
-  { label: 'Every Monday, 9am', value: '0 9 * * 1' },
-  { label: '1st of the month, 9am', value: '0 9 1 * *' },
-  { label: 'Every Friday, 6pm', value: '0 18 * * 5' },
+  { label: 'Daily · 9am', value: '0 9 * * *' },
+  { label: 'Mondays · 9am', value: '0 9 * * 1' },
+  { label: '1st monthly · 9am', value: '0 9 1 * *' },
+  { label: 'Fridays · 6pm', value: '0 18 * * 5' },
+];
+
+const QUICK_SNIPPETS = [
+  { label: 'Loop accounts', code: 'for a in accounts\n  log(a.name + ": " + formatINR(a.balancePaise))\nend\n' },
+  { label: 'Triggered tx', code: 'let tx = event.transaction\nif tx != null\n  log(tx.description + ": " + text(len(tx.lines)) + " lines")\nend\n' },
+  { label: 'Transfer', code: 'transfer("From Account", "To Account", paise(1000), "Automated transfer")\n' },
+  { label: 'To Goal', code: 'goalContribute("Emergency Fund", paise(500), "Slice Savings Bank")\n' },
 ];
 
 const STARTER_SCRIPT = `#finScript
-// Runs when the trigger fires. post() writes a balanced entry through the ledger.
-// Amounts are in paise, so 500000 is 5,000.00. The full language is at /finscript.
-let asset = []
+// Type accounts., event.transaction., or for a in accounts -> a. for live attribute hints.
+// Press Ctrl+Enter anytime to rehearse without modifying your ledger.
+
 for a in accounts
   if a.type == "ASSET"
-    asset = asset + [a.name]
+    log(a.name + ": " + formatINR(a.balancePaise))
   end
-end
-if len(asset) < 2
-  throw "Add two asset accounts first"
-end
+end`;
 
-let from = asset[0]
-let to = asset[1]
-let amount = 500000
-if vars.amountPaise != null
-  amount = number(vars.amountPaise)
-end
-if amount <= 0
-  throw "Set vars.amountPaise to the amount to move"
-end
+const STUDIO_STARTER = `#finScript
+// Script Studio — rehearse against live balances or simulate an event transaction.
 
-post("Automation transfer", [
-  { account: from, amount: -amount },
-  { account: to, amount: amount }
-], { date: today() })
-log("Moved " + formatINR(amount) + " from " + from + " to " + to)`;
+for a in accounts
+  log(a.name + " (" + a.type + "): " + formatINR(a.balancePaise))
+end`;
 
 const TRIGGER_LABELS: Record<TriggerType, string> = {
   MANUAL: 'Manual',
   SCHEDULE: 'Schedule',
-  EVENT: 'Ledger event',
+  EVENT: 'Event',
   WEBHOOK: 'Webhook',
 };
 
@@ -150,10 +165,10 @@ const numericVariables = (rows: Row[]): Record<string, string | number> => {
 };
 
 function timeAgo(iso: string | null): string {
-  if (!iso) return 'never';
+  if (!iso) return 'Never run';
   const diff = Date.now() - new Date(iso).getTime();
   const minutes = Math.round(diff / 60_000);
-  if (minutes < 1) return 'just now';
+  if (minutes < 1) return 'Just now';
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
@@ -162,25 +177,37 @@ function timeAgo(iso: string | null): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-function StatusPill({ status }: { status: RunStatus | null }) {
-  if (!status) return <span className="text-[11px] text-muted-foreground">No runs yet</span>;
-  const style = STATUS_STYLE[status];
-  return (
-    <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-[0.08em]', style.className)}>
-      {style.label}
-    </span>
-  );
+function useFinScriptLedgerContext(extra?: { variableNames?: string[]; secretNames?: string[] }): FinScriptRuntimeContext {
+  const accountsQuery = useGetAccounts();
+  const plansQuery = useBudgetPlans();
+  const goalsQuery = useGoals();
+
+  return useMemo(() => {
+    const accounts = accountsQuery.data ?? [];
+    return {
+      accountNames: accounts.map((a) => a.name),
+      expenseAccountNames: accounts.filter((a) => a.type === 'EXPENSE').map((a) => a.name),
+      loanNames: accounts
+        .filter((a) => a.type === 'LIABILITY' && (a.subType === 'Loan' || Number(a.loanPrincipalPaise ?? 0) > 0))
+        .map((a) => a.name),
+      investmentNames: accounts
+        .filter((a) => a.type === 'ASSET' && a.subType === 'Investments')
+        .map((a) => a.name),
+      budgetNames: (plansQuery.data ?? []).map((b) => b.name),
+      goalNames: (goalsQuery.data ?? []).map((g) => g.name),
+      variableNames: extra?.variableNames ?? [],
+      secretNames: extra?.secretNames ?? [],
+    };
+  }, [accountsQuery.data, plansQuery.data, goalsQuery.data, extra?.variableNames, extra?.secretNames]);
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function StatusPill({ status }: { status: RunStatus | null }) {
+  if (!status) return <span className="text-[11px] text-muted-foreground">Not run yet</span>;
+  const style = STATUS_STYLE[status];
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        <Label className="text-[12px] text-foreground">{label}</Label>
-        {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
-      </div>
-      {children}
-    </div>
+    <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em]', style.className)}>
+      {style.label}
+    </span>
   );
 }
 
@@ -191,6 +218,7 @@ function RowsEditor({
   valuePlaceholder,
   masked,
   addLabel,
+  onInsertRef,
 }: {
   rows: Row[];
   onChange: (rows: Row[]) => void;
@@ -198,6 +226,7 @@ function RowsEditor({
   valuePlaceholder: string;
   masked?: boolean;
   addLabel: string;
+  onInsertRef?: (name: string) => void;
 }) {
   return (
     <div className="space-y-2">
@@ -208,7 +237,7 @@ function RowsEditor({
             value={row.name}
             placeholder={placeholder}
             onChange={(event) => onChange(rows.map((item) => (item.key === row.key ? { ...item, name: event.target.value } : item)))}
-            className="h-10 min-w-0 flex-1 font-mono text-[12.5px]"
+            className="h-9 min-w-0 flex-1 font-mono text-[12px]"
           />
           <Input
             aria-label={`${addLabel} value ${index + 1}`}
@@ -216,14 +245,26 @@ function RowsEditor({
             type={masked ? 'password' : 'text'}
             placeholder={valuePlaceholder}
             onChange={(event) => onChange(rows.map((item) => (item.key === row.key ? { ...item, value: event.target.value } : item)))}
-            className="h-10 min-w-0 flex-1 font-mono text-[12.5px]"
+            className="h-9 min-w-0 flex-1 font-mono text-[12px]"
           />
+          {onInsertRef && row.name.trim() ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 px-2 font-mono text-[10.5px] text-primary"
+              title="Insert reference at cursor"
+              onClick={() => onInsertRef(row.name.trim())}
+            >
+              Insert
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={`Remove ${row.name || addLabel}`}
-            className="h-10 w-10 shrink-0 text-muted-foreground hover:text-destructive"
+            className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
             onClick={() => onChange(rows.filter((item) => item.key !== row.key))}
           >
             <Trash2 className="h-4 w-4" />
@@ -234,7 +275,7 @@ function RowsEditor({
         type="button"
         variant="outline"
         size="sm"
-        className="h-10 gap-1.5"
+        className="h-8 gap-1.5 text-[11.5px]"
         onClick={() => onChange([...rows, { key: rowKey(), name: '', value: '' }])}
       >
         <Plus className="h-3.5 w-3.5" /> Add {addLabel}
@@ -243,19 +284,36 @@ function RowsEditor({
   );
 }
 
+type EditorState =
+  | { mode: 'create'; seed?: AutomationTemplate; initialScript?: string; initialVariables?: Row[] }
+  | { mode: 'edit'; id: string };
+
+type AutomationFilter = 'all' | 'live' | 'draft' | 'attention';
+
+const FILTER_LABELS: Record<AutomationFilter, string> = {
+  all: 'All',
+  live: 'Live',
+  draft: 'Drafts',
+  attention: 'Needs attention',
+};
+
 export function AutomationsTab() {
   const list = useAutomations();
   const templates = useAutomationTemplates();
   const kill = useKillSwitch();
   const runNow = useRunAutomation();
+  const archive = useArchiveAutomation();
+
+  const [mode, setMode] = useState<'list' | 'studio'>('list');
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Automation | null>(null);
   const [filter, setFilter] = useState<AutomationFilter>('all');
   const [query, setQuery] = useState('');
-  const [allTemplates, setAllTemplates] = useState(false);
+  const [showTemplatesDrawer, setShowTemplatesDrawer] = useState(false);
 
   const paused = list.data?.paused ?? false;
-  const automations = list.data?.automations ?? [];
+  const automations = useMemo(() => list.data?.automations ?? [], [list.data?.automations]);
   const activeCount = automations.filter((automation) => automation.isActive).length;
   const attentionCount = automations.filter((automation) => automation.failCount > 0).length;
   const runningId = runNow.isPending ? runNow.variables?.id : undefined;
@@ -276,10 +334,22 @@ export function AutomationsTab() {
     });
   }, [automations, filter, query]);
 
-  const toggleKillSwitch = (next: boolean) => {
-    kill.mutate(next, {
-      onSuccess: () => toast(next ? 'All automations paused' : 'Automations resumed'),
-      onError: () => toast.error('Could not change the kill switch'),
+  const toggleKillSwitch = (nextPaused: boolean) => {
+    kill.mutate(nextPaused, {
+      onSuccess: () => toast(nextPaused ? 'All automations paused' : 'Automations resumed'),
+      onError: () => toast.error('Could not update automation state'),
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    archive.mutate(target.id, {
+      onSuccess: () => {
+        toast.success(`Deleted "${target.name}"`);
+        setDeleteTarget(null);
+      },
+      onError: () => toast.error('Could not delete automation'),
     });
   };
 
@@ -295,79 +365,148 @@ export function AutomationsTab() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeading
         eyebrow="Autopilot"
         title="Automations"
-        description="Let the ledger do the recurring work. Every script runs in a sealed sandbox, posts only through double-entry accounts, and can be rehearsed before it goes live."
+        description="Write scripts that react to transactions or schedules, rehearse safely, and automate your ledger."
         action={
-          <Button className="h-11 gap-2" onClick={() => setEditor({ mode: 'create' })}>
-            <Plus className="h-4 w-4" /> New automation
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
+              <button
+                type="button"
+                onClick={() => setMode('list')}
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition-colors',
+                  mode === 'list' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Zap className="h-3.5 w-3.5" /> Rules
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('studio')}
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium transition-colors',
+                  mode === 'studio' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <Code2 className="h-3.5 w-3.5" /> Script Studio
+              </button>
+            </div>
+            <Button className="h-10 gap-1.5" onClick={() => setEditor({ mode: 'create' })}>
+              <Plus className="h-4 w-4" /> New automation
+            </Button>
+          </div>
         }
       />
 
-      <PageGuide {...PAGE_HELP.automations} />
-
-      <AutomationStartHere
-        automations={automations}
-        onNew={() => setEditor({ mode: 'create' })}
-        onEdit={(id) => setEditor({ mode: 'edit', id })}
-        onRehearse={(id) =>
-          runNow.mutate(
-            { id, dryRun: true },
-            {
-              onSuccess: (run) =>
-                toast.success(
-                  run.status === 'SKIPPED'
-                    ? run.error ?? 'Nothing to rehearse'
-                    : `${run.planned?.length ?? 0} ${(run.planned?.length ?? 0) === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`
-                ),
-              onError: () => toast.error('Rehearsal failed to start'),
-            }
-          )
-        }
-      />
-
-      <div
-        className={cn(
-          'panel flex flex-wrap items-center justify-between gap-4 px-4 py-3 transition-colors',
-          paused && 'border-warning/40 bg-warning/5'
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span
+      {mode === 'studio' ? (
+        <TabScriptStudio
+          templates={templates.data ?? []}
+          onPromote={(scriptText, varRows) =>
+            setEditor({ mode: 'create', initialScript: scriptText, initialVariables: varRows })
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {/* Status bar with intuitive Active/Paused switch */}
+          <div
             className={cn(
-              'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border',
-              paused ? 'border-warning/40 bg-warning/10 text-warning' : 'border-success/30 bg-success/10 text-success'
+              'panel flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors',
+              paused && 'border-warning/40 bg-warning/5'
             )}
           >
-            {paused ? <Pause className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-          </span>
-          <div className="min-w-0">
-            <p className="text-[13px] font-medium text-foreground">
-              {paused ? 'Kill switch is on — nothing runs' : `Kill switch off — ${activeCount} of ${automations.length} live`}
-            </p>
-            <p className="text-[11.5px] text-muted-foreground">
-              {paused
-                ? 'Schedules, events and webhooks are skipped until you resume. Rehearsals still work.'
-                : 'Flip this to stop every automation for this account at once.'}
-            </p>
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                className={cn(
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border',
+                  paused ? 'border-warning/40 bg-warning/10 text-warning' : 'border-success/30 bg-success/10 text-success'
+                )}
+              >
+                {paused ? <Pause className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+              </span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
+                <span className="font-medium text-foreground">
+                  {paused ? 'Automations paused' : `${activeCount} live · ${automations.length - activeCount} draft`}
+                </span>
+                <span className="text-muted-foreground">
+                  {paused
+                    ? 'Triggers are held until switched on.'
+                    : 'Scheduled, event, and webhook triggers are active.'}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              {templates.data && templates.data.length > 0 && automations.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatesDrawer((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary hover:text-primary/80"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {showTemplatesDrawer ? 'Hide templates' : 'Templates'}
+                </button>
+              ) : null}
+              <Link
+                to="/finscript"
+                className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
+              >
+                <BookOpen className="h-3.5 w-3.5" /> Docs
+              </Link>
+              <label className="flex cursor-pointer items-center gap-2 border-l border-border pl-4">
+                <span className={cn('text-[12px] font-medium', paused ? 'text-warning' : 'text-foreground')}>
+                  {paused ? 'Paused' : 'Active'}
+                </span>
+                <Switch
+                  checked={!paused}
+                  disabled={kill.isPending || list.isLoading}
+                  onCheckedChange={(active) => toggleKillSwitch(!active)}
+                  aria-label="Enable automations"
+                />
+              </label>
+            </div>
           </div>
-        </div>
-        <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5">
-          <span className="text-[12px] text-muted-foreground">{paused ? 'Paused' : 'Running'}</span>
-          <Switch checked={paused} disabled={kill.isPending || list.isLoading} onCheckedChange={toggleKillSwitch} aria-label="Pause all automations" />
-        </label>
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-3">
+          {showTemplatesDrawer && templates.data && templates.data.length > 0 ? (
+            <div className="panel space-y-2.5 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[12.5px] font-medium text-foreground">Start from a template</p>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatesDrawer(false)}
+                  className="text-[11.5px] text-muted-foreground hover:text-foreground"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {templates.data.map((template) => (
+                  <button
+                    key={template.id}
+                    type="button"
+                    onClick={() => {
+                      setShowTemplatesDrawer(false);
+                      setEditor({ mode: 'create', seed: template });
+                    }}
+                    className="group rounded-panel border border-border bg-background/50 p-3 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[12.5px] font-medium text-foreground">{template.name}</span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-primary" />
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{template.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {list.isLoading ? (
             <div className="space-y-3">
-              <SkeletonBlock className="h-24 w-full" />
-              <SkeletonBlock className="h-24 w-full" />
-              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-20 w-full" />
+              <SkeletonBlock className="h-20 w-full" />
+              <SkeletonBlock className="h-20 w-full" />
             </div>
           ) : list.isError ? (
             <div className="panel">
@@ -379,9 +518,10 @@ export function AutomationsTab() {
               loading={templates.isLoading}
               onPick={(template) => setEditor({ mode: 'create', seed: template })}
               onScratch={() => setEditor({ mode: 'create' })}
+              onOpenStudio={() => setMode('studio')}
             />
           ) : (
-            <>
+            <div className="space-y-3">
               <AutomationFilters
                 filter={filter}
                 onFilter={setFilter}
@@ -395,9 +535,8 @@ export function AutomationsTab() {
                 }}
               />
               {matches.length === 0 ? (
-                <div className="panel p-6 text-center">
-                  <p className="text-[13px] font-medium text-foreground">Nothing matches that filter</p>
-                  <p className="mt-1 text-[11.5px] text-muted-foreground">Try another word, or show every automation again.</p>
+                <div className="panel p-8 text-center">
+                  <p className="text-[13px] font-medium text-foreground">No automations match that filter</p>
                   <Button
                     variant="outline"
                     size="sm"
@@ -407,233 +546,398 @@ export function AutomationsTab() {
                       setQuery('');
                     }}
                   >
-                    Show all
+                    Reset filters
                   </Button>
                 </div>
               ) : (
-                matches.map((automation) => (
-                  <AutomationCard
-                    key={automation.id}
-                    automation={automation}
-                    paused={paused}
-                    running={runningId === automation.id}
-                    onEdit={() => setEditor({ mode: 'edit', id: automation.id })}
-                    onHistory={() => setHistoryId(automation.id)}
-                    onRehearse={() =>
-                      runNow.mutate(
-                        { id: automation.id, dryRun: true },
-                        {
-                          onSuccess: (run) =>
-                            toast.success(
-                              run.status === 'SKIPPED'
-                                ? run.error ?? 'Nothing to rehearse'
-                                : (() => {
-                                    const count = run.planned?.length ?? 0;
-                                    return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`;
-                                  })()
-                            ),
-                          onError: () => toast.error('Rehearsal failed to start'),
-                        }
-                      )
-                    }
-                    onRun={() =>
-                      runNow.mutate(
-                        { id: automation.id, dryRun: false },
-                        {
-                          onSuccess: (run) =>
-                            run.status === 'OK'
-                              ? toast.success(`Posted ${run.transactionIds.length} entr${run.transactionIds.length === 1 ? 'y' : 'ies'}`)
-                              : toast.message(run.status === 'SKIPPED' ? run.error ?? 'Skipped' : run.error ?? 'Run failed'),
-                          onError: () => toast.error('Run failed to start'),
-                        }
-                      )
-                    }
-                  />
-                ))
+                <div className="space-y-2.5">
+                  {matches.map((automation) => (
+                    <AutomationCard
+                      key={automation.id}
+                      automation={automation}
+                      paused={paused}
+                      running={runningId === automation.id}
+                      onEdit={() => setEditor({ mode: 'edit', id: automation.id })}
+                      onHistory={() => setHistoryId(automation.id)}
+                      onDelete={() => setDeleteTarget(automation)}
+                      onRehearse={() =>
+                        runNow.mutate(
+                          { id: automation.id, dryRun: true },
+                          {
+                            onSuccess: (run) =>
+                              toast.success(
+                                run.status === 'SKIPPED'
+                                  ? run.error ?? 'Nothing to rehearse'
+                                  : (() => {
+                                      const count = run.planned?.length ?? 0;
+                                      return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`;
+                                    })()
+                              ),
+                            onError: () => toast.error('Rehearsal failed to start'),
+                          }
+                        )
+                      }
+                      onRun={() =>
+                        runNow.mutate(
+                          { id: automation.id, dryRun: false },
+                          {
+                            onSuccess: (run) =>
+                              run.status === 'OK'
+                                ? toast.success(`Posted ${run.transactionIds.length} entr${run.transactionIds.length === 1 ? 'y' : 'ies'}`)
+                                : toast.message(run.status === 'SKIPPED' ? run.error ?? 'Skipped' : run.error ?? 'Run failed'),
+                            onError: () => toast.error('Run failed to start'),
+                          }
+                        )
+                      }
+                    />
+                  ))}
+                </div>
               )}
-            </>
+            </div>
           )}
         </div>
+      )}
 
-        <aside className="space-y-3">
-          <SandboxCard />
-          <ToolkitCard />
-          {templates.data && templates.data.length > 0 && automations.length > 0 ? (
-            <div className="panel p-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="eyebrow">Templates</p>
-                {templates.data.length > 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => setAllTemplates((value) => !value)}
-                    className="min-h-[28px] text-[11px] text-primary transition-colors hover:text-primary/80"
-                  >
-                    {allTemplates ? 'Show fewer' : `All ${templates.data.length}`}
-                  </button>
-                ) : null}
-              </div>
-              <div className="space-y-1">
-                {(allTemplates ? templates.data : templates.data.slice(0, 4)).map((template) => (
-                  <button
-                    key={template.id}
-                    type="button"
-                    onClick={() => setEditor({ mode: 'create', seed: template })}
-                    title={`Start from “${template.name}”`}
-                    className="flex min-h-[44px] w-full items-start justify-between gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-muted/40"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-[12.5px] text-muted-foreground">{template.name}</span>
-                      <span className="block truncate font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground/70">
-                        {describeTrigger(template.triggerType, template.triggerConfig)}
-                      </span>
-                    </span>
-                    <ChevronRight className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-              <Link
-                to="/finscript"
-                className="mt-3 flex items-center gap-1.5 border-t border-border/70 pt-3 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> Write your own with the manual
-              </Link>
-            </div>
-          ) : null}
-        </aside>
-      </div>
+      <HistorySheet
+        id={historyId}
+        onClose={() => setHistoryId(null)}
+        onEdit={(id) => {
+          setHistoryId(null);
+          setEditor({ mode: 'edit', id });
+        }}
+      />
 
-      <HistorySheet id={historyId} onClose={() => setHistoryId(null)} onEdit={(id) => { setHistoryId(null); setEditor({ mode: 'edit', id }); }} />
+      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete automation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes &ldquo;{deleteTarget?.name}&rdquo; and stops its triggers permanently. Existing ledger transactions will remain untouched.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {archive.isPending ? 'Deleting…' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
 
-type AutomationFilter = 'all' | 'live' | 'draft' | 'attention';
-
-const FILTER_LABELS: Record<AutomationFilter, string> = {
-  all: 'All',
-  live: 'Live',
-  draft: 'Drafts',
-  attention: 'Needs attention',
-};
-
 /**
- * The three steps that turn an empty tab into something running, each marked from the real
- * state of the account so the next action is always the one button that is not done yet.
+ * Interactive finScript Studio inside the Automations tab itself.
  */
-function AutomationStartHere({
-  automations,
-  onNew,
-  onEdit,
-  onRehearse,
+function TabScriptStudio({
+  templates,
+  onPromote,
 }: {
-  automations: Automation[];
-  onNew: () => void;
-  onEdit: (id: string) => void;
-  onRehearse: (id: string) => void;
+  templates: AutomationTemplate[];
+  onPromote: (script: string, variables: Row[]) => void;
 }) {
-  const hasAny = automations.length > 0;
-  const rehearsed = automations.some((automation) => automation.lastRunStatus === 'DRY_RUN');
-  const live = automations.some((automation) => automation.isActive);
-  const first = automations[0];
-  const doneCount = [hasAny, rehearsed, live].filter(Boolean).length;
+  const editorRef = useRef<FinScriptEditorHandle | null>(null);
+  const evaluate = useFinScriptEval();
+  const recentTxQuery = useGetTransactions({ limit: 15 });
+  const recentTxs = recentTxQuery.data ?? [];
 
-  const steps = [
-    {
-      key: 'create',
-      title: 'Start from a template',
-      body: 'Rent, subscriptions, a monthly transfer — pick the closest job and adjust the amounts.',
-      done: hasAny,
-      cta: hasAny ? null : { label: 'New automation', onClick: onNew },
-    },
-    {
-      key: 'rehearse',
-      title: 'Rehearse it',
-      body: 'A rehearsal shows the exact entries it would post against today’s balances, and posts nothing.',
-      done: rehearsed,
-      cta: first ? { label: 'Rehearse', onClick: () => onRehearse(first.id) } : null,
-    },
-    {
-      key: 'live',
-      title: 'Switch it on',
-      body: 'Live automations run on their schedule, event or webhook without you opening the app.',
-      done: live,
-      cta: first ? { label: 'Open and switch on', onClick: () => onEdit(first.id) } : null,
-    },
-  ];
+  const [script, setScript] = useState(STUDIO_STARTER);
+  const [variables, setVariables] = useState<Row[]>([]);
+  const [selectedTxId, setSelectedTxId] = useState<string>('');
+  const [showVars, setShowVars] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticMarker[]>([]);
+  const [evalResult, setEvalResult] = useState<FinScriptEvalResult | null>(null);
+  const [rightTab, setRightTab] = useState<'explore' | 'output'>('explore');
+
+  const varNames = useMemo(() => variables.map((v) => v.name.trim()).filter(Boolean), [variables]);
+  const ledgerContext = useFinScriptLedgerContext({ variableNames: varNames });
+
+  const runDry = () => {
+    if (!script.trim()) {
+      toast.error('Write a script first');
+      return;
+    }
+    setRightTab('output');
+    const txIdNum = selectedTxId ? Number(selectedTxId) : undefined;
+    evaluate.mutate(
+      {
+        script,
+        variables: numericVariables(variables),
+        event: txIdNum ? { type: 'transaction.created', transactionId: txIdNum } : undefined,
+      },
+      {
+        onSuccess: (res) => setEvalResult(res),
+        onError: (err: unknown) => {
+          const message =
+            (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
+            'Could not evaluate script';
+          setEvalResult({ logs: [], error: message, dryRun: true });
+        },
+      }
+    );
+  };
 
   return (
-    <section className="panel space-y-4 p-4" aria-label="Getting started with automations">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="eyebrow">Getting started</p>
-          <p className="mt-1 text-[13px] font-medium text-foreground">
-            {doneCount === 3 ? 'All three steps are done — this ledger runs itself.' : `Step ${Math.min(doneCount + 1, 3)} of 3 — ${steps[doneCount === 3 ? 2 : doneCount].title.toLowerCase()}`}
-          </p>
-        </div>
-        <div className="flex w-full max-w-[220px] items-center gap-2">
-          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/50">
-            <span
-              className="block h-full rounded-full bg-primary transition-[width] duration-500"
-              style={{ width: `${(doneCount / 3) * 100}%` }}
-            />
+    <div className="panel overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Code2 className="h-4 w-4" />
           </span>
-          <span className="font-mono text-[10.5px] text-muted-foreground">{doneCount}/3</span>
+          <div>
+            <h2 className="text-[14px] font-semibold text-foreground">Script Studio</h2>
+            <p className="text-[11px] text-muted-foreground">
+              Sandbox with live attribute typehinting — simulate runs before saving.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {recentTxs.length > 0 ? (
+            <select
+              aria-label="Simulate triggering transaction"
+              value={selectedTxId}
+              onChange={(e) => setSelectedTxId(e.target.value)}
+              className="h-9 max-w-[230px] rounded-control border border-border bg-background px-2.5 text-[11.5px] text-foreground outline-none focus:border-primary/50"
+            >
+              <option value="">Trigger: Manual rehearsal</option>
+              {recentTxs.map((tx) => (
+                <option key={tx.id} value={String(tx.id)}>
+                  Event tx #{tx.id}: {tx.description.slice(0, 28)} ({tx.date})
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={runDry} disabled={evaluate.isPending}>
+            {evaluate.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            Rehearse
+          </Button>
+          <Button size="sm" className="h-9 gap-1.5" onClick={() => onPromote(script, variables)}>
+            <Save className="h-3.5 w-3.5" /> Save as automation
+          </Button>
         </div>
       </div>
 
-      <ol className="grid gap-2 sm:grid-cols-3">
-        {steps.map((step, index) => (
-          <li
-            key={step.key}
-            className={cn(
-              'flex flex-col gap-1.5 rounded-panel border p-3',
-              step.done ? 'border-success/30 bg-success/5' : 'border-border bg-background/40'
-            )}
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className={cn(
-                  'flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold',
-                  step.done ? 'bg-success/15 text-success' : 'bg-primary/10 text-primary'
-                )}
-                aria-hidden="true"
-              >
-                {step.done ? <Check className="h-3 w-3" /> : index + 1}
-              </span>
-              <p className="text-[12.5px] font-medium text-foreground">{step.title}</p>
-            </div>
-            <p className="text-[11.5px] leading-relaxed text-muted-foreground">{step.body}</p>
-            {step.cta ? (
-              <button
-                type="button"
-                onClick={step.cta.onClick}
-                className="mt-auto inline-flex min-h-[32px] items-center gap-1 self-start text-[11.5px] font-medium text-primary transition-colors hover:text-primary/80"
-              >
-                {step.cta.label}
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </button>
-            ) : step.done ? (
-              <span className="mt-auto inline-flex items-center gap-1 text-[11px] text-success">
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" /> Done
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
+      {templates.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-background/30 px-4 py-2">
+          <span className="mr-1 text-[11px] text-muted-foreground">Presets:</span>
+          {templates.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setScript(t.script);
+                setVariables(toRows(t.variables));
+                setShowVars(Object.keys(t.variables ?? {}).length > 0);
+                setEvalResult(null);
+              }}
+              className="rounded-full border border-border bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/70 pt-3 text-[11.5px]">
-        <Link to="/finscript" className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground">
-          <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> finScript manual — syntax, functions, recipes
-        </Link>
-        <Link to="/api-docs" className="inline-flex items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground">
-          <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> Automations over the API and MCP
-        </Link>
+      <div className="grid lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)]">
+        <div className="space-y-3 border-b border-border p-4 lg:border-b-0 lg:border-r">
+          <EditorToolbar
+            diagnostics={diagnostics}
+            onFormat={() => editorRef.current?.format()}
+            onInsert={(code) => editorRef.current?.insertSnippet(code)}
+            onRevealLine={(line) => editorRef.current?.revealLine(line)}
+          />
+          <FinScriptEditor
+            ref={editorRef}
+            value={script}
+            onChange={setScript}
+            context={ledgerContext}
+            height={420}
+            ariaLabel="Script Studio editor"
+            onDiagnosticsChange={setDiagnostics}
+            onRunRehearsal={runDry}
+          />
+          <DiagnosticsStrip diagnostics={diagnostics} onJump={(line) => editorRef.current?.revealLine(line)} />
+
+          <div className="border-t border-border/60 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowVars((v) => !v)}
+              className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              {showVars ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              Test variables {variables.length > 0 ? `(${variables.length})` : ''}
+            </button>
+            {showVars ? (
+              <div className="mt-2.5">
+                <RowsEditor
+                  rows={variables}
+                  onChange={setVariables}
+                  placeholder="amountPaise"
+                  valuePlaceholder="500000"
+                  addLabel="variable"
+                  onInsertRef={(vName) => editorRef.current?.insertSnippet(`vars.${vName}`)}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 p-4">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
+            <button
+              type="button"
+              onClick={() => setRightTab('explore')}
+              className={cn(
+                'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+                rightTab === 'explore' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Database className="h-3.5 w-3.5" /> Attributes &amp; Data
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('output')}
+              className={cn(
+                'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+                rightTab === 'output' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Terminal className="h-3.5 w-3.5" /> Output
+              {evalResult ? (
+                <span className={cn('h-1.5 w-1.5 rounded-full', evalResult.error ? 'bg-destructive' : 'bg-success')} />
+              ) : null}
+            </button>
+          </div>
+
+          {rightTab === 'explore' ? (
+            <ScriptExplorerPanel context={ledgerContext} onInsert={(code) => editorRef.current?.insertSnippet(code)} />
+          ) : (
+            <EvalOutputPanel result={evalResult} pending={evaluate.isPending} onRun={runDry} />
+          )}
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
 
-/** Status chips double as filters; the search matches name, description, trigger and script. */
+function EditorToolbar({
+  diagnostics,
+  onFormat,
+  onInsert,
+  onRevealLine,
+  expanded,
+  onToggleExpand,
+}: {
+  diagnostics: DiagnosticMarker[];
+  onFormat: () => void;
+  onInsert: (code: string) => void;
+  onRevealLine: (line: number) => void;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+}) {
+  const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
+  const warnCount = diagnostics.length - errorCount;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 font-mono text-[10.5px] text-foreground">
+          <Braces className="h-3 w-3 text-primary" /> finScript
+        </span>
+        {errorCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => onRevealLine(diagnostics.find((d) => d.severity === 'error')?.startLineNumber ?? 1)}
+            className="inline-flex items-center gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 font-mono text-[10.5px] text-destructive"
+          >
+            <AlertTriangle className="h-3 w-3" /> {errorCount} {errorCount === 1 ? 'error' : 'errors'}
+          </button>
+        ) : warnCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => onRevealLine(diagnostics[0]?.startLineNumber ?? 1)}
+            className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 font-mono text-[10.5px] text-warning"
+          >
+            <AlertTriangle className="h-3 w-3" /> {warnCount} hint{warnCount === 1 ? '' : 's'}
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 py-1 font-mono text-[10px] text-success">
+            <CheckCircle2 className="h-3 w-3" /> Ready
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        {QUICK_SNIPPETS.map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => onInsert(item.code)}
+            className="rounded-md border border-border bg-background/60 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            title={`Insert ${item.label}`}
+          >
+            + {item.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={onFormat}
+          className="inline-flex items-center gap-1 rounded-md border border-border bg-background/60 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+          title="Format blocks"
+        >
+          <Wand2 className="h-3 w-3" /> Format
+        </button>
+        {onToggleExpand ? (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-background/60 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            title={expanded ? 'Split view' : 'Expand editor'}
+          >
+            {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function DiagnosticsStrip({
+  diagnostics,
+  onJump,
+}: {
+  diagnostics: DiagnosticMarker[];
+  onJump: (line: number) => void;
+}) {
+  if (diagnostics.length === 0) return null;
+  return (
+    <div className="max-h-24 space-y-1 overflow-y-auto rounded-control border border-border bg-background/60 p-2">
+      {diagnostics.map((d, idx) => (
+        <button
+          key={`${d.startLineNumber}-${idx}`}
+          type="button"
+          onClick={() => onJump(d.startLineNumber)}
+          className="flex w-full items-start gap-2 rounded px-1.5 py-0.5 text-left text-[11px] transition-colors hover:bg-muted/40"
+        >
+          <span
+            className={cn(
+              'mt-0.5 shrink-0 font-mono text-[10px] font-semibold',
+              d.severity === 'error' ? 'text-destructive' : 'text-warning'
+            )}
+          >
+            L{d.startLineNumber}
+          </span>
+          <span className="text-foreground/90">{d.message}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AutomationFilters({
   filter,
   onFilter,
@@ -660,9 +964,9 @@ function AutomationFilters({
               aria-pressed={selected}
               onClick={() => onFilter(value)}
               className={cn(
-                'inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors',
+                'inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11.5px] transition-colors',
                 selected
-                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  ? 'border-primary/40 bg-primary/10 font-medium text-primary'
                   : 'border-border bg-background/40 text-muted-foreground hover:text-foreground',
                 value === 'attention' && counts.attention > 0 && !selected && 'text-destructive'
               )}
@@ -673,12 +977,12 @@ function AutomationFilters({
           );
         })}
       </div>
-      <div className="relative ml-auto w-full sm:w-56">
+      <div className="relative ml-auto w-full sm:w-60">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
           value={query}
           onChange={(event) => onQuery(event.target.value)}
-          placeholder="Find an automation"
+          placeholder="Search automations…"
           aria-label="Find an automation"
           className="h-9 pl-8 text-[12px]"
         />
@@ -687,63 +991,61 @@ function AutomationFilters({
   );
 }
 
-type EditorState = { mode: 'create'; seed?: AutomationTemplate } | { mode: 'edit'; id: string };
-
 function EmptyAutomations({
   templates,
   loading,
   onPick,
   onScratch,
+  onOpenStudio,
 }: {
   templates: AutomationTemplate[];
   loading: boolean;
   onPick: (template: AutomationTemplate) => void;
   onScratch: () => void;
+  onOpenStudio: () => void;
 }) {
   return (
-    <div className="panel relative overflow-hidden p-6">
-      <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl" aria-hidden="true" />
-      <div className="relative">
-        <span className="flex h-11 w-11 items-center justify-center rounded-panel border border-primary/25 bg-primary-soft text-primary">
-          <Zap className="h-5 w-5" />
-        </span>
-        <h3 className="mt-4 text-[15px] font-semibold tracking-[-0.02em] text-foreground">Nothing runs on its own yet</h3>
-        <p className="mt-1.5 max-w-prose text-[12.5px] leading-relaxed text-muted-foreground">
-          Start from a template below, or write your own script. Nothing posts until you switch an automation on, and every run is rehearsable first.
-        </p>
-
-        <div className="mt-5 grid gap-2 sm:grid-cols-2">
-          {loading
-            ? [0, 1, 2, 3].map((index) => <SkeletonBlock key={index} className="h-[86px] w-full" />)
-            : templates.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  onClick={() => onPick(template)}
-                  className="group min-h-[86px] rounded-panel border border-border bg-background/40 p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-medium text-foreground">{template.name}</span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">{template.description}</p>
-                  <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground/80">
-                    {describeTrigger(template.triggerType, template.triggerConfig)}
-                  </p>
-                </button>
-              ))}
+    <div className="panel space-y-5 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-xl space-y-1.5">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-panel border border-primary/25 bg-primary/10 text-primary">
+            <Zap className="h-5 w-5" />
+          </span>
+          <h3 className="pt-1 text-[16px] font-semibold tracking-[-0.02em] text-foreground">Create your first automation</h3>
+          <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+            Pick a starter template below or open Script Studio to test scripts against your accounts before saving.
+          </p>
         </div>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="outline" className="h-11 gap-2" onClick={onScratch}>
-            <Code2 className="h-4 w-4" /> Start from scratch
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="h-10 gap-1.5" onClick={onOpenStudio}>
+            <Terminal className="h-4 w-4" /> Script Studio
           </Button>
-          <Button asChild variant="ghost" className="h-11 gap-2">
-            <Link to="/finscript">
-              <BookOpen className="h-4 w-4" /> Read the finScript manual
-            </Link>
+          <Button className="h-10 gap-1.5" onClick={onScratch}>
+            <Code2 className="h-4 w-4" /> Blank script
           </Button>
         </div>
+      </div>
+
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {loading
+          ? [0, 1, 2].map((index) => <SkeletonBlock key={index} className="h-[88px] w-full" />)
+          : templates.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                onClick={() => onPick(template)}
+                className="group min-h-[88px] rounded-panel border border-border bg-background/40 p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-foreground">{template.name}</span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                </div>
+                <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">{template.description}</p>
+                <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground/80">
+                  {describeTrigger(template.triggerType, template.triggerConfig)}
+                </p>
+              </button>
+            ))}
       </div>
     </div>
   );
@@ -755,6 +1057,7 @@ function AutomationCard({
   running,
   onEdit,
   onHistory,
+  onDelete,
   onRehearse,
   onRun,
 }: {
@@ -763,24 +1066,34 @@ function AutomationCard({
   running: boolean;
   onEdit: () => void;
   onHistory: () => void;
+  onDelete: () => void;
   onRehearse: () => void;
   onRun: () => void;
 }) {
   const live = automation.isActive && !paused;
-  const [open, setOpen] = useState(false);
+
   return (
     <article className="panel group relative overflow-hidden pl-4 transition-colors hover:border-border/80">
       <span
-        className={cn('absolute inset-y-0 left-0 w-[3px]', live ? 'bg-primary' : automation.isActive ? 'bg-warning' : 'bg-muted-foreground/30')}
+        className={cn(
+          'absolute inset-y-0 left-0 w-[3px]',
+          live ? 'bg-primary' : automation.isActive ? 'bg-warning' : 'bg-muted-foreground/30'
+        )}
         aria-hidden="true"
       />
-      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-1.5">
+      <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="min-w-0 flex-1 space-y-1 text-left"
+        >
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-foreground">{automation.name}</h3>
+            <h3 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-foreground transition-colors group-hover:text-primary">
+              {automation.name}
+            </h3>
             <span
               className={cn(
-                'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em]',
+                'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em]',
                 automation.isActive
                   ? 'border-primary/30 bg-primary/10 text-primary'
                   : 'border-border bg-muted/40 text-muted-foreground'
@@ -789,155 +1102,78 @@ function AutomationCard({
               {automation.isActive ? 'Live' : 'Draft'}
             </span>
             {automation.failCount > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+              <span className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-medium text-destructive">
                 <AlertTriangle className="h-2.5 w-2.5" /> {automation.failCount} failed
               </span>
             ) : null}
           </div>
           {automation.description ? (
-            <p className="line-clamp-2 max-w-prose text-[12.5px] leading-relaxed text-muted-foreground">{automation.description}</p>
+            <p className="line-clamp-1 max-w-prose text-[12px] text-muted-foreground">{automation.description}</p>
           ) : null}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">
-            <span>{describeTrigger(automation.triggerType, automation.triggerConfig)}</span>
-            <span className="text-muted-foreground/40">·</span>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="font-mono text-[10.5px]">{describeTrigger(automation.triggerType, automation.triggerConfig)}</span>
+            <span>·</span>
             <span>{timeAgo(automation.lastRunAt)}</span>
-            <span className="text-muted-foreground/40">·</span>
+            <span>·</span>
             <StatusPill status={automation.lastRunStatus} />
           </div>
-        </div>
+        </button>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             variant="ghost"
             size="sm"
-            className="h-11 gap-1.5 px-3 text-[12px]"
+            className="h-9 gap-1.5 px-2.5 text-[12px]"
             onClick={onRehearse}
             disabled={running}
-            title="Run against the current ledger without posting"
+            title="Dry-run without posting"
           >
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
             Rehearse
           </Button>
-          <Button variant="outline" size="sm" className="h-11 gap-1.5 px-3 text-[12px]" onClick={onRun} disabled={running || !automation.isActive}>
-            <Play className="h-3.5 w-3.5" /> Run now
-          </Button>
-          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`History for ${automation.name}`} title="Every run, with its log" onClick={onHistory}>
+          {automation.isActive ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 px-2.5 text-[12px]"
+              onClick={onRun}
+              disabled={running}
+            >
+              <Play className="h-3.5 w-3.5" /> Run
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9"
+            aria-label={`History for ${automation.name}`}
+            title="Run logs & version history"
+            onClick={onHistory}
+          >
             <History className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={`Edit ${automation.name}`} title="Open the trigger and script" onClick={onEdit}>
-            <Code2 className="h-4 w-4" />
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5 px-3 text-[12px]"
+            aria-label={`Edit ${automation.name}`}
+            onClick={onEdit}
+          >
+            <Code2 className="h-3.5 w-3.5" /> Edit
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 text-muted-foreground hover:text-destructive"
+            aria-label={`Delete ${automation.name}`}
+            title="Delete automation"
+            onClick={onDelete}
+          >
+            <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       </div>
-
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-controls={`automation-detail-${automation.id}`}
-        className="flex w-full items-center justify-between gap-2 border-t border-border/70 px-4 py-2 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          {open ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
-          {open ? 'Hide details' : 'What it does, and what it runs on'}
-        </span>
-        <span className="font-mono text-[10px] uppercase tracking-[0.08em]">
-          {describeTrigger(automation.triggerType, automation.triggerConfig)}
-        </span>
-      </button>
-
-      {open ? (
-        <div id={`automation-detail-${automation.id}`} className="space-y-3 border-t border-border/70 bg-background/30 px-4 py-3">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-4">
-            <div>
-              <dt className="text-muted-foreground">Trigger</dt>
-              <dd className="text-foreground">{TRIGGER_LABELS[automation.triggerType]}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Last run</dt>
-              <dd className="text-foreground">{timeAgo(automation.lastRunAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Variables</dt>
-              <dd className="text-foreground">{Object.keys(automation.variables ?? {}).length}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Secrets</dt>
-              <dd className="text-foreground">{automation.secretKeys.length}</dd>
-            </div>
-          </dl>
-          <div>
-            <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Script</p>
-            <pre className="max-h-36 overflow-auto rounded-control border border-border/60 bg-black/30 p-2.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
-              {automation.script.split('\n').slice(0, 10).join('\n')}
-            </pre>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onHistory}>
-              <History className="h-3.5 w-3.5" aria-hidden="true" /> Every run
-            </Button>
-            <Button variant="ghost" size="sm" className="h-9 gap-1.5" onClick={onEdit}>
-              <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> Open in the editor
-            </Button>
-            <Button asChild variant="ghost" size="sm" className="h-9 gap-1.5">
-              <Link to="/finscript">
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /> How scripts work
-              </Link>
-            </Button>
-          </div>
-        </div>
-      ) : null}
     </article>
-  );
-}
-
-function SandboxCard() {
-  return (
-    <div className="panel p-4">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-primary" />
-        <p className="text-[12.5px] font-medium text-foreground">Sandbox limits</p>
-      </div>
-      <ul className="mt-3 space-y-1.5 text-[11.5px] text-muted-foreground">
-        <li className="flex justify-between gap-2"><span>Steps per run</span><span className="font-mono text-foreground">100,000</span></li>
-        <li className="flex justify-between gap-2"><span>Posts per run</span><span className="font-mono text-foreground">100</span></li>
-        <li className="flex justify-between gap-2"><span>Notifications</span><span className="font-mono text-foreground">20</span></li>
-        <li className="flex justify-between gap-2"><span>Network &amp; files</span><span className="font-mono text-foreground">blocked</span></li>
-      </ul>
-      <p className="mt-3 border-t border-border/70 pt-3 text-[11px] leading-relaxed text-muted-foreground">
-        Scripts only see the data listed beside this card, and every post must balance to zero or the run fails as a whole.
-      </p>
-    </div>
-  );
-}
-
-function ToolkitCard() {
-  const items: [string, string][] = [
-    ['vars', 'your variables'],
-    ['secrets', 'encrypted values'],
-    ['today()', 'ISO date'],
-    ['accounts', 'account list'],
-    ['balance(name)', 'current balance'],
-    ['transactions(opts)', 'recent entries'],
-    ['budget(name)', 'spend vs limit'],
-    ['post(desc, lines, opts)', 'write to the ledger'],
-    ['log(...values)', 'run output'],
-  ];
-  return (
-    <div className="panel p-4">
-      <div className="flex items-center gap-2">
-        <Terminal className="h-4 w-4 text-primary" />
-        <p className="text-[12.5px] font-medium text-foreground">Script toolkit</p>
-      </div>
-      <dl className="mt-3 space-y-1.5">
-        {items.map(([name, description]) => (
-          <div key={name} className="flex items-baseline justify-between gap-2 text-[11.5px]">
-            <dt className="font-mono text-foreground">{name}</dt>
-            <dd className="truncate text-muted-foreground">{description}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
   );
 }
 
@@ -956,7 +1192,13 @@ function AutomationEditor({
   const detail = useAutomationDetail(state.mode === 'edit' ? state.id : null);
   const create = useCreateAutomation();
   const update = useUpdateAutomation();
-  const run = useRunAutomation();
+  const archive = useArchiveAutomation();
+  const evalScript = useFinScriptEval();
+  const recentTxQuery = useGetTransactions({ limit: 15 });
+  const recentTxs = recentTxQuery.data ?? [];
+
+  const editorRef = useRef<FinScriptEditorHandle | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [savedId, setSavedId] = useState<string | null>(state.mode === 'edit' ? state.id : null);
   const [loaded, setLoaded] = useState(state.mode === 'create');
@@ -966,14 +1208,28 @@ function AutomationEditor({
   const [triggerType, setTriggerType] = useState<TriggerType>(seed?.triggerType ?? 'MANUAL');
   const [cron, setCron] = useState(seed?.triggerConfig?.cron ?? '0 9 1 * *');
   const [events, setEvents] = useState<string[]>(seed?.triggerConfig?.events ?? ['transaction.created']);
-  const [script, setScript] = useState(seed?.script ?? STARTER_SCRIPT);
-  const [variables, setVariables] = useState<Row[]>(toRows(seed?.variables));
+  const [script, setScript] = useState(
+    seed?.script ?? (state.mode === 'create' ? state.initialScript : undefined) ?? STARTER_SCRIPT
+  );
+  const [variables, setVariables] = useState<Row[]>(
+    seed?.variables ? toRows(seed.variables) : state.mode === 'create' ? (state.initialVariables ?? []) : []
+  );
   const [secretRows, setSecretRows] = useState<Row[]>([]);
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(false);
-  const [rehearsal, setRehearsal] = useState<AutomationRun | null>(null);
+
+  const [selectedTxId, setSelectedTxId] = useState<string>('');
+  const [evalResult, setEvalResult] = useState<FinScriptEvalResult | null>(null);
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
-  const [showToolkit, setShowToolkit] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticMarker[]>([]);
+  const [expandedEditor, setExpandedEditor] = useState(false);
+  const [rightTab, setRightTab] = useState<'explore' | 'output'>('explore');
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showVarsAndSecrets, setShowVarsAndSecrets] = useState(
+    () => (seed?.variables && Object.keys(seed.variables).length > 0) || Boolean(state.mode === 'create' && state.initialVariables?.length)
+  );
+  const [showTriggerSettings, setShowTriggerSettings] = useState(true);
 
   const automation = detail.data?.automation;
 
@@ -988,13 +1244,28 @@ function AutomationEditor({
     setVariables(toRows(automation.variables));
     setSecretKeys(automation.secretKeys);
     setIsActive(automation.isActive);
+    if (Object.keys(automation.variables ?? {}).length > 0 || automation.secretKeys.length > 0) {
+      setShowVarsAndSecrets(true);
+    }
     setLoaded(true);
   }, [automation, loaded]);
 
-  const templatesForType = useMemo(() => templates, [templates]);
+  const varNames = useMemo(() => variables.map((v) => v.name.trim()).filter(Boolean), [variables]);
+  const allSecretNames = useMemo(() => {
+    const s = new Set(secretKeys);
+    secretRows.forEach((r) => {
+      if (r.name.trim()) s.add(r.name.trim());
+    });
+    return Array.from(s);
+  }, [secretKeys, secretRows]);
+
+  const ledgerContext = useFinScriptLedgerContext({
+    variableNames: varNames,
+    secretNames: allSecretNames,
+  });
 
   const applyTemplate = (templateId: string) => {
-    const template = templatesForType.find((item) => item.id === templateId);
+    const template = templates.find((item) => item.id === templateId);
     if (!template) return;
     setName(template.name);
     setDescription(template.description);
@@ -1003,15 +1274,23 @@ function AutomationEditor({
     if (template.triggerConfig.events) setEvents(template.triggerConfig.events);
     setScript(template.script);
     setVariables(toRows(template.variables));
-    setRehearsal(null);
+    if (Object.keys(template.variables ?? {}).length > 0) setShowVarsAndSecrets(true);
+    setEvalResult(null);
+    setShowTemplates(false);
+    toast.success(`Loaded "${template.name}"`);
   };
 
   const problems: string[] = [];
-  if (!name.trim()) problems.push('Give the automation a name');
-  if (triggerType === 'SCHEDULE' && cron.trim().split(/\s+/).length !== 5) problems.push('A schedule needs a 5-field cron expression');
-  if (triggerType === 'EVENT' && events.length === 0) problems.push('Pick at least one ledger event');
-  if (!script.trim()) problems.push('The script is empty');
+  if (!name.trim()) problems.push('Enter an automation name');
+  if (triggerType === 'SCHEDULE' && cron.trim().split(/\s+/).length !== 5) {
+    problems.push('Schedule requires a 5-field cron expression');
+  }
+  if (triggerType === 'EVENT' && events.length === 0) {
+    problems.push('Select at least one ledger event');
+  }
+  if (!script.trim()) problems.push('Script cannot be empty');
 
+  const syntaxErrors = diagnostics.filter((d) => d.severity === 'error');
   const busy = create.isPending || update.isPending;
 
   const buildInput = (): AutomationInput => ({
@@ -1025,9 +1304,49 @@ function AutomationEditor({
     isActive,
   });
 
-  const save = (rehearseAfterSave: boolean) => {
+  const runDryPreview = () => {
+    if (!script.trim()) {
+      toast.error('Script is empty');
+      return;
+    }
+    setRightTab('output');
+    const txIdNum = selectedTxId
+      ? Number(selectedTxId)
+      : triggerType === 'EVENT' && recentTxs[0]
+        ? recentTxs[0].id
+        : undefined;
+    evalScript.mutate(
+      {
+        script,
+        variables: numericVariables(variables),
+        event: triggerType === 'EVENT' || txIdNum ? { type: events[0] ?? 'transaction.created', transactionId: txIdNum } : undefined,
+      },
+      {
+        onSuccess: (res) => setEvalResult(res),
+        onError: (err: unknown) => {
+          const message =
+            (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
+            'Rehearsal failed';
+          setEvalResult({ logs: [], error: message, dryRun: true });
+        },
+      }
+    );
+  };
+
+  const save = () => {
+    if (!name.trim()) {
+      toast.error('Enter an automation name before saving');
+      nameInputRef.current?.focus();
+      return;
+    }
     if (problems.length > 0) {
+      setShowTriggerSettings(true);
       toast.error(problems[0]);
+      return;
+    }
+    if (syntaxErrors.length > 0) {
+      toast.error(`Line ${syntaxErrors[0].startLineNumber}: ${syntaxErrors[0].message}`);
+      editorRef.current?.revealLine(syntaxErrors[0].startLineNumber);
       return;
     }
     const input = buildInput();
@@ -1036,17 +1355,11 @@ function AutomationEditor({
         { id: savedId, ...input },
         {
           onSuccess: (updated) => {
-            toast.success(`Saved ${updated.name}`);
+            toast.success(`Saved "${updated.name}"`);
             setSecretRows([]);
             setSecretKeys(updated.secretKeys);
-            if (rehearseAfterSave) {
-              run.mutate(
-                { id: updated.id, dryRun: true },
-                { onSuccess: setRehearsal, onError: () => toast.error('Rehearsal failed to start') }
-              );
-            }
           },
-          onError: () => toast.error('Could not save the automation'),
+          onError: () => toast.error('Could not save automation'),
         }
       );
       return;
@@ -1058,15 +1371,21 @@ function AutomationEditor({
         setSecretRows([]);
         setSecretKeys(created.secretKeys);
         if (created.webhookSecret) setWebhookSecret(created.webhookSecret);
-        toast.success(`${created.name} saved as ${created.isActive ? 'live' : 'a draft'}`);
-        if (rehearseAfterSave) {
-          run.mutate(
-            { id: created.id, dryRun: true },
-            { onSuccess: setRehearsal, onError: () => toast.error('Rehearsal failed to start') }
-          );
-        }
+        toast.success(`Saved "${created.name}"`);
       },
-      onError: () => toast.error('Could not create the automation'),
+      onError: () => toast.error('Could not create automation'),
+    });
+  };
+
+  const handleDelete = () => {
+    if (!savedId) return;
+    archive.mutate(savedId, {
+      onSuccess: () => {
+        toast.success(`Deleted "${name.trim() || 'automation'}"`);
+        setShowDeleteConfirm(false);
+        onClose();
+      },
+      onError: () => toast.error('Could not delete automation'),
     });
   };
 
@@ -1074,125 +1393,183 @@ function AutomationEditor({
     setEvents((current) => (current.includes(eventId) ? current.filter((item) => item !== eventId) : [...current, eventId]));
 
   return (
-    <div className="space-y-4">
-      <Button variant="ghost" className="-ml-2 h-11 gap-1.5 px-2 text-[12.5px]" onClick={onClose}>
-        <ChevronRight className="h-4 w-4 rotate-180" /> All automations
-      </Button>
-
-      <section className="panel overflow-hidden">
-        <div className="border-b border-border px-5 py-4 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-foreground">{savedId ? 'Edit automation' : 'New automation'}</h2>
-              <p className="text-[12px] leading-relaxed text-muted-foreground">
-                {savedId
-                  ? 'Save to keep a version. Every change is snapshotted and can be restored.'
-                  : 'Draft it here, rehearse it against real balances, then switch it on.'}
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+    <div className="panel overflow-hidden">
+      {/* Top IDE Header with inline editable Name + Save + Delete */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <Button variant="ghost" size="sm" className="-ml-1 h-9 shrink-0 gap-1 px-2 text-[12px]" onClick={onClose}>
+            <ChevronRight className="h-4 w-4 rotate-180" /> Back
+          </Button>
+          <div className="h-5 w-px shrink-0 bg-border" />
+          <Input
+            ref={nameInputRef}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Name your automation (e.g. Slice ₹50 Round-Up)"
+            aria-label="Automation name"
+            maxLength={80}
+            className="h-9 max-w-sm border-border/70 bg-background/60 font-medium text-foreground"
+          />
+          <label className="hidden cursor-pointer items-center gap-2 sm:flex">
+            <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Automation active" />
+            <span className={cn('text-[11.5px] font-medium', isActive ? 'text-primary' : 'text-muted-foreground')}>
               {isActive ? 'Live' : 'Draft'}
             </span>
-          </div>
+          </label>
         </div>
 
-        <div className="space-y-6 px-5 py-5 sm:px-6">
-          {state.mode === 'create' && templates.length > 0 ? (
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">1</span>
-                <p className="text-[12.5px] font-medium text-foreground">Pick a template — it fills in the trigger and the actions</p>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {templates.map((template) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {templates.length > 0 ? (
+            <Button variant="ghost" size="sm" className="h-9 gap-1.5 text-[12px]" onClick={() => setShowTemplates((v) => !v)}>
+              <Sparkles className="h-3.5 w-3.5" /> Templates
+            </Button>
+          ) : null}
+          <Button asChild variant="ghost" size="sm" className="h-9 gap-1.5 text-[12px]">
+            <Link to="/finscript" target="_blank" rel="noreferrer">
+              <BookOpen className="h-3.5 w-3.5" /> Docs
+            </Link>
+          </Button>
+          {savedId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 text-[12px] text-muted-foreground hover:text-destructive"
+              onClick={() => setShowDeleteConfirm(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5 text-[12px]"
+            onClick={runDryPreview}
+            disabled={evalScript.isPending || !script.trim()}
+            title="Test script against real data without saving (Ctrl+Enter)"
+          >
+            {evalScript.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+            Rehearse
+          </Button>
+          <Button
+            size="sm"
+            className="h-9 gap-1.5 px-4 text-[12px]"
+            onClick={save}
+            disabled={busy}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {savedId ? 'Save' : 'Create'}
+          </Button>
+        </div>
+      </div>
+
+      {showTemplates && templates.length > 0 ? (
+        <div className="border-b border-border bg-primary/[0.03] px-4 py-3 sm:px-5">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[12px] font-medium text-foreground">Load a template</p>
+            <button type="button" onClick={() => setShowTemplates(false)} className="text-[11px] text-muted-foreground hover:text-foreground">
+              Close
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {templates.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                onClick={() => applyTemplate(template.id)}
+                className="rounded-control border border-border bg-background/70 p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
+              >
+                <p className="truncate text-[12px] font-medium text-foreground">{template.name}</p>
+                <p className="mt-0.5 line-clamp-2 text-[10.5px] text-muted-foreground">{template.description}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Trigger & Description Bar */}
+      <div className="border-b border-border bg-background/30 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTriggerSettings((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-foreground hover:text-primary"
+          >
+            <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
+            Trigger: <span className="text-primary">{describeTrigger(triggerType, triggerType === 'SCHEDULE' ? { cron } : { events })}</span>
+            {showTriggerSettings ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
+          </button>
+          <label className="flex cursor-pointer items-center gap-2 sm:hidden">
+            <span className="text-[11.5px] text-muted-foreground">{isActive ? 'Live' : 'Draft'}</span>
+            <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Automation active mobile" />
+          </label>
+        </div>
+
+        {showTriggerSettings ? (
+          <div className="mt-3 space-y-2.5">
+            <Input
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Optional description (e.g. Rounds Slice Savings payments up to ₹50 into Emergency Goal)"
+              aria-label="Description"
+              className="h-9"
+              maxLength={500}
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
+                {(['MANUAL', 'SCHEDULE', 'EVENT', 'WEBHOOK'] as TriggerType[]).map((type) => (
                   <button
-                    key={template.id}
+                    key={type}
                     type="button"
-                    onClick={() => applyTemplate(template.id)}
-                    className="flex min-h-[56px] items-start gap-2.5 rounded-control border border-border bg-background/40 p-3 text-left transition-colors duration-feedback ease-vault hover:border-primary/40 hover:bg-primary/5"
+                    onClick={() => setTriggerType(type)}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-colors',
+                      triggerType === type ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    )}
                   >
-                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                      <Zap className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[12.5px] font-medium text-foreground">{template.name}</span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{template.description}</span>
-                    </span>
+                    {type === 'WEBHOOK' ? (
+                      <Webhook className="h-3 w-3" />
+                    ) : type === 'SCHEDULE' ? (
+                      <Clock3 className="h-3 w-3" />
+                    ) : type === 'EVENT' ? (
+                      <Zap className="h-3 w-3" />
+                    ) : (
+                      <Play className="h-3 w-3" />
+                    )}
+                    {TRIGGER_LABELS[type]}
                   </button>
                 ))}
               </div>
-              <p className="text-[11.5px] text-muted-foreground">
-                Or write your own below — a name and a trigger are all that is required.
-              </p>
-            </div>
-          ) : null}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name">
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Pay yourself first" className="h-11" maxLength={80} />
-            </Field>
-            <Field label="Description" hint="shown in the list">
-              <Input
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Moves 10% of income into savings on payday"
-                className="h-11"
-                maxLength={500}
-              />
-            </Field>
-          </div>
-
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">2</span>
-              <p className="text-[12.5px] font-medium text-foreground">When should it run?</p>
-            </div>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-1 sm:grid-cols-4">
-              {(['MANUAL', 'SCHEDULE', 'EVENT', 'WEBHOOK'] as TriggerType[]).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setTriggerType(type)}
-                  className={cn(
-                    'flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors',
-                    triggerType === type ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  {type === 'WEBHOOK' ? <Webhook className="h-3.5 w-3.5" /> : type === 'SCHEDULE' ? <Clock3 className="h-3.5 w-3.5" /> : type === 'EVENT' ? <Zap className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                  {TRIGGER_LABELS[type]}
-                </button>
-              ))}
-            </div>
-
-            {triggerType === 'SCHEDULE' ? (
-              <div className="space-y-2 rounded-panel border border-border bg-background/40 p-3">
-                <Field label="Cron (UTC)" hint="minute hour day month weekday">
-                  <Input value={cron} onChange={(event) => setCron(event.target.value)} className="h-11 font-mono text-[13px]" placeholder="0 9 1 * *" />
-                </Field>
-                <div className="flex flex-wrap gap-1.5">
+              {triggerType === 'SCHEDULE' ? (
+                <div className="flex flex-1 flex-wrap items-center gap-1.5">
+                  <Input
+                    value={cron}
+                    onChange={(event) => setCron(event.target.value)}
+                    className="h-8 w-36 font-mono text-[12px]"
+                    placeholder="0 9 1 * *"
+                    aria-label="Cron expression"
+                  />
                   {CRON_PRESETS.map((preset) => (
                     <button
                       key={preset.value}
                       type="button"
                       onClick={() => setCron(preset.value)}
                       className={cn(
-                        'rounded-full border px-2.5 py-1.5 text-[11px] transition-colors',
+                        'rounded-full border px-2 py-0.5 text-[10.5px] transition-colors',
                         cron === preset.value
                           ? 'border-primary/40 bg-primary/10 text-primary'
-                          : 'border-border text-muted-foreground hover:border-primary/30 hover:text-foreground'
+                          : 'border-border text-muted-foreground hover:text-foreground'
                       )}
                     >
                       {preset.label}
                     </button>
                   ))}
                 </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {triggerType === 'EVENT' ? (
-              <div className="rounded-panel border border-border bg-background/40 p-3">
-                <p className="mb-2 text-[11.5px] text-muted-foreground">Runs right after the ledger changes:</p>
-                <div className="flex flex-wrap gap-1.5">
+              {triggerType === 'EVENT' ? (
+                <div className="flex flex-1 flex-wrap items-center gap-1.5">
                   {EVENT_OPTIONS.map((option) => {
                     const selected = events.includes(option.id);
                     return (
@@ -1202,200 +1579,360 @@ function AutomationEditor({
                         aria-pressed={selected}
                         onClick={() => toggleEvent(option.id)}
                         className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] transition-colors',
+                          'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors',
                           selected
                             ? 'border-primary/40 bg-primary/10 text-primary'
-                            : 'border-border text-muted-foreground hover:border-primary/30 hover:text-foreground'
+                            : 'border-border text-muted-foreground hover:text-foreground'
                         )}
                       >
-                        {selected ? <Check className="h-3 w-3" /> : null}
+                        {selected ? <Check className="h-2.5 w-2.5" /> : null}
                         {option.label}
                       </button>
                     );
                   })}
                 </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {triggerType === 'MANUAL' ? (
-              <p className="rounded-control border border-border bg-background/40 px-3 py-2 text-[11.5px] text-muted-foreground">
-                Runs only when you press Run now or Rehearse.
-              </p>
-            ) : null}
-
-            {triggerType === 'WEBHOOK' ? (
-              <div className="space-y-1.5 rounded-panel border border-border bg-background/40 p-3 text-[11.5px] text-muted-foreground">
-                <p>Call it from anywhere with a POST and the automation key header.</p>
-                <p className="break-all font-mono text-[11px] text-foreground">
-                  POST /api/automations/hooks/{savedId ?? '<id>'} · x-automation-key: &lt;secret&gt;
-                </p>
-                {webhookSecret ? (
-                  <p className="break-all rounded-control border border-success/30 bg-success/10 px-2 py-1.5 font-mono text-[11px] text-success">
-                    Key (shown once): {webhookSecret}
-                  </p>
-                ) : (
-                  <p>Save once to generate the key — it is shown a single time.</p>
-                )}
-              </div>
-            ) : null}
-          </section>
-
-          <section className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">3</span>
-                <p className="text-[12.5px] font-medium text-foreground">What should it do?</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowToolkit((value) => !value)}
-                  className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <Braces className="h-3.5 w-3.5" /> {showToolkit ? 'Hide' : 'Show'} the toolkit
-                </button>
-                <Link
-                  to="/finscript"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-primary transition-colors hover:text-primary/80"
-                >
-                  <BookOpen className="h-3.5 w-3.5" /> Manual
-                </Link>
-              </div>
+              {triggerType === 'WEBHOOK' ? (
+                <div className="flex flex-1 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <code className="rounded border border-border bg-background/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
+                    POST /api/automations/hooks/{savedId ?? '<id>'}
+                  </code>
+                  {webhookSecret ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(webhookSecret);
+                        toast.success('Webhook key copied');
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-success/30 bg-success/10 px-2 py-1 font-mono text-[10.5px] text-success"
+                    >
+                      <Copy className="h-3 w-3" /> Copy secret (shown once)
+                    </button>
+                  ) : (
+                    <span>Save once to generate secret header key.</span>
+                  )}
+                </div>
+              ) : null}
             </div>
-            {showToolkit ? (
-              <pre className="overflow-x-auto rounded-control border border-border bg-black/30 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
-{`vars.<name>              numbers or text you set below
-secrets.<name>           encrypted, never readable in the UI
-today()                  "2026-12-03"
-accounts                 [{ name, type, subType, balancePaise }]
-balance("HDFC Bank")     balance in paise
-transactions({ since, contains, account })
-budgets                  [{ name, percentUsed, pace, remainingPaise }]
-budget("Groceries")      one budget record
-post("desc", [{ account, amount }], { date, status })
-log(...values)           printed in the run log
-if / for ... end         blocks, closed with end
-let / const              assign a name, + joins lists`}
-              </pre>
-            ) : null}
-            <Textarea
-              value={script}
-              onChange={(event) => setScript(event.target.value)}
-              spellCheck={false}
-              aria-label="Automation script"
-              className="min-h-[240px] font-mono text-[12.5px] leading-[1.7]"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              finScript: no network, no files, no timers. Entries must balance to zero or the run fails. Every script starts with
-              #finScript — the manual at /finscript documents every value and function.
-            </p>
-          </section>
+          </div>
+        ) : null}
+      </div>
 
-          <section className="space-y-2">
-            <p className="eyebrow">Variables</p>
-            <RowsEditor
-              rows={variables}
-              onChange={setVariables}
-              placeholder="saveAmount"
-              valuePlaceholder="5000"
-              addLabel="variable"
-            />
-          </section>
+      {/* Main Split IDE Workbench */}
+      <div className={cn('grid', expandedEditor ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)]')}>
+        <div className="space-y-3 border-b border-border p-4 sm:p-5 lg:border-b-0 lg:border-r">
+          <EditorToolbar
+            diagnostics={diagnostics}
+            onFormat={() => editorRef.current?.format()}
+            onInsert={(code) => editorRef.current?.insertSnippet(code)}
+            onRevealLine={(line) => editorRef.current?.revealLine(line)}
+            expanded={expandedEditor}
+            onToggleExpand={() => setExpandedEditor((v) => !v)}
+          />
 
-          <section className="space-y-2">
-            <p className="eyebrow">Secrets</p>
-            {secretKeys.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {secretKeys.map((key) => (
-                  <span key={key} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-                    <KeyRound className="h-3 w-3" /> {key}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <RowsEditor
-              rows={secretRows}
-              onChange={setSecretRows}
-              placeholder="apiKey"
-              valuePlaceholder="value (encrypted)"
-              masked
-              addLabel="secret"
-            />
-            <p className="text-[11px] text-muted-foreground">
-              {secretKeys.length > 0 ? 'Saved values are never shown again; adding a key here replaces it.' : 'Values are encrypted at rest and never returned by the API.'}
-            </p>
-          </section>
+          <FinScriptEditor
+            ref={editorRef}
+            value={script}
+            onChange={setScript}
+            context={ledgerContext}
+            height={expandedEditor ? 540 : 400}
+            ariaLabel="Automation script"
+            onDiagnosticsChange={setDiagnostics}
+            onRunRehearsal={runDryPreview}
+          />
 
-          <section className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 font-mono text-[11px] font-semibold text-primary">4</span>
-                <p className="text-[12.5px] font-medium text-foreground">Check it, then switch it on</p>
-              </div>
-              <Link
-                to="/finscript"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[32px] items-center gap-1 text-[11.5px] text-primary transition-colors hover:text-primary/80"
-              >
-                <BookOpen className="h-3.5 w-3.5" /> Worked examples
-              </Link>
-            </div>
-            <div
-              className={cn(
-                'rounded-panel border p-3',
-                problems.length > 0 ? 'border-warning/40 bg-warning/5' : 'border-success/30 bg-success/5'
-              )}
+          <DiagnosticsStrip diagnostics={diagnostics} onJump={(line) => editorRef.current?.revealLine(line)} />
+
+          {/* Collapsible Variables & Secrets */}
+          <div className="border-t border-border/60 pt-2.5">
+            <button
+              type="button"
+              onClick={() => setShowVarsAndSecrets((v) => !v)}
+              className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
             >
-              <p className="flex items-center gap-2 text-[12.5px] font-medium text-foreground">
-                {problems.length > 0 ? (
-                  <AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-                )}
-                {problems.length > 0
-                  ? `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to fix before saving`
-                  : 'Ready to save'}
-              </p>
-              <ul className="mt-1.5 space-y-1 text-[11.5px] leading-relaxed text-muted-foreground">
-                {problems.length > 0 ? (
-                  problems.map((problem) => <li key={problem}>· {problem}</li>)
-                ) : (
-                  <li>· A name, a trigger and a script are in place. Rehearse to see the entries before anything posts.</li>
-                )}
-              </ul>
-            </div>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              The switch at the bottom decides whether triggers post or only save. Every save is snapshotted, so an earlier version can be restored from the history.
-            </p>
-          </section>
+              {showVarsAndSecrets ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              Variables &amp; Secrets
+              {variables.length + secretKeys.length + secretRows.length > 0 ? (
+                <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                  {variables.length + secretKeys.length + secretRows.length}
+                </span>
+              ) : null}
+            </button>
 
-          {rehearsal ? <RehearsalPanel run={rehearsal} /> : null}
-        </div>
-
-        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card/95 px-5 py-3 backdrop-blur sm:px-6">
-          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5">
-            <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Automation active" />
-            <span className="text-[12px] text-muted-foreground">{isActive ? 'Live — triggers will post' : 'Draft — saves without running'}</span>
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" className="h-11" onClick={onClose}>
-              Close
-            </Button>
-            <Button variant="outline" className="h-11 gap-2" onClick={() => save(true)} disabled={busy || run.isPending || problems.length > 0}>
-              {run.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />}
-              Save &amp; rehearse
-            </Button>
-            <Button className="h-11 gap-2" onClick={() => save(false)} disabled={busy || problems.length > 0}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-              {savedId ? 'Save' : 'Create automation'}
-            </Button>
+            {showVarsAndSecrets ? (
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <p className="eyebrow">Variables (vars.&lt;name&gt;)</p>
+                  <RowsEditor
+                    rows={variables}
+                    onChange={setVariables}
+                    placeholder="roundToRupees"
+                    valuePlaceholder="50"
+                    addLabel="variable"
+                    onInsertRef={(vName) => editorRef.current?.insertSnippet(`vars.${vName}`)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <p className="eyebrow">Secrets (secrets.&lt;name&gt;)</p>
+                  {secretKeys.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {secretKeys.map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => editorRef.current?.insertSnippet(`secrets.${key}`)}
+                          title={`Insert secrets.${key}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10.5px] text-foreground hover:border-primary/40"
+                        >
+                          <KeyRound className="h-2.5 w-2.5 text-muted-foreground" /> {key}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <RowsEditor
+                    rows={secretRows}
+                    onChange={setSecretRows}
+                    placeholder="apiKey"
+                    valuePlaceholder="value (encrypted)"
+                    masked
+                    addLabel="secret"
+                    onInsertRef={(sName) => editorRef.current?.insertSnippet(`secrets.${sName}`)}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
-      </section>
+
+        {/* Clean 2-tab Right Panel */}
+        <div className="flex flex-col gap-3 p-4 sm:p-5">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/30 p-0.5">
+            <button
+              type="button"
+              onClick={() => setRightTab('explore')}
+              className={cn(
+                'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+                rightTab === 'explore' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Database className="h-3.5 w-3.5" /> Attributes &amp; Data
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab('output')}
+              className={cn(
+                'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+                rightTab === 'output' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Terminal className="h-3.5 w-3.5" /> Rehearsal Output
+              {evalResult ? (
+                <span className={cn('h-1.5 w-1.5 rounded-full', evalResult.error ? 'bg-destructive' : 'bg-success')} />
+              ) : null}
+            </button>
+          </div>
+
+          {rightTab === 'output' && (triggerType === 'EVENT' || recentTxs.length > 0) ? (
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-[11px] text-muted-foreground">Event tx:</span>
+              <select
+                aria-label="Test event transaction"
+                value={selectedTxId}
+                onChange={(e) => setSelectedTxId(e.target.value)}
+                className="h-8 min-w-0 flex-1 rounded-control border border-border bg-background px-2 text-[11.5px] text-foreground outline-none focus:border-primary/50"
+              >
+                <option value="">
+                  {triggerType === 'EVENT' && recentTxs[0]
+                    ? `Latest: #${recentTxs[0].id} ${recentTxs[0].description.slice(0, 24)}`
+                    : 'None (Manual run)'}
+                </option>
+                {recentTxs.map((tx) => (
+                  <option key={tx.id} value={String(tx.id)}>
+                    #{tx.id} · {tx.description.slice(0, 26)} ({tx.date})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          {rightTab === 'explore' ? (
+            <ScriptExplorerPanel
+              context={ledgerContext}
+              onInsert={(code) => editorRef.current?.insertSnippet(code)}
+            />
+          ) : (
+            <EvalOutputPanel result={evalResult} pending={evalScript.isPending} onRun={runDryPreview} />
+          )}
+
+          <p className="mt-auto border-t border-border/60 pt-2.5 text-[10.5px] text-muted-foreground">
+            Sandbox caps: 100k steps · 100 posts · 20 notifications · Balanced entries only.
+          </p>
+        </div>
+      </div>
+
+      {/* Prominent Bottom Save / Delete Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2">
+          {savedId ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setShowDeleteConfirm(true)}
+            >
+              <Trash2 className="h-4 w-4" /> Delete automation
+            </Button>
+          ) : (
+            <Button type="button" variant="ghost" size="sm" className="h-9" onClick={onClose}>
+              Cancel
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5"
+            onClick={runDryPreview}
+            disabled={evalScript.isPending || !script.trim()}
+          >
+            {evalScript.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+            Rehearse
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-9 gap-1.5 px-5"
+            onClick={save}
+            disabled={busy}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {savedId ? 'Save changes' : 'Create automation'}
+          </Button>
+        </div>
+      </div>
+
+      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete automation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes &ldquo;{name.trim() || 'this automation'}&rdquo; permanently. Existing ledger transactions will remain untouched.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {archive.isPending ? 'Deleting…' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
+  );
+}
+
+function EvalOutputPanel({
+  result,
+  pending,
+  onRun,
+}: {
+  result: FinScriptEvalResult | null;
+  pending: boolean;
+  onRun: () => void;
+}) {
+  if (pending) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 rounded-panel border border-border bg-background/40 py-12 text-muted-foreground">
+        <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        <p className="text-[12px]">Running rehearsal…</p>
+      </div>
+    );
+  }
+
+  if (!result) {
+    return (
+      <div className="space-y-3 rounded-panel border border-dashed border-border bg-background/40 p-6 text-center">
+        <FlaskConical className="mx-auto h-6 w-6 text-primary/70" />
+        <div className="space-y-1">
+          <p className="text-[12.5px] font-medium text-foreground">Test your script here</p>
+          <p className="text-[11.5px] text-muted-foreground">
+            Click Rehearse or press Ctrl+Enter to inspect console logs and planned ledger entries without saving.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onRun}>
+          <Play className="h-3.5 w-3.5" /> Run rehearsal
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <section className="space-y-3 rounded-panel border border-primary/25 bg-primary/[0.04] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-[12px] font-medium text-foreground">
+          <FlaskConical className="h-3.5 w-3.5 text-primary" /> Rehearsal result
+        </p>
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em]',
+            result.error
+              ? 'border-destructive/30 bg-destructive/10 text-destructive'
+              : 'border-primary/30 bg-primary/10 text-primary'
+          )}
+        >
+          {result.error ? 'Failed' : 'Dry run'}
+        </span>
+      </div>
+
+      {result.error ? (
+        <p className="rounded-control border border-destructive/30 bg-destructive/10 px-2.5 py-2 font-mono text-[11.5px] text-destructive">
+          {result.error}
+        </p>
+      ) : null}
+
+      {result.planned && result.planned.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-[11px] text-muted-foreground">
+            Would post {result.planned.length} entr{result.planned.length === 1 ? 'y' : 'ies'} (nothing written):
+          </p>
+          {result.planned.map((post, index) => (
+            <LedgerPreview key={`${post.description}-${index}`} post={post} />
+          ))}
+        </div>
+      ) : !result.error ? (
+        <p className="text-[11.5px] text-muted-foreground">Completed cleanly with 0 ledger entries queued.</p>
+      ) : null}
+
+      {result.notifications && result.notifications.length > 0 ? (
+        <div className="space-y-1.5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+            Would notify ({result.notifications.length})
+          </p>
+          {result.notifications.map((n, idx) => (
+            <div key={`${n.title}-${idx}`} className="rounded-control border border-border bg-background/70 px-2.5 py-1.5 text-[11.5px]">
+              <p className="font-medium text-foreground">{n.title}</p>
+              <p className="text-muted-foreground">{n.message}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {result.logs.length > 0 ? (
+        <div className="space-y-1">
+          <p className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Logs</p>
+          <pre className="max-h-56 overflow-auto rounded-control border border-border bg-black/50 p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+            {result.logs.join('\n')}
+          </pre>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -1426,46 +1963,6 @@ function LedgerPreview({ post }: { post: PlannedPost }) {
   );
 }
 
-function RehearsalPanel({ run }: { run: AutomationRun }) {
-  const style = STATUS_STYLE[run.status];
-  return (
-    <section className="space-y-2 rounded-panel border border-primary/25 bg-primary/[0.04] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-[12px] font-medium text-foreground">
-          <FlaskConical className="h-3.5 w-3.5 text-primary" /> Rehearsal
-        </p>
-        <div className="flex items-center gap-2">
-          <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-[0.08em]', style.className)}>
-            {style.label}
-          </span>
-          <span className="font-mono text-[10.5px] text-muted-foreground">{run.durationMs} ms</span>
-        </div>
-      </div>
-
-      {run.error ? (
-        <p className="rounded-control border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 font-mono text-[11.5px] text-destructive">{run.error}</p>
-      ) : null}
-
-      {run.planned && run.planned.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-[11px] text-muted-foreground">Would post {run.planned.length} entr{run.planned.length === 1 ? 'y' : 'ies'} — nothing was written.</p>
-          {run.planned.map((post, index) => (
-            <LedgerPreview key={`${post.description}-${index}`} post={post} />
-          ))}
-        </div>
-      ) : run.status === 'DRY_RUN' ? (
-        <p className="text-[11.5px] text-muted-foreground">The script finished without posting anything.</p>
-      ) : null}
-
-      {run.logs.length > 0 ? (
-        <pre className="max-h-40 overflow-auto rounded-control border border-border bg-black/40 p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground">
-          {run.logs.join('\n')}
-        </pre>
-      ) : null}
-    </section>
-  );
-}
-
 function HistorySheet({ id, onClose, onEdit }: { id: string | null; onClose: () => void; onEdit: (id: string) => void }) {
   const detail = useAutomationDetail(id);
   const restore = useRestoreVersion();
@@ -1488,22 +1985,22 @@ function HistorySheet({ id, onClose, onEdit }: { id: string | null; onClose: () 
           </SheetHeader>
           {automation ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" className="h-10 gap-1.5" onClick={() => onEdit(automation.id)}>
-                <Code2 className="h-3.5 w-3.5" /> Edit
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => onEdit(automation.id)}>
+                <Code2 className="h-3.5 w-3.5" /> Edit script
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-10 gap-1.5 text-muted-foreground hover:text-destructive"
+                className="h-9 gap-1.5 text-muted-foreground hover:text-destructive"
                 disabled={archive.isPending}
                 onClick={() =>
                   archive.mutate(automation.id, {
-                    onSuccess: () => { toast.success('Automation archived'); onClose(); },
-                    onError: () => toast.error('Could not archive'),
+                    onSuccess: () => { toast.success('Automation deleted'); onClose(); },
+                    onError: () => toast.error('Could not delete'),
                   })
                 }
               >
-                <Trash2 className="h-3.5 w-3.5" /> Archive
+                <Trash2 className="h-3.5 w-3.5" /> Delete
               </Button>
             </div>
           ) : null}
@@ -1516,14 +2013,14 @@ function HistorySheet({ id, onClose, onEdit }: { id: string | null; onClose: () 
               <SkeletonBlock className="h-16 w-full" />
             </div>
           ) : detail.isError ? (
-            <ErrorState title="Could not load the history" onRetry={() => void detail.refetch()} />
+            <ErrorState title="Could not load history" onRetry={() => void detail.refetch()} />
           ) : (
             <>
               <section className="space-y-2">
                 <p className="eyebrow">Runs</p>
                 {runs.length === 0 ? (
                   <p className="rounded-control border border-dashed border-border px-3 py-4 text-center text-[11.5px] text-muted-foreground">
-                    No runs yet. Rehearse it to see what it would post.
+                    No runs yet.
                   </p>
                 ) : (
                   <ol className="space-y-2">

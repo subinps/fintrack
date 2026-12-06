@@ -114,8 +114,18 @@ export interface FinScriptEvalResult {
 
 export function useFinScriptEval() {
   return useMutation({
-    mutationFn: async (script: string) =>
-      (await api.post('/automations/finscript/eval', { script })).data.data as FinScriptEvalResult,
+    mutationFn: async (
+      input:
+        | string
+        | {
+            script: string;
+            variables?: Record<string, string | number>;
+            event?: { type?: string; transactionId?: number };
+          }
+    ) => {
+      const payload = typeof input === 'string' ? { script: input } : input;
+      return (await api.post('/automations/finscript/eval', payload)).data.data as FinScriptEvalResult;
+    },
   });
 }
 

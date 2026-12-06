@@ -13,6 +13,7 @@ export interface LedgerEvent {
     transactionId?: number;
     accountIds?: number[];
     budgetId?: string;
+    actor?: string;
 }
 
 type LedgerEventHandler = (event: LedgerEvent) => void | Promise<void>;

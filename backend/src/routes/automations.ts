@@ -420,6 +420,56 @@ if warned == 0
   log("No card payments due in the next " + text(soon) + " days")
 end`,
     },
+    {
+        id: 'round-up-goal',
+        name: 'Round-up spare change to goal',
+        description: 'When a payment posts from your bank account, rounds up to ₹50 and moves the change into a goal.',
+        triggerType: 'EVENT',
+        triggerConfig: { events: ['transaction.created'] },
+        variables: { account: 'Slice Savings Bank', goal: 'Emergency Fund', roundToRupees: 50 },
+        script: `#finScript
+// Triggers on transaction.created: reads event.transaction directly!
+let bankAccount = "Slice Savings Bank"
+let goalName = "Emergency Fund"
+let roundToRupees = 50
+if vars.account != null and vars.account != ""
+  bankAccount = vars.account
+end
+if vars.goal != null and vars.goal != ""
+  goalName = vars.goal
+end
+if vars.roundToRupees != null and number(vars.roundToRupees) > 0
+  roundToRupees = number(vars.roundToRupees)
+end
+
+let tx = event.transaction
+if tx == null
+  log("Run without a triggering transaction (event.type = " + event.type + ")")
+else
+  let paidPaise = 0
+  for line in tx.lines
+    // Money leaving bankAccount is a negative credit split
+    if lower(line.account) == lower(bankAccount) and line.amountPaise < 0
+      paidPaise = paidPaise + (-line.amountPaise)
+    end
+  end
+
+  if paidPaise <= 0
+    log("Transaction #" + text(tx.id) + " did not spend from " + bankAccount)
+  else
+    let stepPaise = paise(roundToRupees)
+    let rem = paidPaise % stepPaise
+    if rem > 0
+      let roundUpPaise = stepPaise - rem
+      goalContribute(goalName, roundUpPaise, bankAccount)
+      notify("Round-up saved", "Moved " + formatINR(roundUpPaise) + " from " + bankAccount + " to " + goalName)
+      log("Spent " + formatINR(paidPaise) + " -> moving " + formatINR(roundUpPaise) + " to " + goalName)
+    else
+      log("Already an exact multiple of ₹" + text(roundToRupees))
+    end
+  end
+end`,
+    },
 ];
 
 router.get('/templates', readLimiter, (_req, res) => {
@@ -439,6 +489,13 @@ router.post('/finscript/eval', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(
         z.object({
             script: z.string().min(1).max(MAX_SCRIPT_LENGTH),
+            variables: variablesSchema.optional(),
+            event: z
+                .object({
+                    type: z.string().max(40).optional(),
+                    transactionId: z.number().int().positive().optional(),
+                })
+                .optional(),
         }),
         req.body
     );
@@ -451,7 +508,16 @@ router.post('/finscript/eval', writeLimiter, async (req: AuthRequest, res) => {
 
     const now = new Date();
     try {
-        const result = await rehearseFinScript(req.user!.id, parsed.data.script, { now });
+        const result = await rehearseFinScript(req.user!.id, parsed.data.script, {
+            now,
+            variables: parsed.data.variables,
+            event: parsed.data.event
+                ? {
+                      type: parsed.data.event.type ?? 'MANUAL',
+                      transactionId: parsed.data.event.transactionId,
+                  }
+                : undefined,
+        });
         res.json({
             data: {
                 logs: result.logs,
