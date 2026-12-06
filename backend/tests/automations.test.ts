@@ -416,4 +416,95 @@ end
         });
         assert.equal(response.status, 400);
     });
+
+    it('triggers transaction.created event automations when recording shared group expenses and settlements', async () => {
+        const createdAutomation = await createAutomation({
+            name: 'Shared expense round-up',
+            triggerType: 'EVENT',
+            triggerConfig: { events: ['transaction.created'] },
+            script: `#finScript
+let tx = event.transaction
+if tx != null
+  post("Event save: " + tx.description, [
+    { account: "HDFC Bank", amount: -1000 },
+    { account: "Cash", amount: 1000 }
+  ])
+  log("triggered for " + tx.description)
+end
+`,
+            isActive: true,
+        });
+        assert.equal(createdAutomation.status, 201, JSON.stringify(createdAutomation.body));
+        const automationId = createdAutomation.body.data.id as string;
+
+        const groupRes = await api<{ data: { id: string; members: { id: string; isMe: boolean }[] } }>(
+            '/api/splits/groups',
+            {
+                method: 'POST',
+                token: user.token,
+                body: {
+                    name: 'Weekend trip',
+                    postingMode: 'AUTO',
+                    members: [{ name: 'Ravi', createAccount: true }],
+                },
+            }
+        );
+        assert.equal(groupRes.status, 200, JSON.stringify(groupRes.body));
+        const group = groupRes.body.data;
+        const me = group.members.find((m) => m.isMe)!;
+        const ravi = group.members.find((m) => !m.isMe)!;
+
+        // Record two shared expenses in the same hour to ensure both emit events and neither collides on runKey.
+        for (const desc of ['Dinner split', 'Cab split']) {
+            const expenseRes = await api(`/api/splits/groups/${group.id}/expenses`, {
+                method: 'POST',
+                token: user.token,
+                body: {
+                    description: desc,
+                    amountPaise: '50000',
+                    paidById: me.id,
+                    accountId: user.accounts.bank,
+                    categoryAccountId: user.accounts.food,
+                    shares: [
+                        { memberId: me.id, amountPaise: '25000' },
+                        { memberId: ravi.id, amountPaise: '25000' },
+                    ],
+                },
+            });
+            assert.equal(expenseRes.status, 200, JSON.stringify(expenseRes.body));
+        }
+
+        const settleRes = await api(`/api/splits/groups/${group.id}/settlements`, {
+            method: 'POST',
+            token: user.token,
+            body: {
+                fromId: ravi.id,
+                toId: me.id,
+                amountPaise: '50000',
+                post: true,
+                accountId: user.accounts.bank,
+            },
+        });
+        assert.equal(settleRes.status, 200, JSON.stringify(settleRes.body));
+
+        // Event handlers run asynchronously off the ledger event bus; poll briefly for the 3 runs.
+        const deadline = Date.now() + 5000;
+        let runs: { status: string; logs: string[]; transactionIds: number[] }[] = [];
+        while (Date.now() < deadline) {
+            const runsRes = await api<{ data: { status: string; logs: string[]; transactionIds: number[] }[] }>(
+                `/api/automations/${automationId}/runs`,
+                { token: user.token }
+            );
+            runs = runsRes.body.data ?? [];
+            if (runs.length >= 3 && runs.every((r) => r.status === 'OK')) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+
+        assert.equal(runs.length, 3, JSON.stringify(runs));
+        const allLogs = runs.flatMap((r) => r.logs);
+        assert.ok(allLogs.some((line) => line.includes('triggered for Shared: Dinner split')), JSON.stringify(allLogs));
+        assert.ok(allLogs.some((line) => line.includes('triggered for Shared: Cab split')), JSON.stringify(allLogs));
+        assert.ok(allLogs.some((line) => line.includes('triggered for Settled with Ravi')), JSON.stringify(allLogs));
+        assert.equal(new Set(runs.flatMap((r) => r.transactionIds)).size, 3);
+    });
 });

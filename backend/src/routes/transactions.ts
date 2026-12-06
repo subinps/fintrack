@@ -8,6 +8,7 @@ import { sheetToRows } from '../services/statements';
 import {
     approveTransaction,
     assertOwnedAccounts,
+    emitTransactionPosted,
     LedgerError,
     LedgerLine,
     postTransaction,
@@ -679,6 +680,10 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             }
             return importedTransactions;
         });
+
+        for (const imported of results) {
+            emitTransactionPosted(imported);
+        }
 
         res.json({ message: `Successfully imported ${results.length} transactions`, count: results.length });
 

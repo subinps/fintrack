@@ -344,6 +344,33 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         budgetOverview(options.userId, now),
     ]);
 
+    let eventPayload: FinScriptEnv['event'] = options.event ?? { type: 'MANUAL' };
+    if (options.event?.transactionId != null && !transactions.some((row) => row.id === options.event!.transactionId)) {
+        const triggeredRow = await prisma.transaction.findFirst({
+            where: { id: options.event.transactionId, userId: options.userId, deletedAt: null },
+            select: {
+                id: true,
+                date: true,
+                description: true,
+                splits: { select: { amount: true, account: { select: { name: true } } } },
+            },
+        });
+        if (triggeredRow) {
+            eventPayload = {
+                ...options.event,
+                transaction: {
+                    id: triggeredRow.id,
+                    date: triggeredRow.date.toISOString().slice(0, 10),
+                    description: triggeredRow.description,
+                    lines: triggeredRow.splits.map((split) => ({
+                        account: split.account.name,
+                        amountPaise: Number(split.amount),
+                    })),
+                },
+            };
+        }
+    }
+
     const budgetStatuses = budgets.map((budget) => ({
         name: budget.name,
         period: budget.period,
@@ -358,7 +385,12 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
     const logs: string[] = [];
     const pending: PendingPost[] = [];
     const notifications: { title: string; message: string }[] = [];
-    const runKey = `${automation.id}:${now.toISOString().slice(0, 13)}`;
+    // Scope EVENT runs per event + transactionId so multiple expenses in the same hour each run.
+    const runKey = options.event
+        ? options.event.transactionId != null
+            ? `${automation.id}:tx:${options.event.transactionId}`
+            : `${automation.id}:${options.event.type}:${now.getTime()}`
+        : `${automation.id}:${now.toISOString().slice(0, 13)}`;
     let failure: string | null = null;
 
     if (!isFinScript(automation.script)) {
@@ -374,7 +406,7 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                     accounts,
                     budgets: budgetStatuses,
                     transactions,
-                    event: options.event ?? { type: 'MANUAL' },
+                    event: eventPayload,
                     today: now.toISOString().slice(0, 10),
                 },
                 wealth,

@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import { LedgerError, postTransaction } from './ledger';
+import { emitTransactionPosted, LedgerError, postTransaction } from './ledger';
 import { createNotification } from './notifications';
 
 /**
@@ -617,8 +617,8 @@ async function postShareFor(
     const myShare = expense.shares.find((share) => share.memberId === member.id)!;
 
     // BE-B8: the ledger entry and the link back to the group expense land together or not at all.
-    return prisma.$transaction(async (tx) => {
-        const posted = await postTransaction({
+    const posted = await prisma.$transaction(async (tx) => {
+        const created = await postTransaction({
             userId,
             description: `Shared: ${expense.description}`,
             date: expense.date,
@@ -635,15 +635,18 @@ async function postShareFor(
         // Guard against a concurrent post slipping in between the check and the write.
         const linked = await tx.splitShare.updateMany({
             where: { expenseId: expense.id, memberId: member.id, transactionId: null },
-            data: { transactionId: posted.id },
+            data: { transactionId: created.id },
         });
         if (linked.count !== 1) throw new LedgerError(409, 'ALREADY_POSTED', 'This share is already in the ledger');
         if (member.isMe) {
-            await tx.splitExpense.update({ where: { id: expense.id }, data: { transactionId: posted.id } });
+            await tx.splitExpense.update({ where: { id: expense.id }, data: { transactionId: created.id } });
         }
 
-        return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
+        return created;
     });
+    // Emit after the transaction commits so event handlers (automations, alerts) see the committed row.
+    emitTransactionPosted(posted);
+    return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
 }
 
 /**
@@ -692,8 +695,8 @@ export async function postOwnerEntry(ownerId: string, groupId: string, expenseId
         lines.push({ accountId: await ensurePersonAccount(ownerId, expense.paidById), amount: -myShare.amountPaise });
     }
 
-    return prisma.$transaction(async (tx) => {
-        const posted = await postTransaction({
+    const posted = await prisma.$transaction(async (tx) => {
+        const created = await postTransaction({
             userId: ownerId,
             description: `Shared: ${expense.description}`,
             date: expense.date,
@@ -707,7 +710,7 @@ export async function postOwnerEntry(ownerId: string, groupId: string, expenseId
         const claimed = await tx.splitExpense.updateMany({
             where: { id: expense.id, transactionId: null },
             data: {
-                transactionId: posted.id,
+                transactionId: created.id,
                 accountId: iAmPayer ? source!.id : expense.accountId,
                 categoryAccountId: expenseAccountId,
             },
@@ -715,10 +718,12 @@ export async function postOwnerEntry(ownerId: string, groupId: string, expenseId
         if (claimed.count !== 1) throw new LedgerError(409, 'ALREADY_POSTED', 'This expense is already in your ledger');
         await tx.splitShare.updateMany({
             where: { expenseId: expense.id, memberId: me.id, transactionId: null },
-            data: { transactionId: posted.id },
+            data: { transactionId: created.id },
         });
-        return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
+        return created;
     });
+    emitTransactionPosted(posted);
+    return { transactionId: posted.id, amountPaise: myShare.amountPaise.toString() };
 }
 
 /** The expense account a shared bill debits: the one chosen, else the category, else the first. */
@@ -1020,7 +1025,7 @@ export async function addSettlement(
         counterAccountId = await settlementCounterAccount(userId, group.userId, other);
     }
 
-    await prisma.$transaction(async (tx) => {
+    const postedSettlementTx = await prisma.$transaction(async (tx) => {
         const created = await tx.splitSettlement.create({
             data: {
                 groupId,
@@ -1031,7 +1036,7 @@ export async function addSettlement(
                 accountId,
             },
         });
-        if (!input.post || !accountId || !counterAccountId) return created;
+        if (!input.post || !accountId || !counterAccountId) return null;
 
         // Receiving clears what they owe: the bank rises, their account falls. Paying is the mirror.
         const receivedAt = iAmReceiver ? accountId : counterAccountId;
@@ -1050,8 +1055,9 @@ export async function addSettlement(
             client: tx,
         });
         await tx.splitSettlement.update({ where: { id: created.id }, data: { transactionId: posted.id } });
-        return { ...created, transactionId: posted.id };
+        return posted;
     });
+    if (postedSettlementTx) emitTransactionPosted(postedSettlementTx);
 
     const groupInfo = await prisma.splitGroup.findUnique({
         where: { id: groupId },

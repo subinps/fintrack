@@ -133,6 +133,26 @@ const withSplits = { splits: true } satisfies Prisma.TransactionInclude;
 const isUniqueViolation = (error: unknown): boolean =>
     error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
+export function emitTransactionPosted(
+    created: { id: number; userId: string; status: string },
+    actor?: string
+): void {
+    emitLedgerEvent({
+        type: created.status === 'VOIDED' ? 'transaction.voided' : 'transaction.created',
+        userId: created.userId,
+        transactionId: created.id,
+        actor,
+    });
+    if (created.status === 'COMPLETED') {
+        emitLedgerEvent({
+            type: 'transaction.completed',
+            userId: created.userId,
+            transactionId: created.id,
+            actor,
+        });
+    }
+}
+
 export async function postTransaction(input: PostTransactionInput) {
     assertBalanced(input.lines);
     await assertOwnedAccounts(input.userId, input.lines.map((line) => line.accountId), input.client ?? prisma);
@@ -188,20 +208,7 @@ export async function postTransaction(input: PostTransactionInput) {
         throw error;
     }
 
-    emitLedgerEvent({
-        type: created.status === 'VOIDED' ? 'transaction.voided' : 'transaction.created',
-        userId: input.userId,
-        transactionId: created.id,
-        actor: input.actor,
-    });
-    if (created.status === 'COMPLETED') {
-        emitLedgerEvent({
-            type: 'transaction.completed',
-            userId: input.userId,
-            transactionId: created.id,
-            actor: input.actor,
-        });
-    }
+    emitTransactionPosted(created, input.actor);
     return created;
 }
 
