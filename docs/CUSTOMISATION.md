@@ -17,8 +17,8 @@ Four changes cover most of what people want:
 2. **Pick colours** in the *Appearance* card: theme, palette and accent.
 3. **Choose a start screen** in *Where FinTrack opens* — Overview, Transactions, Budgets & goals or
    Reports.
-4. **Open the overview and press Customise** (next to the range switch) to move, resize or hide
-   the cards you do not read, then press **Done**.
+4. **Open the overview and press the grid icon** (next to the range switch) to move, resize or hide
+   the cards you do not read, then press the tick.
 
 Every one of them is saved the moment you choose it, in this browser only.
 
@@ -60,7 +60,7 @@ activity and accounts.
 On a wide screen the canvas is twelve columns across and rows 46 pixels tall. Every card owns a
 box in it, and the box is what you edit.
 
-Press **Customise** next to the range switch to edit the layout:
+Press the **grid icon** beside the range switch to edit the layout:
 
 - **Move** — drag a card by the grip at its top-left and drop it anywhere: beside another card,
   in a gap, or over a card that is shorter than it. Whatever it lands on slides down. With the
@@ -134,7 +134,7 @@ functions, worked recipes, a live sandbox) and `/api-docs` for the API and MCP s
 
 ## Troubleshooting
 
-**The overview lost a card.** Press Customise; a hidden card is listed under *Hidden cards*. If the
+**The overview lost a card.** Press the grid icon; a hidden card is listed under *Hidden cards*. If the
 card is gone from that list too, press **Reset layout**.
 
 **The layout looks wrong after resizing.** *Reset layout* in the customise bar, or *Reset overview

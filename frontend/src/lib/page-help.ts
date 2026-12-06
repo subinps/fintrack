@@ -76,7 +76,7 @@ export const PAGE_HELP = {
       'Net worth is every asset minus every liability, posted from the double-entry ledger — nothing here is typed twice.',
       'Change the chart range to read a week, a month or a year of movement; hover the line for the balance on that day.',
       'The cards below split the same moment four ways: assets, liabilities, this month\'s income and this month\'s spending.',
-      'Customise: drag a card by its handle to move it, use the arrows to make it wider or narrower, and hide the ones you do not read. The arrangement is saved in this browser.',
+      'The grid icon beside the range switch opens layout editing: drag a card by its handle to move it, use the arrows to make it wider or narrower, and hide the ones you do not read. The arrangement is saved in this browser.',
     ],
     tip: 'If a number looks wrong, open Transactions and fix the entry — the overview only reports what the ledger recorded. Reset Card layout in Profile if a rearrangement goes wrong.',
   },

@@ -97,4 +97,123 @@ describe('splits: recording a settlement', () => {
         const rohanMember = reopened.body.data.members.find((member: { id: string }) => member.id === rohan.id);
         assert.equal(rohanMember.netPaise, '0');
     });
+
+    it('entries the payment in the chosen account and clears the person', async () => {
+        const { group, me, rohan } = await groupWithRohan();
+        await addExpense(group.id, me.id, [
+            { memberId: me.id, amountPaise: '5000' },
+            { memberId: rohan.id, amountPaise: '5000' },
+        ]);
+        const created = await api('/api/accounts', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Settlement Bank', type: 'ASSET', subType: 'Bank', openingBalance: '1000' },
+        });
+        const bankId = created.body.id;
+        assert.ok(bankId, 'the bank account was created');
+
+        const settled = await api(`/api/splits/groups/${group.id}/settlements`, {
+            token: user.token,
+            method: 'POST',
+            body: { fromId: rohan.id, toId: me.id, amountPaise: '2000', post: true, accountId: bankId },
+        });
+        assert.equal(settled.status, 201);
+        const settlement = settled.body.data.settlements[0];
+        assert.equal(settlement.amountPaise, '2000');
+        assert.ok(settlement.transactionId, 'the payment is in the ledger');
+        assert.equal(settlement.accountId, bankId);
+
+        const accounts = await api('/api/accounts', { token: user.token });
+        const bank = accounts.body.find((account: { id: number }) => account.id === bankId);
+        assert.equal(
+            bank.balance,
+            (BigInt(created.body.balance) + 2000n).toString(),
+            'money received raises the bank by the amount received'
+        );
+
+        const ledger = await api<{ data: { description: string; amount: string }[] }>('/api/transactions?limit=50', {
+            token: user.token,
+        });
+        const entry = ledger.body.data.find((row) => row.description === 'Settled with Rohan');
+        assert.ok(entry, 'the payment shows up as a transaction');
+    });
+
+    it('tracks a person who already has an account under their name', async () => {
+        const group = await api('/api/splits/groups', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Office lunch', members: [{ name: 'Meera' }] },
+        });
+        const members = group.body.data.members as { id: string; isMe: boolean; accountId: number | null }[];
+        const me = members.find((member) => member.isMe)!;
+        const meera = members.find((member) => !member.isMe)!;
+        await addExpense(group.body.data.id, me.id, [
+            { memberId: me.id, amountPaise: '5000' },
+            { memberId: meera.id, amountPaise: '5000' },
+        ]);
+        const named = await api('/api/accounts', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Meera', type: 'ASSET', subType: 'Cash', openingBalance: '0' },
+        });
+        const bank = await api('/api/accounts', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Meera Settlement Bank', type: 'ASSET', subType: 'Bank', openingBalance: '0' },
+        });
+
+        const settled = await api(`/api/splits/groups/${group.body.data.id}/settlements`, {
+            token: user.token,
+            method: 'POST',
+            body: { fromId: meera.id, toId: me.id, amountPaise: '5000', post: true, accountId: bank.body.id },
+        });
+        assert.equal(settled.status, 201, 'a person who already has an account still settles');
+        assert.ok(settled.body.data.settlements[0].transactionId);
+
+        const accounts = await api('/api/accounts', { token: user.token });
+        const person = accounts.body.find((account: { id: number }) => account.id === named.body.id);
+        assert.equal(person.balance, '-5000', 'the existing account clears what they owed');
+        const total = accounts.body.filter((account: { name: string }) => account.name === 'Meera').length;
+        assert.equal(total, 1, 'no second account is made for the same person');
+    });
+
+    it('marks settled without an account when asked to only update the group', async () => {
+        const { group, me, rohan } = await groupWithRohan();
+        await addExpense(group.id, me.id, [
+            { memberId: me.id, amountPaise: '5000' },
+            { memberId: rohan.id, amountPaise: '5000' },
+        ]);
+
+        const settled = await api(`/api/splits/groups/${group.id}/settlements`, {
+            token: user.token,
+            method: 'POST',
+            body: { fromId: rohan.id, toId: me.id, amountPaise: '5000' },
+        });
+        assert.equal(settled.status, 201);
+        assert.equal(settled.body.data.settlements[0].transactionId, null);
+        assert.equal(settled.body.data.transfers.length, 0);
+    });
+
+    it('refuses to entry a payment between two other people', async () => {
+        const { group, rohan } = await groupWithRohan();
+        const second = await api(`/api/splits/groups/${group.id}/members`, {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Priya' },
+        });
+        const priya = second.body.data.members.find((member: { name: string }) => member.name === 'Priya');
+        const created = await api('/api/accounts', {
+            token: user.token,
+            method: 'POST',
+            body: { name: 'Other Bank', type: 'ASSET', subType: 'Bank' },
+        });
+
+        const settled = await api(`/api/splits/groups/${group.id}/settlements`, {
+            token: user.token,
+            method: 'POST',
+            body: { fromId: priya.id, toId: rohan.id, amountPaise: '1000', post: true, accountId: created.body.id },
+        });
+        assert.equal(settled.status, 400);
+        assert.equal(settled.body.code, 'NOT_INVOLVED');
+    });
 });

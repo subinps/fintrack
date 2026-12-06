@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowRight, ArrowUpRight, Landmark, PiggyBank, TrendingDown, TrendingUp } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Landmark, PiggyBank, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
@@ -45,12 +45,19 @@ export function PageHeader({
           spending grouped by what they mean, so the next decision starts from evidence.
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2">
         {rangeControl}
         {customiseControl}
-        <Button size="sm" variant="cta" onClick={onNewTransaction} className="gap-1.5">
-          New transaction
-          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <Button
+          size="sm"
+          variant="cta"
+          onClick={onNewTransaction}
+          className="h-11 min-w-11 justify-center px-0 sm:h-8 sm:min-w-0 sm:px-3.5"
+          aria-label="New transaction"
+        >
+          <Plus className="h-4 w-4 sm:hidden" aria-hidden="true" />
+          <span className="hidden sm:inline">New transaction</span>
+          <ArrowUpRight className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
         </Button>
       </div>
     </header>

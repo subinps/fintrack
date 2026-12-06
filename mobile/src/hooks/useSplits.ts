@@ -64,7 +64,16 @@ export interface SplitGroupDetail {
   transfers: SplitTransfer[];
   totalPaise: string;
   expenses: SplitExpense[];
-  settlements: { id: string; fromId: string; toId: string; amountPaise: string; date: string; note: string | null }[];
+  settlements: {
+    id: string;
+    fromId: string;
+    toId: string;
+    amountPaise: string;
+    date: string;
+    note: string | null;
+    accountId?: number | null;
+    transactionId?: number | null;
+  }[];
 }
 
 export interface SplitPerson {
@@ -250,7 +259,15 @@ export function useAddSplitSettlement() {
     mutationFn: async ({
       groupId,
       ...payload
-    }: { groupId: string; fromId: string; toId: string; amountPaise: string; note?: string }) => {
+    }: {
+      groupId: string;
+      fromId: string;
+      toId: string;
+      amountPaise: string;
+      note?: string;
+      post?: boolean;
+      accountId?: number | null;
+    }) => {
       const res = await api.post(`/splits/groups/${groupId}/settlements`, payload);
       return res.data.data as SplitGroupDetail;
     },

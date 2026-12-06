@@ -191,6 +191,7 @@ export interface SplitSettlementDoc {
     amountPaise: string;
     date: string;
     note: string | null;
+    accountId?: number | null;
     transactionId: number | null;
 }
 

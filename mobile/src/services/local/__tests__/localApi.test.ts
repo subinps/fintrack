@@ -372,6 +372,54 @@ describe('local API: split groups', () => {
         expect(reopened.transfers).toHaveLength(0);
     });
 
+    it('enters a settle-up payment in the books, in the account it landed in', async () => {
+        const { bank } = await bootstrap();
+        const group = ok<{ data: { id: string; members: { id: string; isMe: boolean }[] } }>(
+            await call('post', '/splits/groups', { name: 'Goa trip', members: [{ name: 'Ravi' }] }),
+        ).data;
+        const me = group.members.find((member) => member.isMe)!;
+        const ravi = group.members.find((member) => !member.isMe)!;
+        await call('post', `/splits/groups/${group.id}/expenses`, {
+            description: 'Cab',
+            amountPaise: '100000',
+            paidById: me.id,
+            memberIds: [me.id, ravi.id],
+        });
+
+        const settled = ok<{
+            data: {
+                settlements: { amountPaise: string; accountId: number | null; transactionId: number | null }[];
+                transfers: unknown[];
+            };
+        }>(
+            await call('post', `/splits/groups/${group.id}/settlements`, {
+                fromId: ravi.id,
+                toId: me.id,
+                amountPaise: '50000',
+                post: true,
+                accountId: bank.id,
+            }),
+        ).data;
+        expect(settled.settlements[0].amountPaise).toBe('50000');
+        expect(settled.settlements[0].accountId).toBe(bank.id);
+        expect(settled.settlements[0].transactionId).toBeTruthy();
+        expect(settled.transfers).toHaveLength(0);
+
+        const accounts = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
+        expect(accounts.find((row) => row.id === bank.id)!.balance).toBe('550000');
+        const transactions = ok<{ data: { description: string }[] }>(await call('get', '/transactions')).data;
+        expect(transactions.some((row) => row.description === 'Settled with Ravi')).toBe(true);
+
+        const marked = ok<{ data: { settlements: { amountPaise: string; transactionId: number | null }[] } }>(
+            await call('post', `/splits/groups/${group.id}/settlements`, {
+                fromId: me.id,
+                toId: ravi.id,
+                amountPaise: '1000',
+            }),
+        ).data;
+        expect(marked.settlements.find((settlement) => settlement.amountPaise === '1000')?.transactionId).toBeNull();
+    });
+
     it('links person accounts, posts custom shares into books, and reports /splits/people balances', async () => {
         const { bank, food } = await bootstrap();
         const group = ok<{ data: { id: string; members: { id: string; isMe: boolean; accountId: number | null }[] } }>(

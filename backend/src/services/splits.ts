@@ -289,6 +289,8 @@ export async function groupDetail(userId: string, groupId: string) {
             amountPaise: settlement.amountPaise.toString(),
             date: settlement.date,
             note: settlement.note,
+            accountId: settlement.accountId,
+            transactionId: settlement.transactionId,
         })),
     };
 }
@@ -412,10 +414,27 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
     if (!member) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'That member is not in one of your groups');
     if (member.accountId) return member.accountId;
 
-    const account = await prisma.account.create({
-        data: { userId: ownerId, name: member.name, type: 'ASSET', subType: 'receivable' },
-        select: { id: true },
-    });
+    let account: { id: number };
+    try {
+        account = await prisma.account.create({
+            data: { userId: ownerId, name: member.name, type: 'ASSET', subType: 'receivable' },
+            select: { id: true },
+        });
+    } catch (error) {
+        // That name is already an account in these books (another group, or one made by hand):
+        // track the person with it rather than failing the payment.
+        if ((error as { code?: string }).code !== 'P2002') throw error;
+        const existing = await prisma.account.findFirst({
+            where: { userId: ownerId, type: 'ASSET', name: { equals: member.name, mode: 'insensitive' } },
+            select: { id: true },
+        });
+        if (!existing) throw error;
+        await prisma.splitMember.updateMany({
+            where: { id: memberId, accountId: null },
+            data: { accountId: existing.id },
+        });
+        return existing.id;
+    }
     // Two postings at once must not create two accounts: the loser keeps the winner's.
     const linked = await prisma.splitMember.updateMany({
         where: { id: memberId, accountId: null },
@@ -933,12 +952,38 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
     return groupDetail(userId, groupId);
 }
 
+/** The account in the poster's books that tracks the other person in a settlement. */
+async function settlementCounterAccount(
+    userId: string,
+    ownerId: string,
+    member: { id: string; name: string }
+): Promise<number> {
+    if (ownerId === userId) return ensurePersonAccount(userId, member.id);
+    // A joined member's books still need someone to owe: one account per person, matched by name.
+    const name = member.name.trim() || 'Shared person';
+    const existing = await prisma.account.findFirst({ where: { userId, name }, select: { id: true } });
+    if (existing) return existing.id;
+    const created = await prisma.account.create({
+        data: { userId, name, type: 'ASSET', subType: 'receivable' },
+        select: { id: true },
+    });
+    return created.id;
+}
+
 export async function addSettlement(
     userId: string,
     groupId: string,
-    input: { fromId: string; toId: string; amountPaise: bigint; note?: string | null }
+    input: {
+        fromId: string;
+        toId: string;
+        amountPaise: bigint;
+        note?: string | null;
+        /** Enter the payment in the books, not just in the group's balances. */
+        post?: boolean;
+        accountId?: number | null;
+    }
 ) {
-    await accessibleGroup(userId, groupId);
+    const group = await accessibleGroup(userId, groupId);
     if (input.amountPaise <= 0n) {
         throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount must be greater than zero');
     }
@@ -947,22 +992,67 @@ export async function addSettlement(
     }
     const settlementMembers = await prisma.splitMember.findMany({
         where: { groupId, id: { in: [input.fromId, input.toId] } },
-        select: { id: true, name: true, userId: true },
+        select: { id: true, name: true, userId: true, isMe: true },
     });
     if (settlementMembers.length !== 2) throw new LedgerError(400, 'UNKNOWN_MEMBER', 'Both people must be in this group');
 
-    await prisma.splitSettlement.create({
-        data: {
-            groupId,
-            fromId: input.fromId,
-            toId: input.toId,
-            amountPaise: input.amountPaise,
-            note: input.note ?? null,
-        },
+    const fromMember = settlementMembers.find((m) => m.id === input.fromId)!;
+    const toMember = settlementMembers.find((m) => m.id === input.toId)!;
+    const isMine = (member: { userId: string | null; isMe: boolean }) =>
+        member.userId === userId || (member.isMe && group.userId === userId);
+    const iAmReceiver = isMine(toMember);
+    const iAmPayer = isMine(fromMember);
+    const other = iAmReceiver ? fromMember : toMember;
+
+    // Only the money's own parties can put it in their books, and it needs an account to land in.
+    let accountId: number | null = null;
+    let counterAccountId: number | null = null;
+    if (input.post) {
+        if (!iAmPayer && !iAmReceiver) {
+            throw new LedgerError(400, 'NOT_INVOLVED', 'Only the person paying or receiving can add this to their books');
+        }
+        const account = await prisma.account.findFirst({
+            where: { id: input.accountId ?? -1, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+            select: { id: true },
+        });
+        if (!account) throw new LedgerError(400, 'ACCOUNT_REQUIRED', 'Pick the account the payment went through');
+        accountId = account.id;
+        counterAccountId = await settlementCounterAccount(userId, group.userId, other);
+    }
+
+    await prisma.$transaction(async (tx) => {
+        const created = await tx.splitSettlement.create({
+            data: {
+                groupId,
+                fromId: input.fromId,
+                toId: input.toId,
+                amountPaise: input.amountPaise,
+                note: input.note ?? null,
+                accountId,
+            },
+        });
+        if (!input.post || !accountId || !counterAccountId) return created;
+
+        // Receiving clears what they owe: the bank rises, their account falls. Paying is the mirror.
+        const receivedAt = iAmReceiver ? accountId : counterAccountId;
+        const paidFrom = iAmReceiver ? counterAccountId : accountId;
+        const posted = await postTransaction({
+            userId,
+            description: `Settled with ${other.name}`,
+            date: new Date(),
+            source: 'SPLIT',
+            sourceId: created.id,
+            tags: ['split', 'settlement'],
+            lines: [
+                { accountId: receivedAt, amount: input.amountPaise },
+                { accountId: paidFrom, amount: -input.amountPaise },
+            ],
+            client: tx,
+        });
+        await tx.splitSettlement.update({ where: { id: created.id }, data: { transactionId: posted.id } });
+        return { ...created, transactionId: posted.id };
     });
 
-    const fromMember = settlementMembers.find((m) => m.id === input.fromId);
-    const toMember = settlementMembers.find((m) => m.id === input.toId);
     const groupInfo = await prisma.splitGroup.findUnique({
         where: { id: groupId },
         select: { name: true },

@@ -1,4 +1,4 @@
-import { Db, money, mutate, nextId, nextKey, paise, load } from './store';
+import { Db, money, mutate, nextId, nextKey, paise, load, type SplitSettlementDoc } from './store';
 import { ApiError, accountBalance, postLines } from './ledger';
 
 function selfMember(data: Db, groupId: string) {
@@ -158,7 +158,16 @@ function groupDetail(data: Db, groupId: string) {
         settlements: data.splitSettlements
             .filter((row) => row.groupId === groupId)
             .sort((a, b) => b.date.localeCompare(a.date))
-            .map((row) => ({ id: row.id, fromId: row.fromMemberId, toId: row.toMemberId, amountPaise: row.amountPaise, date: row.date, note: row.note })),
+            .map((row) => ({
+                id: row.id,
+                fromId: row.fromMemberId,
+                toId: row.toMemberId,
+                amountPaise: row.amountPaise,
+                date: row.date,
+                note: row.note,
+                accountId: row.accountId ?? null,
+                transactionId: row.transactionId ?? null,
+            })),
     };
 }
 
@@ -446,10 +455,18 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
     const fromId = String(body.fromId ?? '');
     const toId = String(body.toId ?? '');
     if (fromId === toId) throw new ApiError(400, 'Pick two different people');
+    const post = Boolean(body.post);
+    const accountId = body.accountId != null && body.accountId !== '' ? Number(body.accountId) : null;
     return mutate((data) => {
         const members = membersOf(data, groupId);
-        if (!members.some((member) => member.id === fromId) || !members.some((member) => member.id === toId)) throw new ApiError(400, 'Both people must be in the group');
-        const settlement = {
+        const from = members.find((member) => member.id === fromId);
+        const to = members.find((member) => member.id === toId);
+        if (!from || !to) throw new ApiError(400, 'Both people must be in the group');
+        const chosen = post
+            ? data.accounts.find((row) => row.id === accountId && (row.type === 'ASSET' || row.type === 'LIABILITY')) ?? null
+            : null;
+        if (post && !chosen) throw new ApiError(400, 'Pick the account the payment went through');
+        const settlement: SplitSettlementDoc = {
             id: nextKey('sx'),
             groupId,
             fromMemberId: fromId,
@@ -457,9 +474,37 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
             amountPaise: paise(amount),
             date: body.date ? String(body.date) : new Date().toISOString(),
             note: body.note ? String(body.note) : null,
+            accountId: chosen?.id ?? null,
             transactionId: null,
         };
         data.splitSettlements.push(settlement);
+        if (chosen) {
+            const me = selfMember(data, groupId);
+            const iAmReceiver = to.id === me?.id;
+            const other = iAmReceiver ? from : to;
+            const counter = ensurePersonAccountInDb(data, other);
+            // Receiving clears what they owe: the account rises, their account falls. Paying mirrors it.
+            const lines = iAmReceiver
+                ? [
+                      { accountId: chosen.id, amount },
+                      { accountId: counter, amount: -amount },
+                  ]
+                : [
+                      { accountId: counter, amount },
+                      { accountId: chosen.id, amount: -amount },
+                  ];
+            const transaction = postLines(
+                data,
+                {
+                    description: `Settled with ${other.name}`,
+                    date: settlement.date,
+                    source: 'SPLIT',
+                    sourceId: settlement.id,
+                },
+                lines,
+            );
+            settlement.transactionId = transaction.id;
+        }
         return groupDetail(data, groupId);
     });
 }

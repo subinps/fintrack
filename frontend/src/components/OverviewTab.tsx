@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Compass, Landmark, LayoutGrid, ReceiptText, Target, Wallet } from 'lucide-react';
+import { Check, Compass, Landmark, LayoutGrid, ReceiptText, Target, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
 import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetTransactionPage, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
@@ -566,14 +566,22 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         greeting={greeting}
         customiseControl={
           <Button
-            size="sm"
-            variant={overview.editing ? 'outline' : 'ghost'}
-            className="gap-1.5"
+            size="icon"
+            variant="outline"
+            className={cn(
+              'h-11 w-11 shrink-0 rounded-full border-border bg-card p-0 sm:h-9 sm:w-9',
+              overview.editing && 'border-primary-solid bg-primary-solid text-primary-foreground'
+            )}
             onClick={() => overview.setEditing(!overview.editing)}
             aria-pressed={overview.editing}
+            aria-label={overview.editing ? 'Done' : 'Customise'}
+            title={overview.editing ? 'Done arranging' : 'Customise layout'}
           >
-            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-            {overview.editing ? 'Done' : 'Customise'}
+            {overview.editing ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+            )}
           </Button>
         }
       />

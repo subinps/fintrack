@@ -90,6 +90,8 @@ const settlementSchema = z.object({
     toId: z.string().uuid(),
     amountPaise: paiseSchema,
     note: z.string().trim().max(120).nullish(),
+    post: z.boolean().optional(),
+    accountId: z.coerce.number().int().positive().nullish(),
 });
 
 const postShareSchema = z.object({ accountId: z.coerce.number().int().positive() });
@@ -211,6 +213,8 @@ router.post('/groups/:id/settlements', writeLimiter, async (req: AuthRequest, re
                 toId: parsed.data.toId,
                 amountPaise: BigInt(parsed.data.amountPaise),
                 note: parsed.data.note ?? null,
+                post: parsed.data.post ?? false,
+                accountId: parsed.data.accountId ?? null,
             }),
         });
     } catch (error) {

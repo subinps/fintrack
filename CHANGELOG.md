@@ -1,6 +1,38 @@
 # Changelog — FinTrack
 
+## Unreleased — settle up records the payment
+
+### Changed
+
+- **Settle up asks where the money moved and how much.** The Shared tab's **Settle** opens a dialog with
+  the payer and payee, the amount prefilled and editable (part payments allowed, with a warning when the
+  figure exceeds the suggested transfer), and a choice between **Add to my books** and **Just mark as
+  settled** (`SplitsTab.tsx`). Booking it shows the account that will be debited and credited before you
+  confirm, and defaults to a bank or cash account rather than a credit card. A new **Payments** list shows
+  every recorded settle-up with an **in ledger** / **group only** chip (`useSplits.ts` carries
+  `accountId` and `transactionId`).
+- **The phone gets the same sheet.** `app/splits/[id].tsx` records an amount, a mode and an account
+  through the local API, and lists recorded payments under the settle-up section.
+
+### Fixed
+
+- **A recorded payment now reaches the books.** `services/splits.ts` `addSettlement` posts one balanced
+  entry (`Settled with <name>`, tagged `split`/`settlement`) in the same database transaction as the
+  settlement row, clearing what the other person owes when money comes in and mirroring it when it goes
+  out; only the payer or payee may book a payment between two other people. `SplitSettlement` gains
+  `accountId` and `transactionId` (migration `20261206190000_settlement_ledger`), so the UI can tell a
+  booked payment from one that only settled the group.
+
 ## Unreleased — a customisable overview and a guided automation tab
+
+### Changed
+
+- **The overview header is one row, and Customise is an icon.** The range switch, the layout button and
+  *New transaction* no longer wrap onto a second line (`overview/HeroAndPulse.tsx`); the action keeps its
+  label from `sm` up and becomes a 44px plus button on phones. **Customise / Done** is a single round
+  icon button with the same touch target, outlined on the canvas and filled while arranging, labelled
+  for screen readers as "Customise" / "Done" (`OverviewTab.tsx`). Page help and `docs/CUSTOMISATION.md`
+  now name the grid icon instead of the word.
 
 ### Fixed
 

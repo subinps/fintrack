@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
-import { useGetAccounts } from '../hooks/useQueries';
+import { useGetAccounts, type Account } from '../hooks/useQueries';
 import {
   useAddSplitExpense,
   useAddSplitMember,
@@ -823,9 +824,261 @@ function GroupExpenseDialog({
   );
 }
 
+/** One suggested payment: who pays whom, and the full amount that closes the gap. */
+interface SettlementTarget {
+  fromId: string;
+  toId: string;
+  fromName: string;
+  toName: string;
+  amountPaise: string;
+}
+
+/**
+ * Records a real payment, not just a group balance. Asks where the money landed and how much came
+ * in, then either posts it to the books (clearing what the other person owes) or only settles the group.
+ */
+function SettleUpDialog({
+  target,
+  groupId,
+  myMemberId,
+  myPostAccountId,
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  target: SettlementTarget;
+  groupId: string;
+  myMemberId: string | null;
+  myPostAccountId: number | null;
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const addSettlement = useAddSplitSettlement();
+  const iAmReceiver = target.toId === myMemberId;
+  const iAmPayer = target.fromId === myMemberId;
+  const involved = iAmReceiver || iAmPayer;
+  const owed = Number(target.amountPaise);
+
+  const paymentAccounts = useMemo(() => {
+    const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    // Money lands in a bank or cash account far more often than on a card.
+    return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
+  }, [accounts]);
+  const [amount, setAmount] = useState(() => String(owed / 100));
+  const [mode, setMode] = useState<'ledger' | 'mark'>(() =>
+    involved && paymentAccounts.length > 0 ? 'ledger' : 'mark'
+  );
+  const defaultAccountId = useMemo(() => {
+    const posting = paymentAccounts.find((account) => account.id === myPostAccountId && account.type === 'ASSET');
+    return posting?.id ?? paymentAccounts[0]?.id ?? null;
+  }, [paymentAccounts, myPostAccountId]);
+  const [accountId, setAccountId] = useState<number | null>(defaultAccountId);
+
+  const amountPaise = toPaise(amount);
+  const received = Number(amountPaise);
+  const chosen = paymentAccounts.find((account) => account.id === accountId) ?? null;
+  const short = received <= 0;
+  const over = received > owed;
+  const needsAccount = mode === 'ledger' && !chosen;
+  const canSubmit = !short && !needsAccount && !addSettlement.isPending;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    try {
+      await addSettlement.mutateAsync({
+        groupId,
+        fromId: target.fromId,
+        toId: target.toId,
+        amountPaise,
+        note: mode === 'ledger' ? 'Settle up' : 'Settle up · marked settled',
+        post: mode === 'ledger',
+        accountId: mode === 'ledger' ? chosen?.id ?? null : null,
+      });
+      toast.success(
+        mode === 'ledger' && chosen
+          ? `${money(amountPaise)} ${iAmPayer ? 'paid from' : 'received in'} ${chosen.name}`
+          : `${money(amountPaise)} marked settled`
+      );
+      onSaved();
+      onClose();
+    } catch {
+      // The hook already shows the server's message.
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{iAmReceiver ? 'Money received' : iAmPayer ? 'Pay someone back' : 'Record a payment'}</DialogTitle>
+          <DialogDescription>
+            {iAmReceiver
+              ? `${target.fromName} → you`
+              : iAmPayer
+                ? `you → ${target.toName}`
+                : `${target.fromName} → ${target.toName}`}
+            . Say how much moved and whether it should reach your books.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 rounded-panel border border-border bg-surface px-3 py-2.5">
+            <Avatar name={target.fromName} />
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            <Avatar name={target.toName} me={iAmReceiver} />
+            <span className="ml-1 text-sm text-foreground">
+              {target.fromName} pays {iAmReceiver ? 'you' : target.toName}
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="settle-amount">Amount {iAmPayer ? 'paid' : 'received'}</Label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                  ₹
+                </span>
+                <Input
+                  id="settle-amount"
+                  inputMode="decimal"
+                  className="pl-7 font-mono tabular-nums"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 shrink-0"
+                onClick={() => setAmount(String(owed / 100))}
+                disabled={received === owed}
+              >
+                Full {money(target.amountPaise)}
+              </Button>
+            </div>
+            {short ? (
+              <p className="text-[11px] text-destructive">Enter an amount above zero.</p>
+            ) : over ? (
+              <p className="text-[11px] text-warning">
+                That is more than the {money(target.amountPaise)} suggested — the extra stays as a credit.
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                Part payment is fine; the rest stays in the settle-up list.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => involved && setMode('ledger')}
+              disabled={!involved}
+              aria-pressed={mode === 'ledger'}
+              className={cn(
+                'flex min-h-11 w-full items-start gap-3 rounded-panel border p-3 text-left transition',
+                mode === 'ledger' ? 'border-primary/60 bg-primary/5' : 'border-border bg-surface hover:border-border-strong',
+                !involved && 'cursor-not-allowed opacity-50'
+              )}
+            >
+              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">Add to my books</span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                  {!involved
+                    ? 'Only the two people in this payment can put it in their own ledger.'
+                    : iAmReceiver
+                      ? `Raises ${chosen?.name ?? 'the chosen account'} and clears what ${target.fromName} owes you.`
+                      : `Lowers ${chosen?.name ?? 'the chosen account'} and clears what you owe ${target.toName}.`}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('mark')}
+              aria-pressed={mode === 'mark'}
+              className={cn(
+                'flex min-h-11 w-full items-start gap-3 rounded-panel border p-3 text-left transition',
+                mode === 'mark' ? 'border-primary/60 bg-primary/5' : 'border-border bg-surface hover:border-border-strong'
+              )}
+            >
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">Just mark as settled</span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                  Updates the group's balances only. No transaction is created.
+                </span>
+              </span>
+            </button>
+          </div>
+
+          {mode === 'ledger' && involved ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="settle-account">{iAmPayer ? 'Paid from' : 'Received in'}</Label>
+              {paymentAccounts.length === 0 ? (
+                <p className="rounded-panel border border-dashed border-border px-2.5 py-2 text-[12px] text-muted-foreground">
+                  Add a bank or cash account first, or mark the payment as settled instead.
+                </p>
+              ) : (
+                <>
+                  <Select
+                    value={accountId ? String(accountId) : ''}
+                    onValueChange={(value) => setAccountId(Number(value))}
+                  >
+                    <SelectTrigger id="settle-account" aria-label={iAmPayer ? 'Account paid from' : 'Account payment was received in'}>
+                      <SelectValue placeholder="Choose an account" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {paymentAccounts.map((account) => (
+                        <SelectItem key={account.id} value={String(account.id)}>
+                          {account.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {chosen && !short ? (
+                    <dl className="mt-1 space-y-1 rounded-panel border border-border bg-surface px-3 py-2 text-[11px]">
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">{chosen.name}</dt>
+                        <dd className={cn('font-mono tabular-nums', iAmPayer ? 'text-foreground' : 'text-success')}>
+                          {iAmPayer ? '−' : '+'}
+                          {money(amountPaise)}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-muted-foreground">
+                          {iAmReceiver ? target.fromName : target.toName}
+                        </dt>
+                        <dd className="font-mono tabular-nums text-foreground">
+                          {iAmPayer ? '+' : '−'}
+                          {money(amountPaise)}
+                        </dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" className="min-h-11" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button className="min-h-11" onClick={submit} disabled={!canSubmit}>
+            {addSettlement.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {mode === 'ledger' ? 'Record payment' : 'Mark settled'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => void }) {
   const { data: group, isLoading, isError, refetch } = useSplitGroup(groupId);
-  const addSettlement = useAddSplitSettlement();
   const deleteExpense = useDeleteSplitExpense();
   const addMember = useAddSplitMember();
   const invite = useInviteByEmail();
@@ -841,6 +1094,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [inviteEmail, setInviteEmail] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
 
   const members = useMemo(() => group?.members ?? [], [group?.members]);
   // "You" follows the viewer: a shared group belongs to several people.
@@ -876,14 +1130,14 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
     );
   }
 
-  const handleSettle = async (transfer: { fromId: string; toId: string; amountPaise: string }) => {
-    try {
-      await addSettlement.mutateAsync({ groupId, ...transfer, note: 'Settle up' });
-      toast.success('Payment recorded');
-    } catch {
-      /* handled in the hook */
-    }
-  };
+  const memberName = (memberId: string) =>
+    members.find((member) => member.id === memberId)?.name ?? 'Someone';
+  const openSettle = (transfer: { fromId: string; toId: string; amountPaise: string }) =>
+    setSettleTarget({
+      ...transfer,
+      fromName: memberName(transfer.fromId),
+      toName: memberName(transfer.toId),
+    });
 
   const handleAddMember = async () => {
     const value = newMember.trim();
@@ -996,32 +1250,84 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
 
           {group.transfers.length > 0 ? (
             <section className="panel p-5" aria-labelledby="settle-heading">
-              <h2 id="settle-heading" className="text-sm font-semibold text-foreground">
-                Settle up
-              </h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="settle-heading" className="text-sm font-semibold text-foreground">
+                  Settle up
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  {group.transfers.length} payment{group.transfers.length === 1 ? '' : 's'} closes the gap
+                </p>
+              </div>
               <ul className="mt-3 space-y-2">
-                {group.transfers.map((transfer) => (
-                  <li
-                    key={`${transfer.fromId}-${transfer.toId}`}
-                    className="flex flex-wrap items-center gap-3 rounded-panel border border-border bg-surface px-3 py-2.5"
-                  >
-                    <span className="text-sm text-foreground">
-                      {transfer.fromName} <ArrowRight className="mx-1 inline h-3 w-3" aria-label="pays" />{' '}
-                      {transfer.toName}
-                    </span>
-                    <span className="ml-auto font-mono text-sm tabular-nums text-foreground">
-                      {money(transfer.amountPaise)}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="min-h-11"
-                      onClick={() => handleSettle(transfer)}
-                      disabled={addSettlement.isPending}
+                {group.transfers.map((transfer) => {
+                  const mine = transfer.fromId === me?.id || transfer.toId === me?.id;
+                  return (
+                    <li
+                      key={`${transfer.fromId}-${transfer.toId}`}
+                      className={cn(
+                        'flex flex-wrap items-center gap-3 rounded-panel border px-3 py-2.5',
+                        mine ? 'border-primary/30 bg-primary/5' : 'border-border bg-surface'
+                      )}
                     >
-                      <Check className="mr-1.5 h-3.5 w-3.5" />
-                      Record
-                    </Button>
+                      <Avatar name={transfer.fromName} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm text-foreground">
+                          {transfer.fromName === me?.name ? 'You' : transfer.fromName}
+                          <ArrowRight className="mx-1 inline h-3 w-3 text-muted-foreground" aria-label="pays" />
+                          {transfer.toName === me?.name ? 'you' : transfer.toName}
+                        </p>
+                        {mine ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {transfer.toId === me?.id ? 'coming to you' : 'you owe this'}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="ml-auto font-mono text-sm tabular-nums text-foreground">
+                        {money(transfer.amountPaise)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant={mine ? 'default' : 'outline'}
+                        className="min-h-11"
+                        onClick={() => openSettle(transfer)}
+                      >
+                        <Check className="mr-1.5 h-3.5 w-3.5" />
+                        Settle
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+
+          {group.settlements.length > 0 ? (
+            <section className="panel p-5" aria-labelledby="payments-heading">
+              <h2 id="payments-heading" className="text-sm font-semibold text-foreground">
+                Payments
+              </h2>
+              <ul className="mt-3 divide-y divide-border">
+                {group.settlements.map((settlement) => (
+                  <li key={settlement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+                    <Avatar name={memberName(settlement.fromId)} />
+                    <p className="min-w-0 flex-1 text-sm text-foreground">
+                      {settlement.fromId === me?.id ? 'You' : memberName(settlement.fromId)} paid{' '}
+                      {settlement.toId === me?.id ? 'you' : memberName(settlement.toId)}
+                      <span className="ml-1.5 text-[11px] text-muted-foreground">{day(settlement.date)}</span>
+                    </p>
+                    <span className="font-mono text-sm tabular-nums text-foreground">
+                      {money(settlement.amountPaise)}
+                    </span>
+                    <span
+                      className={cn(
+                        'mono rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
+                        settlement.transactionId
+                          ? 'bg-success/10 text-success'
+                          : 'bg-muted text-muted-foreground'
+                      )}
+                    >
+                      {settlement.transactionId ? 'in ledger' : 'group only'}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -1047,7 +1353,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm text-foreground">{expense.description}</p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {expense.paidByName} paid · {day(expense.date)} · split {expense.shares.length} ways
+                            {expense.paidByName}
+                            <span className="hidden sm:inline"> paid</span> · {day(expense.date)}
+                            <span className="hidden sm:inline"> · split {expense.shares.length} ways</span>
                             {expense.mySharePaise ? ` · your share ${money(expense.mySharePaise)}` : ''}
                           </p>
                           {expense.status !== 'APPROVED' ? (
@@ -1064,8 +1372,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                             </p>
                           ) : null}
                         </div>
-                        <span className="font-mono text-sm tabular-nums text-foreground">{money(expense.amountPaise)}</span>
-                        <div className="flex shrink-0 flex-wrap gap-1">
+                        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
+                          <span className="font-mono text-sm tabular-nums text-foreground">{money(expense.amountPaise)}</span>
+                          <div className="flex shrink-0 flex-wrap gap-1">
                           {waitingOnMe ? (
                             <>
                               <Button
@@ -1117,6 +1426,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                               <Trash2 className="h-4 w-4 text-muted-foreground" />
                             </Button>
                           ) : null}
+                        </div>
                         </div>
                       </div>
                     </li>
@@ -1303,6 +1613,19 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
       </div>
 
       <GroupExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} group={group} onSaved={() => refetch()} />
+
+      {settleTarget ? (
+        <SettleUpDialog
+          key={`${settleTarget.fromId}:${settleTarget.toId}`}
+          target={settleTarget}
+          groupId={groupId}
+          myMemberId={group.myMemberId ?? me?.id ?? null}
+          myPostAccountId={group.myPostAccountId ?? null}
+          accounts={accounts ?? []}
+          onClose={() => setSettleTarget(null)}
+          onSaved={() => refetch()}
+        />
+      ) : null}
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm">

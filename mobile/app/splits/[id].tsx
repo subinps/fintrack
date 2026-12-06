@@ -23,7 +23,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
-import { space } from '../../src/design-system/tokens';
+import { radius, space } from '../../src/design-system/tokens';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts } from '../../src/hooks/useQueries';
 import {
@@ -46,7 +46,16 @@ type PickerTarget =
   | { kind: 'categoryAccount' }
   | { kind: 'postShare'; expense: SplitExpense }
   | { kind: 'memberAccount'; memberId: string; memberName: string }
-  | { kind: 'newMemberAccount' };
+  | { kind: 'newMemberAccount' }
+  | { kind: 'settleAccount' };
+
+interface SettleTarget {
+  fromId: string;
+  toId: string;
+  fromName: string;
+  toName: string;
+  amountPaise: string;
+}
 
 export default function SplitGroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -88,8 +97,16 @@ export default function SplitGroupScreen() {
   const [memberAccountMode, setMemberAccountMode] = useState<'new' | 'existing' | 'none'>('new');
   const [memberAccountId, setMemberAccountId] = useState<number | null>(null);
   const [toRemove, setToRemove] = useState<{ id: string; name: string } | null>(null);
+  const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null);
+  const [settleAmount, setSettleAmount] = useState('');
+  const [settleMode, setSettleMode] = useState<'LEDGER' | 'MARK'>('LEDGER');
+  const [settleAccountId, setSettleAccountId] = useState<number | null>(null);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  const paymentAccounts = useMemo(() => {
+    const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
+  }, [accounts]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const activeMembers = useMemo(
     () => (group.data?.members ?? []).filter((member) => !member.status || member.status === 'ACTIVE'),
@@ -100,6 +117,8 @@ export default function SplitGroupScreen() {
     [activeMembers, group.data?.myMemberId],
   );
   const isOwner = group.data?.isOwner ?? true;
+  const memberNameById = (memberId: string) =>
+    (group.data?.members ?? []).find((member) => member.id === memberId)?.name ?? 'Someone';
 
   const totalPaise = Number(majorToMinor(amount || '0', currency));
   const payerId = paidById ?? me?.id ?? activeMembers[0]?.id ?? '';
@@ -201,20 +220,47 @@ export default function SplitGroupScreen() {
     }
   }
 
-  async function recordSettlement(transfer: { fromId: string; toId: string; amountPaise: string }) {
+  async function recordSettlement(transfer: SettleTarget) {
     if (!group.data) return;
+    const amountPaise = majorToMinor(settleAmount || '0', currency);
+    if (Number(amountPaise) <= 0) {
+      notify('Enter an amount above zero');
+      return;
+    }
+    const ledger = settleMode === 'LEDGER';
+    const chosen = accounts.find((account) => account.id === settleAccountId) ?? null;
+    if (ledger && !chosen) {
+      notify('Pick the account the payment went through');
+      return;
+    }
     try {
       await settle.mutateAsync({
         groupId: group.data.id,
         fromId: transfer.fromId,
         toId: transfer.toId,
-        amountPaise: transfer.amountPaise,
-        note: 'Settled from the app',
+        amountPaise: amountPaise.toString(),
+        note: ledger ? 'Settle up' : 'Settle up · marked settled',
+        post: ledger,
+        accountId: ledger ? chosen?.id ?? null : null,
       });
-      snackbar.show({ message: 'Settlement recorded', tone: 'income' });
+      const iAmPayer = transfer.fromId === me?.id;
+      snackbar.show({
+        message: ledger && chosen
+          ? `${minorToDecimal(amountPaise)} ${iAmPayer ? 'paid from' : 'received in'} ${chosen.name}`
+          : `${minorToDecimal(amountPaise)} marked settled`,
+        tone: 'income',
+      });
+      setSettleTarget(null);
     } catch (cause) {
       notify(errorMessage(cause, 'Could not record that payment'));
     }
+  }
+
+  function openSettle(transfer: SettleTarget) {
+    setSettleTarget(transfer);
+    setSettleAmount(minorToDecimal(BigInt(transfer.amountPaise)));
+    setSettleMode('LEDGER');
+    setSettleAccountId((current) => current ?? paymentAccounts[0]?.id ?? null);
   }
 
   const title = group.data?.name ?? 'Split group';
@@ -340,24 +386,56 @@ export default function SplitGroupScreen() {
             </Card>
           ) : (
             <View style={{ gap: space.sm }}>
-              {group.data.transfers.map((transfer) => (
-                <Card key={`${transfer.fromId}-${transfer.toId}`} padding={space.lg} style={styles.transfer}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text variant="body">
-                      {transfer.fromName} → {transfer.toName}
-                    </Text>
-                    <Money value={minor(transfer.amountPaise)} size="title" />
-                  </View>
-                  <Button
-                    label="Mark settled"
-                    variant="tonal"
-                    size="sm"
-                    onPress={() => recordSettlement(transfer)}
-                  />
-                </Card>
-              ))}
+              {group.data.transfers.map((transfer) => {
+                const mine = transfer.fromId === me?.id || transfer.toId === me?.id;
+                return (
+                  <Card key={`${transfer.fromId}-${transfer.toId}`} padding={space.lg} style={styles.transfer}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="body">
+                        {transfer.fromName === me?.name ? 'You' : transfer.fromName} →{' '}
+                        {transfer.toName === me?.name ? 'you' : transfer.toName}
+                      </Text>
+                      <Money value={minor(transfer.amountPaise)} size="title" />
+                      {mine ? (
+                        <Text variant="caption" color={colors.mutedForeground}>
+                          {transfer.toId === me?.id ? 'coming to you' : 'you owe this'}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Button
+                      label="Settle"
+                      variant={mine ? 'filled' : 'tonal'}
+                      size="sm"
+                      onPress={() => openSettle(transfer)}
+                    />
+                  </Card>
+                );
+              })}
             </View>
           )}
+
+          {group.data.settlements.length > 0 ? (
+            <>
+              <SectionHeader title="Payments" hint="recorded settle-ups" />
+              <Card padding={0}>
+                {group.data.settlements.map((settlement) => (
+                  <ListItem
+                    key={settlement.id}
+                    icon={settlement.transactionId ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                    iconTone={settlement.transactionId ? colors.income : colors.mutedForeground}
+                    title={`${settlement.fromId === me?.id ? 'You' : memberNameById(settlement.fromId)} → ${
+                      settlement.toId === me?.id ? 'you' : memberNameById(settlement.toId)
+                    }`}
+                    subtitle={`${new Date(settlement.date).toLocaleDateString(locale, {
+                      day: 'numeric',
+                      month: 'short',
+                    })} · ${settlement.transactionId ? 'in ledger' : 'group only'}`}
+                    trailing={<Money value={minor(settlement.amountPaise)} size="body" />}
+                  />
+                ))}
+              </Card>
+            </>
+          ) : null}
 
           <SectionHeader
             title="Expenses"
@@ -625,6 +703,98 @@ export default function SplitGroupScreen() {
         </View>
       </Sheet>
 
+      <Sheet
+        visible={settleTarget !== null}
+        onClose={() => setSettleTarget(null)}
+        title={
+          settleTarget?.fromId === me?.id
+            ? 'Pay someone back'
+            : settleTarget?.toId === me?.id
+              ? 'Money received'
+              : 'Record a payment'
+        }
+        description={
+          settleTarget
+            ? `${settleTarget.fromName} pays ${settleTarget.toId === me?.id ? 'you' : settleTarget.toName}. Say how much moved and where it landed.`
+            : undefined
+        }
+        footer={
+          <Button
+            label={settleMode === 'LEDGER' ? 'Record payment' : 'Mark settled'}
+            onPress={() => settleTarget && recordSettlement(settleTarget)}
+            loading={settle.isPending}
+            disabled={settle.isPending}
+            size="lg"
+          />
+        }
+      >
+        <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <View style={{ gap: space.xs }}>
+            <TextField
+              label={settleTarget?.fromId === me?.id ? 'Amount paid' : 'Amount received'}
+              value={settleAmount}
+              onChangeText={setSettleAmount}
+              keyboardType="decimal-pad"
+              autoFocus
+            />
+            {settleTarget ? (
+              <Pressable
+                onPress={() => setSettleAmount(minorToDecimal(BigInt(settleTarget.amountPaise)))}
+                accessibilityRole="button"
+                accessibilityLabel={`Use the full amount ${minorToDecimal(BigInt(settleTarget.amountPaise))}`}
+                hitSlop={8}
+              >
+                <Text variant="caption" color={colors.accent}>
+                  Full amount {symbol}
+                  {minorToDecimal(BigInt(settleTarget.amountPaise))}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <SegmentedControl<'LEDGER' | 'MARK'>
+            value={settleMode}
+            onChange={setSettleMode}
+            accessibilityLabel="How to record the payment"
+            options={[
+              { value: 'LEDGER', label: 'Add to books' },
+              { value: 'MARK', label: 'Mark only' },
+            ]}
+          />
+          <Text variant="caption" color={colors.mutedForeground}>
+            {settleMode === 'LEDGER'
+              ? settleTarget?.fromId === me?.id
+                ? 'Lowers the account you paid from and clears what you owe.'
+                : 'Raises the account you received it in and clears what they owe you.'
+              : 'Updates the group balances only. No transaction is created.'}
+          </Text>
+
+          {settleMode === 'LEDGER' ? (
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss();
+                setPicker({ kind: 'settleAccount' });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                settleTarget?.fromId === me?.id ? 'Account paid from' : 'Account payment was received in'
+              }
+              style={[styles.pickerRow, { borderColor: colors.border, backgroundColor: colors.surface }]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text variant="caption" color={colors.mutedForeground}>
+                  {settleTarget?.fromId === me?.id ? 'Paid from' : 'Received in'}
+                </Text>
+                <Text variant="body">
+                  {accountById.get(settleAccountId ?? -1)?.name ??
+                    (paymentAccounts.length > 0 ? 'Choose account' : 'Add a bank or cash account first')}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
+      </Sheet>
+
       <CalendarSheet
         visible={dateSheet}
         value={date}
@@ -653,12 +823,15 @@ export default function SplitGroupScreen() {
               ? categoryAccountId
               : picker?.kind === 'newMemberAccount'
                 ? memberAccountId
-                : null
+                : picker?.kind === 'settleAccount'
+                  ? settleAccountId
+                  : null
         }
         onClose={() => setPicker(null)}
         onPick={(account) => {
           if (!picker) return;
           if (picker.kind === 'expenseAccount') setAccountId(account.id);
+          else if (picker.kind === 'settleAccount') setSettleAccountId(account.id);
           else if (picker.kind === 'categoryAccount') setCategoryAccountId(account.id);
           else if (picker.kind === 'newMemberAccount') {
             setMemberAccountMode('existing');
@@ -767,4 +940,14 @@ const styles = StyleSheet.create({
   remove: { paddingHorizontal: space.xs, paddingVertical: 4 },
   transfer: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 56,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+  },
 });
