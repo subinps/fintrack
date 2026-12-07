@@ -216,27 +216,35 @@ export async function sendExpoPushMessages(
     messages: ExpoPushMessage[],
     httpPost: (url: string, data: unknown, config?: Record<string, unknown>) => Promise<{ data: unknown }> = axios.post,
     persist: boolean = true
-): Promise<{ sent: number; failed: number }> {
-    if (messages.length === 0) return { sent: 0, failed: 0 };
+): Promise<{ sent: number; failed: number; errors: string[] }> {
+    if (messages.length === 0) return { sent: 0, failed: 0, errors: [] };
     if (process.env.NODE_ENV === 'test' && httpPost === axios.post) {
-        return { sent: messages.length, failed: 0 };
+        return { sent: messages.length, failed: 0, errors: [] };
     }
 
     let sent = 0;
     let failed = 0;
+    const errors: string[] = [];
     const now = new Date();
     const invalidTokens: string[] = [];
     const sentTokens: string[] = [];
+    const tokenErrors = new Map<string, string>();
+    const accessToken = process.env.EXPO_ACCESS_TOKEN?.trim();
 
     for (let i = 0; i < messages.length; i += EXPO_BATCH_SIZE) {
         const chunk = messages.slice(i, i + EXPO_BATCH_SIZE);
         try {
+            const headers: Record<string, string> = {
+                Accept: 'application/json',
+                'Accept-encoding': 'gzip, deflate',
+                'Content-Type': 'application/json',
+            };
+            if (accessToken) {
+                headers.Authorization = `Bearer ${accessToken}`;
+            }
+
             const response = await httpPost(EXPO_PUSH_URL, chunk, {
-                headers: {
-                    Accept: 'application/json',
-                    'Accept-encoding': 'gzip, deflate',
-                    'Content-Type': 'application/json',
-                },
+                headers,
                 timeout: 10_000,
             });
 
@@ -254,14 +262,23 @@ export async function sendExpoPushMessages(
 
                 failed += 1;
                 const errorCode = ticket.details?.error;
+                const reason = [errorCode, ticket.message].filter(Boolean).join(': ') || 'Expo push rejected';
+                if (!errors.includes(reason)) errors.push(reason);
+
                 if (errorCode === 'DeviceNotRegistered') {
                     invalidTokens.push(token);
                 } else {
+                    tokenErrors.set(token, reason.slice(0, 250));
                     logger.warn({ token, ticket }, 'Expo push ticket error');
                 }
             }
         } catch (err) {
             failed += chunk.length;
+            const errMessage = err instanceof Error ? err.message : 'Expo push HTTP request failed';
+            if (!errors.includes(errMessage)) errors.push(errMessage);
+            for (const msg of chunk) {
+                tokenErrors.set(msg.to, errMessage.slice(0, 250));
+            }
             logger.error({ err }, 'Expo push HTTP request failed');
         }
     }
@@ -284,7 +301,20 @@ export async function sendExpoPushMessages(
             .catch(() => undefined);
     }
 
-    return { sent, failed };
+    if (persist && tokenErrors.size > 0) {
+        await Promise.all(
+            Array.from(tokenErrors.entries()).map(([token, lastError]) =>
+                prisma.pushToken
+                    .updateMany({
+                        where: { token },
+                        data: { lastError },
+                    })
+                    .catch(() => undefined)
+            )
+        );
+    }
+
+    return { sent, failed, errors };
 }
 
 export async function sendPushForNotification(payload: PushDispatchPayload): Promise<void> {
@@ -331,7 +361,40 @@ export async function sendPushForNotification(payload: PushDispatchPayload): Pro
     }
 }
 
-export async function sendTestPush(userId: string): Promise<{ tokens: number; sent: number; failed: number }> {
+export async function getPushStatus(userId: string) {
+    const tokens = await prisma.pushToken.findMany({
+        where: { userId },
+        orderBy: { updatedAt: 'desc' },
+        select: {
+            id: true,
+            platform: true,
+            deviceName: true,
+            enabled: true,
+            lastError: true,
+            lastSentAt: true,
+            updatedAt: true,
+        },
+    });
+
+    const activeTokens = tokens.filter((t) => t.enabled);
+    const latestError = tokens.find((t) => Boolean(t.lastError))?.lastError ?? null;
+    const lastSentAt = tokens
+        .map((t) => t.lastSentAt)
+        .filter((d): d is Date => d instanceof Date)
+        .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+
+    return {
+        tokenCount: tokens.length,
+        activeTokenCount: activeTokens.length,
+        latestError,
+        lastSentAt,
+        tokens,
+    };
+}
+
+export async function sendTestPush(
+    userId: string
+): Promise<{ tokens: number; sent: number; failed: number; errors: string[] }> {
     const tokens = await prisma.pushToken.findMany({
         where: { userId, enabled: true },
         select: { token: true },
@@ -339,7 +402,7 @@ export async function sendTestPush(userId: string): Promise<{ tokens: number; se
 
     const validTokens = tokens.map((t) => t.token).filter(isExpoPushToken);
     if (validTokens.length === 0) {
-        return { tokens: 0, sent: 0, failed: 0 };
+        return { tokens: 0, sent: 0, failed: 0, errors: [] };
     }
 
     const messages: ExpoPushMessage[] = validTokens.map((token) => ({
@@ -360,5 +423,6 @@ export async function sendTestPush(userId: string): Promise<{ tokens: number; se
         tokens: validTokens.length,
         sent: result.sent,
         failed: result.failed,
+        errors: result.errors,
     };
 }

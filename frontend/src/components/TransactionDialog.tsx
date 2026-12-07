@@ -97,7 +97,6 @@ function CreateAccountDialog({
   const [openingBalance, setOpeningBalance] = useState('');
   const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [error, setError] = useState<string | null>(null);
-  const categoryBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -108,17 +107,6 @@ function CreateAccountDialog({
     setCategoryTerms(EMPTY_CATEGORY_TERMS);
     setError(null);
   }, [open, initialName]);
-
-  useEffect(() => {
-    if (!categoryOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (categoryBoxRef.current && !categoryBoxRef.current.contains(event.target as Node)) {
-        setCategoryOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [categoryOpen]);
 
   const suggestions = useMemo(() => {
     const existingLabels = (accounts ?? [])
@@ -183,74 +171,76 @@ function CreateAccountDialog({
               autoFocus
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="new-account-type">Type</Label>
-              <Select
-                value={type}
-                onValueChange={(next) => {
-                  setType(next);
-                  setSubType('');
-                  setCategoryOpen(false);
-                  setCategoryTerms(EMPTY_CATEGORY_TERMS);
-                }}
-              >
-                <SelectTrigger id="new-account-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="EXPENSE">Expense</SelectItem>
-                  <SelectItem value="INCOME">Income</SelectItem>
-                  <SelectItem value="ASSET">Asset</SelectItem>
-                  <SelectItem value="LIABILITY">Liability</SelectItem>
-                  <SelectItem value="EQUITY">Equity</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div ref={categoryBoxRef} className="relative space-y-1.5">
-              <Label htmlFor="new-account-subtype">Category</Label>
-              <div className="relative">
-                <Input
-                  id="new-account-subtype"
-                  value={subType}
-                  onFocus={() => setCategoryOpen(true)}
-                  onChange={(event) => {
-                    setSubType(event.target.value);
-                    setCategoryOpen(true);
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-account-type">Type</Label>
+                <Select
+                  value={type}
+                  onValueChange={(next) => {
+                    setType(next);
+                    setSubType('');
+                    setCategoryOpen(false);
+                    setCategoryTerms(EMPTY_CATEGORY_TERMS);
                   }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape' && categoryOpen) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setCategoryOpen(false);
-                    } else if (event.key === 'ArrowDown' && !categoryOpen) {
-                      event.preventDefault();
-                      setCategoryOpen(true);
-                    }
-                  }}
-                  placeholder="Pick or type"
-                  autoComplete="off"
-                  className="pr-8"
-                />
-                <button
-                  type="button"
-                  aria-label="Toggle category suggestions"
-                  tabIndex={-1}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    setCategoryOpen((prev) => !prev);
-                  }}
-                  className="absolute inset-y-0 right-0 flex items-center px-2 text-muted-foreground hover:text-foreground"
                 >
-                  <ChevronDown className={cn('size-4 transition-transform', categoryOpen && 'rotate-180')} />
-                </button>
+                  <SelectTrigger id="new-account-type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="z-[60]">
+                    <SelectItem value="EXPENSE">Expense</SelectItem>
+                    <SelectItem value="INCOME">Income</SelectItem>
+                    <SelectItem value="ASSET">Asset</SelectItem>
+                    <SelectItem value="LIABILITY">Liability</SelectItem>
+                    <SelectItem value="EQUITY">Equity</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              {categoryOpen && (
-                <div
-                  role="listbox"
-                  aria-label="Category suggestions"
-                  className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
-                >
+              <div className="space-y-1.5">
+                <Label htmlFor="new-account-subtype">Category</Label>
+                <div className="relative">
+                  <Input
+                    id="new-account-subtype"
+                    value={subType}
+                    onClick={() => setCategoryOpen(true)}
+                    onFocus={() => setCategoryOpen(true)}
+                    onChange={(event) => {
+                      setSubType(event.target.value);
+                      setCategoryOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && categoryOpen) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setCategoryOpen(false);
+                      } else if (event.key === 'ArrowDown' && !categoryOpen) {
+                        event.preventDefault();
+                        setCategoryOpen(true);
+                      }
+                    }}
+                    placeholder="Pick or type"
+                    autoComplete="off"
+                    className="pr-8"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Toggle category suggestions"
+                    tabIndex={-1}
+                    onClick={() => setCategoryOpen((prev) => !prev)}
+                    className="absolute inset-y-0 right-0 flex items-center px-2 text-muted-foreground hover:text-foreground"
+                  >
+                    <ChevronDown className={cn('size-4 transition-transform', categoryOpen && 'rotate-180')} />
+                  </button>
+                </div>
+              </div>
+            </div>
+            {categoryOpen && (
+              <div
+                role="listbox"
+                aria-label="Category suggestions"
+                className="max-h-40 overflow-y-auto rounded-md border border-border bg-surface/70 p-1.5"
+              >
+                <div className="flex flex-wrap gap-1.5">
                   {filteredSuggestions.map((entry) => {
                     const selected = entry.toLowerCase() === subType.trim().toLowerCase();
                     return (
@@ -259,18 +249,19 @@ function CreateAccountDialog({
                         type="button"
                         role="option"
                         aria-selected={selected}
-                        onMouseDown={(event) => {
-                          event.preventDefault();
+                        onClick={() => {
                           setSubType(entry);
                           setCategoryOpen(false);
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface',
-                          selected && 'bg-primary/10 font-medium text-primary'
+                          'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                          selected
+                            ? 'border-primary bg-primary/15 font-medium text-primary'
+                            : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-surface'
                         )}
                       >
-                        <span className="truncate">{entry}</span>
-                        {selected && <Check className="size-3.5 shrink-0" />}
+                        {selected && <Check className="size-3 shrink-0" />}
+                        <span>{entry}</span>
                       </button>
                     );
                   })}
@@ -278,20 +269,19 @@ function CreateAccountDialog({
                     !suggestions.some((entry) => entry.toLowerCase() === subType.trim().toLowerCase()) && (
                       <button
                         type="button"
-                        onMouseDown={(event) => {
-                          event.preventDefault();
+                        onClick={() => {
                           setSubType(subType.trim());
                           setCategoryOpen(false);
                         }}
-                        className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-xs text-primary hover:bg-surface"
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
                       >
-                        <Plus className="size-3.5 shrink-0" />
+                        <Plus className="size-3 shrink-0" />
                         <span>Use “{subType.trim()}”</span>
                       </button>
                     )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
           {accountCategoryKind(type, subType) && (
             <div className="space-y-1.5">
@@ -740,10 +730,12 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     : `Off by ${formatINR(Math.abs(totals.differencePaise))}`;
 
   return (
+    <>
     <Dialog
       open={open}
+      modal={createTarget === null}
       onOpenChange={(next) => {
-        if (!next) askClose();
+        if (!next && createTarget === null) askClose();
       }}
     >
       <DialogContent
@@ -754,10 +746,12 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1.5rem)] max-w-[38rem] flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)] sm:w-full"
         onEscapeKeyDown={(event) => {
           event.preventDefault();
+          if (createTarget !== null) return;
           askClose();
         }}
         onInteractOutside={(event) => {
           event.preventDefault();
+          if (createTarget !== null) return;
           // The account list and calendar portal to <body>, so Radix reports their
           // clicks as "outside". They belong to the sheet: never dismiss on them.
           if ((event.target as HTMLElement | null)?.closest('[data-radix-popper-content-wrapper]')) return;
@@ -1198,6 +1192,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           </div>
         </form>
       </DialogContent>
+    </Dialog>
       <CreateAccountDialog
         open={createTarget !== null}
         initialName={createSeed}
@@ -1215,6 +1210,6 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           setCreateTarget(null);
         }}
       />
-    </Dialog>
+    </>
   );
 }

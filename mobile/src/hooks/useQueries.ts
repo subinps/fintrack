@@ -838,11 +838,40 @@ export function useUpdatePushPreferences() {
   });
 }
 
+export interface PushStatusSummary {
+  tokenCount: number;
+  activeTokenCount: number;
+  latestError: string | null;
+  lastSentAt: string | null;
+}
+
+export function usePushStatus(enabled: boolean = true) {
+  return useQuery<PushStatusSummary>({
+    queryKey: ['notifications', 'push-status'],
+    enabled,
+    queryFn: async () => {
+      const res = await api.get('/notifications/push-status');
+      return (
+        res.data ?? {
+          tokenCount: 0,
+          activeTokenCount: 0,
+          latestError: null,
+          lastSentAt: null,
+        }
+      );
+    },
+  });
+}
+
 export function useSendTestPush() {
-  return useMutation<{ tokens: number; sent: number; failed: number; local?: boolean }>({
+  const queryClient = useQueryClient();
+  return useMutation<{ tokens: number; sent: number; failed: number; errors?: string[]; local?: boolean }>({
     mutationFn: async () => {
       const res = await api.post('/notifications/test-push');
-      return res.data ?? { tokens: 0, sent: 0, failed: 0 };
+      return res.data ?? { tokens: 0, sent: 0, failed: 0, errors: [] };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'push-status'] });
     },
   });
 }

@@ -91,6 +91,39 @@ describe('push notification service helpers', () => {
         assert.equal(requests.length, 2);
         assert.equal(requests[0].length, 100);
         assert.equal(requests[1].length, 5);
-        assert.deepEqual(result, { sent: 104, failed: 1 });
+        assert.deepEqual(result, { sent: 104, failed: 1, errors: ['DeviceNotRegistered'] });
+    });
+
+    it('surfaces non-registration Expo ticket errors such as InvalidCredentials', async () => {
+        const result = await sendExpoPushMessages(
+            [
+                {
+                    to: 'ExponentPushToken[fcm_error_token_12345]',
+                    sound: 'default',
+                    title: 'Test',
+                    body: 'Body',
+                    channelId: 'general',
+                    data: { type: 'TEST_PUSH', route: '/notifications' },
+                },
+            ],
+            async () => ({
+                data: {
+                    data: [
+                        {
+                            status: 'error',
+                            message: 'FCM server key missing',
+                            details: { error: 'InvalidCredentials' },
+                        },
+                    ],
+                },
+            }),
+            false
+        );
+
+        assert.deepEqual(result, {
+            sent: 0,
+            failed: 1,
+            errors: ['InvalidCredentials: FCM server key missing'],
+        });
     });
 });

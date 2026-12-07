@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from '../../src/lib/secureStore';
@@ -39,15 +39,17 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
-import { useGetUser, useChangePassword, useResetData, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush } from '../../src/hooks/useQueries';
+import { useGetUser, useChangePassword, useResetData, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush, usePushStatus } from '../../src/hooks/useQueries';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
 import {
   DEFAULT_PUSH_PREFERENCES,
-  registerForPushNotificationsAsync,
+  ensureNotificationChannelsAsync,
+  registerForPushNotificationsDetailed,
   syncLocalBillReminders,
   triggerLocalTestNotification,
   unregisterPushTokenAsync,
   type PushPreferences,
+  type PushRegistrationResult,
 } from '../../src/services/pushNotifications';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
@@ -140,11 +142,13 @@ function SettingsScreenContent() {
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [sendingTestPush, setSendingTestPush] = useState(false);
+  const [pushRegDiagnostic, setPushRegDiagnostic] = useState<PushRegistrationResult | null>(null);
 
   const { data: pushPrefsData } = usePushPreferences();
   const pushPrefs = pushPrefsData ?? DEFAULT_PUSH_PREFERENCES;
   const updatePushPrefs = useUpdatePushPreferences();
   const sendTestPush = useSendTestPush();
+  const { data: pushStatus, refetch: refetchPushStatus } = usePushStatus(!isLocalMode && pushPrefs.enabled);
   const { data: recurringData } = useRecurringRules();
 
   const checkNotificationStatus = useCallback(async () => {
@@ -195,12 +199,14 @@ function SettingsScreenContent() {
 
   const scheduleDailyNotification = async (date: Date) => {
     await cancelDailyRemindersOnly();
+    await ensureNotificationChannelsAsync();
     await Notifications.scheduleNotificationAsync({
       content: {
         title: REMINDER_TITLE,
         body: "Don't forget to log your transactions for today.",
-        sound: true,
+        sound: 'default',
         data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
+        ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
@@ -211,25 +217,32 @@ function SettingsScreenContent() {
   };
 
   const toggleNotifications = async (value: boolean) => {
-    if (value) {
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== 'granted') {
-        showAlert('Permission denied', 'Enable notifications in your system settings to get the daily nudge.');
+    try {
+      if (value) {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== 'granted') {
+          showAlert('Permission denied', 'Enable notifications in your system settings to get the daily nudge.');
+          setNotificationsEnabled(false);
+          return;
+        }
+        await scheduleDailyNotification(reminderTime);
+        setNotificationsEnabled(true);
+        snackbar.show({ message: `Daily reminder set for ${formatTime(reminderTime)}` });
+      } else {
+        await cancelDailyRemindersOnly();
         setNotificationsEnabled(false);
-        return;
       }
-      setNotificationsEnabled(true);
-      await scheduleDailyNotification(reminderTime);
-      snackbar.show({ message: `Daily reminder set for ${formatTime(reminderTime)}` });
-    } else {
-      await cancelDailyRemindersOnly();
+    } catch (error) {
+      logError('settings', error);
       setNotificationsEnabled(false);
+      snackbar.show({ message: 'Could not schedule daily reminder', tone: 'expense' });
     }
   };
 
   const togglePushEnabled = async (next: boolean) => {
     void selectionHaptic();
     try {
+      let regResult: PushRegistrationResult | null = null;
       if (next) {
         const { status } = await Notifications.requestPermissionsAsync();
         if (status !== 'granted') {
@@ -237,13 +250,21 @@ function SettingsScreenContent() {
           return;
         }
         if (!isLocalMode) {
-          await registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+          regResult = await registerForPushNotificationsDetailed({ promptPermission: true, isLocalMode: false });
+          setPushRegDiagnostic(regResult);
         }
       } else if (!isLocalMode) {
         await unregisterPushTokenAsync();
+        setPushRegDiagnostic(null);
       }
       const updated = await updatePushPrefs.mutateAsync({ enabled: next });
       await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+      if (!isLocalMode) {
+        void refetchPushStatus();
+      }
+      if (next && regResult && regResult.status !== 'registered' && regResult.errorMessage) {
+        snackbar.show({ message: regResult.errorMessage, tone: 'expense' });
+      }
     } catch (error) {
       logError('settings', error);
       snackbar.show({ message: 'Could not update push notification settings', tone: 'expense' });
@@ -280,13 +301,46 @@ function SettingsScreenContent() {
         snackbar.show({ message: 'Test notification sent on this device' });
         return;
       }
-      await registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+
+      const reg = await registerForPushNotificationsDetailed({ promptPermission: true, isLocalMode: false });
+      setPushRegDiagnostic(reg);
+      if (reg.status === 'permission_denied') {
+        showAlert('Permission denied', reg.errorMessage ?? 'Allow notifications in system settings first.');
+        return;
+      }
+
       const result = await sendTestPush.mutateAsync();
+      void refetchPushStatus();
+
       if (result.sent > 0) {
-        snackbar.show({ message: 'Test push notification sent' });
+        snackbar.show({
+          message: `Test push sent to ${result.sent} registered device${result.sent === 1 ? '' : 's'}`,
+        });
+        return;
+      }
+
+      await triggerLocalTestNotification();
+
+      if (reg.status === 'missing_firebase') {
+        snackbar.show({
+          message: 'Local preview shown — Android remote push needs google-services.json + Expo FCM credentials',
+          tone: 'expense',
+        });
+      } else if (result.errors && result.errors.length > 0) {
+        snackbar.show({
+          message: `Local preview shown — remote push failed: ${result.errors[0]}`,
+          tone: 'expense',
+        });
+      } else if (reg.errorMessage) {
+        snackbar.show({
+          message: `Local preview shown — push registration failed: ${reg.errorMessage}`,
+          tone: 'expense',
+        });
       } else {
-        await triggerLocalTestNotification();
-        snackbar.show({ message: 'Sent local preview (remote push requires a physical dev build)' });
+        snackbar.show({
+          message: 'Local preview shown — no active push token registered for remote push',
+          tone: 'expense',
+        });
       }
     } catch (error) {
       logError('settings', error);
@@ -938,7 +992,19 @@ function SettingsScreenContent() {
             <Card padding={0}>
               <ListItem
                 title="Push notifications"
-                subtitle={pushPrefs.enabled ? 'Alerts active on this device' : 'Paused'}
+                subtitle={
+                  !pushPrefs.enabled
+                    ? 'Paused'
+                    : isLocalMode
+                      ? 'Local bill & daily reminders active'
+                      : pushRegDiagnostic?.status === 'missing_firebase'
+                        ? 'Needs Firebase google-services.json in Android build'
+                        : pushStatus?.latestError
+                          ? `Last error: ${pushStatus.latestError}`
+                          : pushStatus && pushStatus.activeTokenCount > 0
+                            ? `Active on ${pushStatus.activeTokenCount} device${pushStatus.activeTokenCount === 1 ? '' : 's'}`
+                            : 'Local alerts ready; tap Test notification below to check remote push'
+                }
                 icon="notifications-circle-outline"
                 iconTone={colors.primary}
                 trailing={

@@ -4,6 +4,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { clearNotifications, listNotifications, markRead } from '../services/notifications';
 import {
     getPushPreferences,
+    getPushStatus,
     isExpoPushToken,
     registerPushToken,
     sendTestPush,
@@ -77,6 +78,16 @@ router.put('/preferences', authenticateToken, async (req: AuthRequest, res) => {
         }
         const prefs = await updatePushPreferences(req.user!.id, parsed.data);
         res.json(prefs);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.get('/push-status', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const status = await getPushStatus(req.user!.id);
+        res.json(status);
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: 'Server error' });

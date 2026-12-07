@@ -45,7 +45,7 @@ import api from '../src/lib/api';
 import {
   DEFAULT_PUSH_PREFERENCES,
   ensureNotificationChannelsAsync,
-  registerForPushNotificationsAsync,
+  registerForPushNotificationsDetailed,
   routeFromNotificationData,
   syncLocalBillReminders,
 } from '../src/services/pushNotifications';
@@ -135,7 +135,15 @@ function PushNotificationBridge() {
 
     if (lastRegisteredTokenRef.current === token) return;
     lastRegisteredTokenRef.current = token;
-    void registerForPushNotificationsAsync({ promptPermission: true, isLocalMode: false }).catch(() => undefined);
+    void registerForPushNotificationsDetailed({ promptPermission: true, isLocalMode: false })
+      .then((res) => {
+        if (res.status !== 'registered' && res.errorMessage) {
+          console.warn('Push registration skipped/failed:', res.status, res.errorMessage);
+        }
+      })
+      .catch((err) => {
+        console.warn('Push registration failed:', err);
+      });
   }, [token, isLocalMode]);
 
   useEffect(() => {

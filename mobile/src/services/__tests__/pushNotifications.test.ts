@@ -41,6 +41,7 @@ import api from '../../lib/api';
 import {
   channelForNotificationType,
   registerForPushNotificationsAsync,
+  registerForPushNotificationsDetailed,
   routeFromNotificationData,
   syncLocalBillReminders,
 } from '../pushNotifications';
@@ -116,5 +117,20 @@ describe('pushNotifications mobile service', () => {
         }),
       })
     );
+  });
+
+  it('classifies missing Firebase google-services configuration clearly', async () => {
+    (Notifications.getExpoPushTokenAsync as jest.Mock).mockRejectedValueOnce(
+      new Error('Default FirebaseApp is not initialized in this process in.subinps.fintrack.')
+    );
+
+    const result = await registerForPushNotificationsDetailed({
+      promptPermission: true,
+      isLocalMode: false,
+    });
+
+    expect(result.token).toBeNull();
+    expect(result.status).toBe('missing_firebase');
+    expect(result.errorMessage).toContain('google-services.json');
   });
 });

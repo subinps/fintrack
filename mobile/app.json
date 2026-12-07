@@ -54,6 +54,7 @@
       "./plugins/withAndroidPickFirst",
       "./plugins/withAndroidSplits",
       "./plugins/withAndroidSigning",
+      "./plugins/withOptionalGoogleServices",
       "./plugins/withAndroidEdgeToEdgeOptOut",
       "./plugins/withAndroidProguardLlama",
       "./plugins/withAndroidTouchHaptics",

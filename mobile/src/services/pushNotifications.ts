@@ -109,37 +109,109 @@ export async function requestPushPermissionsAsync(): Promise<boolean> {
   return requested.status === 'granted';
 }
 
-export async function registerForPushNotificationsAsync(options?: {
+export type PushRegistrationStatus =
+  | 'registered'
+  | 'web'
+  | 'permission_denied'
+  | 'local_mode'
+  | 'simulator'
+  | 'missing_firebase'
+  | 'no_token'
+  | 'error';
+
+export interface PushRegistrationResult {
+  token: string | null;
+  status: PushRegistrationStatus;
+  errorMessage?: string;
+}
+
+function classifyPushRegistrationError(error: unknown): {
+  status: 'missing_firebase' | 'error';
+  errorMessage: string;
+} {
+  const rawMessage =
+    error instanceof Error ? error.message : typeof error === 'string' ? error : 'Push registration failed';
+  const normalized = rawMessage.toLowerCase();
+  if (
+    normalized.includes('firebaseapp') ||
+    normalized.includes('google-services.json') ||
+    normalized.includes('missing_instanceid_service') ||
+    normalized.includes('default firebaseapp is not initialized')
+  ) {
+    return {
+      status: 'missing_firebase',
+      errorMessage: 'Android build is missing Firebase config (google-services.json / FCM credentials).',
+    };
+  }
+  return { status: 'error', errorMessage: rawMessage };
+}
+
+export async function registerForPushNotificationsDetailed(options?: {
   promptPermission?: boolean;
   isLocalMode?: boolean;
-}): Promise<string | null> {
-  if (Platform.OS === 'web') return null;
+}): Promise<PushRegistrationResult> {
+  if (Platform.OS === 'web') return { token: null, status: 'web' };
 
   await ensureNotificationChannelsAsync();
 
   const granted = options?.promptPermission
     ? await requestPushPermissionsAsync()
     : await getPushPermissionStatus();
-  if (!granted) return null;
+  if (!granted) {
+    return {
+      token: null,
+      status: 'permission_denied',
+      errorMessage: 'Notification permission is denied in Android/system settings.',
+    };
+  }
 
-  if (options?.isLocalMode) return null;
-  if (Constants.isDevice === false) return null;
+  if (options?.isLocalMode) return { token: null, status: 'local_mode' };
+  if (Constants.isDevice === false && Platform.OS === 'ios') {
+    return {
+      token: null,
+      status: 'simulator',
+      errorMessage: 'Push notifications require a physical iOS device.',
+    };
+  }
 
-  const projectId = resolveExpoProjectId();
-  const tokenResult = await Notifications.getExpoPushTokenAsync(
-    projectId ? { projectId } : undefined
-  );
-  const token = tokenResult.data;
-  if (!token) return null;
+  try {
+    const projectId = resolveExpoProjectId();
+    const tokenResult = await Notifications.getExpoPushTokenAsync(
+      projectId ? { projectId } : undefined
+    );
+    const token = tokenResult.data;
+    if (!token) {
+      return {
+        token: null,
+        status: 'no_token',
+        errorMessage: 'Expo returned an empty push token.',
+      };
+    }
 
-  await api.post('/notifications/push-token', {
-    token,
-    platform: Platform.OS,
-    deviceName: Constants.deviceName ?? undefined,
-  });
-  await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
+    await api.post('/notifications/push-token', {
+      token,
+      platform: Platform.OS,
+      deviceName: Constants.deviceName ?? undefined,
+    });
+    await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
 
-  return token;
+    return { token, status: 'registered' };
+  } catch (error) {
+    const classified = classifyPushRegistrationError(error);
+    return {
+      token: null,
+      status: classified.status,
+      errorMessage: classified.errorMessage,
+    };
+  }
+}
+
+export async function registerForPushNotificationsAsync(options?: {
+  promptPermission?: boolean;
+  isLocalMode?: boolean;
+}): Promise<string | null> {
+  const result = await registerForPushNotificationsDetailed(options);
+  return result.token;
 }
 
 export async function unregisterPushTokenAsync(token?: string | null): Promise<void> {
