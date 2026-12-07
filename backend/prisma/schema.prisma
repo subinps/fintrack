@@ -158,24 +158,9 @@ model Automation {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  versions AutomationVersion[]
   runs     AutomationRun[]
 
   @@index([userId, archivedAt])
-}
-
-model AutomationVersion {
-  id           String     @id @default(uuid())
-  automationId String
-  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
-  version      Int
-  script       String
-  variables    Json       @default("{}")
-  triggerConfig Json      @default("{}")
-  createdBy    String     @default("USER")
-  createdAt    DateTime   @default(now())
-
-  @@unique([automationId, version])
 }
 
 model AutomationRun {
@@ -462,6 +447,7 @@ model Transaction {
   @@unique([userId, idempotencyKey])
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
   @@index([userId, deletedAt])
+  @@index([userId, deletedAt, source])
   @@index([tags], type: Gin)
 }
 

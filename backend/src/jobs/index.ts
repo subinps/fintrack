@@ -79,7 +79,7 @@ export async function startWorker(): Promise<void> {
 
     await boss.work(
         QUEUES.networth,
-        { batchSize: 1, pollingIntervalSeconds: 2 },
+        { batchSize: 1, pollingIntervalSeconds: 30 },
         runJob(QUEUES.networth, async (data) => {
             if (data.userId) {
                 await snapshotNetWorth(data.userId);
@@ -91,7 +91,7 @@ export async function startWorker(): Promise<void> {
 
     await boss.work(
         QUEUES.prices,
-        { batchSize: 1, pollingIntervalSeconds: 2 },
+        { batchSize: 1, pollingIntervalSeconds: 60 },
         runJob(QUEUES.prices, async () => {
             await refreshMarketPrices();
         })
@@ -99,7 +99,7 @@ export async function startWorker(): Promise<void> {
 
     await boss.work(
         QUEUES.recurring,
-        { batchSize: 1, pollingIntervalSeconds: 5 },
+        { batchSize: 1, pollingIntervalSeconds: 30 },
         runJob(QUEUES.recurring, async () => {
             const sweep = await runRecurringSweep();
             const reminders = await sendRecurringReminders();
@@ -111,7 +111,7 @@ export async function startWorker(): Promise<void> {
     await boss.schedule(QUEUES.recurring, '*/5 * * * *', {}, { tz: 'UTC' });
     await boss.work(
         QUEUES.budget,
-        { batchSize: 1, pollingIntervalSeconds: 5 },
+        { batchSize: 1, pollingIntervalSeconds: 60 },
         runJob(QUEUES.budget, async () => {
             const result = await evaluateAllBudgetAlerts();
             logger.info(result, 'budget alert sweep finished');
@@ -123,7 +123,7 @@ export async function startWorker(): Promise<void> {
 
     await boss.work(
         QUEUES.automation,
-        { batchSize: 1, pollingIntervalSeconds: 5 },
+        { batchSize: 1, pollingIntervalSeconds: 15 },
         runJob(QUEUES.automation, async () => {
             const sweep = await runAutomationSweep();
             if (sweep.ran || sweep.failed) logger.info(sweep, 'automation sweep finished');
@@ -138,7 +138,7 @@ export async function startWorker(): Promise<void> {
     // failed job so it can be inspected rather than lost.
     await boss.work(
         QUEUES.email,
-        { batchSize: 5, pollingIntervalSeconds: 2 },
+        { batchSize: 5, pollingIntervalSeconds: 10 },
         async (jobs: Job<EmailJobData>[]) => {
             for (const job of jobs) {
                 const { to, subject, html } = job.data;
@@ -157,7 +157,7 @@ export async function startWorker(): Promise<void> {
     // Nightly at 03:20 UTC: trim snapshots, audit rows, run logs, read notifications and dead sessions.
     await boss.work(
         QUEUES.maintenance,
-        { batchSize: 1, pollingIntervalSeconds: 30 },
+        { batchSize: 1, pollingIntervalSeconds: 300 },
         runJob(QUEUES.maintenance, async () => {
             return pruneOldData();
         })

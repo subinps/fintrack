@@ -3,7 +3,13 @@ import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { uploadLimiter } from '../lib/validation';
-import { readAttachmentFile, removeAttachmentFile, storageKeyFor, writeAttachmentFile } from '../lib/attachment-store';
+import {
+    attachmentStorageProvider,
+    readAttachmentFile,
+    removeAttachmentFile,
+    storageKeyFor,
+    writeAttachmentFile,
+} from '../lib/attachment-store';
 
 const router = express.Router();
 
@@ -30,6 +36,21 @@ const shape = (attachment: { id: string; transactionId: number | null; filename:
     sizeBytes: attachment.sizeBytes,
     createdAt: attachment.createdAt,
     url: `/api/attachments/${attachment.id}/file`,
+});
+
+router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
+    const agg = await prisma.attachment.aggregate({
+        where: { userId: req.user!.id },
+        _sum: { sizeBytes: true },
+        _count: { _all: true },
+    });
+    res.json({
+        usedBytes: agg._sum.sizeBytes ?? 0,
+        maxBytes: MAX_STORAGE_BYTES,
+        maxFileBytes: 5 * 1024 * 1024,
+        count: agg._count._all,
+        provider: attachmentStorageProvider(),
+    });
 });
 
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
@@ -77,7 +98,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         // fails the row is rolled back so no attachment points at nothing.
         const storageKey = storageKeyFor(req.user!.id, attachment.id);
         try {
-            await writeAttachmentFile(storageKey, req.file.buffer);
+            await writeAttachmentFile(storageKey, req.file.buffer, req.file.mimetype);
         } catch (writeError) {
             await prisma.attachment.deleteMany({ where: { id: attachment.id, userId: req.user!.id } });
             throw writeError;

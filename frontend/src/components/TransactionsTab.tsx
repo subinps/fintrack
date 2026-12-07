@@ -6,8 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts } from '../hooks/useQueries';
-import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical } from 'lucide-react';
+import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage } from '../hooks/useQueries';
+import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical, Paperclip } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 
@@ -19,6 +19,7 @@ import { DraftsInbox } from './transactions/DraftsInbox';
 import { SourceBadge } from '@/components/system/SourceBadge';
 import { TransactionDialog } from './TransactionDialog';
 import { TransactionDetailDrawer } from './TransactionDetailDrawer';
+import { ReceiptsVaultView } from './transaction/TransactionAttachments';
 import { PageGuide } from '@/components/system/PageGuide';
 import { DatePicker } from '@/components/system/DatePicker';
 import { PAGE_HELP } from '@/lib/page-help';
@@ -42,11 +43,12 @@ export function TransactionsTab({
   const restoreTransaction = useRestoreTransaction();
 
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<'ledger' | 'drafts'>('ledger');
+  const [view, setView] = useState<'ledger' | 'drafts' | 'receipts'>('ledger');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const entrySavedRef = useRef(false);
   const { data: draftCount } = useTransactionDrafts();
   const { data: sourceCounts } = useTransactionSources();
+  const { data: attachmentUsage } = useAttachmentUsage();
 
   // Filters
   const [filterAccountId, setFilterAccountId] = useState<string>(initialFilterAccountId || 'all');
@@ -387,6 +389,25 @@ export function TransactionsTab({
             {draftCount?.total ?? 0}
           </span>
         </button>
+        <button
+          type="button"
+          onClick={() => setView('receipts')}
+          aria-pressed={view === 'receipts'}
+          className={cn(
+            'flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors',
+            view === 'receipts' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          Receipts
+          <span
+            className={cn(
+              'mono rounded-full px-1.5 text-[10px] tabular-nums',
+              attachmentUsage?.count ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+            )}
+          >
+            {attachmentUsage?.count ?? 0}
+          </span>
+        </button>
       </div>
 
       <PageGuide {...PAGE_HELP.transactions} />
@@ -398,6 +419,8 @@ export function TransactionsTab({
             setOpen(true);
           }}
         />
+      ) : view === 'receipts' ? (
+        <ReceiptsVaultView onOpenTransaction={(txId) => setDetailId(txId)} />
       ) : (
         <>
       {/* Filters */}
@@ -570,6 +593,15 @@ export function TransactionsTab({
                               #{tag}
                             </span>
                           ))}
+                          {(t.attachmentCount ?? 0) > 0 && (
+                            <span
+                              className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                              title={`${t.attachmentCount} receipt${t.attachmentCount === 1 ? '' : 's'} attached`}
+                            >
+                              <Paperclip className="size-2.5" aria-hidden />
+                              {t.attachmentCount}
+                            </span>
+                          )}
                           {t.splits.length > 2 && <span className="self-center font-mono text-[10px]">+{t.splits.length - 2}</span>}
                         </div>
                       </div>

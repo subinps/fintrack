@@ -11,15 +11,22 @@ declare global {
  * connections. Defaults are appended only when the URL does not set them already, so
  * DATABASE_URL keeps working exactly as before when it carries its own pool options.
  */
-function withPoolDefaults(url: string | undefined): string | undefined {
+export function withPoolDefaults(url: string | undefined): string | undefined {
     if (!url) return url;
     try {
         const parsed = new URL(url);
+        // Default to 5 connections so API + pg-boss share safely under managed pool caps
+        // (e.g. Supabase session pooler's 15-client limit).
         if (!parsed.searchParams.has('connection_limit')) {
-            parsed.searchParams.set('connection_limit', process.env.PRISMA_CONNECTION_LIMIT || '10');
+            parsed.searchParams.set('connection_limit', process.env.PRISMA_CONNECTION_LIMIT || '5');
         }
         if (!parsed.searchParams.has('pool_timeout')) {
             parsed.searchParams.set('pool_timeout', process.env.PRISMA_POOL_TIMEOUT || '10');
+        }
+        // Supabase / PgBouncer transaction pooler runs on port 6543 and requires pgbouncer=true
+        // so Prisma disables prepared statements that are invalid across pooled transactions.
+        if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) {
+            parsed.searchParams.set('pgbouncer', 'true');
         }
         return parsed.toString();
     } catch {

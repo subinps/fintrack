@@ -40,7 +40,7 @@ after(async () => {
 });
 
 describe('automations', () => {
-    it('creates an automation with version 1 and lists it', async () => {
+    it('creates an automation without storing script version history and lists it', async () => {
         const created = await createAutomation({
             name: 'Weekly savings',
             triggerType: 'SCHEDULE',
@@ -53,13 +53,12 @@ describe('automations', () => {
         assert.equal(created.body.data.name, 'Weekly savings');
         assert.deepEqual(created.body.data.variables, { amountPaise: 25000 });
 
-        const detail = await api<{ data: { automation: { id: string }; versions: { version: number }[] } }>(
+        const detail = await api<{ data: { automation: { id: string } } }>(
             `/api/automations/${created.body.data.id}`,
             { token: user.token }
         );
         assert.equal(detail.status, 200);
-        assert.equal(detail.body.data.versions.length, 1);
-        assert.equal(detail.body.data.versions[0].version, 1);
+        assert.equal(detail.body.data.automation.id, created.body.data.id);
 
         const list = await api<{ data: { automations: { id: string }[] } }>('/api/automations', { token: user.token });
         assert.equal(list.status, 200);
@@ -242,40 +241,25 @@ log(process.env)
         assert.match(String(second.body.data.error), /Unknown name "process"/);
     });
 
-    it('keeps history across edits and restores an earlier version', async () => {
-        const created = await createAutomation({ name: 'Versioned', script: SAVE_SCRIPT });
+    it('updates scripts directly without storing edit history snapshots', async () => {
+        const created = await createAutomation({ name: 'No history', script: SAVE_SCRIPT });
         const id = created.body.data.id as string;
 
-        const updated = await api(`/api/automations/${id}`, {
+        const nextScript = `#finScript
+log("v2")
+`;
+        const updated = await api<{ data: { script: string } }>(`/api/automations/${id}`, {
             method: 'PATCH',
             token: user.token,
-            body: { script: `#finScript
-log("v2")
-` },
+            body: { script: nextScript },
         });
         assert.equal(updated.status, 200, JSON.stringify(updated.body));
+        assert.equal(updated.body.data.script, nextScript.trim());
 
-        const detail = await api<{ data: { versions: { id: string; version: number; script: string }[] } }>(
-            `/api/automations/${id}`,
-            { token: user.token }
-        );
-        assert.deepEqual(
-            detail.body.data.versions.map((version) => version.version),
-            [2, 1]
-        );
-
-        const first = detail.body.data.versions.find((version) => version.version === 1)!;
-        const restored = await api<{ data: { script: string } }>(`/api/automations/${id}/versions/${first.id}/restore`, {
-            method: 'POST',
+        const detail = await api<{ data: { automation: { script: string } } }>(`/api/automations/${id}`, {
             token: user.token,
         });
-        assert.equal(restored.status, 200, JSON.stringify(restored.body));
-        assert.equal(restored.body.data.script, SAVE_SCRIPT.trim());
-
-        const after = await api<{ data: { versions: { version: number }[] } }>(`/api/automations/${id}`, {
-            token: user.token,
-        });
-        assert.equal(after.body.data.versions[0].version, 3);
+        assert.equal(detail.body.data.automation.script, nextScript.trim());
     });
 
     it('the kill switch stops every automation of the user', async () => {

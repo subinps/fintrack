@@ -89,21 +89,52 @@ type SnapshotSource = {
     status: string;
     source: string;
     sourceId: string | null;
+    tags?: string[];
+    voidReason?: string | null;
     splits: { accountId: number; amount: bigint; units: unknown }[];
 };
 
-export const snapshotOf = (transaction: SnapshotSource): Prisma.InputJsonValue => ({
+const normalizeSplits = (splits: SnapshotSource['splits']) =>
+    splits
+        .map((split) => ({
+            accountId: split.accountId,
+            amount: split.amount.toString(),
+            units: split.units === null || split.units === undefined ? null : String(split.units),
+        }))
+        .sort((a, b) => a.accountId - b.accountId || a.amount.localeCompare(b.amount) || (a.units ?? '').localeCompare(b.units ?? ''));
+
+const snapshotFields = (transaction: SnapshotSource) => ({
     description: transaction.description,
-    date: transaction.date.toISOString(),
+    date: transaction.date.toISOString().slice(0, 10),
     status: transaction.status,
-    source: transaction.source,
-    sourceId: transaction.sourceId,
-    splits: transaction.splits.map((split) => ({
-        accountId: split.accountId,
-        amount: split.amount.toString(),
-        units: split.units === null || split.units === undefined ? null : String(split.units),
-    })),
+    tags: [...(transaction.tags ?? [])],
+    voidReason: transaction.voidReason ?? null,
+    splits: normalizeSplits(transaction.splits),
 });
+
+/**
+ * Returns only the fields that actually changed between two transaction states so
+ * TransactionHistory never duplicates untouched splits, dates, or descriptions.
+ */
+export function diffTransactionSnapshots(
+    previous: SnapshotSource,
+    next: SnapshotSource
+): { before: Record<string, unknown>; after: Record<string, unknown>; hasChanges: boolean } {
+    const prevFields = snapshotFields(previous);
+    const nextFields = snapshotFields(next);
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+
+    const keys: (keyof typeof prevFields)[] = ['description', 'date', 'status', 'tags', 'voidReason', 'splits'];
+    for (const key of keys) {
+        if (JSON.stringify(prevFields[key]) !== JSON.stringify(nextFields[key])) {
+            before[key] = prevFields[key];
+            after[key] = nextFields[key];
+        }
+    }
+
+    return { before, after, hasChanges: Object.keys(after).length > 0 };
+}
 
 async function recordHistory(
     client: Db,
@@ -182,7 +213,7 @@ export async function postTransaction(input: PostTransactionInput) {
             transactionId: created.id,
             userId: input.userId,
             action: 'CREATE',
-            after: snapshotOf(created),
+            // Initial state lives on the Transaction row itself; only subsequent edits store diffs.
             actor: input.actor,
         });
         return created;
@@ -253,14 +284,17 @@ export async function updateTransaction(input: UpdateTransactionInput) {
             include: withSplits,
         });
 
-        await recordHistory(client, {
-            transactionId: updated.id,
-            userId: input.userId,
-            action: 'UPDATE',
-            before: snapshotOf(existing),
-            after: snapshotOf(updated),
-            actor: input.actor,
-        });
+        const diff = diffTransactionSnapshots(existing, updated);
+        if (diff.hasChanges) {
+            await recordHistory(client, {
+                transactionId: updated.id,
+                userId: input.userId,
+                action: 'UPDATE',
+                before: diff.before as Prisma.InputJsonValue,
+                after: diff.after as Prisma.InputJsonValue,
+                actor: input.actor,
+            });
+        }
 
         return updated;
     };
@@ -295,14 +329,17 @@ export async function approveTransaction(id: number, userId: string, actor = 'US
             data: { status: 'COMPLETED' },
             include: withSplits,
         });
-        await recordHistory(client, {
-            transactionId: approved.id,
-            userId,
-            action: 'UPDATE',
-            before: snapshotOf(existing),
-            after: snapshotOf(approved),
-            actor,
-        });
+        const diff = diffTransactionSnapshots(existing, approved);
+        if (diff.hasChanges) {
+            await recordHistory(client, {
+                transactionId: approved.id,
+                userId,
+                action: 'UPDATE',
+                before: diff.before as Prisma.InputJsonValue,
+                after: diff.after as Prisma.InputJsonValue,
+                actor,
+            });
+        }
         return { transaction: approved, changed: true };
     });
 
@@ -330,12 +367,13 @@ export async function voidTransaction(id: number, userId: string, reason: string
             data: { status: 'VOIDED', deletedAt: new Date(), voidReason: reason },
             include: withSplits,
         });
+        const diff = diffTransactionSnapshots(existing, voided);
         await recordHistory(client, {
             transactionId: voided.id,
             userId,
             action: 'VOID',
-            before: snapshotOf(existing),
-            after: snapshotOf(voided),
+            before: diff.before as Prisma.InputJsonValue,
+            after: diff.after as Prisma.InputJsonValue,
             actor,
         });
         return { transaction: voided, changed: true };
@@ -365,12 +403,13 @@ export async function restoreTransaction(id: number, userId: string, actor = 'US
             data: { status: 'COMPLETED', deletedAt: null, voidReason: null },
             include: withSplits,
         });
+        const diff = diffTransactionSnapshots(existing, restored);
         await recordHistory(client, {
             transactionId: restored.id,
             userId,
             action: 'RESTORE',
-            before: snapshotOf(existing),
-            after: snapshotOf(restored),
+            before: diff.before as Prisma.InputJsonValue,
+            after: diff.after as Prisma.InputJsonValue,
             actor,
         });
         return restored;

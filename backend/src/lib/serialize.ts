@@ -1,5 +1,8 @@
 type SerialisableSplit = { amount: bigint } & Record<string, unknown>;
-type SerialisableTransaction = { splits: SerialisableSplit[] } & Record<string, unknown>;
+type SerialisableTransaction = {
+    splits: SerialisableSplit[];
+    _count?: { attachments?: number };
+} & Record<string, unknown>;
 
 const serializeSplit = (split: SerialisableSplit) => ({
     ...split,
@@ -15,10 +18,12 @@ const calendarDay = (value: unknown) =>
     value instanceof Date ? value.toISOString().slice(0, 10) : value;
 
 export function serializeTransaction<T extends SerialisableTransaction>(transaction: T) {
+    const { _count, ...rest } = transaction;
     return {
-        ...transaction,
+        ...rest,
         date: 'date' in transaction ? calendarDay(transaction.date) : undefined,
         splits: transaction.splits.map(serializeSplit),
+        ...(_count?.attachments !== undefined ? { attachmentCount: _count.attachments } : {}),
     };
 }
 

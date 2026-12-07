@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGetTransaction, type Transaction } from '@/hooks/useQueries';
 import { SourceBadge } from '@/components/system/SourceBadge';
+import { TransactionAttachmentsPanel } from '@/components/transaction/TransactionAttachments';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 
@@ -146,6 +147,8 @@ export function TransactionDetailDrawer({
               </div>
             </section>
           )}
+
+          {transaction && <TransactionAttachmentsPanel transactionId={transaction.id} />}
 
           <section aria-labelledby="drawer-rule" className="space-y-1 rounded-control border border-border bg-surface/60 p-3">
             <h3 id="drawer-rule" className="eyebrow text-muted-foreground">

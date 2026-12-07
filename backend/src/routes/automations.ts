@@ -8,6 +8,7 @@ import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validat
 import {
     decryptSecrets,
     encryptSecrets,
+    invalidateScheduleAutomationCache,
     isCronExpression,
     runAutomation,
     runAutomationSweep,
@@ -141,15 +142,6 @@ const serialiseRun = (run: {
     isDryRun: run.isDryRun,
     createdAt: run.createdAt.toISOString(),
 });
-
-async function nextVersion(automationId: string): Promise<number> {
-    const latest = await prisma.automationVersion.findFirst({
-        where: { automationId },
-        orderBy: { version: 'desc' },
-        select: { version: true },
-    });
-    return (latest?.version ?? 0) + 1;
-}
 
 const hashSecret = (secret: string) => crypto.createHash('sha256').update(secret).digest('hex');
 
@@ -596,18 +588,10 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
             secretsIv: encrypted?.secretsIv ?? null,
             isActive: parsed.data.isActive,
             webhookSecretHash: secretSource ? hashSecret(secretSource) : null,
-            versions: {
-                create: {
-                    version: 1,
-                    script: parsed.data.script,
-                    variables: json(parsed.data.variables),
-                    triggerConfig: json(parsed.data.triggerConfig),
-                    createdBy: 'USER',
-                },
-            },
         },
     });
 
+    invalidateScheduleAutomationCache();
     res.status(201).json({ data: { ...serialise(created), webhookSecret: secretSource } });
 });
 
@@ -615,7 +599,6 @@ router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
     const automation = await prisma.automation.findFirst({
         where: { id: req.params.id, userId: req.user!.id },
         include: {
-            versions: { orderBy: { version: 'desc' }, take: 20 },
             runs: { orderBy: { createdAt: 'desc' }, take: 20 },
         },
     });
@@ -625,15 +608,6 @@ router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
     res.json({
         data: {
             automation: serialise(automation, automation.runs[0] ?? null),
-            versions: automation.versions.map((version) => ({
-                id: version.id,
-                version: version.version,
-                script: version.script,
-                variables: version.variables,
-                triggerConfig: version.triggerConfig,
-                createdBy: version.createdBy,
-                createdAt: version.createdAt.toISOString(),
-            })),
             runs: automation.runs.map(serialiseRun),
         },
     });
@@ -677,37 +651,19 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
 
     const encrypted = parsed.data.secrets !== undefined ? encryptSecrets(parsed.data.secrets) : null;
 
-    const updated = await prisma.$transaction(async (tx) => {
-        if (contentChanged) {
-            const latest = await tx.automationVersion.findFirst({
-                where: { automationId: existing.id },
-                orderBy: { version: 'desc' },
-                select: { version: true },
-            });
-            await tx.automationVersion.create({
-                data: {
-                    automationId: existing.id,
-                    version: (latest?.version ?? 0) + 1,
-                    script,
-                    variables: json(variables),
-                    triggerConfig: json(triggerConfig),
-                    createdBy: 'USER',
-                },
-            });
-        }
-        return tx.automation.update({
-            where: { id: existing.id },
-            data: {
-                ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-                ...(parsed.data.description !== undefined ? { description: parsed.data.description ?? null } : {}),
-                ...(parsed.data.triggerType !== undefined ? { triggerType } : {}),
-                ...(contentChanged ? { triggerConfig: json(triggerConfig), script, variables: json(variables) } : {}),
-                ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
-                ...(encrypted ? { encryptedSecrets: encrypted.encryptedSecrets, secretsIv: encrypted.secretsIv } : {}),
-            },
-        });
+    const updated = await prisma.automation.update({
+        where: { id: existing.id },
+        data: {
+            ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+            ...(parsed.data.description !== undefined ? { description: parsed.data.description ?? null } : {}),
+            ...(parsed.data.triggerType !== undefined ? { triggerType } : {}),
+            ...(contentChanged ? { triggerConfig: json(triggerConfig), script, variables: json(variables) } : {}),
+            ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
+            ...(encrypted ? { encryptedSecrets: encrypted.encryptedSecrets, secretsIv: encrypted.secretsIv } : {}),
+        },
     });
 
+    invalidateScheduleAutomationCache();
     res.json({ data: serialise(updated) });
 });
 
@@ -717,6 +673,7 @@ router.delete('/:id', writeLimiter, async (req: AuthRequest, res) => {
         data: { isActive: false, archivedAt: new Date() },
     });
     if (!result.count) return res.status(404).json({ error: 'Automation not found', code: 'AUTOMATION_NOT_FOUND' });
+    invalidateScheduleAutomationCache();
     res.json({ data: { ok: true } });
 });
 
@@ -755,42 +712,9 @@ router.get('/:id/runs', readLimiter, async (req: AuthRequest, res) => {
     res.json({ data: runs.map(serialiseRun) });
 });
 
-router.post('/:id/versions/:versionId/restore', writeLimiter, async (req: AuthRequest, res) => {
-    const automation = await prisma.automation.findFirst({
-        where: { id: req.params.id, userId: req.user!.id, archivedAt: null },
-        select: { id: true },
-    });
-    if (!automation) return res.status(404).json({ error: 'Automation not found', code: 'AUTOMATION_NOT_FOUND' });
-
-    const version = await prisma.automationVersion.findFirst({
-        where: { id: req.params.versionId, automationId: automation.id },
-    });
-    if (!version) return res.status(404).json({ error: 'Version not found', code: 'VERSION_NOT_FOUND' });
-
-    const newVersion = await nextVersion(automation.id);
-    const restored = await prisma.$transaction(async (tx) => {
-        await tx.automationVersion.create({
-            data: {
-                automationId: automation.id,
-                version: newVersion,
-                script: version.script,
-                variables: version.variables ?? {},
-                triggerConfig: version.triggerConfig ?? {},
-                createdBy: 'RESTORE',
-            },
-        });
-        return tx.automation.update({
-            where: { id: automation.id },
-            data: { script: version.script, variables: version.variables ?? {}, triggerConfig: version.triggerConfig ?? {} },
-        });
-    });
-
-    res.json({ data: serialise(restored), meta: { restoredFrom: version.version, newVersion } });
-});
-
 /** Run every due schedule now instead of waiting for the worker tick. */
 router.post('/sweep', writeLimiter, async (_req, res) => {
-    const result = await runAutomationSweep();
+    const result = await runAutomationSweep(new Date(), { bypassCache: true });
     res.json({ data: result });
 });
 

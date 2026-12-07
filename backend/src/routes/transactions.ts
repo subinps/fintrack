@@ -132,7 +132,8 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                             // per row was the bulk of this response.
                             account: { select: { id: true, name: true, type: true, subType: true, symbol: true } }
                         }
-                    }
+                    },
+                    _count: { select: { attachments: true } },
                 },
                 orderBy: [{ date: 'desc' }, { id: 'desc' }],
                 take,
@@ -280,6 +281,7 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
                     orderBy: { createdAt: 'desc' },
                     select: { id: true, action: true, actor: true, createdAt: true },
                 },
+                _count: { select: { attachments: true } },
             }
         });
 

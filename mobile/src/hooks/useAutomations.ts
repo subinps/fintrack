@@ -51,19 +51,8 @@ export interface AutomationRun {
   planned?: PlannedPost[];
 }
 
-export interface AutomationVersion {
-  id: string;
-  version: number;
-  script: string;
-  variables: Record<string, string | number>;
-  triggerConfig: { cron?: string; events?: string[] };
-  createdBy: 'USER' | 'RESTORE';
-  createdAt: string;
-}
-
 export interface AutomationDetail {
   automation: Automation;
-  versions: AutomationVersion[];
   runs: AutomationRun[];
 }
 
@@ -180,18 +169,6 @@ export function useRunAutomation() {
   return useMutation({
     mutationFn: async ({ id, dryRun }: { id: string; dryRun: boolean }) =>
       (await api.post(`/automations/${id}/run`, { dryRun })).data.data as AutomationRun,
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ['automations'] });
-      void queryClient.invalidateQueries({ queryKey: detailKey(variables.id) });
-    },
-  });
-}
-
-export function useRestoreVersion() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, versionId }: { id: string; versionId: string }) =>
-      (await api.post(`/automations/${id}/versions/${versionId}/restore`)).data.data as Automation,
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['automations'] });
       void queryClient.invalidateQueries({ queryKey: detailKey(variables.id) });

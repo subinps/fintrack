@@ -25,10 +25,14 @@ export async function startQueue(): Promise<PgBoss> {
         throw new Error('DATABASE_URL is required to start the job queue');
     }
 
+    const poolMax = Number.parseInt(process.env.PGBOSS_POOL_MAX ?? '2', 10);
+    const superviseIntervalSeconds = Number.parseInt(process.env.PGBOSS_SUPERVISE_INTERVAL_SECONDS ?? '300', 10);
+
     const instance = new PgBoss({
         connectionString,
         schema: 'pgboss',
-        superviseIntervalSeconds: 30,
+        max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 2,
+        superviseIntervalSeconds: Number.isFinite(superviseIntervalSeconds) && superviseIntervalSeconds >= 30 ? superviseIntervalSeconds : 300,
     });
 
     instance.on('error', (error) => {

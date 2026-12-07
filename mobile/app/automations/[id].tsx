@@ -20,7 +20,6 @@ import {
   describeTrigger,
   useArchiveAutomation,
   useAutomationDetail,
-  useRestoreVersion,
   useRunAutomation,
   useUpdateAutomation,
   type AutomationRun,
@@ -43,7 +42,6 @@ export default function AutomationDetailScreen() {
   const detail = useAutomationDetail(automationId, online);
   const updateAutomation = useUpdateAutomation();
   const runAutomation = useRunAutomation();
-  const restoreVersion = useRestoreVersion();
   const archiveAutomation = useArchiveAutomation();
 
   const [editorOpen, setEditorOpen] = useState(false);
@@ -65,7 +63,6 @@ export default function AutomationDetailScreen() {
   }
 
   const item = detail.data?.automation;
-  const versions = detail.data?.versions ?? [];
   const runs = detail.data?.runs ?? [];
 
   const toggleActive = (next: boolean) => {
@@ -109,25 +106,6 @@ export default function AutomationDetailScreen() {
         },
       },
     );
-  };
-
-  const confirmRestore = (versionId: string, versionNumber: number) => {
-    if (!item) return;
-    showAlert('Restore version', `Revert script & variables back to v${versionNumber}?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Restore',
-        onPress: () => {
-          restoreVersion.mutate(
-            { id: item.id, versionId },
-            {
-              onSuccess: () => snackbar.show({ message: `Restored v${versionNumber}`, tone: 'income' }),
-              onError: () => snackbar.show({ message: 'Could not restore version', tone: 'expense' }),
-            },
-          );
-        },
-      },
-    ]);
   };
 
   const confirmArchive = () => {
@@ -304,33 +282,6 @@ export default function AutomationDetailScreen() {
               </Card>
             )}
           </View>
-
-          {versions.length > 0 ? (
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Version history" hint="Tap restore to roll back a script edit" />
-              <Card padding={0}>
-                {versions.map((ver, index) => (
-                  <ListItem
-                    key={ver.id}
-                    title={`Version ${ver.version}`}
-                    subtitle={`${ver.createdBy === 'RESTORE' ? 'Restored' : 'Saved'} ${relativeDay(ver.createdAt)}`}
-                    icon="git-commit-outline"
-                    iconTone={colors.mutedForeground}
-                    trailing={
-                      <Button
-                        label="Restore"
-                        variant="ghost"
-                        size="sm"
-                        loading={restoreVersion.isPending}
-                        onPress={() => confirmRestore(ver.id, ver.version)}
-                      />
-                    }
-                    divider={index < versions.length - 1}
-                  />
-                ))}
-              </Card>
-            </View>
-          ) : null}
 
           <AutomationEditorSheet
             visible={editorOpen}

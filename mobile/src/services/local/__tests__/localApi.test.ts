@@ -543,7 +543,6 @@ describe('local API: server-only surfaces', () => {
             ['delete', '/automations/1'],
             ['post', '/automations/1/run'],
             ['post', '/automations/finscript/eval'],
-            ['post', '/automations/1/versions/v1/restore'],
             ['patch', '/automations/settings'],
         ]) {
             const response = await call(method, url, { script: '#finScript\nlog("ok")' });

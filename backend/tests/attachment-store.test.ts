@@ -1,0 +1,92 @@
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+    attachmentStorageProvider,
+    readAttachmentFile,
+    removeAttachmentFile,
+    storageKeyFor,
+    writeAttachmentFile,
+} from '../src/lib/attachment-store';
+import { withPoolDefaults } from '../src/lib/prisma';
+
+const ENV_KEYS = [
+    'UPLOAD_DIR',
+    'R2_BUCKET',
+    'R2_ACCOUNT_ID',
+    'R2_ENDPOINT',
+    'R2_ACCESS_KEY_ID',
+    'R2_SECRET_ACCESS_KEY',
+    'R2_KEY_PREFIX',
+] as const;
+
+const savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+
+afterEach(() => {
+    for (const key of ENV_KEYS) {
+        const val = savedEnv[key];
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+    }
+});
+
+describe('withPoolDefaults', () => {
+    it('adds connection_limit=5, pool_timeout=10, and pgbouncer=true for port 6543', () => {
+        const out = withPoolDefaults('postgresql://user:pass@aws-1.pooler.supabase.com:6543/postgres');
+        assert.ok(out);
+        const parsed = new URL(out);
+        assert.equal(parsed.searchParams.get('connection_limit'), '5');
+        assert.equal(parsed.searchParams.get('pool_timeout'), '10');
+        assert.equal(parsed.searchParams.get('pgbouncer'), 'true');
+    });
+
+    it('preserves explicit pool parameters without overwriting them', () => {
+        const out = withPoolDefaults('postgresql://user:pass@localhost:5432/fintrack?connection_limit=3&pool_timeout=20');
+        assert.ok(out);
+        const parsed = new URL(out);
+        assert.equal(parsed.searchParams.get('connection_limit'), '3');
+        assert.equal(parsed.searchParams.get('pool_timeout'), '20');
+        assert.equal(parsed.searchParams.get('pgbouncer'), null);
+    });
+});
+
+describe('attachment-store', () => {
+    it('defaults to disk storage and detects Cloudflare R2 when credentials are set', () => {
+        delete process.env.R2_BUCKET;
+        delete process.env.R2_ACCOUNT_ID;
+        delete process.env.R2_ENDPOINT;
+        delete process.env.R2_ACCESS_KEY_ID;
+        delete process.env.R2_SECRET_ACCESS_KEY;
+        assert.equal(attachmentStorageProvider(), 'disk');
+
+        process.env.R2_BUCKET = 'fintrack-receipts';
+        process.env.R2_ACCOUNT_ID = 'acct123';
+        process.env.R2_ACCESS_KEY_ID = 'key123';
+        process.env.R2_SECRET_ACCESS_KEY = 'secret123';
+        assert.equal(attachmentStorageProvider(), 'r2');
+    });
+
+    it('writes, reads, and deletes files on local disk fallback and rejects path traversal', async () => {
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fintrack-att-'));
+        try {
+            delete process.env.R2_BUCKET;
+            process.env.UPLOAD_DIR = tmpDir;
+
+            const key = storageKeyFor('user-1', 'att-1');
+            const payload = Buffer.from('hello-receipt');
+            await writeAttachmentFile(key, payload, 'image/webp');
+
+            const loaded = await readAttachmentFile(key);
+            assert.equal(loaded.toString('utf8'), 'hello-receipt');
+
+            await removeAttachmentFile(key);
+            await assert.rejects(() => readAttachmentFile(key), { code: 'ENOENT' });
+
+            await assert.rejects(() => writeAttachmentFile('../escape', payload), /Invalid attachment path/);
+        } finally {
+            await fs.rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+});

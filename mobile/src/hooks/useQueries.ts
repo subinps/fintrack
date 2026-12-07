@@ -786,7 +786,7 @@ export function useGetNotifications() {
       }
       return { items: res.data?.items ?? [], unread: res.data?.unread ?? 0 };
     },
-    refetchInterval: 60_000,
+    refetchInterval: 180_000,
   });
 }
 

@@ -5,10 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAddAccount, useAddTransaction, useEditTransaction, useGetAccounts, useTransactionTags, type Account, type Transaction } from '@/hooks/useQueries';
+import { useAddAccount, useAddTransaction, useEditTransaction, useGetAccounts, useTransactionTags, useUploadAttachment, type Account, type Transaction } from '@/hooks/useQueries';
 import { TagEditor } from '@/components/TagEditor';
 import { AccountPicker } from '@/components/transaction/AccountPicker';
 import { DateField } from '@/components/transaction/DateField';
+import { PendingAttachmentsPicker, TransactionAttachmentsPanel } from '@/components/transaction/TransactionAttachments';
 import {
   applyRemainder,
   balanceRemainder,
@@ -189,11 +190,13 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const addTransaction = useAddTransaction();
   const editTransaction = useEditTransaction();
   const addAccount = useAddAccount();
+  const uploadAttachment = useUploadAttachment();
 
   const [createTarget, setCreateTarget] = useState<{ kind: 'from' | 'to' | 'split'; index?: number } | null>(null);
   const [createSeed, setCreateSeed] = useState('');
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
   const [tagInput, setTagInput] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -256,6 +259,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     ]);
     setAdvancedForm({ description: '', date });
     setTagInput('');
+    setPendingFiles([]);
     setFormError(null);
     setMode('simple');
   }, []);
@@ -263,6 +267,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   useEffect(() => {
     if (!open) return;
     setConfirmDiscard(false);
+    setPendingFiles([]);
     setFormError(null);
     touchedRef.current = false;
     const { transaction: currentEntry, duplicateOf: duplicateEntry, initialDate: dateSeed } = prefill.current;
@@ -508,7 +513,20 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         return;
       }
 
-      await addTransaction.mutateAsync(payload);
+      const created = await addTransaction.mutateAsync(payload);
+      if (pendingFiles.length > 0 && created?.id) {
+        let failedCount = 0;
+        for (const file of pendingFiles) {
+          try {
+            await uploadAttachment.mutateAsync({ file, transactionId: created.id });
+          } catch {
+            failedCount += 1;
+          }
+        }
+        if (failedCount > 0) {
+          toast.warning(`Entry saved, but ${failedCount} receipt${failedCount > 1 ? 's' : ''} failed to upload.`);
+        }
+      }
       if (mode === 'simple' && simpleForm.fromAccountId) rememberChoice(RECENT_FROM, simpleForm.fromAccountId);
       if (mode === 'simple' && simpleForm.toAccountId) rememberChoice(RECENT_TO, simpleForm.toAccountId);
       toast.success('Transaction added');
@@ -547,7 +565,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     }
   };
 
-  const saving = addTransaction.isPending || editTransaction.isPending;
+  const saving = addTransaction.isPending || editTransaction.isPending || uploadAttachment.isPending;
   const balanceLabel = totals.balanced
     ? 'Balanced'
     : `Off by ${formatINR(Math.abs(totals.differencePaise))}`;
@@ -933,6 +951,20 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 suggestions={tagSuggestions}
               />
             </div>
+
+            {transaction ? (
+              <div className="border-t border-border pt-2.5">
+                <TransactionAttachmentsPanel transactionId={transaction.id} compact />
+              </div>
+            ) : (
+              <PendingAttachmentsPicker
+                files={pendingFiles}
+                onChange={(next) => {
+                  markTouched();
+                  setPendingFiles(next);
+                }}
+              />
+            )}
 
             {formError && (
               <p role="alert" className="flex items-start gap-1.5 rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">

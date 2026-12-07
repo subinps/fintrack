@@ -22,7 +22,6 @@ import {
   Pause,
   Play,
   Plus,
-  RotateCcw,
   Save,
   Search,
   Settings2,
@@ -63,7 +62,6 @@ import {
   useCreateAutomation,
   useFinScriptEval,
   useKillSwitch,
-  useRestoreVersion,
   useRunAutomation,
   useUpdateAutomation,
   type Automation,
@@ -1965,13 +1963,10 @@ function LedgerPreview({ post }: { post: PlannedPost }) {
 
 function HistorySheet({ id, onClose, onEdit }: { id: string | null; onClose: () => void; onEdit: (id: string) => void }) {
   const detail = useAutomationDetail(id);
-  const restore = useRestoreVersion();
   const archive = useArchiveAutomation();
-  const [openVersion, setOpenVersion] = useState<string | null>(null);
 
   const automation = detail.data?.automation;
   const runs = detail.data?.runs ?? [];
-  const versions = detail.data?.versions ?? [];
 
   return (
     <Sheet open={Boolean(id)} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -2048,52 +2043,6 @@ function HistorySheet({ id, onClose, onEdit }: { id: string | null; onClose: () 
                         {entry.logs.length > 0 ? (
                           <pre className="mt-2 max-h-32 overflow-auto rounded-control border border-border bg-black/40 p-2 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
                             {entry.logs.join('\n')}
-                          </pre>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
-
-              <section className="space-y-2">
-                <p className="eyebrow">Versions</p>
-                {versions.length === 0 ? (
-                  <p className="text-[11.5px] text-muted-foreground">No saved versions yet.</p>
-                ) : (
-                  <ol className="space-y-1.5">
-                    {versions.map((version) => (
-                      <li key={version.id} className="rounded-panel border border-border bg-background/40">
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                          <button
-                            type="button"
-                            className="flex min-h-[36px] items-center gap-2 text-left text-[12px] text-foreground"
-                            onClick={() => setOpenVersion((current) => (current === version.id ? null : version.id))}
-                          >
-                            <ChevronRight className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', openVersion === version.id && 'rotate-90')} />
-                            v{version.version}
-                            <span className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">
-                              {version.createdBy === 'RESTORE' ? 'restored' : 'saved'} {timeAgo(version.createdAt)}
-                            </span>
-                          </button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-9 gap-1.5 text-[11.5px]"
-                            disabled={restore.isPending}
-                            onClick={() =>
-                              restore.mutate(
-                                { id: String(id), versionId: version.id },
-                                { onSuccess: () => toast.success(`Restored v${version.version}`), onError: () => toast.error('Could not restore') }
-                              )
-                            }
-                          >
-                            <RotateCcw className="h-3 w-3" /> Restore
-                          </Button>
-                        </div>
-                        {openVersion === version.id ? (
-                          <pre className="max-h-52 overflow-auto border-t border-border/60 bg-black/30 p-3 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
-                            {version.script}
                           </pre>
                         ) : null}
                       </li>

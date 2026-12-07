@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 import { CARD_KEYS, INVESTMENT_KEYS, RECEIVABLE_KEYS, isOneOf } from '../lib/categories';
+import { compressReceiptFile } from '../lib/image-compress';
 
 // New Types
 export interface Account {
@@ -44,6 +45,7 @@ export interface Transaction {
   /** Where the posting came from: MANUAL, RECURRING, AUTOMATION, MCP, IMPORT, … */
   source?: string;
   sourceId?: string | null;
+  attachmentCount?: number;
 }
 
 // Account Queries
@@ -249,19 +251,17 @@ export function useGetTransaction(id: number | null) {
   });
 }
 
-export function useGetTransactionsInfinite(limit = 50, options?: { enabled?: boolean }) {  return useInfiniteQuery({
+export function useGetTransactionsInfinite(limit = 50, options?: { enabled?: boolean }) {
+  return useInfiniteQuery({
     queryKey: ['transactions', 'infinite', limit],
-    queryFn: async ({ pageParam = 1 }) => {
-      const res = await api.get(`/transactions?limit=${limit}&page=${pageParam}`);
+    queryFn: async ({ pageParam }) => {
+      const res = await api.get('/transactions', {
+        params: pageParam ? { limit, cursor: pageParam } : { limit },
+      });
       return res.data;
     },
-    getNextPageParam: (lastPage: any) => {
-      if (lastPage.pagination.page < lastPage.pagination.totalPages) {
-        return lastPage.pagination.page + 1;
-      }
-      return undefined;
-    },
-    initialPageParam: 1,
+    getNextPageParam: (lastPage: any) => lastPage.pagination?.nextCursor ?? undefined,
+    initialPageParam: undefined as string | undefined,
     enabled: options?.enabled,
   });
 }
@@ -370,7 +370,7 @@ export function useGetNotifications() {
       const res = await api.get('/notifications', { params: { limit: 20 } });
       return res.data;
     },
-    refetchInterval: 60_000,
+    refetchInterval: 180_000,
   });
 }
 
@@ -616,5 +616,100 @@ export function useGetLedger(accountId: number | null, startDate?: Date, endDate
       return res.data;
     },
     enabled: !!accountId,
+  });
+}
+
+export interface TransactionAttachment {
+  id: string;
+  transactionId: number | null;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  url: string;
+}
+
+export interface AttachmentUsage {
+  usedBytes: number;
+  maxBytes: number;
+  maxFileBytes: number;
+  count: number;
+  provider: 'r2' | 'disk';
+}
+
+export function useTransactionAttachments(transactionId: number | null) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'transaction', transactionId],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { transactionId } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled: transactionId != null,
+  });
+}
+
+export function useAllAttachments(enabled = true) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'all'],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { limit: 500 } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled,
+  });
+}
+
+export function useAttachmentUsage(enabled = true) {
+  return useQuery<AttachmentUsage>({
+    queryKey: ['attachments', 'usage'],
+    queryFn: async () => {
+      const res = await api.get('/attachments/usage');
+      return res.data as AttachmentUsage;
+    },
+    enabled,
+  });
+}
+
+export function useUploadAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { file: File; transactionId?: number | null }) => {
+      const { file: prepared, originalBytes, finalBytes, compressed } = await compressReceiptFile(input.file);
+      const formData = new FormData();
+      formData.append('file', prepared);
+      if (input.transactionId != null) {
+        formData.append('transactionId', String(input.transactionId));
+      }
+      const res = await api.post('/attachments', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return {
+        attachment: res.data as TransactionAttachment,
+        compressed,
+        originalBytes,
+        finalBytes,
+      };
+    },
+    onSuccess: (_result, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      if (variables.transactionId != null) {
+        queryClient.invalidateQueries({ queryKey: ['transactions', 'detail', variables.transactionId] });
+      }
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
+  });
+}
+
+export function useDeleteAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.delete(`/attachments/${id}`);
+      return res.data as { deleted: number };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
   });
 }

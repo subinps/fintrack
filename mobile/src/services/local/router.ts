@@ -363,7 +363,6 @@ get('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
 patch('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
 del('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
 post('/automations/[^/]+/run', () => extra.serverOnly('FinScript automations'));
-post('/automations/[^/]+/versions/[^/]+/restore', () => extra.serverOnly('FinScript automations'));
 
 export async function handleRequest(method: string, url: string, payload: unknown): Promise<LocalResponse> {    const [path, search] = url.split('?');
     const clean = `/${path.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '/');
