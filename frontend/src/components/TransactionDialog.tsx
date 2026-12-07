@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, Check, Plus, PlusCircle, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Plus, PlusCircle, Trash2, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +39,7 @@ import {
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { accountCategoryKind } from '@/lib/categories';
+import { accountCategoryKind, categoryLabel, defaultCategoryNames } from '@/lib/categories';
 import {
   CategoryAccountFields,
   EMPTY_CATEGORY_TERMS,
@@ -56,14 +56,6 @@ interface TransactionDialogProps {
   onSuccess?: () => void;
   initialDate?: Date;
 }
-
-const DEFAULT_CATEGORIES: Record<string, string[]> = {
-  ASSET: ['Cash', 'Bank', 'Wallet', 'Receivable', 'Investment', 'Property'],
-  LIABILITY: ['Credit Card', 'Loan', 'Mortgage', 'Payable'],
-  INCOME: ['Salary', 'Freelance', 'Dividend', 'Interest', 'Rental', 'Refund', 'Gift'],
-  EXPENSE: ['Food', 'Groceries', 'Rent', 'Utilities', 'Transportation', 'Entertainment', 'Health', 'Shopping', 'Travel', 'Education', 'Insurance', 'Tax', 'Donation'],
-  EQUITY: ['Opening Balance', 'Capital'],
-};
 
 const QUICK_AMOUNTS = [100, 500, 1000, 5000];
 const RECENT_FROM = 'fintrack.tx.recentFrom';
@@ -101,27 +93,45 @@ function CreateAccountDialog({
   const [name, setName] = useState(initialName);
   const [type, setType] = useState('EXPENSE');
   const [subType, setSubType] = useState('');
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [openingBalance, setOpeningBalance] = useState('');
   const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [error, setError] = useState<string | null>(null);
+  const categoryBoxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setName(initialName);
+    setSubType('');
+    setCategoryOpen(false);
     setOpeningBalance('');
     setCategoryTerms(EMPTY_CATEGORY_TERMS);
     setError(null);
   }, [open, initialName]);
 
-  const suggestions = Array.from(
-    new Set([
-      ...(DEFAULT_CATEGORIES[type] ?? []),
-      ...((accounts ?? [])
-        .filter((account) => account.type === type)
-        .map((account) => account.subType)
-        .filter(Boolean) as string[]),
-    ]),
-  );
+  useEffect(() => {
+    if (!categoryOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (categoryBoxRef.current && !categoryBoxRef.current.contains(event.target as Node)) {
+        setCategoryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [categoryOpen]);
+
+  const suggestions = useMemo(() => {
+    const existingLabels = (accounts ?? [])
+      .filter((account) => account.type === type && account.subType)
+      .map((account) => categoryLabel(account.subType));
+    return Array.from(new Set([...defaultCategoryNames(type), ...existingLabels]));
+  }, [accounts, type]);
+
+  const filteredSuggestions = useMemo(() => {
+    const q = subType.trim().toLowerCase();
+    if (!q) return suggestions;
+    return suggestions.filter((entry) => entry.toLowerCase().includes(q));
+  }, [suggestions, subType]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -154,7 +164,7 @@ function CreateAccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent resizeKey="new-account" className="max-w-md">
+      <DialogContent resizeKey="new-account" className="max-h-[85vh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New account or category</DialogTitle>
           <DialogDescription>It appears in the pickers straight away.</DialogDescription>
@@ -165,7 +175,10 @@ function CreateAccountDialog({
             <Input
               id="new-account-name"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (error) setError(null);
+              }}
               placeholder="e.g. Groceries, Salary"
               autoFocus
             />
@@ -177,6 +190,8 @@ function CreateAccountDialog({
                 value={type}
                 onValueChange={(next) => {
                   setType(next);
+                  setSubType('');
+                  setCategoryOpen(false);
                   setCategoryTerms(EMPTY_CATEGORY_TERMS);
                 }}
               >
@@ -192,20 +207,90 @@ function CreateAccountDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div ref={categoryBoxRef} className="relative space-y-1.5">
               <Label htmlFor="new-account-subtype">Category</Label>
-              <Input
-                id="new-account-subtype"
-                list="new-account-subtypes"
-                value={subType}
-                onChange={(event) => setSubType(event.target.value)}
-                placeholder="Pick or type"
-              />
-              <datalist id="new-account-subtypes">
-                {suggestions.map((entry) => (
-                  <option key={entry} value={entry} />
-                ))}
-              </datalist>
+              <div className="relative">
+                <Input
+                  id="new-account-subtype"
+                  value={subType}
+                  onFocus={() => setCategoryOpen(true)}
+                  onChange={(event) => {
+                    setSubType(event.target.value);
+                    setCategoryOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape' && categoryOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setCategoryOpen(false);
+                    } else if (event.key === 'ArrowDown' && !categoryOpen) {
+                      event.preventDefault();
+                      setCategoryOpen(true);
+                    }
+                  }}
+                  placeholder="Pick or type"
+                  autoComplete="off"
+                  className="pr-8"
+                />
+                <button
+                  type="button"
+                  aria-label="Toggle category suggestions"
+                  tabIndex={-1}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    setCategoryOpen((prev) => !prev);
+                  }}
+                  className="absolute inset-y-0 right-0 flex items-center px-2 text-muted-foreground hover:text-foreground"
+                >
+                  <ChevronDown className={cn('size-4 transition-transform', categoryOpen && 'rotate-180')} />
+                </button>
+              </div>
+              {categoryOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Category suggestions"
+                  className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
+                >
+                  {filteredSuggestions.map((entry) => {
+                    const selected = entry.toLowerCase() === subType.trim().toLowerCase();
+                    return (
+                      <button
+                        key={entry}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          setSubType(entry);
+                          setCategoryOpen(false);
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface',
+                          selected && 'bg-primary/10 font-medium text-primary'
+                        )}
+                      >
+                        <span className="truncate">{entry}</span>
+                        {selected && <Check className="size-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  {subType.trim() &&
+                    !suggestions.some((entry) => entry.toLowerCase() === subType.trim().toLowerCase()) && (
+                      <button
+                        type="button"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          setSubType(subType.trim());
+                          setCategoryOpen(false);
+                        }}
+                        className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-xs text-primary hover:bg-surface"
+                      >
+                        <Plus className="size-3.5 shrink-0" />
+                        <span>Use “{subType.trim()}”</span>
+                      </button>
+                    )}
+                </div>
+              )}
             </div>
           </div>
           {accountCategoryKind(type, subType) && (
