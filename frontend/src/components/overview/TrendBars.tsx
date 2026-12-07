@@ -1,4 +1,27 @@
-import { formatINR, trendBarHeight } from '@/lib/finance';
+import { useMemo } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  barAxisTick,
+  barColor,
+  barCursor,
+  barFill,
+  barGradientDefs,
+  barGrid,
+  barProps,
+  useBarScope,
+} from '@/components/charts/bars';
+import { ChartTooltip } from '@/components/charts/ChartTooltip';
+import { formatINR } from '@/lib/finance';
 
 export interface TrendPoint {
   label: string;
@@ -10,73 +33,164 @@ interface TrendBarsProps {
   points: TrendPoint[];
   title: string;
   caption?: string;
+  primaryLabel?: string;
+  secondaryLabel?: string;
 }
 
-/** Track height in px (Tailwind h-36) and the space the month label takes under the bars. */
-const TRACK_PX = 144;
-const LABEL_ROW_PX = 22;
-const BAR_TRACK_PX = TRACK_PX - LABEL_ROW_PX;
-
-const pointTone = (value: number, secondary?: number) =>
-  secondary === undefined || value >= secondary ? 'hsl(var(--chart-1))' : 'hsl(var(--expense))';
-
-/** Same lit-capsule language as the recharts bars: hue at the cap, translucent foot. */
-const barPaint = (color: string, height: number) => ({
-  height,
-  background: `linear-gradient(to top, color-mix(in srgb, ${color} 28%, transparent), ${color})`,
-});
-
 /**
- * Monthly trend as bars. Bar heights are pixels of a fixed track, not
- * percentages: a percentage height resolves against the column, and a column
- * sized by its own content had no height, so every bar drew at zero.
+ * Interactive capsule bar chart used inside drill-in insight sheets. Supports both
+ * single-series trends (spending, net, savings rate) and paired income-vs-spend bars
+ * with semantic hues, Y-axis ticks, gridlines, and hover tooltips.
  */
-export function TrendBars({ points, title, caption }: TrendBarsProps) {
-  const max = Math.max(
-    1,
-    ...points.map((point) =>
-      Math.max(Math.abs(Number.isFinite(point.value) ? point.value : 0), Math.abs(point.secondary ?? 0)),
-    ),
-  );
+export function TrendBars({
+  points,
+  title,
+  caption,
+  primaryLabel,
+  secondaryLabel,
+}: TrendBarsProps) {
+  const barScope = useBarScope('insight-trend');
+  const hasSecondary = useMemo(() => points.some((point) => point.secondary !== undefined), [points]);
+  const hasNegative = useMemo(() => points.some((point) => point.value < 0), [points]);
+  const isPercent = useMemo(() => /rate|percent/i.test(`${title} ${caption ?? ''}`), [title, caption]);
+  const isOutflow = useMemo(() => /spend|debt|liabilit/i.test(title), [title]);
+
+  const seriesPrimaryName = primaryLabel ?? (hasSecondary ? 'Income' : title);
+  const seriesSecondaryName = secondaryLabel ?? 'Spend';
+  const primaryHue = hasSecondary
+    ? barColor.income
+    : isOutflow
+      ? barColor.expense
+      : barColor.net;
+  const secondaryHue = barColor.expense;
+
+  const formatValue = (val: number) => (isPercent ? `${Math.round(val)}%` : formatINR(val));
+  const formatTick = (val: number) =>
+    isPercent ? `${Math.round(val)}%` : formatINR(val, { compact: true });
+
+  const totals = useMemo(() => {
+    const primarySum = points.reduce((sum, p) => sum + (Number.isFinite(p.value) ? p.value : 0), 0);
+    const secondarySum = points.reduce((sum, p) => sum + (Number.isFinite(p.secondary ?? 0) ? (p.secondary ?? 0) : 0), 0);
+    return { primarySum, secondarySum };
+  }, [points]);
 
   return (
-    <section aria-label={title}>
-      <p className="eyebrow mb-3">{title}</p>
-      <div
-        className="flex items-stretch gap-1.5"
-        style={{ height: TRACK_PX }}
-        role="img"
-        aria-label={`${title}: ${points.map((point) => `${point.label} ${formatINR(point.value)}`).join(', ')}`}
-      >
-        {points.map((point) => (
-          <div key={point.label} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
-            <div className="flex w-full items-end justify-center gap-0.5" style={{ height: BAR_TRACK_PX }}>
-              <span className="relative flex h-full w-full max-w-6 items-end justify-center">
-                <span className="absolute inset-0 rounded-[4px] bg-foreground/[0.045]" aria-hidden="true" />
-                <span
-                  className="relative w-full rounded-t-[4px] rounded-b-[2px] shadow-[inset_0_2px_0_rgba(255,255,255,0.22)]"
-                  style={barPaint(pointTone(point.value, point.secondary), trendBarHeight(point.value, max, BAR_TRACK_PX))}
-                />
+    <section
+      aria-label={title}
+      className="rounded-panel border border-border bg-surface/40 p-3.5"
+    >
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <p className="eyebrow">{title}</p>
+        {hasSecondary ? (
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="h-2 w-2 rounded-full ring-1 ring-inset ring-white/20"
+                style={{ backgroundColor: primaryHue }}
+              />
+              <span>{seriesPrimaryName}</span>
+              <span className="mono font-medium tabular-nums text-foreground">
+                {formatTick(totals.primarySum)}
               </span>
-              {point.secondary === undefined ? null : (
-                <span className="relative flex h-full w-full max-w-6 items-end justify-center">
-                  <span className="absolute inset-0 rounded-[4px] bg-foreground/[0.045]" aria-hidden="true" />
-                  <span
-                    className="relative w-full rounded-t-[4px] rounded-b-[2px] shadow-[inset_0_2px_0_rgba(255,255,255,0.16)]"
-                    style={barPaint('hsl(var(--foreground) / 0.24)', trendBarHeight(point.secondary, max, BAR_TRACK_PX))}
-                  />
-                </span>
-              )}
-            </div>
-            <span className="mono w-full truncate text-center text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
-              {point.label}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="h-2 w-2 rounded-full ring-1 ring-inset ring-white/20"
+                style={{ backgroundColor: secondaryHue }}
+              />
+              <span>{seriesSecondaryName}</span>
+              <span className="mono font-medium tabular-nums text-foreground">
+                {formatTick(totals.secondarySum)}
+              </span>
             </span>
           </div>
-        ))}
+        ) : caption ? (
+          <span className="mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{caption}</span>
+        ) : null}
       </div>
-      {caption ? (
-        <p className="mono mt-2 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{caption}</p>
-      ) : null}
+
+      <div className="h-[196px] w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={points}
+            margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
+            barGap={3}
+            barCategoryGap={hasSecondary ? '24%' : '30%'}
+          >
+            {barGradientDefs({
+              scope: barScope,
+              series: [
+                { key: 'value', color: primaryHue },
+                { key: 'positive', color: barColor.income },
+                { key: 'negative', color: barColor.expense },
+                { key: 'secondary', color: secondaryHue },
+              ],
+            })}
+            <CartesianGrid {...barGrid} />
+            {hasNegative ? (
+              <ReferenceLine y={0} stroke="hsl(var(--border-strong, var(--border)))" strokeWidth={1} />
+            ) : null}
+            <XAxis
+              dataKey="label"
+              tick={barAxisTick}
+              axisLine={false}
+              tickLine={false}
+              dy={4}
+              interval="preserveStartEnd"
+              padding={{ left: 4, right: 6 }}
+            />
+            <YAxis
+              tick={barAxisTick}
+              axisLine={false}
+              tickLine={false}
+              width={isPercent ? 38 : 50}
+              tickMargin={4}
+              tickFormatter={formatTick}
+            />
+            <Tooltip
+              cursor={barCursor}
+              content={
+                <ChartTooltip
+                  formatter={formatValue}
+                  colors={{
+                    value: primaryHue,
+                    secondary: secondaryHue,
+                  }}
+                />
+              }
+            />
+            <Bar
+              {...barProps({
+                scope: barScope,
+                dataKey: 'value',
+                name: seriesPrimaryName,
+                color: primaryHue,
+                maxBarSize: hasSecondary ? 16 : 22,
+              })}
+            >
+              {!hasSecondary && hasNegative
+                ? points.map((entry, idx) => (
+                    <Cell
+                      key={`${entry.label}-${idx}`}
+                      fill={barFill(barScope, entry.value >= 0 ? 'positive' : 'negative')}
+                    />
+                  ))
+                : null}
+            </Bar>
+            {hasSecondary ? (
+              <Bar
+                {...barProps({
+                  scope: barScope,
+                  dataKey: 'secondary',
+                  name: seriesSecondaryName,
+                  color: secondaryHue,
+                  maxBarSize: 16,
+                })}
+              />
+            ) : null}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </section>
   );
 }

@@ -819,9 +819,12 @@ model SplitSettlement {
   date        DateTime @default(now())
   note        String?
   /// The account the money moved through, when this payment was entered in the books.
-  accountId     Int?
+  accountId            Int?
   /// Set once the payment is in the ledger; null means it only changed the group's balances.
-  transactionId Int?
+  transactionId        Int?
+  /// Counterparty's account & ledger entry when the other party also records or auto-syncs the payment.
+  counterAccountId     Int?
+  counterTransactionId Int?
 
   @@index([groupId, date])
 }

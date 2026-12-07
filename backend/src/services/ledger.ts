@@ -376,6 +376,24 @@ export async function voidTransaction(id: number, userId: string, reason: string
             after: diff.after as Prisma.InputJsonValue,
             actor,
         });
+
+        // If a posted shared-split transaction is deleted/voided in the ledger, unlink its
+        // group references so the group shows it unposted again instead of permanently wedged.
+        if (existing.source === 'SPLIT') {
+            await Promise.all([
+                client.splitShare.updateMany({ where: { transactionId: existing.id }, data: { transactionId: null } }),
+                client.splitExpense.updateMany({ where: { transactionId: existing.id }, data: { transactionId: null } }),
+                client.splitSettlement.updateMany({
+                    where: { transactionId: existing.id },
+                    data: { transactionId: null, accountId: null },
+                }),
+                client.splitSettlement.updateMany({
+                    where: { counterTransactionId: existing.id },
+                    data: { counterTransactionId: null, counterAccountId: null },
+                }),
+            ]);
+        }
+
         return { transaction: voided, changed: true };
     });
 

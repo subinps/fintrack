@@ -50,7 +50,10 @@ export interface SplitExpense {
   paidByName: string;
   status?: 'PENDING' | 'APPROVED' | 'REJECTED';
   transactionId: number | null;
-  shares: { memberId: string; amountPaise: string }[];
+  myShareTransactionId?: number | null;
+  mySharePaise?: string | null;
+  approvals?: { memberId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' }[];
+  shares: { memberId: string; amountPaise: string; transactionId?: number | null }[];
 }
 
 export interface SplitGroupDetail {
@@ -60,6 +63,7 @@ export interface SplitGroupDetail {
   postingMode?: SplitPostingMode;
   isOwner?: boolean;
   myMemberId?: string;
+  myPostAccountId?: number | null;
   members: SplitMemberBalance[];
   transfers: SplitTransfer[];
   totalPaise: string;
@@ -73,6 +77,8 @@ export interface SplitGroupDetail {
     note: string | null;
     accountId?: number | null;
     transactionId?: number | null;
+    myTransactionId?: number | null;
+    canPostToBooks?: boolean;
   }[];
 }
 
@@ -90,6 +96,9 @@ export interface SplitPerson {
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
   queryClient.invalidateQueries({ queryKey: ['splits'] });
+  queryClient.invalidateQueries({ queryKey: ['accounts'] });
+  queryClient.invalidateQueries({ queryKey: ['transactions'] });
+  queryClient.invalidateQueries({ queryKey: ['netWorth'] });
 };
 
 export function useSplitGroups() {
@@ -273,6 +282,49 @@ export function useAddSplitSettlement() {
     },
     onSuccess: () => invalidate(queryClient),
     onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not record that payment'),
+  });
+}
+
+export function usePostSplitSettlement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      settlementId,
+      accountId,
+    }: {
+      groupId: string;
+      settlementId: string;
+      accountId?: number;
+    }) => {
+      const res = await api.post(
+        `/splits/groups/${groupId}/settlements/${settlementId}/post`,
+        accountId !== undefined ? { accountId } : {},
+      );
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not post that payment'),
+  });
+}
+
+export function useRespondToExpense() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      expenseId,
+      decision,
+    }: {
+      groupId: string;
+      expenseId: string;
+      decision: 'APPROVE' | 'REJECT';
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not record response'),
   });
 }
 

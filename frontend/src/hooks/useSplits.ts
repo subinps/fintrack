@@ -90,6 +90,8 @@ export interface SplitGroupDetail {
     note: string | null;
     accountId: number | null;
     transactionId: number | null;
+    myTransactionId?: number | null;
+    canPostToBooks?: boolean;
   }[];
 }
 
@@ -107,6 +109,10 @@ export interface SplitPerson {
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
   queryClient.invalidateQueries({ queryKey: ['splits'] });
+  queryClient.invalidateQueries({ queryKey: ['accounts'] });
+  queryClient.invalidateQueries({ queryKey: ['transactions'] });
+  queryClient.invalidateQueries({ queryKey: ['netWorth'] });
+  queryClient.invalidateQueries({ queryKey: ['netWorthBreakdown'] });
 };
 
 export function useSplitGroups() {
@@ -378,6 +384,29 @@ export function useAddSplitSettlement() {
     },
     onSuccess: () => invalidate(queryClient),
     onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that payment'),
+  });
+}
+
+export function usePostSplitSettlement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      settlementId,
+      accountId,
+    }: {
+      groupId: string;
+      settlementId: string;
+      accountId?: number | null;
+    }) => {
+      const res = await api.post(
+        `/splits/groups/${groupId}/settlements/${settlementId}/post`,
+        accountId ? { accountId } : {}
+      );
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not add that payment to your books'),
   });
 }
 

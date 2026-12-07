@@ -33,6 +33,7 @@ import {
   useDeleteSplitExpense,
   useDeleteSplitGroup,
   useInviteByEmail,
+  usePostSplitSettlement,
   usePostSplitShare,
   useRespondToExpense,
   useRespondToInvite,
@@ -1125,6 +1126,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const invite = useInviteByEmail();
   const removeGroup = useDeleteSplitGroup();
   const postShare = usePostSplitShare();
+  const postSettlement = usePostSplitSettlement();
   const updateGroup = useUpdateSplitGroup();
   const setPostAccount = useSetSplitPostAccount();
   const setMemberAccount = useSetMemberAccount();
@@ -1136,6 +1138,13 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
+  const [postSettlementTarget, setPostSettlementTarget] = useState<SplitGroupDetail['settlements'][number] | null>(null);
+  const [postSettlementAccountId, setPostSettlementAccountId] = useState<number | null>(null);
+
+  const paymentAccounts = useMemo(() => {
+    const usable = (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    return [...usable.filter((account: any) => account.type === 'ASSET'), ...usable.filter((account: any) => account.type === 'LIABILITY')];
+  }, [accounts]);
 
   const members = useMemo(() => group?.members ?? [], [group?.members]);
   // "You" follows the viewer: a shared group belongs to several people.
@@ -1354,29 +1363,54 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 Payments
               </h2>
               <ul className="mt-3 divide-y divide-border">
-                {group.settlements.map((settlement) => (
-                  <li key={settlement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
-                    <Avatar name={memberName(settlement.fromId)} />
-                    <p className="min-w-0 flex-1 text-sm text-foreground">
-                      {settlement.fromId === me?.id ? 'You' : memberName(settlement.fromId)} paid{' '}
-                      {settlement.toId === me?.id ? 'you' : memberName(settlement.toId)}
-                      <span className="ml-1.5 text-[11px] text-muted-foreground">{day(settlement.date)}</span>
-                    </p>
-                    <span className="font-mono text-sm tabular-nums text-foreground">
-                      {money(settlement.amountPaise)}
-                    </span>
-                    <span
-                      className={cn(
-                        'mono rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
-                        settlement.transactionId
-                          ? 'bg-success/10 text-success'
-                          : 'bg-muted text-muted-foreground'
+                {group.settlements.map((settlement) => {
+                  const inMyBooks = Boolean(settlement.myTransactionId ?? settlement.transactionId);
+                  const canPostMine = Boolean(settlement.canPostToBooks && !settlement.myTransactionId);
+                  return (
+                    <li key={settlement.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                      <Avatar name={memberName(settlement.fromId)} />
+                      <p className="min-w-0 flex-1 text-sm text-foreground">
+                        {settlement.fromId === me?.id ? 'You' : memberName(settlement.fromId)} paid{' '}
+                        {settlement.toId === me?.id ? 'you' : memberName(settlement.toId)}
+                        <span className="ml-1.5 text-[11px] text-muted-foreground">{day(settlement.date)}</span>
+                      </p>
+                      <span className="font-mono text-sm tabular-nums text-foreground">
+                        {money(settlement.amountPaise)}
+                      </span>
+                      {canPostMine ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 px-2.5 text-xs"
+                          disabled={postSettlement.isPending}
+                          onClick={() => {
+                            const fallback =
+                              paymentAccounts.find((a: any) => a.id === group.myPostAccountId)?.id ??
+                              paymentAccounts[0]?.id ??
+                              null;
+                            setPostSettlementAccountId(fallback);
+                            setPostSettlementTarget(settlement);
+                          }}
+                        >
+                          Add to books
+                        </Button>
+                      ) : (
+                        <span
+                          className={cn(
+                            'mono rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
+                            inMyBooks ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'
+                          )}
+                        >
+                          {settlement.myTransactionId
+                            ? 'in your books'
+                            : settlement.transactionId
+                              ? 'in ledger'
+                              : 'group only'}
+                        </span>
                       )}
-                    >
-                      {settlement.transactionId ? 'in ledger' : 'group only'}
-                    </span>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}
@@ -1672,6 +1706,72 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
           onClose={() => setSettleTarget(null)}
           onSaved={() => refetch()}
         />
+      ) : null}
+
+      {postSettlementTarget ? (
+        <Dialog open onOpenChange={(next) => (!next ? setPostSettlementTarget(null) : undefined)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Record settlement in your books</DialogTitle>
+              <DialogDescription>
+                {postSettlementTarget.toId === me?.id
+                  ? `Choose which account received ${money(postSettlementTarget.amountPaise)} from ${memberName(postSettlementTarget.fromId)}.`
+                  : `Choose which account paid ${money(postSettlementTarget.amountPaise)} to ${memberName(postSettlementTarget.toId)}.`}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 py-2">
+              <Label htmlFor="post-settlement-account">
+                {postSettlementTarget.toId === me?.id ? 'Received in' : 'Paid from'}
+              </Label>
+              {paymentAccounts.length === 0 ? (
+                <p className="rounded-panel border border-dashed border-border px-2.5 py-2 text-xs text-muted-foreground">
+                  Add a bank or cash account first.
+                </p>
+              ) : (
+                <Select
+                  value={postSettlementAccountId ? String(postSettlementAccountId) : ''}
+                  onValueChange={(value) => setPostSettlementAccountId(Number(value))}
+                >
+                  <SelectTrigger id="post-settlement-account">
+                    <SelectValue placeholder="Choose an account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {paymentAccounts.map((account: any) => (
+                      <SelectItem key={account.id} value={String(account.id)}>
+                        {account.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setPostSettlementTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!postSettlementAccountId || postSettlement.isPending}
+                onClick={async () => {
+                  if (!postSettlementAccountId) return;
+                  try {
+                    await postSettlement.mutateAsync({
+                      groupId,
+                      settlementId: postSettlementTarget.id,
+                      accountId: postSettlementAccountId,
+                    });
+                    toast.success('Settlement synced to your ledger');
+                    setPostSettlementTarget(null);
+                  } catch {
+                    /* error toast handled in hook */
+                  }
+                }}
+              >
+                {postSettlement.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Add to books
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>

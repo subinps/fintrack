@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Button,
@@ -44,7 +44,9 @@ import { decimalToMinor, minor, Paise } from '../src/lib/money';
 import { errorMessage, notify } from '../src/lib/notify';
 import { RuleEditorSheet } from '../src/features/recurring/RuleEditorSheet';
 
-type Tab = 'UPCOMING' | 'BILLS' | 'SUGGESTED';
+type Tab = 'UPCOMING' | 'RULES' | 'SUGGESTED';
+type RuleKind = 'INCOME' | 'EXPENSE' | 'TRANSFER';
+type RuleFilter = 'ALL' | RuleKind;
 
 const RRULE_LABEL: Record<string, string> = {
   WEEKLY: 'Every week',
@@ -81,9 +83,27 @@ function friendlyRule(rule: RecurringRule) {
   return RRULE_LABEL[freq] ?? 'Repeating';
 }
 
+function classifyRule(
+  rule: RecurringRule,
+  accountById: Map<number, { type: string }>,
+): RuleKind {
+  let hasExpense = false;
+  for (const line of rule.template.lines) {
+    const type = accountById.get(line.accountId)?.type;
+    if (type === 'INCOME') return 'INCOME';
+    if (type === 'EXPENSE') hasExpense = true;
+  }
+  return hasExpense ? 'EXPENSE' : 'TRANSFER';
+}
+
+function primaryRuleAmountPaise(rule: RecurringRule): bigint {
+  const positive = rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n);
+  const raw = minor(positive?.amountPaise ?? rule.template.lines[0]?.amountPaise);
+  return raw < 0n ? -raw : raw;
+}
+
 function monthlyEquivalentPaise(rule: RecurringRule): bigint {
-  const base = minor(rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n)?.amountPaise ?? rule.template.lines[0]?.amountPaise);
-  const absBase = base < 0n ? -base : base;
+  const absBase = primaryRuleAmountPaise(rule);
   const upper = rule.rrule.toUpperCase();
   if (upper.includes('DAILY')) return absBase * 30n;
   if (upper.includes('WEEKLY')) return (absBase * 52n) / 12n;
@@ -101,7 +121,8 @@ export default function RecurringScreen() {
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
 
-  const [tab, setTab] = useState<Tab>('BILLS');
+  const [tab, setTab] = useState<Tab>('RULES');
+  const [ruleFilter, setRuleFilter] = useState<RuleFilter>('ALL');
   const [statView, setStatView] = useState<StatModalKind>(null);
   const [selected, setSelected] = useState<RecurringRule | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
@@ -167,8 +188,8 @@ export default function RecurringScreen() {
         startDate: setupStartDate,
       });
       closeSetupSheet();
-      setTab('BILLS');
-      snackbar.show({ message: `"${rule.name}" added to recurring bills`, tone: 'income' });
+      setTab('RULES');
+      snackbar.show({ message: `"${rule.name}" added to recurring rules`, tone: 'income' });
     } catch (cause) {
       notify(errorMessage(cause, 'Could not schedule that transaction'));
     }
@@ -195,11 +216,36 @@ export default function RecurringScreen() {
     [points],
   );
   const lowDay = points.find((point) => decimalToMinor(point.balance) === lowest)?.date;
+  const accountById = useMemo(
+    () => new Map((accountsQuery.data ?? []).map((acc) => [acc.id, acc])),
+    [accountsQuery.data],
+  );
   const allRules = rules.data?.data ?? [];
-  const activeRules = allRules.filter((rule) => rule.isActive);
-  const monthlyCommitment = useMemo(
-    () => activeRules.reduce((sum, rule) => sum + monthlyEquivalentPaise(rule), 0n),
-    [activeRules],
+  const classifiedRules = useMemo(
+    () => allRules.map((rule) => ({ rule, kind: classifyRule(rule, accountById) })),
+    [allRules, accountById],
+  );
+  const activeClassified = useMemo(
+    () => classifiedRules.filter(({ rule }) => rule.isActive),
+    [classifiedRules],
+  );
+  const activeRules = useMemo(() => activeClassified.map(({ rule }) => rule), [activeClassified]);
+  const monthlyIncome = useMemo(
+    () => activeClassified.filter((item) => item.kind === 'INCOME').reduce((sum, item) => sum + monthlyEquivalentPaise(item.rule), 0n),
+    [activeClassified],
+  );
+  const monthlyExpense = useMemo(
+    () => activeClassified.filter((item) => item.kind === 'EXPENSE').reduce((sum, item) => sum + monthlyEquivalentPaise(item.rule), 0n),
+    [activeClassified],
+  );
+  const monthlyTransfer = useMemo(
+    () => activeClassified.filter((item) => item.kind === 'TRANSFER').reduce((sum, item) => sum + monthlyEquivalentPaise(item.rule), 0n),
+    [activeClassified],
+  );
+  const monthlyNet = monthlyIncome - monthlyExpense;
+  const filteredRules = useMemo(
+    () => (ruleFilter === 'ALL' ? classifiedRules : classifiedRules.filter((item) => item.kind === ruleFilter)),
+    [classifiedRules, ruleFilter],
   );
   const nextRule = useMemo(
     () =>
@@ -257,7 +303,7 @@ export default function RecurringScreen() {
         template: { description: suggestion.description, lines: suggestion.lines },
       });
       snackbar.show({ message: `${suggestion.description} is now tracked`, tone: 'income' });
-      setTab('BILLS');
+      setTab('RULES');
     } catch (cause) {
       notify(errorMessage(cause, 'Could not track that one'));
     }
@@ -271,8 +317,8 @@ export default function RecurringScreen() {
 
   return (
     <Screen
-      title="Bills & recurring"
-      eyebrow="Scheduled money"
+      title="Recurring"
+      eyebrow="Scheduled cash flow"
       right={<IconButton icon="add" label="New recurring rule" variant="solid" onPress={openNewRule} />}
       refreshing={rules.isRefetching || forecast.isRefetching}
       onRefresh={() => {
@@ -282,69 +328,89 @@ export default function RecurringScreen() {
       }}
     >
       <View style={styles.statGrid}>
-        <Card padding={space.md} onPress={() => setStatView('active')} style={styles.statCell}>
-          <Text variant="eyebrow" tone="muted">
-            ACTIVE RULES
-          </Text>
-          <Text variant="h2" tabular>
-            {activeRules.length}
-          </Text>
-          <Text variant="caption" tone="muted">
-            {allRules.length} total
-          </Text>
-        </Card>
-        <Card padding={space.md} onPress={() => setStatView('commitment')} style={styles.statCell}>
-          <Text variant="eyebrow" tone="muted">
-            MONTHLY PACE
-          </Text>
-          <Money value={monthlyCommitment} size="h2" compact />
-          <Text variant="caption" tone="muted">
-            Normalised / mo
-          </Text>
-        </Card>
-        <Card padding={space.md} onPress={() => setStatView('next')} style={styles.statCell}>
-          <Text variant="eyebrow" tone="muted">
-            NEXT RUN
-          </Text>
-          <Text variant="title" numberOfLines={1}>
-            {nextRule ? nextRule.name : 'None'}
-          </Text>
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {nextRule
-              ? new Date(nextRule.nextRunAt).toLocaleDateString(locale, { day: 'numeric', month: 'short' })
-              : 'Create a rule'}
-          </Text>
-        </Card>
-        <Card padding={space.md} onPress={() => setStatView('balance')} style={styles.statCell}>
-          <Text variant="eyebrow" tone="muted">
-            30D CLOSING
-          </Text>
-          <Money
-            value={forecastSummary.closing}
-            size="h2"
-            compact
-            color={forecastSummary.closing < 0n ? colors.expense : colors.foreground}
-          />
-          <Text variant="caption" tone="muted">
-            Tap for cash breakdown
-          </Text>
-        </Card>
+        <View style={styles.statRow}>
+          <Card padding={space.md} onPress={() => setStatView('active')} style={styles.statCard}>
+            <Text variant="eyebrow" tone="muted">
+              ACTIVE RULES
+            </Text>
+            <Text variant="h2" tabular numberOfLines={1}>
+              {activeRules.length}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {allRules.length} total
+            </Text>
+          </Card>
+          <Card padding={space.md} onPress={() => setStatView('commitment')} style={styles.statCard}>
+            <Text variant="eyebrow" tone="muted">
+              {monthlyIncome > 0n && monthlyExpense > 0n
+                ? 'MONTHLY NET'
+                : monthlyIncome > 0n
+                  ? 'MONTHLY INFLOW'
+                  : 'MONTHLY OUTFLOW'}
+            </Text>
+            <Money
+              value={monthlyIncome > 0n ? (monthlyExpense > 0n ? monthlyNet : monthlyIncome) : monthlyExpense}
+              signed={monthlyIncome > 0n}
+              size="h2"
+              compact
+              color={
+                monthlyIncome > 0n && monthlyExpense === 0n
+                  ? colors.income
+                  : monthlyNet < 0n && monthlyIncome > 0n
+                    ? colors.expense
+                    : colors.foreground
+              }
+            />
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {monthlyIncome > 0n && monthlyExpense > 0n ? 'Inflow minus bills' : 'Normalised / mo'}
+            </Text>
+          </Card>
+        </View>
+        <View style={styles.statRow}>
+          <Card padding={space.md} onPress={() => setStatView('next')} style={styles.statCard}>
+            <Text variant="eyebrow" tone="muted">
+              NEXT RUN
+            </Text>
+            <Text variant="title" numberOfLines={1}>
+              {nextRule ? nextRule.name : 'None'}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {nextRule
+                ? new Date(nextRule.nextRunAt).toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+                : 'Create a rule'}
+            </Text>
+          </Card>
+          <Card padding={space.md} onPress={() => setStatView('balance')} style={styles.statCard}>
+            <Text variant="eyebrow" tone="muted">
+              30D CLOSING
+            </Text>
+            <Money
+              value={forecastSummary.closing}
+              size="h2"
+              compact
+              color={forecastSummary.closing < 0n ? colors.expense : colors.foreground}
+            />
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              Tap for cash breakdown
+            </Text>
+          </Card>
+        </View>
       </View>
 
       <SegmentedControl
         options={[
-          { value: 'BILLS', label: 'Rules', count: activeRules.length },
+          { value: 'RULES', label: 'Rules', count: activeRules.length },
           { value: 'UPCOMING', label: 'Upcoming' },
           { value: 'SUGGESTED', label: 'Suggested', count: suggestions.data?.length },
         ]}
         value={tab}
         onChange={(value) => setTab(value)}
-        accessibilityLabel="Bills views"
+        accessibilityLabel="Recurring views"
       />
 
       {rules.error ? (
         <ErrorState
-          message="Bills did not load."
+          message="Recurring rules did not load."
           onRetry={() => {
             void rules.refetch();
             void forecast.refetch();
@@ -413,7 +479,13 @@ export default function RecurringScreen() {
                           day: 'numeric',
                           month: 'short',
                         })}
-                        subtitle={inflow > 0n && outflow > 0n ? 'Money in and out' : inflow > 0n ? 'Money in' : 'Bill due'}
+                        subtitle={
+                          inflow > 0n && outflow > 0n
+                            ? 'Scheduled income & expenses'
+                            : inflow > 0n
+                              ? 'Scheduled income'
+                              : 'Scheduled expense'
+                        }
                         icon={inflow > 0n && outflow === 0n ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
                         iconTone={inflow > outflow ? colors.income : colors.expense}
                         divider={index < list.length - 1}
@@ -433,7 +505,7 @@ export default function RecurringScreen() {
             </>
           )}
         </View>
-      ) : tab === 'BILLS' ? (
+      ) : tab === 'RULES' ? (
         <View style={{ gap: space.md }}>
           {rules.isLoading ? (
             <SkeletonList rows={4} />
@@ -442,36 +514,106 @@ export default function RecurringScreen() {
               <EmptyState
                 icon="repeat-outline"
                 title="Nothing repeating yet"
-                body="Set rent, salary and subscriptions once and they post or remind on schedule."
+                body="Set salary, rent, SIPs and subscriptions once and they post or remind on schedule."
                 actionLabel="Create recurring rule"
                 onAction={openNewRule}
               />
             </Card>
           ) : (
-            <Card padding={0}>
-              {allRules.map((rule, index) => (
-                <ListItem
-                  key={rule.id}
-                  title={rule.name}
-                  subtitle={`${friendlyRule(rule)} · next ${new Date(rule.nextRunAt).toLocaleDateString(locale, {
-                    day: 'numeric',
-                    month: 'short',
-                  })}${rule.isActive ? '' : ' · paused'}`}
-                  icon={rule.isActive ? (rule.mode === 'AUTO_POST' ? 'flash-outline' : 'hand-left-outline') : 'pause-outline'}
-                  iconTone={rule.isActive ? colors.primaryStrong : colors.mutedForeground}
-                  divider={index < allRules.length - 1}
-                  trailing={
-                    rule.amountMode === 'FORMULA' ? (
-                      <Chip label="Formula" compact />
-                    ) : (
-                      <Money value={minor(rule.template.lines[0]?.amountPaise)} size="title" />
-                    )
-                  }
-                  onPress={() => setSelected(rule)}
-                  chevron
-                />
-              ))}
-            </Card>
+            <>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}
+              >
+                {(
+                  [
+                    { key: 'ALL', label: `All (${classifiedRules.length})` },
+                    { key: 'EXPENSE', label: `Expenses (${classifiedRules.filter((r) => r.kind === 'EXPENSE').length})` },
+                    { key: 'INCOME', label: `Income (${classifiedRules.filter((r) => r.kind === 'INCOME').length})` },
+                    { key: 'TRANSFER', label: `Transfers (${classifiedRules.filter((r) => r.kind === 'TRANSFER').length})` },
+                  ] as const
+                ).map((chip) => (
+                  <Chip
+                    key={chip.key}
+                    label={chip.label}
+                    compact
+                    selected={ruleFilter === chip.key}
+                    onPress={() => setRuleFilter(chip.key)}
+                  />
+                ))}
+              </ScrollView>
+
+              {filteredRules.length === 0 ? (
+                <Card padding={space.lg}>
+                  <Text variant="body" tone="muted" align="center">
+                    No {ruleFilter.toLowerCase()} recurring rules yet.
+                  </Text>
+                </Card>
+              ) : (
+                <Card padding={0}>
+                  {filteredRules.map(({ rule, kind }, index) => {
+                    const amountPaise = primaryRuleAmountPaise(rule);
+                    const signedAmount = kind === 'INCOME' ? amountPaise : kind === 'EXPENSE' ? -amountPaise : amountPaise;
+                    const kindLabel = kind === 'INCOME' ? 'Income' : kind === 'EXPENSE' ? 'Expense' : 'Transfer';
+                    const nextDateLabel = new Date(rule.nextRunAt).toLocaleDateString(locale, {
+                      day: 'numeric',
+                      month: 'short',
+                    });
+                    return (
+                      <ListItem
+                        key={rule.id}
+                        title={rule.name}
+                        subtitle={`${kindLabel} · ${friendlyRule(rule)} · next ${nextDateLabel} · ${
+                          !rule.isActive ? 'Paused' : rule.mode === 'AUTO_POST' ? 'Auto' : 'Confirm'
+                        }`}
+                        icon={
+                          !rule.isActive
+                            ? 'pause-outline'
+                            : kind === 'INCOME'
+                              ? 'trending-up-outline'
+                              : kind === 'TRANSFER'
+                                ? 'swap-horizontal-outline'
+                                : rule.mode === 'AUTO_POST'
+                                  ? 'flash-outline'
+                                  : 'receipt-outline'
+                        }
+                        iconTone={
+                          !rule.isActive
+                            ? colors.mutedForeground
+                            : kind === 'INCOME'
+                              ? colors.income
+                              : kind === 'TRANSFER'
+                                ? colors.primaryStrong
+                                : colors.expense
+                        }
+                        divider={index < filteredRules.length - 1}
+                        trailing={
+                          rule.amountMode === 'FORMULA' ? (
+                            <Chip label="Formula" compact />
+                          ) : (
+                            <Money
+                              value={signedAmount}
+                              signed={kind !== 'TRANSFER'}
+                              size="title"
+                              color={
+                                kind === 'INCOME'
+                                  ? colors.income
+                                  : kind === 'EXPENSE'
+                                    ? colors.expense
+                                    : colors.foreground
+                              }
+                            />
+                          )
+                        }
+                        onPress={() => setSelected(rule)}
+                        chevron
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+            </>
           )}
         </View>
       ) : (
@@ -533,7 +675,7 @@ export default function RecurringScreen() {
           statView === 'active'
             ? 'Active recurring rules'
             : statView === 'commitment'
-              ? 'Monthly commitment'
+              ? 'Monthly cash flow pace'
               : statView === 'next'
                 ? 'Next scheduled runs'
                 : '30-day cash breakdown'
@@ -542,10 +684,10 @@ export default function RecurringScreen() {
           statView === 'active'
             ? 'Every scheduled rule and whether it posts automatically.'
             : statView === 'commitment'
-              ? 'Each rule normalised per month so weekly, monthly and yearly rules compare fairly.'
+              ? 'Income and expenses normalised per month so weekly, monthly and yearly rules compare fairly.'
               : statView === 'next'
                 ? 'Earliest upcoming scheduled runs in order.'
-                : 'Liquid balance today plus every scheduled inflow and bill over the next 30 days.'
+                : 'Liquid balance today plus every scheduled inflow and outflow over the next 30 days.'
         }
       >
         <View style={{ gap: space.sm, paddingBottom: space.xl }}>
@@ -572,21 +714,59 @@ export default function RecurringScreen() {
             )
           ) : statView === 'commitment' ? (
             <>
-              {activeRules.map((rule, index) => (
-                <ListItem
-                  key={rule.id}
-                  padded={false}
-                  title={rule.name}
-                  subtitle={friendlyRule(rule)}
-                  divider={index < activeRules.length - 1}
-                  trailing={<Money value={monthlyEquivalentPaise(rule)} size="body" />}
-                />
-              ))}
+              {activeClassified.map(({ rule, kind }, index) => {
+                const eq = monthlyEquivalentPaise(rule);
+                return (
+                  <ListItem
+                    key={rule.id}
+                    padded={false}
+                    title={rule.name}
+                    subtitle={`${kind === 'INCOME' ? 'Income' : kind === 'EXPENSE' ? 'Expense' : 'Transfer'} · ${friendlyRule(rule)}`}
+                    divider={index < activeClassified.length - 1}
+                    trailing={
+                      <Money
+                        value={kind === 'INCOME' ? eq : kind === 'EXPENSE' ? -eq : eq}
+                        signed={kind !== 'TRANSFER'}
+                        size="body"
+                        color={kind === 'INCOME' ? colors.income : kind === 'EXPENSE' ? colors.expense : colors.foreground}
+                      />
+                    }
+                  />
+                );
+              })}
               <Divider />
+              {monthlyIncome > 0n ? (
+                <ListItem
+                  padded={false}
+                  title="Monthly income"
+                  trailing={<Money value={monthlyIncome} signed size="body" color={colors.income} />}
+                />
+              ) : null}
+              {monthlyExpense > 0n ? (
+                <ListItem
+                  padded={false}
+                  title="Monthly expenses"
+                  trailing={<Money value={-monthlyExpense} signed size="body" color={colors.expense} />}
+                />
+              ) : null}
+              {monthlyTransfer > 0n ? (
+                <ListItem
+                  padded={false}
+                  title="Monthly transfers"
+                  trailing={<Money value={monthlyTransfer} size="body" />}
+                />
+              ) : null}
               <ListItem
                 padded={false}
-                title="Total monthly commitment"
-                trailing={<Money value={monthlyCommitment} size="title" />}
+                title="Monthly net (income − expenses)"
+                trailing={
+                  <Money
+                    value={monthlyNet}
+                    signed
+                    size="title"
+                    color={monthlyNet >= 0n ? colors.income : colors.expense}
+                  />
+                }
               />
             </>
           ) : statView === 'next' ? (
@@ -783,7 +963,7 @@ export default function RecurringScreen() {
         }
         footer={
           <Button
-            label="Save recurring bill"
+            label="Save recurring rule"
             icon="repeat-outline"
             loading={createFromTransaction.isPending}
             disabled={createFromTransaction.isPending}
@@ -807,8 +987,8 @@ export default function RecurringScreen() {
           ) : null}
 
           <TextField
-            label="Bill or schedule name"
-            placeholder="e.g. Monthly rent"
+            label="Rule name"
+            placeholder="e.g. Salary, Monthly rent, SIP"
             value={setupName}
             onChangeText={setSetupName}
           />
@@ -906,6 +1086,8 @@ export default function RecurringScreen() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  statCell: { width: '48.5%', flexGrow: 1, gap: 2 },
+  statGrid: { gap: space.sm },
+  statRow: { flexDirection: 'row', gap: space.sm },
+  statCard: { flex: 1, minHeight: 92, justifyContent: 'space-between', gap: 4 },
+  filterRow: { flexDirection: 'row', gap: space.xs },
 });

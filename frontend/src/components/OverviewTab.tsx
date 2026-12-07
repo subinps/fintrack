@@ -682,7 +682,6 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         barsTitle="By source"
         points={monthPoints}
         pointsTitle="Income against spend"
-        pointsCaption="filled bar = income · pale bar = spend"
         rows={cashflowRows}
         rowsTitle="Last six months"
         emptyCopy="No income posted this month yet."

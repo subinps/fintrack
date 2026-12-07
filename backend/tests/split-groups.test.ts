@@ -397,4 +397,90 @@ describe('linked split groups', () => {
         assert.equal(created.status, 404);
         assert.equal(created.body.code, 'ACCOUNT_NOT_FOUND');
     });
+
+    it('syncs both ledgers symmetrically when a non-owner member pays in AUTO mode and settles up', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Guest-paid trip',
+            postingMode: 'AUTO',
+            members: [{ email: guest.email }],
+        });
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
+
+        for (const [token, account] of [
+            [owner.token, owner.accounts.bank],
+            [guest.token, guest.accounts.bank],
+        ] as const) {
+            const saved = await api(`/api/splits/groups/${groupId}/post-account`, {
+                method: 'POST',
+                token,
+                body: { accountId: account },
+            });
+            assert.equal(saved.status, 200);
+        }
+
+        const ownerMemberId = await memberIdFor(groupId, owner.token, owner.id);
+        const guestMemberId = await memberIdFor(groupId, guest.token, guest.id);
+
+        // Guest pays 40000 paise (400 INR) split equally: guest bank -400, guest expense +200, owner receivable +200.
+        // Owner ledger automatically gets: owner expense +200, guest payable -200.
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: guest.token,
+            body: {
+                description: 'Hotel cab',
+                amountPaise: '40000',
+                paidById: guestMemberId,
+                memberIds: [ownerMemberId, guestMemberId],
+                accountId: guest.accounts.bank,
+                date: today,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+
+        const guestExpense = added.body.data.expenses[0];
+        assert.ok(guestExpense.myShareTransactionId, 'payer non-owner should have their full transaction posted');
+        assert.ok(guestExpense.transactionId, 'owner should also have their share posted automatically');
+
+        const guestLedgerEntry = await prisma.transaction.findUnique({
+            where: { id: guestExpense.myShareTransactionId },
+            include: { splits: true },
+        });
+        assert.equal(guestLedgerEntry?.splits.some((s) => s.accountId === guest.accounts.bank && s.amount === -40000n), true);
+
+        const guestPeople = await api('/api/splits/people', { token: guest.token });
+        assert.equal(guestPeople.status, 200);
+        const ownerInGuestBooks = guestPeople.body.data.find((p: any) => p.groupId === groupId);
+        assert.equal(ownerInGuestBooks?.balancePaise, '20000');
+        assert.equal(ownerInGuestBooks?.nature, 'RECEIVABLE');
+
+        // Settling in AUTO mode syncs both owner's paying account AND guest's receiving account.
+        const settled = await api(`/api/splits/groups/${groupId}/settlements`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                fromId: ownerMemberId,
+                toId: guestMemberId,
+                amountPaise: '20000',
+                post: true,
+                accountId: owner.accounts.bank,
+            },
+        });
+        assert.equal(settled.status, 201, JSON.stringify(settled.body));
+        assert.ok(settled.body.data.settlements[0].myTransactionId, 'owner gets settlement tx');
+
+        const guestView = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.ok(guestView.body.data.settlements[0].myTransactionId, 'guest automatically gets mirror settlement tx');
+        assert.equal(guestView.body.data.settlements[0].canPostToBooks, false);
+
+        // Voiding a split transaction clears its link so the group does not stay wedged.
+        const voided = await api(`/api/transactions/${guestView.body.data.settlements[0].myTransactionId}`, {
+            method: 'DELETE',
+            token: guest.token,
+        });
+        assert.equal(voided.status, 200);
+        const afterVoid = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(afterVoid.body.data.settlements[0].myTransactionId, null);
+        assert.equal(afterVoid.body.data.settlements[0].canPostToBooks, true);
+    });
 });

@@ -55,7 +55,17 @@ export const TextField = React.memo(
     const { colors, screenWidth, fonts, textScale } = useTheme();
     const keyboardScroll = useKeyboardScroll();
     const wrapperRef = useRef<View | null>(null);
+    const innerInputRef = useRef<TextInput | null>(null);
     const [focused, setFocused] = useState(false);
+
+    const mergeInputRef = useCallback(
+      (node: TextInput | null) => {
+        innerInputRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) (ref as React.MutableRefObject<TextInput | null>).current = node;
+      },
+      [ref],
+    );
 
     const isTest = typeof jest !== 'undefined' || process.env.NODE_ENV === 'test';
     const useUncontrolledBuffer = !isTest && value !== undefined;
@@ -64,11 +74,6 @@ export const TextField = React.memo(
     const emittedQueueRef = useRef<string[]>([]);
     const onChangeTextRef = useRef(onChangeText);
     onChangeTextRef.current = onChangeText;
-
-    const [syncState, setSyncState] = useState<{ active: boolean; text: string }>({
-      active: false,
-      text: value ?? '',
-    });
 
     useEffect(() => {
       if (!useUncontrolledBuffer || value === undefined) return;
@@ -81,14 +86,9 @@ export const TextField = React.memo(
       if (value !== lastTypedRef.current) {
         queue.length = 0;
         lastTypedRef.current = value;
-        setSyncState({ active: true, text: value });
+        innerInputRef.current?.setNativeProps?.({ text: value });
       }
     }, [useUncontrolledBuffer, value]);
-
-    useEffect(() => {
-      if (!syncState.active) return;
-      setSyncState((cur) => (cur.active ? { active: false, text: cur.text } : cur));
-    }, [syncState.active]);
 
     const handleChangeText = useCallback(
       (nextText: string) => {
@@ -124,10 +124,7 @@ export const TextField = React.memo(
     }, [amount, rest.multiline, screenWidth, fonts, textScale]);
 
     const inputValueProps = useUncontrolledBuffer
-      ? {
-          defaultValue: initialDefaultRef.current,
-          value: syncState.active ? syncState.text : undefined,
-        }
+      ? { defaultValue: initialDefaultRef.current }
       : { value, defaultValue };
 
     return (
@@ -155,7 +152,7 @@ export const TextField = React.memo(
             </Text>
           ) : null}
           <TextInput
-            ref={ref}
+            ref={mergeInputRef}
             // Omit autoCorrect on TYPE_CLASS_NUMBER fields so ReactTextInputManager does not OR text-class
             // TYPE_TEXT_FLAG_NO_SUGGESTIONS onto numeric InputType; keep autoCapitalize="none" to clear CAP_SENTENCES.
             autoCorrect={isNumeric ? undefined : rest.autoCorrect}

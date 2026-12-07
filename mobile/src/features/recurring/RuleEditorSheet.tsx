@@ -162,6 +162,7 @@ export function RuleEditorSheet({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [freq, setFreq] = useState<FreqKind>('MONTHLY_DAY');
+  const [rulePreset, setRulePreset] = useState<'EXPENSE' | 'INCOME' | 'TRANSFER'>('EXPENSE');
   const [weekday, setWeekday] = useState('MO');
   const [monthDay, setMonthDay] = useState(() => String(new Date().getDate()));
   const [customRrule, setCustomRrule] = useState('FREQ=MONTHLY;BYMONTHDAY=1');
@@ -262,6 +263,7 @@ export function RuleEditorSheet({
     const firstExpense = accounts.find((a) => a.type === 'EXPENSE');
     setName('');
     setDescription('');
+    setRulePreset('EXPENSE');
     setFreq('MONTHLY_DAY');
     setWeekday('MO');
     setMonthDay(String(new Date().getDate()));
@@ -548,6 +550,46 @@ export function RuleEditorSheet({
         </View>
       ) : (
         <View style={styles.formGap}>
+          {!editing && !seed ? (
+            <View style={styles.fieldGap}>
+              <Text variant="eyebrow" tone="muted">
+                RULE TYPE
+              </Text>
+              <SegmentedControl<'EXPENSE' | 'INCOME' | 'TRANSFER'>
+                dense
+                value={rulePreset}
+                onChange={(kind) => {
+                  setRulePreset(kind);
+                  const bank = accounts.find((a) => a.type === 'ASSET') ?? null;
+                  const expense = accounts.find((a) => a.type === 'EXPENSE') ?? null;
+                  const income = accounts.find((a) => a.type === 'INCOME') ?? null;
+                  const otherAsset = accounts.find((a) => a.type === 'ASSET' && a.id !== bank?.id) ?? null;
+                  if (kind === 'INCOME') {
+                    setRows([
+                      nextRow({ accountId: bank?.id ?? null }),
+                      nextRow({ accountId: income?.id ?? null }),
+                    ]);
+                  } else if (kind === 'TRANSFER') {
+                    setRows([
+                      nextRow({ accountId: otherAsset?.id ?? bank?.id ?? null }),
+                      nextRow({ accountId: bank?.id ?? null }),
+                    ]);
+                  } else {
+                    setRows([
+                      nextRow({ accountId: expense?.id ?? null }),
+                      nextRow({ accountId: bank?.id ?? null }),
+                    ]);
+                  }
+                }}
+                options={[
+                  { value: 'EXPENSE', label: 'Expense / Bill' },
+                  { value: 'INCOME', label: 'Income' },
+                  { value: 'TRANSFER', label: 'Transfer / SIP' },
+                ]}
+              />
+            </View>
+          ) : null}
+
           <TextField label="Rule name" placeholder="e.g. House Rent, SIP, Salary" value={name} onChangeText={setName} />
           <TextField
             label="Ledger description (optional)"

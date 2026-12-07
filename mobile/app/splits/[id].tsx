@@ -28,12 +28,15 @@ import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts } from '../../src/hooks/useQueries';
 import {
   type SplitExpense,
+  type SplitGroupDetail,
   useAddSplitExpense,
   useAddSplitMember,
   useAddSplitSettlement,
   useDeleteSplitExpense,
+  usePostSplitSettlement,
   usePostSplitShare,
   useRemoveSplitMember,
+  useRespondToExpense,
   useSetMemberAccount,
   useSplitGroup,
 } from '../../src/hooks/useSplits';
@@ -45,6 +48,7 @@ type PickerTarget =
   | { kind: 'expenseAccount' }
   | { kind: 'categoryAccount' }
   | { kind: 'postShare'; expense: SplitExpense }
+  | { kind: 'postSettlement'; settlement: SplitGroupDetail['settlements'][number] }
   | { kind: 'memberAccount'; memberId: string; memberName: string }
   | { kind: 'newMemberAccount' }
   | { kind: 'settleAccount' };
@@ -70,6 +74,8 @@ export default function SplitGroupScreen() {
   const addExpense = useAddSplitExpense();
   const deleteExpense = useDeleteSplitExpense();
   const postShare = usePostSplitShare();
+  const postSettlement = usePostSplitSettlement();
+  const respondToExpense = useRespondToExpense();
   const settle = useAddSplitSettlement();
   const addMember = useAddSplitMember();
   const removeMember = useRemoveSplitMember();
@@ -418,21 +424,26 @@ export default function SplitGroupScreen() {
             <>
               <SectionHeader title="Payments" hint="recorded settle-ups" />
               <Card padding={0}>
-                {group.data.settlements.map((settlement) => (
-                  <ListItem
-                    key={settlement.id}
-                    icon={settlement.transactionId ? 'checkmark-circle-outline' : 'ellipse-outline'}
-                    iconTone={settlement.transactionId ? colors.income : colors.mutedForeground}
-                    title={`${settlement.fromId === me?.id ? 'You' : memberNameById(settlement.fromId)} → ${
-                      settlement.toId === me?.id ? 'you' : memberNameById(settlement.toId)
-                    }`}
-                    subtitle={`${new Date(settlement.date).toLocaleDateString(locale, {
-                      day: 'numeric',
-                      month: 'short',
-                    })} · ${settlement.transactionId ? 'in ledger' : 'group only'}`}
-                    trailing={<Money value={minor(settlement.amountPaise)} size="body" />}
-                  />
-                ))}
+                {group.data.settlements.map((settlement) => {
+                  const postedMine = Boolean(settlement.myTransactionId);
+                  const canPostMine = Boolean(settlement.canPostToBooks && !postedMine);
+                  return (
+                    <ListItem
+                      key={settlement.id}
+                      icon={postedMine || settlement.transactionId ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                      iconTone={postedMine ? colors.income : colors.mutedForeground}
+                      title={`${settlement.fromId === me?.id ? 'You' : memberNameById(settlement.fromId)} → ${
+                        settlement.toId === me?.id ? 'you' : memberNameById(settlement.toId)
+                      }`}
+                      subtitle={`${new Date(settlement.date).toLocaleDateString(locale, {
+                        day: 'numeric',
+                        month: 'short',
+                      })} · ${postedMine ? 'in your books' : canPostMine ? 'tap to add to books' : settlement.transactionId ? 'in ledger' : 'group only'}`}
+                      trailing={<Money value={minor(settlement.amountPaise)} size="body" />}
+                      onPress={canPostMine ? () => setPicker({ kind: 'postSettlement', settlement }) : undefined}
+                    />
+                  );
+                })}
               </Card>
             </>
           ) : null}
@@ -458,19 +469,30 @@ export default function SplitGroupScreen() {
             />
           ) : (
             <Card padding={0}>
-              {group.data.expenses.map((expense, index) => (
-                <ListItem
-                  key={expense.id}
-                  title={expense.description}
-                  subtitle={`${expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
-                    day: 'numeric',
-                    month: 'short',
-                  })}${expense.category ? ` · ${expense.category}` : ''}${expense.transactionId ? ' · In books' : ''}`}
-                  divider={index < group.data!.expenses.length - 1}
-                  trailing={<Money value={minor(expense.amountPaise)} size="title" />}
-                  onPress={() => setSelectedExpense(expense)}
-                />
-              ))}
+              {group.data.expenses.map((expense, index) => {
+                const inMyBooks = Boolean(expense.myShareTransactionId);
+                return (
+                  <ListItem
+                    key={expense.id}
+                    title={expense.description}
+                    subtitle={`${expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
+                      day: 'numeric',
+                      month: 'short',
+                    })}${expense.category ? ` · ${expense.category}` : ''}${
+                      expense.status === 'PENDING'
+                        ? ' · Pending approval'
+                        : expense.status === 'REJECTED'
+                          ? ' · Rejected'
+                          : inMyBooks
+                            ? ' · In your books'
+                            : ''
+                    }`}
+                    divider={index < group.data!.expenses.length - 1}
+                    trailing={<Money value={minor(expense.amountPaise)} size="title" />}
+                    onPress={() => setSelectedExpense(expense)}
+                  />
+                );
+              })}
             </Card>
           )}
           <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
@@ -854,6 +876,11 @@ export default function SplitGroupScreen() {
               .mutateAsync({ groupId: group.data.id, expenseId: picker.expense.id, accountId: account.id })
               .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
               .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
+          } else if (picker.kind === 'postSettlement' && group.data) {
+            void postSettlement
+              .mutateAsync({ groupId: group.data.id, settlementId: picker.settlement.id, accountId: account.id })
+              .then(() => snackbar.show({ message: 'Settlement synced to your ledger', tone: 'income' }))
+              .catch((cause) => notify(errorMessage(cause, 'Could not post settlement')));
           }
           setPicker(null);
         }}
@@ -871,13 +898,49 @@ export default function SplitGroupScreen() {
         onClose={() => setSelectedExpense(null)}
         title={selectedExpense?.description ?? 'Expense'}
         message={
-          selectedExpense?.transactionId
-            ? 'This expense is already posted to your ledger.'
-            : 'Post your share to the ledger or remove this expense from the group.'
+          selectedExpense?.status === 'PENDING'
+            ? 'This expense is waiting for member approval before it posts.'
+            : selectedExpense?.myShareTransactionId
+              ? 'Your side of this expense is already posted to your ledger.'
+              : 'Post your share to the ledger or remove this expense from the group.'
         }
         actions={[
           { label: 'Close', onPress: () => setSelectedExpense(null) },
-          ...(!selectedExpense?.transactionId && selectedExpense
+          ...(selectedExpense?.status === 'PENDING' &&
+          selectedExpense.approvals?.some((a) => a.memberId === me?.id && a.status === 'PENDING')
+            ? [
+                {
+                  label: 'Approve',
+                  variant: 'filled' as const,
+                  onPress: () => {
+                    const exp = selectedExpense;
+                    setSelectedExpense(null);
+                    if (!group.data || !exp) return;
+                    void respondToExpense
+                      .mutateAsync({ groupId: group.data.id, expenseId: exp.id, decision: 'APPROVE' })
+                      .then(() => snackbar.show({ message: 'Expense approved', tone: 'income' }))
+                      .catch((cause) => notify(errorMessage(cause, 'Could not approve')));
+                  },
+                },
+                {
+                  label: 'Reject',
+                  variant: 'danger' as const,
+                  onPress: () => {
+                    const exp = selectedExpense;
+                    setSelectedExpense(null);
+                    if (!group.data || !exp) return;
+                    void respondToExpense
+                      .mutateAsync({ groupId: group.data.id, expenseId: exp.id, decision: 'REJECT' })
+                      .then(() => snackbar.show({ message: 'Expense rejected', tone: 'default' }))
+                      .catch((cause) => notify(errorMessage(cause, 'Could not reject')));
+                  },
+                },
+              ]
+            : []),
+          ...(selectedExpense &&
+          selectedExpense.status !== 'PENDING' &&
+          selectedExpense.status !== 'REJECTED' &&
+          !selectedExpense.myShareTransactionId
             ? [
                 {
                   label: 'Post to ledger',
@@ -886,9 +949,18 @@ export default function SplitGroupScreen() {
                     const exp = selectedExpense;
                     setSelectedExpense(null);
                     if (!group.data || !exp) return;
-                    if (exp.accountId || exp.paidById !== me?.id) {
+                    const iAmPayer = exp.paidById === me?.id;
+                    const ownAccount =
+                      (exp.accountId && accountById.has(exp.accountId) ? exp.accountId : null) ??
+                      group.data.myPostAccountId ??
+                      null;
+                    if (!iAmPayer || ownAccount) {
                       void postShare
-                        .mutateAsync({ groupId: group.data.id, expenseId: exp.id, accountId: exp.accountId ?? undefined })
+                        .mutateAsync({
+                          groupId: group.data.id,
+                          expenseId: exp.id,
+                          accountId: iAmPayer ? ownAccount ?? undefined : undefined,
+                        })
                         .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
                         .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
                     } else {

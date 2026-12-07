@@ -963,7 +963,12 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
                     autoFocus={mode === 'create' && !duplicateId}
                   />
 
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                  <ScrollView
+                    horizontal
+                    keyboardShouldPersistTaps="always"
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
                     {quickChips.map((chip) => (
                       <Chip
                         key={chip.value}
@@ -972,8 +977,9 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
                         onPress={() => {
                           setAttempted(false);
                           const current = Number(liveAmountRef.current || '0');
-                          const next = Number.isFinite(current) ? current + chip.value : chip.value;
-                          commitAmountNow(String(next));
+                          const sum = Number.isFinite(current) ? current + chip.value : chip.value;
+                          const rounded = Math.round(sum * 100) / 100;
+                          commitAmountNow(String(rounded));
                         }}
                       />
                     ))}
@@ -1000,7 +1006,12 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
                       onPress={() => openPicker('from')}
                     />
                     {simpleFromMeta.quick.length > 0 ? (
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                      <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="always"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.chipRow}
+                      >
                         {simpleFromMeta.quick.map((acc) => (
                           <Chip
                             key={`qf-${acc.id}`}
@@ -1052,7 +1063,12 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
                       onPress={() => openPicker('to')}
                     />
                     {simpleToMeta.quick.length > 0 ? (
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                      <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="always"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.chipRow}
+                      >
                         {simpleToMeta.quick.map((acc) => (
                           <Chip
                             key={`qt-${acc.id}`}

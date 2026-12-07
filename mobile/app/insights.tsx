@@ -29,6 +29,18 @@ const TONE_ICON: Record<string, { icon: keyof typeof Ionicons.glyphMap; key: 'in
   neutral: { icon: 'information-circle-outline', key: 'info' },
 };
 
+const ACTION_ROUTE: Record<string, string> = {
+  recurring: '/recurring',
+  budgets: '/(tabs)/plan',
+  reports: '/reports',
+  charts: '/analytics',
+  splits: '/splits',
+  debts: '/(tabs)/debts',
+  investments: '/(tabs)/investments',
+  transactions: '/(tabs)/transactions',
+  accounts: '/(tabs)/accounts',
+};
+
 export default function InsightsScreen() {
   const router = useRouter();
   const { colors, currency, locale, privacy } = useTheme();
@@ -187,8 +199,14 @@ export default function InsightsScreen() {
             <View style={{ gap: space.sm }}>
               {insights.data?.insights.map((insight) => {
                 const tone = TONE_ICON[insight.tone] ?? TONE_ICON.neutral;
+                const actionRoute = insight.action?.tab ? ACTION_ROUTE[insight.action.tab] : undefined;
                 return (
-                  <Card key={insight.id} padding={space.lg} style={styles.insight}>
+                  <Card
+                    key={insight.id}
+                    padding={space.lg}
+                    style={styles.insight}
+                    onPress={actionRoute ? () => router.push(actionRoute as any) : undefined}
+                  >
                     <View style={[styles.insightIcon, { backgroundColor: `${colors[tone.key]}1A` }]}>
                       <Ionicons name={tone.icon} size={18} color={colors[tone.key]} />
                     </View>
@@ -203,9 +221,14 @@ export default function InsightsScreen() {
                         {insight.detail}
                       </Text>
                       {insight.action ? (
-                        <Text variant="caption" color={colors.primaryStrong} style={{ marginTop: 4 }}>
-                          {insight.action.label}
-                        </Text>
+                        <View style={styles.actionRow}>
+                          <Text variant="caption" color={colors.primaryStrong}>
+                            {insight.action.label}
+                          </Text>
+                          {actionRoute ? (
+                            <Ionicons name="arrow-forward" size={13} color={colors.primaryStrong} />
+                          ) : null}
+                        </View>
                       ) : null}
                     </View>
                   </Card>
@@ -231,4 +254,5 @@ const styles = StyleSheet.create({
   insight: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   insightIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   insightTitle: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
 });

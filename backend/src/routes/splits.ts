@@ -14,6 +14,7 @@ import {
     listGroups,
     listInvites,
     postMyShare,
+    postSettlementToBooks,
     personBalances,
     setMemberAccount,
     removeMember,
@@ -216,6 +217,21 @@ router.post('/groups/:id/settlements', writeLimiter, async (req: AuthRequest, re
                 post: parsed.data.post ?? false,
                 accountId: parsed.data.accountId ?? null,
             }),
+        });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.post('/groups/:id/settlements/:settlementId/post', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(
+        z.object({ accountId: z.coerce.number().int().positive().optional() }),
+        req.body ?? {}
+    );
+    if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
+    try {
+        res.status(201).json({
+            data: await postSettlementToBooks(req.user!.id, req.params.id, req.params.settlementId, parsed.data.accountId),
         });
     } catch (error) {
         handleError(res, error);
