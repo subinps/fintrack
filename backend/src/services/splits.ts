@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { emitTransactionPosted, LedgerError, postTransaction } from './ledger';
 import { createNotification } from './notifications';
+import { logger } from '../lib/logger';
 
 /**
  * Phase 8: shared expenses. Balances and settle-up plans are derived on every
@@ -932,8 +933,13 @@ export async function addExpense(
     if (mode === 'AUTO') {
         // With a paying account the owner's books take the whole bill at once; without
         // one, every member still posts their own share from the account they chose.
-        if (input.accountId) {
-            await postOwnerEntry(userId, groupId, expense.id, input.accountId).catch(() => undefined);
+        // The account falls back to the one saved on the payer's membership, the same
+        // default every other posting path uses.
+        const payingAccountId = expense.paidById === me.id ? input.accountId ?? me.postAccountId ?? null : null;
+        if (payingAccountId) {
+            await postOwnerEntry(userId, groupId, expense.id, payingAccountId).catch((error) => {
+                logger.warn({ err: error, expenseId: expense.id }, 'owner entry did not post; shares still post individually');
+            });
         }
         await autoPost(groupId, expense.id);
     }
@@ -1169,7 +1175,7 @@ export async function respondToExpense(
         await prisma.splitExpense.update({ where: { id: expenseId }, data: { status: 'REJECTED' } });
     } else if (approved) {
         await prisma.splitExpense.update({ where: { id: expenseId }, data: { status: 'APPROVED' } });
-        if (expense.accountId) {
+        {
             // The owner's books take the bill; the owner is whoever the group belongs to.
             const payer = await prisma.splitMember.findUnique({
                 where: { id: expense.paidById },
@@ -1177,7 +1183,16 @@ export async function respondToExpense(
             });
             const owner = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { userId: true } });
             if (payer?.isMe && owner) {
-                await postOwnerEntry(owner.userId, groupId, expenseId, expense.accountId).catch(() => undefined);
+                const ownerMember = await prisma.splitMember.findFirst({
+                    where: { groupId, isMe: true },
+                    select: { postAccountId: true },
+                });
+                const accountId = expense.accountId ?? ownerMember?.postAccountId ?? null;
+                if (accountId) {
+                    await postOwnerEntry(owner.userId, groupId, expenseId, accountId).catch((error) => {
+                        logger.warn({ err: error, expenseId }, 'owner entry did not post after approval');
+                    });
+                }
             }
         }
         await autoPost(groupId, expenseId);

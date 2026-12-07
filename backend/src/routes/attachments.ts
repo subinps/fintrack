@@ -3,6 +3,7 @@ import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { uploadLimiter } from '../lib/validation';
+import { readAttachmentFile, removeAttachmentFile, storageKeyFor, writeAttachmentFile } from '../lib/attachment-store';
 
 const router = express.Router();
 
@@ -69,10 +70,19 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
                 filename: req.file.originalname.slice(0, 160),
                 mimeType: req.file.mimetype,
                 sizeBytes: req.file.size,
-                data: req.file.buffer,
             },
             select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
         });
+        // The bytes go to disk; the row keeps only the pointer. If the write
+        // fails the row is rolled back so no attachment points at nothing.
+        const storageKey = storageKeyFor(req.user!.id, attachment.id);
+        try {
+            await writeAttachmentFile(storageKey, req.file.buffer);
+        } catch (writeError) {
+            await prisma.attachment.deleteMany({ where: { id: attachment.id, userId: req.user!.id } });
+            throw writeError;
+        }
+        await prisma.attachment.update({ where: { id: attachment.id }, data: { storageKey } });
         res.status(201).json(shape(attachment));
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Could not attach that file.';
@@ -83,9 +93,20 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
 router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
     const attachment = await prisma.attachment.findFirst({
         where: { id: req.params.id, userId: req.user!.id },
-        select: { data: true, mimeType: true, filename: true },
+        select: { data: true, storageKey: true, mimeType: true, filename: true },
     });
     if (!attachment) return res.status(404).json({ error: 'Attachment not found.' });
+    // New rows read from disk; rows written before the move still carry bytes.
+    let body: Buffer | null = null;
+    if (attachment.storageKey) {
+        try {
+            body = await readAttachmentFile(attachment.storageKey);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+    }
+    if (!body && attachment.data) body = Buffer.from(attachment.data);
+    if (!body) return res.status(404).json({ error: 'Attachment file is missing.' });
     const inline = INLINE_TYPES.has(attachment.mimeType);
     res.setHeader('Content-Type', inline ? attachment.mimeType : 'application/octet-stream');
     // Never let a stored file run as a same-origin document.
@@ -96,12 +117,20 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
         'Content-Disposition',
         `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`
     );
-    res.send(Buffer.from(attachment.data));
+    res.send(body);
 });
 
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
-    const deleted = await prisma.attachment.deleteMany({ where: { id: req.params.id, userId: req.user!.id } });
-    if (deleted.count === 0) return res.status(404).json({ error: 'Attachment not found.' });
+    const existing = await prisma.attachment.findFirst({
+        where: { id: req.params.id, userId: req.user!.id },
+        select: { id: true, storageKey: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Attachment not found.' });
+    const deleted = await prisma.attachment.deleteMany({ where: { id: existing.id, userId: req.user!.id } });
+    if (existing.storageKey) {
+        // The row is the source of truth; a leftover file is only wasted bytes.
+        await removeAttachmentFile(existing.storageKey).catch(() => undefined);
+    }
     res.json({ deleted: deleted.count });
 });
 

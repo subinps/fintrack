@@ -8,6 +8,7 @@ export const QUEUES = {
     budget: 'budget-checks',
     automation: 'automation-sweep',
     email: 'email-delivery',
+    maintenance: 'data-retention',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

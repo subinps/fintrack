@@ -487,8 +487,9 @@ model TransactionSplit {
   reconciledAt DateTime?
   statementRunId String?
 
+  /// Balances are a SUM over every split, so the value rides in the index and the heap is never read.
   @@index([transactionId])
-  @@index([accountId])
+  @@index([accountId, amount])
 }
 
 model TransactionHistory {
@@ -675,7 +676,9 @@ model Attachment {
   filename      String
   mimeType      String
   sizeBytes     Int
-  data          Bytes
+  /// Legacy rows keep their bytes here; new uploads are written to storageKey.
+  data          Bytes?
+  storageKey    String?
   createdAt     DateTime @default(now())
 
   @@index([userId, transactionId])

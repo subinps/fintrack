@@ -162,6 +162,7 @@ export async function api<T = any>(
 export interface TestUser {
     id: string;
     email: string;
+    password: string;
     token: string;
     accounts: { bank: number; cash: number; salary: number; food: number; rent: number; transport: number };
 }
@@ -186,6 +187,7 @@ export async function createUser(label = 'main'): Promise<TestUser> {
         id: login.body.user.id,
         email,
         token: login.body.accessToken,
+        password,
         accounts: { bank: 0, cash: 0, salary: 0, food: 0, rent: 0, transport: 0 },
     };
 }

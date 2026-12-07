@@ -38,3 +38,5 @@ yarn-error.log*
 #Keys
 *.keystore
 *.jkss
+# Uploaded receipt files (kept out of Postgres)
+uploads/

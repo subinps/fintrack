@@ -1,5 +1,30 @@
 # Changelog — FinTrack
 
+## Unreleased — shared expenses post from the saved account
+
+### Fixed
+
+- **A bill you paid in a shared group now reaches your ledger when you never pick an account.**
+  `addExpense` and the approval path only posted the payer's entry when the request carried an
+  `accountId`, and the failure was swallowed; they now fall back to the account saved on the payer's
+  membership (`services/splits.ts`), and a failure is logged instead of disappearing.
+
+## Unreleased — leaner storage, faster balances
+
+### Changed
+
+- **Receipts live on disk, not in Postgres.** `Attachment.data` becomes nullable and new uploads write
+  `${UPLOAD_DIR}/<userId>/<id>` instead of a 5 MB bytea column, storing a `storageKey` pointer
+  (`lib/attachment-store.ts`); the download route reads the file and still falls back to legacy `data`
+  rows, and deleting removes the file (migration `20261207090000_ledger_storage`).
+- **Old, write-only data is pruned on a schedule.** `services/retention.ts` deletes in 5,000-row batches:
+  transaction history snapshots (180 days), MCP audit rows and automation runs (90), read notifications
+  (30) and abandoned sessions (30); every window is overridable with a `RETENTION_*` env var and the
+  sweep runs daily at 03:20 UTC on a `maintenance` queue (`jobs/index.ts`).
+- **Account balances read one narrow index.** `TransactionSplit` replaces the single-column `accountId`
+  index with `(accountId, amount)`, so a per-account sum is answered from the index alone: 1.3 ms and
+  13 buffers against 4.2 ms and 62 buffers for the old sequential scan on the same data.
+
 ## Unreleased — settle up records the payment
 
 ### Changed

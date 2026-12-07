@@ -449,7 +449,7 @@ end
                 },
             }
         );
-        assert.equal(groupRes.status, 200, JSON.stringify(groupRes.body));
+        assert.equal(groupRes.status, 201, JSON.stringify(groupRes.body));
         const group = groupRes.body.data;
         const me = group.members.find((m) => m.isMe)!;
         const ravi = group.members.find((m) => !m.isMe)!;
@@ -471,7 +471,7 @@ end
                     ],
                 },
             });
-            assert.equal(expenseRes.status, 200, JSON.stringify(expenseRes.body));
+            assert.equal(expenseRes.status, 201, JSON.stringify(expenseRes.body));
         }
 
         const settleRes = await api(`/api/splits/groups/${group.id}/settlements`, {
@@ -485,7 +485,7 @@ end
                 accountId: user.accounts.bank,
             },
         });
-        assert.equal(settleRes.status, 200, JSON.stringify(settleRes.body));
+        assert.equal(settleRes.status, 201, JSON.stringify(settleRes.body));
 
         // Event handlers run asynchronously off the ledger event bus; poll briefly for the 3 runs.
         const deadline = Date.now() + 5000;

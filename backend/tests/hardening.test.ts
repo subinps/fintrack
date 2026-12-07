@@ -6,12 +6,16 @@ import {
     BASE_URL,
     chartOfAccounts,
     createUser,
+    env,
     postTransactionViaApi,
     prisma,
     startServer,
     stopServer,
     type TestUser,
 } from './harness';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { mcpToolCatalog } from '../src/mcp/server';
 
@@ -319,5 +323,91 @@ describe('tag aggregate', () => {
         });
         assert.equal(result.status, 200);
         assert.equal(result.body.pagination.total, 2);
+    });
+});
+
+describe('attachment storage', () => {
+    const uploadDir = path.join(os.tmpdir(), `fintrack-uploads-${process.pid}-${Date.now()}`);
+    // The API runs in its own process: point it at a temp dir through the
+    // harness env, which is copied into the child before this hook runs.
+    env.UPLOAD_DIR = uploadDir;
+    const previousDir = process.env.UPLOAD_DIR;
+    // A 1x1 PNG: small, but real bytes the route must hand back untouched.
+    const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+    );
+
+    after(async () => {
+        if (previousDir === undefined) delete process.env.UPLOAD_DIR;
+        else process.env.UPLOAD_DIR = previousDir;
+        await fs.rm(uploadDir, { recursive: true, force: true });
+    });
+
+    const uploadReceipt = async () => {
+        const form = new FormData();
+        form.append('file', new Blob([png], { type: 'image/png' }), 'receipt.png');
+        const response = await fetch(`${BASE_URL}/api/attachments`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${user.token}` },
+            body: form,
+        });
+        return { status: response.status, body: await response.json() };
+    };
+
+    it('keeps the bytes on disk and only a pointer in the row', async () => {
+        const uploaded = await uploadReceipt();
+        assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+
+        const row = await prisma.attachment.findUnique({
+            where: { id: uploaded.body.id },
+            select: { data: true, storageKey: true, sizeBytes: true },
+        });
+        assert.equal(row?.data, null);
+        assert.ok(row?.storageKey, 'expected a storage key');
+        assert.equal(row?.sizeBytes, png.length);
+
+        const served = await fetch(`${BASE_URL}${uploaded.body.url}`, {
+            headers: { Authorization: `Bearer ${user.token}` },
+        });
+        assert.equal(served.status, 200);
+        assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+    });
+
+    it('deletes the file from disk with the row', async () => {
+        const uploaded = await uploadReceipt();
+        assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+        const row = await prisma.attachment.findUnique({
+            where: { id: uploaded.body.id },
+            select: { storageKey: true },
+        });
+        const file = path.join(uploadDir, row!.storageKey!);
+        await fs.access(file);
+
+        const removed = await fetch(`${BASE_URL}/api/attachments/${uploaded.body.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${user.token}` },
+        });
+        assert.equal(removed.status, 200);
+        await assert.rejects(fs.access(file));
+    });
+
+    it('still serves rows written before the move to disk', async () => {
+        const existing = await prisma.attachment.create({
+            data: {
+                userId: user.id,
+                filename: 'legacy.png',
+                mimeType: 'image/png',
+                sizeBytes: png.length,
+                data: png,
+            },
+            select: { id: true },
+        });
+        const served = await fetch(`${BASE_URL}/api/attachments/${existing.id}/file`, {
+            headers: { Authorization: `Bearer ${user.token}` },
+        });
+        assert.equal(served.status, 200);
+        assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+        await prisma.attachment.delete({ where: { id: existing.id } });
     });
 });

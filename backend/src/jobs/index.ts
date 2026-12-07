@@ -4,6 +4,7 @@ import { onLedgerEvent } from '../lib/events';
 import { enqueue, getQueue, QUEUES, RETRY_LIMIT, startQueue } from '../lib/queue';
 import { sendMail } from '../lib/mailer';
 import { createNotification } from '../services/notifications';
+import { pruneOldData } from '../services/retention';
 import { snapshotNetWorth } from '../services/networth';
 import { refreshMarketPrices } from './prices';
 import { snapshotAllUsers } from './networth';
@@ -152,6 +153,16 @@ export async function startWorker(): Promise<void> {
     // Nightly at 23:59 UTC, matching the schedule the old node-cron jobs used.
     await boss.schedule(QUEUES.prices, '59 23 * * *', {}, { tz: 'UTC' });
     await boss.schedule(QUEUES.networth, '59 23 * * *', {}, { tz: 'UTC' });
+
+    // Nightly at 03:20 UTC: trim snapshots, audit rows, run logs, read notifications and dead sessions.
+    await boss.work(
+        QUEUES.maintenance,
+        { batchSize: 1, pollingIntervalSeconds: 30 },
+        runJob(QUEUES.maintenance, async () => {
+            return pruneOldData();
+        })
+    );
+    await boss.schedule(QUEUES.maintenance, '20 3 * * *', {}, { tz: 'UTC' });
 
     // Kick a sweep shortly after boot so a rule that came due while the worker was down posts promptly.
     await boss.send(QUEUES.recurring, {}, { startAfter: 30 });
