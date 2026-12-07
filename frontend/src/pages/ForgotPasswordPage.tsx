@@ -1,85 +1,124 @@
 import { useState } from 'react';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, BarChart3, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { toast } from 'sonner';
 import api from '../lib/api';
-import { Link } from 'react-router-dom';
 
 export function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(false);
     const [submitted, setSubmitted] = useState(false);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const sendReset = async () => {
         setLoading(true);
-
         try {
-            await api.post('/auth/forgot-password', { email });
+            await api.post('/auth/forgot-password', { email: email.trim() });
             setSubmitted(true);
-            toast.success('Reset link sent to your email');
+            toast.success('If an account exists, a reset link is on its way.');
         } catch (error: any) {
-            toast.error(error.response?.data?.error || 'An error occurred');
+            toast.error(error.response?.data?.error || 'Could not send reset link');
         } finally {
             setLoading(false);
         }
     };
 
-    if (submitted) {
-        return (
-            <div className="flex h-screen items-center justify-center bg-background p-4">
-                <Card className="w-full max-w-md text-center">
-                    <CardHeader>
-                        <CardTitle>Check your inbox</CardTitle>
-                        <CardDescription>
-                            We've sent a password reset link to <strong>{email}</strong>.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button asChild className="w-full" variant="outline">
-                            <Link to="/login">Back to Login</Link>
-                        </Button>
-                    </CardContent>
-                </Card>
-            </div>
-        );
-    }
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!email.trim()) return;
+        await sendReset();
+    };
 
     return (
-        <div className="flex h-screen items-center justify-center bg-background p-4">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <CardTitle>Forgot Password</CardTitle>
-                    <CardDescription>
-                        Enter your email address and we'll send you a link to reset your password.
-                    </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleSubmit}>
-                    <CardContent className="space-y-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="email">Email</Label>
-                            <Input
-                                id="email"
-                                type="email"
-                                placeholder="john@example.com"
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                required
-                            />
+        <div className="relative flex min-h-screen items-center justify-center bg-background px-5 py-10">
+            <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-40" aria-hidden="true" />
+            <div className="relative w-full max-w-md rounded-panel border border-border bg-card p-7 shadow-xl sm:p-8">
+                <div className="mb-6 flex items-center justify-between">
+                    <Link to="/" className="inline-flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
+                            <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                        </span>
+                        <span className="text-sm font-semibold tracking-[-0.02em]">FinTrack</span>
+                    </Link>
+                    <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                        Recovery
+                    </span>
+                </div>
+
+                {submitted ? (
+                    <div className="text-center">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10">
+                            <CheckCircle2 className="h-6 w-6 text-primary" aria-hidden="true" />
                         </div>
-                    </CardContent>
-                    <CardFooter className="flex flex-col gap-4">
-                        <Button type="submit" className="w-full" disabled={loading}>
-                            {loading ? 'Sending...' : 'Send Reset Link'}
-                        </Button>
-                        <Button asChild variant="link" className="text-sm text-muted-foreground">
-                            <Link to="/login">Back to Login</Link>
-                        </Button>
-                    </CardFooter>
-                </form>
-            </Card>
+                        <h1 className="mt-5 text-xl font-semibold tracking-[-0.02em]">Check your inbox</h1>
+                        <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+                            If an account exists for <span className="font-medium text-foreground">{email.trim()}</span>, we sent a one-time link to set or reset your password.
+                        </p>
+                        <div className="mt-6 space-y-2.5">
+                            <Button asChild className="h-11 w-full">
+                                <Link to="/login">Back to sign in</Link>
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="h-10 w-full"
+                                disabled={loading}
+                                onClick={sendReset}
+                            >
+                                {loading ? 'Sending…' : 'Resend email'}
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <h1 className="text-xl font-semibold tracking-[-0.02em]">Reset or create password</h1>
+                        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+                            Enter your account email and we&apos;ll send a link to reset your password — or create one if you signed up with Google.
+                        </p>
+
+                        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="email" className="text-xs font-medium">
+                                    Email
+                                </Label>
+                                <div className="relative">
+                                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                                    <Input
+                                        id="email"
+                                        type="email"
+                                        autoComplete="email"
+                                        placeholder="you@example.com"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        className="h-11 pl-10"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <Button type="submit" className="h-11 w-full" disabled={loading}>
+                                {loading ? (
+                                    <>
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                        Sending…
+                                    </>
+                                ) : (
+                                    'Send password link'
+                                )}
+                            </Button>
+
+                            <Button asChild variant="ghost" className="h-10 w-full text-xs text-muted-foreground">
+                                <Link to="/login">
+                                    <ArrowLeft className="h-3.5 w-3.5" />
+                                    Back to sign in
+                                </Link>
+                            </Button>
+                        </form>
+                    </>
+                )}
+            </div>
         </div>
     );
 }

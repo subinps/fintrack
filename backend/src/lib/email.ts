@@ -6,128 +6,349 @@ export const escapeHtml = (value: string): string =>
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 
-export const getHtmlEmail = (title: string, message: string, buttonText?: string, buttonUrl?: string) => {
-    const year = new Date().getFullYear();
-    const safeTitle = escapeHtml(title);
-    const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
-    const safeButtonText = buttonText ? escapeHtml(buttonText) : '';
-    const safeButtonUrl =
-        buttonUrl && /^https?:\/\//i.test(buttonUrl) ? buttonUrl.replace(/"/g, '&quot;') : '';
+export interface AuthEmailOptions {
+    badge?: string;
+    preheader?: string;
+    title: string;
+    greeting?: string;
+    paragraphs: string[];
+    buttonText?: string;
+    buttonUrl?: string;
+    expiryNotice?: string;
+    securityNote?: string;
+}
 
-    return `
-<!DOCTYPE html>
-<html>
+const safeHttpUrl = (raw?: string): string =>
+    raw && /^https?:\/\//i.test(raw) ? raw.replace(/"/g, '&quot;') : '';
+
+export const renderAuthEmail = (options: AuthEmailOptions): string => {
+    const year = new Date().getFullYear();
+    const safeTitle = escapeHtml(options.title);
+    const safeBadge = options.badge ? escapeHtml(options.badge) : '';
+    const safePreheader = escapeHtml(options.preheader || options.paragraphs[0] || options.title);
+    const safeGreeting = options.greeting ? escapeHtml(options.greeting) : '';
+    const safeButtonText = options.buttonText ? escapeHtml(options.buttonText) : '';
+    const safeButtonUrl = safeHttpUrl(options.buttonUrl);
+    const safeExpiry = options.expiryNotice ? escapeHtml(options.expiryNotice) : '';
+    const safeSecurity = options.securityNote
+        ? escapeHtml(options.securityNote)
+        : "If you didn't request this email, you can safely ignore it — no changes were made to your account.";
+
+    const bodyParagraphs = options.paragraphs
+        .filter((p) => p.trim().length > 0)
+        .map(
+            (p) =>
+                `<p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#cbd5e1;">${escapeHtml(p).replace(/\r?\n/g, '<br>')}</p>`,
+        )
+        .join('');
+
+    return `<!DOCTYPE html>
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${safeTitle}</title>
-    <style>
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f3f4f6;
-            margin: 0;
-            padding: 0;
-            -webkit-font-smoothing: antialiased;
-        }
-        .container {
-            max-width: 600px;
-            margin: 40px auto;
-            background-color: #ffffff;
-            border-radius: 16px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-            overflow: hidden;
-        }
-        .header {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            padding: 40px 0;
-            text-align: center;
-        }
-        .logo {
-            color: white;
-            font-size: 28px;
-            font-weight: 800;
-            letter-spacing: -0.5px;
-            text-decoration: none;
-        }
-        .content {
-            padding: 40px 32px;
-            color: #374151;
-            line-height: 1.6;
-        }
-        .title {
-            font-size: 24px;
-            font-weight: 700;
-            color: #111827;
-            margin-bottom: 24px;
-            text-align: center;
-        }
-        .message {
-            font-size: 16px;
-            color: #4b5563;
-            margin-bottom: 32px;
-            text-align: center;
-        }
-        .button-container {
-            text-align: center;
-            margin: 32px 0;
-        }
-        .button {
-            background-color: #10b981;
-            color: white !important;
-            padding: 14px 32px;
-            text-decoration: none;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 16px;
-            display: inline-block;
-            transition: background-color 0.2s;
-            box-shadow: 0 4px 6px -1px rgba(16, 185, 129, 0.3);
-        }
-        .button:hover {
-            background-color: #059669;
-        }
-        .footer {
-            background-color: #f9fafb;
-            padding: 24px;
-            text-align: center;
-            font-size: 14px;
-            color: #9ca3af;
-            border-top: 1px solid #e5e7eb;
-        }
-        .footer p {
-            margin: 8px 0;
-        }
-        .link {
-            color: #10b981;
-            text-decoration: none;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>${safeTitle}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#070a09;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <span style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${safePreheader}</span>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#070a09;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#0e1412;border:1px solid #1e2925;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:28px 32px 22px;border-bottom:1px solid #192420;background:linear-gradient(135deg,#0f1c17 0%,#0b110f 100%);">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" style="vertical-align:middle;">
+                    <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background-color:#10b981;margin-right:8px;vertical-align:middle;"></span>
+                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;vertical-align:middle;">FinTrack</span>
+                  </td>
+                  ${safeBadge ? `<td align="right" style="vertical-align:middle;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#10b9811f;border:1px solid #10b9814d;color:#34d399;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">${safeBadge}</span></td>` : ''}
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px 32px 28px;">
+              <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;">${safeTitle}</h1>
+              ${safeGreeting ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;font-weight:600;color:#e2e8f0;">${safeGreeting}</p>` : ''}
+              ${bodyParagraphs}
+              ${safeButtonText && safeButtonUrl ? `
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:26px 0 22px;">
+                <tr>
+                  <td align="center" style="border-radius:10px;background-color:#10b981;">
+                    <a href="${safeButtonUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#052e16;text-decoration:none;border-radius:10px;letter-spacing:-0.01em;">${safeButtonText}</a>
+                  </td>
+                </tr>
+              </table>
+              ` : ''}
+              ${safeExpiry ? `
+              <div style="margin:0 0 20px;padding:12px 14px;border-radius:10px;background-color:#121b18;border:1px solid #1f2d28;font-size:13px;line-height:1.5;color:#94a3b8;">
+                <strong style="color:#e2e8f0;">Heads up:</strong> ${safeExpiry}
+              </div>
+              ` : ''}
+              ${safeButtonUrl ? `
+              <div style="margin:18px 0 0;padding-top:18px;border-top:1px solid #192420;">
+                <p style="margin:0 0 6px;font-size:12px;color:#64748b;">Button not working? Copy and paste this link into your browser:</p>
+                <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;color:#34d399;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;">${safeButtonUrl}</p>
+              </div>
+              ` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px 24px;background-color:#0a0f0d;border-top:1px solid #192420;">
+              <p style="margin:0 0 8px;font-size:12px;line-height:1.55;color:#64748b;">${safeSecurity}</p>
+              <p style="margin:0;font-size:11px;color:#475569;">&copy; ${year} FinTrack &middot; Personal finance ledger</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+};
+
+export const getHtmlEmail = (title: string, message: string, buttonText?: string, buttonUrl?: string) => {
+    const paragraphs = message
+        .replace(/<br\s*\/?>\s*<br\s*\/?>/gi, '\n\n')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .split(/\n{2,}/)
+        .map((chunk) => chunk.trim())
+        .filter(Boolean);
+
+    return renderAuthEmail({
+        title,
+        paragraphs: paragraphs.length > 0 ? paragraphs : [message],
+        buttonText,
+        buttonUrl,
+    });
+};
+
+export type VerificationPageStatus = 'verified' | 'already_verified' | 'expired' | 'invalid' | 'resent';
+
+export interface VerificationPageOptions {
+    status: VerificationPageStatus;
+    loginUrl: string;
+    mobileAppUrl?: string;
+    resendToken?: string;
+}
+
+export const renderVerificationResultPage = (options: VerificationPageOptions): string => {
+    const safeLoginUrl = escapeHtml(options.loginUrl || '/login');
+    const safeMobileUrl = options.mobileAppUrl ? escapeHtml(options.mobileAppUrl) : 'fintrack://auth/login';
+    const safeToken = options.resendToken ? escapeHtml(options.resendToken) : '';
+
+    const copy = {
+        verified: {
+            badge: 'Email verified',
+            badgeColor: '#34d399',
+            badgeBg: 'rgba(16,185,129,0.14)',
+            badgeBorder: 'rgba(16,185,129,0.35)',
+            title: 'Your email is verified',
+            description: 'Your FinTrack account is active and ready. Sign in on the web or return to the mobile app to start tracking.',
+            iconBg: 'rgba(16,185,129,0.14)',
+            iconBorder: 'rgba(16,185,129,0.38)',
+            iconColor: '#10b981',
+            iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7" />',
+        },
+        already_verified: {
+            badge: 'Already active',
+            badgeColor: '#34d399',
+            badgeBg: 'rgba(16,185,129,0.14)',
+            badgeBorder: 'rgba(16,185,129,0.35)',
+            title: 'Email already verified',
+            description: 'This email address was already confirmed. You can sign in right away.',
+            iconBg: 'rgba(16,185,129,0.14)',
+            iconBorder: 'rgba(16,185,129,0.38)',
+            iconColor: '#10b981',
+            iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7" />',
+        },
+        resent: {
+            badge: 'Email sent',
+            badgeColor: '#34d399',
+            badgeBg: 'rgba(16,185,129,0.14)',
+            badgeBorder: 'rgba(16,185,129,0.35)',
+            title: 'Fresh link on the way',
+            description: 'We sent a new verification email to your inbox. Click the new link within 24 hours to activate your account.',
+            iconBg: 'rgba(16,185,129,0.14)',
+            iconBorder: 'rgba(16,185,129,0.38)',
+            iconColor: '#10b981',
+            iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />',
+        },
+        expired: {
+            badge: 'Link expired',
+            badgeColor: '#fbbf24',
+            badgeBg: 'rgba(245,158,11,0.14)',
+            badgeBorder: 'rgba(245,158,11,0.35)',
+            title: 'Verification link expired',
+            description: 'Verification links expire after 24 hours for security. Request a fresh link below to activate your account.',
+            iconBg: 'rgba(245,158,11,0.14)',
+            iconBorder: 'rgba(245,158,11,0.38)',
+            iconColor: '#f59e0b',
+            iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" />',
+        },
+        invalid: {
+            badge: 'Invalid link',
+            badgeColor: '#f87171',
+            badgeBg: 'rgba(239,68,68,0.14)',
+            badgeBorder: 'rgba(239,68,68,0.35)',
+            title: 'Verification link invalid',
+            description: 'This link may have already been used or copied incompletely. Try signing in or request a new verification email from the login screen.',
+            iconBg: 'rgba(239,68,68,0.14)',
+            iconBorder: 'rgba(239,68,68,0.38)',
+            iconColor: '#ef4444',
+            iconSvg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3.75m0 3.75h.008v.008H12V16.5zm9-4.5a9 9 0 11-18 0 9 9 0 0118 0z" />',
+        },
+    }[options.status];
+
+    const isSuccess = options.status === 'verified' || options.status === 'already_verified' || options.status === 'resent';
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(copy.title)} · FinTrack</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.12), transparent 55%),
+        #070a09;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #0e1412;
+      border: 1px solid #1e2925;
+      border-radius: 18px;
+      padding: 34px 28px 28px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #e2e8f0;
+      margin-bottom: 24px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: #10b981;
+    }
+    .icon-wrap {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: ${copy.iconBg};
+      border: 1px solid ${copy.iconBorder};
+      color: ${copy.iconColor};
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: ${copy.badgeColor};
+      background: ${copy.badgeBg};
+      border: 1px solid ${copy.badgeBorder};
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+    }
+    p {
+      margin: 0 0 24px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #94a3b8;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    form { margin: 0; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 44px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: opacity 0.15s ease, background-color 0.15s ease;
+    }
+    .btn-primary {
+      background: #10b981;
+      color: #052e16;
+    }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-secondary {
+      background: #141d1a;
+      color: #e2e8f0;
+      border-color: #24332d;
+    }
+    .btn-secondary:hover { background: #1a2622; }
+  </style>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <div class="logo">FinTrack</div>
-        </div>
-        <div class="content">
-            <h1 class="title">${safeTitle}</h1>
-            <div class="message">
-                ${safeMessage}
-            </div>
-            ${buttonText && buttonUrl && safeButtonUrl ? `
-            <div class="button-container">
-                <a href="${safeButtonUrl}" class="button">${safeButtonText}</a>
-            </div>
-            ` : ''}
-            <div class="message" style="font-size: 14px; color: #6b7280; margin-top: 32px;">
-                If you didn't request this email, you can safely ignore it.
-            </div>
-        </div>
-        <div class="footer">
-            <p>&copy; ${year} FinTrack. All rights reserved.</p>
-            <p>Track your finances with confidence.</p>
-        </div>
+  <main class="card">
+    <div class="brand"><span class="dot"></span>FinTrack</div>
+    <div class="icon-wrap">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor">${copy.iconSvg}</svg>
     </div>
+    <div class="badge">${escapeHtml(copy.badge)}</div>
+    <h1>${escapeHtml(copy.title)}</h1>
+    <p>${escapeHtml(copy.description)}</p>
+    <div class="actions">
+      ${options.status === 'expired' && safeToken ? `
+        <form method="POST" action="/api/auth/verify/resend">
+          <input type="hidden" name="token" value="${safeToken}">
+          <button class="btn btn-primary" type="submit">Send a fresh verification link</button>
+        </form>
+        <a class="btn btn-secondary" href="${safeLoginUrl}">Go to Sign in</a>
+      ` : isSuccess ? `
+        <a class="btn btn-primary" href="${safeLoginUrl}">Continue to FinTrack Web</a>
+        <a class="btn btn-secondary" href="${safeMobileUrl}">Open FinTrack Mobile App</a>
+      ` : `
+        <a class="btn btn-primary" href="${safeLoginUrl}">Go to Sign in</a>
+      `}
+    </div>
+  </main>
 </body>
-</html>
-    `;
+</html>`;
 };

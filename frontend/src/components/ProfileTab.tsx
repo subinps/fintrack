@@ -67,6 +67,16 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
     toast.success('Start screen updated');
   };
 
+  // Fetch current account auth status (hasPassword / googleConnected)
+  const { data: accountInfo } = useQuery<{ hasPassword?: boolean; googleConnected?: boolean }>({
+    queryKey: ['auth-me'],
+    queryFn: async () => {
+      const res = await api.get('/auth/me');
+      return res.data;
+    },
+  });
+  const hasPassword = accountInfo?.hasPassword !== false;
+
   // Fetch Sessions
   const { data: sessions, isLoading: sessionsLoading } = useQuery<Session[]>({
     queryKey: ['sessions'],
@@ -157,14 +167,19 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error('Password must be at least 8 characters');
+      return;
+    }
     if (newPassword !== confirmPassword) {
       toast.error("New passwords don't match");
       return;
     }
     setPasswordLoading(true);
     try {
-      await api.post('/auth/change-password', { currentPassword, newPassword });
-      toast.success('Password updated successfully');
+      await api.post('/auth/set-password', hasPassword ? { currentPassword, newPassword } : { newPassword });
+      toast.success(hasPassword ? 'Password updated successfully' : 'Password created successfully');
+      queryClient.invalidateQueries({ queryKey: ['auth-me'] });
       setPasswordOpen(false);
       setCurrentPassword('');
       setNewPassword('');
@@ -563,36 +578,48 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                   <span className="font-medium">Password</span>
                   <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
                     <DialogTrigger asChild>
-                      <Button variant="outline" size="sm" className="h-8">Change</Button>
+                      <Button variant="outline" size="sm" className="h-8">
+                        {hasPassword ? 'Change' : 'Create password'}
+                      </Button>
                     </DialogTrigger>
                     <DialogContent>
                       <DialogHeader>
-                        <DialogTitle>Change Password</DialogTitle>
-                        <DialogDescription>Enter your current password and a new password.</DialogDescription>
+                        <DialogTitle>{hasPassword ? 'Change Password' : 'Create Password'}</DialogTitle>
+                        <DialogDescription>
+                          {hasPassword
+                            ? 'Enter your current password and a new password.'
+                            : 'Create a password (at least 8 characters) so you can also sign in with email and password.'}
+                        </DialogDescription>
                       </DialogHeader>
                       <form onSubmit={handleChangePassword} className="space-y-4">
+                        {hasPassword && (
+                          <div className="space-y-2">
+                            <Label htmlFor="current">Current Password</Label>
+                            <Input id="current" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required />
+                          </div>
+                        )}
                         <div className="space-y-2">
-                          <Label htmlFor="current">Current Password</Label>
-                          <Input id="current" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required />
+                          <Label htmlFor="new">{hasPassword ? 'New Password' : 'Password'}</Label>
+                          <Input id="new" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={8} maxLength={72} />
                         </div>
                         <div className="space-y-2">
-                          <Label htmlFor="new">New Password</Label>
-                          <Input id="new" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={6} />
-                        </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="confirm">Confirm New Password</Label>
-                          <Input id="confirm" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={6} />
+                          <Label htmlFor="confirm">Confirm Password</Label>
+                          <Input id="confirm" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={8} maxLength={72} />
                         </div>
                         <DialogFooter>
                           <Button type="submit" disabled={passwordLoading}>
-                            {passwordLoading ? 'Updating...' : 'Update Password'}
+                            {passwordLoading ? 'Saving...' : hasPassword ? 'Update Password' : 'Create Password'}
                           </Button>
                         </DialogFooter>
                       </form>
                     </DialogContent>
                   </Dialog>
                 </div>
-                <p className="text-xs text-muted-foreground">Last changed: Never</p>
+                <p className="text-xs text-muted-foreground">
+                  {hasPassword
+                    ? 'Email & password sign-in enabled'
+                    : 'Signed in via Google · No password set yet'}
+                </p>
               </div>
             </CardContent>
           </Card>

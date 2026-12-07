@@ -6,7 +6,8 @@ import crypto from 'crypto';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { UAParser } from 'ua-parser-js';
 import rateLimit from 'express-rate-limit';
-import { getHtmlEmail } from '../lib/email';
+import { renderAuthEmail, renderVerificationResultPage } from '../lib/email';
+import { findOrCreateGoogleUser, findUserByEmail, normalizeEmail } from '../lib/auth-users';
 import { queueEmail } from '../services/email-queue';
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
@@ -63,6 +64,29 @@ const readRefreshToken = (req: express.Request): string | undefined => {
     return fromCookie || fromBody;
 };
 
+/** The origin this API was reached on, so a preview or LAN deployment can receive the callback. */
+function requestOrigin(req: express.Request): string | null {
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+    const host = forwardedHost || req.get('host');
+    if (!host) return null;
+    try {
+        return new URL(`${forwardedProto || req.protocol}://${host}`).origin;
+    } catch {
+        return null;
+    }
+}
+
+function apiOrigin(req: express.Request): string {
+    const raw = process.env.PUBLIC_URL || process.env.APP_URL || requestOrigin(req) || 'http://localhost:3005';
+    return raw.replace(/\/+$/, '');
+}
+
+function webOrigin(req: express.Request): string {
+    const raw = process.env.FRONTEND_URL || process.env.APP_URL || requestOrigin(req) || 'http://localhost:5173';
+    return raw.replace(/\/+$/, '');
+}
+
 // Register
 const registerSchema = z.object({
     name: z.string().trim().min(1, 'Name is required').max(120),
@@ -79,13 +103,20 @@ router.post('/register', authLimiter, async (req, res) => {
         }
         const { name, email, password } = parsed.data;
 
-        // Check if user exists
-        const existingUser = await prisma.user.findUnique({
-            where: { email },
-    });
+        // Check if user exists (case-insensitive / Gmail dot-canonical so Google users don't duplicate)
+        const existingUser = await findUserByEmail(email);
 
         if (existingUser) {
-            return res.status(409).json({ error: 'User already exists' });
+            if (!existingUser.hasPassword) {
+                return res.status(409).json({
+                    error: 'This email is already linked to Google Sign-In. Create a password to also sign in with email.',
+                    code: 'PASSWORD_NOT_SET',
+                });
+            }
+            return res.status(409).json({
+                error: 'An account with this email already exists. Try signing in instead.',
+                code: 'EMAIL_EXISTS',
+            });
         }
 
         // Hash password (cost 12)
@@ -100,26 +131,32 @@ router.post('/register', authLimiter, async (req, res) => {
                 name,
                 email,
                 password: hashedPassword,
+                hasPassword: true,
                 verificationToken,
                 verificationTokenExpiry,
                 isVerified: false
             },
-    });
+        });
 
         // Send Verification Email
+        const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
 
-        const verificationLink = `${process.env.APP_URL || 'http://localhost:3000'}/api/auth/verify?token=${verificationToken}`;
-
-        const emailHtml = getHtmlEmail(
-            'Verify your email address',
-            `Hi ${name},<br><br>Thanks for getting started with FinTrack! We need to verify your email address to complete your registration.`,
-            'Verify Email Address',
-            verificationLink
-        );
+        const emailHtml = renderAuthEmail({
+            badge: 'Email verification',
+            preheader: 'Confirm your email address to activate your FinTrack account.',
+            title: 'Verify your email address',
+            greeting: `Hi ${name},`,
+            paragraphs: [
+                'Thanks for getting started with FinTrack. Confirm your email address below to activate your account and sync your ledger across devices.',
+            ],
+            buttonText: 'Verify Email Address',
+            buttonUrl: verificationLink,
+            expiryNotice: 'This verification link expires in 24 hours.',
+        });
 
         // A mail outage must not undo a successful sign-up: the user can resend later.
         // The queue retries delivery; a failure here never fails the request.
-        await queueEmail(email, 'Verify your email address', emailHtml);
+        await queueEmail(email, 'Verify your FinTrack email address', emailHtml);
 
 
         res.status(201).json({
@@ -180,16 +217,21 @@ router.post('/login', authLimiter, async (req, res) => {
             return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
         }
         const { email, password } = parsed.data;
-        const accountKey = email.trim().toLowerCase();
+        const accountKey = normalizeEmail(email);
 
         if (loginLocked(accountKey)) {
             return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED' });
         }
 
-        // Check user
-        const user = await prisma.user.findUnique({
-            where: { email },
-    });
+        // Check user (case-insensitive / Gmail dot-canonical)
+        const user = await findUserByEmail(email);
+
+        if (user && !user.hasPassword) {
+            return res.status(403).json({
+                error: 'This account uses Google Sign-In and does not have a password yet. Create a password to sign in with email.',
+                code: 'PASSWORD_NOT_SET',
+            });
+        }
 
         // Compare against a dummy hash when the account does not exist so response time
         // does not reveal whether an email is registered.
@@ -274,7 +316,7 @@ async function issueSessionForUser(
 
 function googleCallbackUri(req: express.Request): string {
     if (process.env.GOOGLE_CALLBACK_URL) return process.env.GOOGLE_CALLBACK_URL;
-    const base = process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+    const base = process.env.PUBLIC_URL || requestOrigin(req) || `${req.protocol}://${req.get('host')}`;
     return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
 }
 
@@ -293,43 +335,6 @@ function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): b
     } catch {
         return false;
     }
-}
-
-/** The origin this API was reached on, so a preview or LAN deployment can receive the callback. */
-function requestOrigin(req: express.Request): string | null {
-    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
-    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
-    const host = forwardedHost || req.get('host');
-    if (!host) return null;
-    try {
-        return new URL(`${forwardedProto || req.protocol}://${host}`).origin;
-    } catch {
-        return null;
-    }
-}
-
-async function findOrCreateGoogleUser(email: string, name?: string | null) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const displayName = (name && name.trim()) || normalizedEmail.split('@')[0] || 'FinTrack User';
-    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (existing) {
-        if (!existing.isVerified) {
-            return prisma.user.update({
-                where: { id: existing.id },
-                data: { isVerified: true, verificationToken: null, verificationTokenExpiry: null },
-            });
-        }
-        return existing;
-    }
-    const placeholderPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
-    return prisma.user.create({
-        data: {
-            email: normalizedEmail,
-            name: displayName.slice(0, 120),
-            password: placeholderPassword,
-            isVerified: true,
-        },
-    });
 }
 
 router.get('/google/status', (_req, res) => {
@@ -429,6 +434,7 @@ router.get('/google/callback', async (req, res) => {
             return res.redirect(withQuery({ error: 'profile_fetch_failed' }));
         }
         const profile = (await profileResponse.json()) as {
+            sub?: string;
             email?: string;
             email_verified?: boolean;
             name?: string;
@@ -437,7 +443,7 @@ router.get('/google/callback', async (req, res) => {
             return res.redirect(withQuery({ error: 'email_not_verified' }));
         }
 
-        const user = await findOrCreateGoogleUser(profile.email, profile.name);
+        const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub);
         const exchange = jwt.sign(
             { type: 'google_exchange', userId: user.id, email: user.email },
             JWT_SECRET,
@@ -498,6 +504,7 @@ router.post('/google', authLimiter, async (req, res) => {
             return res.status(401).json({ error: 'Invalid Google ID token' });
         }
         const info = (await verifyRes.json()) as {
+            sub?: string;
             aud?: string;
             email?: string;
             email_verified?: string | boolean;
@@ -509,7 +516,7 @@ router.post('/google', authLimiter, async (req, res) => {
         if (!info.email || (info.email_verified !== true && info.email_verified !== 'true')) {
             return res.status(401).json({ error: 'Google email is not verified' });
         }
-        const user = await findOrCreateGoogleUser(info.email, info.name);
+        const user = await findOrCreateGoogleUser(info.email, info.name, info.sub);
         return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
         console.error('Google token sign-in error:', error);
@@ -520,8 +527,11 @@ router.post('/google', authLimiter, async (req, res) => {
 // Resend Verification Email
 router.post('/resend-verification', authLimiter, async (req, res) => {
     try {
-        const { email } = req.body;
-        const user = await prisma.user.findUnique({ where: { email } });
+        const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+        if (!rawEmail.trim()) {
+            return res.status(400).json({ error: 'Email address is required' });
+        }
+        const user = await findUserByEmail(rawEmail);
 
         if (!user) {
             return res.status(404).json({ error: 'User not found' });
@@ -537,18 +547,24 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
         await prisma.user.update({
             where: { id: user.id },
             data: { verificationToken, verificationTokenExpiry }
-    });
+        });
 
-        const verificationLink = `${process.env.APP_URL || 'http://localhost:3000'}/api/auth/verify?token=${verificationToken}`;
+        const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
 
-        const emailHtml = getHtmlEmail(
-            'Verify your email address',
-            `Hi ${user.name},<br><br>You requested a new verification link. Click below to verify your email:<br><br>This link expires in 24 hours.`,
-            'Verify Email Address',
-            verificationLink
-        );
+        const emailHtml = renderAuthEmail({
+            badge: 'Email verification',
+            preheader: 'Here is your new FinTrack email verification link.',
+            title: 'Verify your email address',
+            greeting: `Hi ${user.name},`,
+            paragraphs: [
+                'You requested a fresh verification link for your FinTrack account. Click the button below to confirm your email address.',
+            ],
+            buttonText: 'Verify Email Address',
+            buttonUrl: verificationLink,
+            expiryNotice: 'This verification link expires in 24 hours.',
+        });
 
-        await queueEmail(email, 'Verify your email address', emailHtml);
+        await queueEmail(user.email, 'Verify your FinTrack email address', emailHtml);
 
         res.json({ message: 'Verification email sent' });
     } catch (error) {
@@ -559,23 +575,36 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
 
 // Verify Email
 router.get('/verify', async (req, res) => {
+    const loginUrl = `${webOrigin(req)}/login`;
     try {
         const { token } = req.query;
 
         if (!token || typeof token !== 'string') {
-            return res.status(400).send('Invalid token');
+            return res.status(400).type('html').send(
+                renderVerificationResultPage({ status: 'invalid', loginUrl })
+            );
         }
 
         const user = await prisma.user.findFirst({
             where: { verificationToken: token },
-    });
+        });
 
         if (!user) {
-            return res.status(400).send('Invalid or expired verification link');
+            return res.status(400).type('html').send(
+                renderVerificationResultPage({ status: 'invalid', loginUrl })
+            );
+        }
+
+        if (user.isVerified) {
+            return res.status(200).type('html').send(
+                renderVerificationResultPage({ status: 'already_verified', loginUrl })
+            );
         }
 
         if (user.verificationTokenExpiry && user.verificationTokenExpiry < new Date()) {
-            return res.status(400).send('Verification link has expired. Please request a new one.');
+            return res.status(400).type('html').send(
+                renderVerificationResultPage({ status: 'expired', loginUrl, resendToken: token })
+            );
         }
 
         await prisma.user.update({
@@ -585,33 +614,74 @@ router.get('/verify', async (req, res) => {
                 verificationToken: null,
                 verificationTokenExpiry: null,
             },
-    });
+        });
 
-        // Return a simple success page
-        res.send(`
-            <html>
-                <head>
-                    <title>Email Verified</title>
-                    <style>
-                        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #f4f4f4; }
-                        .container { text-align: center; background: white; padding: 40px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-                        h1 { color: #10b981; }
-                        p { color: #4b5563; margin-bottom: 20px; }
-                        a { background-color: #6366f1; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; }
-                    </style>
-                </head>
-                <body>
-                    <div class="container">
-                        <h1>Email Verified!</h1>
-                        <p>Your email has been successfully verified. You can now log in to FinTrack.</p>
-                        <a href="${process.env.FRONTEND_URL || '/'}">Go to Login</a>
-                    </div>
-                </body>
-            </html>
-        `);
+        return res.status(200).type('html').send(
+            renderVerificationResultPage({ status: 'verified', loginUrl })
+        );
     } catch (error) {
         console.error('Verification error:', error);
-        res.status(500).send('Server error');
+        res.status(500).type('html').send(
+            renderVerificationResultPage({ status: 'invalid', loginUrl })
+        );
+    }
+});
+
+router.post('/verify/resend', express.urlencoded({ extended: false }), authLimiter, async (req, res) => {
+    const loginUrl = `${webOrigin(req)}/login`;
+    try {
+        const token = typeof req.body?.token === 'string' ? req.body.token : '';
+        if (!token) {
+            return res.status(400).type('html').send(
+                renderVerificationResultPage({ status: 'invalid', loginUrl })
+            );
+        }
+
+        const user = await prisma.user.findFirst({
+            where: { verificationToken: token },
+        });
+        if (!user) {
+            return res.status(400).type('html').send(
+                renderVerificationResultPage({ status: 'invalid', loginUrl })
+            );
+        }
+        if (user.isVerified) {
+            return res.status(200).type('html').send(
+                renderVerificationResultPage({ status: 'already_verified', loginUrl })
+            );
+        }
+
+        const verificationToken = crypto.randomBytes(32).toString('hex');
+        const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await prisma.user.update({
+            where: { id: user.id },
+            data: { verificationToken, verificationTokenExpiry },
+        });
+
+        const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
+        const emailHtml = renderAuthEmail({
+            badge: 'Email verification',
+            preheader: 'Here is your new FinTrack email verification link.',
+            title: 'Verify your email address',
+            greeting: `Hi ${user.name},`,
+            paragraphs: [
+                'Here is the fresh verification link you requested. Click below to confirm your email address and activate your FinTrack account.',
+            ],
+            buttonText: 'Verify Email Address',
+            buttonUrl: verificationLink,
+            expiryNotice: 'This verification link expires in 24 hours.',
+        });
+
+        await queueEmail(user.email, 'Verify your FinTrack email address', emailHtml);
+
+        return res.status(200).type('html').send(
+            renderVerificationResultPage({ status: 'resent', loginUrl })
+        );
+    } catch (error) {
+        console.error('Verify resend error:', error);
+        return res.status(500).type('html').send(
+            renderVerificationResultPage({ status: 'invalid', loginUrl })
+        );
     }
 });
 
@@ -625,9 +695,21 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
                 name: true,
                 email: true,
                 createdAt: true,
+                hasPassword: true,
+                googleId: true,
             },
-    });
-        res.json(user);
+        });
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+        res.json({
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            createdAt: user.createdAt,
+            hasPassword: user.hasPassword,
+            googleConnected: Boolean(user.googleId),
+        });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
     }
@@ -840,11 +922,55 @@ router.post('/reset-data', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
+// Request Password Setup (for Google-only accounts wanting to also sign in with email)
+router.post('/request-password-setup', authLimiter, async (req, res) => {
+    try {
+        const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+        if (!rawEmail.trim()) {
+            return res.status(400).json({ error: 'Email address is required' });
+        }
+
+        const user = await findUserByEmail(rawEmail);
+        if (user && !user.hasPassword) {
+            const resetToken = crypto.randomBytes(32).toString('hex');
+            const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+            await prisma.user.update({
+                where: { id: user.id },
+                data: { resetToken, resetTokenExpiry },
+            });
+
+            const setupLink = `${webOrigin(req)}/reset-password?token=${resetToken}&mode=setup`;
+            const emailHtml = renderAuthEmail({
+                badge: 'Create password',
+                preheader: 'Create a FinTrack password to sign in with email alongside Google.',
+                title: 'Create your FinTrack password',
+                greeting: `Hi ${user.name},`,
+                paragraphs: [
+                    'Your FinTrack account currently signs in with Google. Use the button below to create a password so you can also sign in directly with your email and password.',
+                ],
+                buttonText: 'Create Password',
+                buttonUrl: setupLink,
+                expiryNotice: 'This setup link expires in 1 hour and works once.',
+            });
+
+            await queueEmail(user.email, 'Create your FinTrack password', emailHtml);
+        }
+
+        return res.json({
+            message: 'If this account uses Google Sign-In without a password, we sent a password creation link to your email.',
+        });
+    } catch (error) {
+        console.error('Password setup request error:', error);
+        return res.status(500).json({ error: 'Server error' });
+    }
+});
+
 // Forgot Password
 router.post('/forgot-password', authLimiter, async (req, res) => {
     try {
-        const { email } = req.body;
-        const user = await prisma.user.findUnique({ where: { email } });
+        const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+        const user = rawEmail.trim() ? await findUserByEmail(rawEmail) : null;
 
         // For security, don't reveal if user exists
         if (!user) {
@@ -857,18 +983,44 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
         await prisma.user.update({
             where: { id: user.id },
             data: { resetToken, resetTokenExpiry }
-    });
+        });
 
-        const resetLink = `${process.env.APP_URL || 'http://localhost:3000'}/reset-password?token=${resetToken}`;
+        const isSetup = !user.hasPassword;
+        const resetLink = `${webOrigin(req)}/reset-password?token=${resetToken}${isSetup ? '&mode=setup' : ''}`;
 
-        const emailHtml = getHtmlEmail(
-            'Password Reset Request',
-            `Hi ${user.name},<br><br>You requested to reset your password. Click the button below to set a new password:<br><br>This link will expire in 1 hour.`,
-            'Reset Password',
-            resetLink
+        const emailHtml = renderAuthEmail(
+            isSetup
+                ? {
+                    badge: 'Create password',
+                    preheader: 'Create a FinTrack password to enable email sign-in.',
+                    title: 'Create your FinTrack password',
+                    greeting: `Hi ${user.name},`,
+                    paragraphs: [
+                        'Your FinTrack account is linked to Google Sign-In and does not have a password yet. Click below to create a password so you can also sign in with email.',
+                    ],
+                    buttonText: 'Create Password',
+                    buttonUrl: resetLink,
+                    expiryNotice: 'This link expires in 1 hour and can only be used once.',
+                }
+                : {
+                    badge: 'Password reset',
+                    preheader: 'Reset your FinTrack password.',
+                    title: 'Reset your password',
+                    greeting: `Hi ${user.name},`,
+                    paragraphs: [
+                        'We received a request to reset the password for your FinTrack account. Choose a new password using the button below.',
+                    ],
+                    buttonText: 'Reset Password',
+                    buttonUrl: resetLink,
+                    expiryNotice: 'This reset link expires in 1 hour and revokes active sessions once completed.',
+                },
         );
 
-        await queueEmail(email, 'Password Reset Request', emailHtml);
+        await queueEmail(
+            user.email,
+            isSetup ? 'Create your FinTrack password' : 'Reset your FinTrack password',
+            emailHtml,
+        );
 
         res.json({ message: 'If an account exists with this email, you will receive a reset link.' });
     } catch (error) {
@@ -877,21 +1029,26 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
     }
 });
 
-// Reset Password
+// Reset or Create Password via Email Token
+const resetPasswordSchema = z.object({
+    token: z.string().min(1, 'Reset token is required'),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+});
+
 router.post('/reset-password', authLimiter, async (req, res) => {
     try {
-        const { token, password } = req.body;
-
-        if (!token || !password) {
-            return res.status(400).json({ error: 'Token and password are required' });
+        const parsed = resetPasswordSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Token and password are required' });
         }
+        const { token, password } = parsed.data;
 
         const user = await prisma.user.findFirst({
             where: {
                 resetToken: token,
                 resetTokenExpiry: { gt: new Date() }
             }
-    });
+        });
 
         if (!user) {
             return res.status(400).json({ error: 'Invalid or expired reset token' });
@@ -908,6 +1065,10 @@ router.post('/reset-password', authLimiter, async (req, res) => {
                 where: { id: user.id },
                 data: {
                     password: hashedPassword,
+                    hasPassword: true,
+                    isVerified: true,
+                    verificationToken: null,
+                    verificationTokenExpiry: null,
                     resetToken: null,
                     resetTokenExpiry: null
                 }
@@ -915,12 +1076,56 @@ router.post('/reset-password', authLimiter, async (req, res) => {
             prisma.session.deleteMany({ where: { userId: user.id } })
         ]);
 
-        res.json({ message: 'Password reset successfully' });
+        res.json({ message: user.hasPassword ? 'Password reset successfully' : 'Password created successfully' });
     } catch (error) {
         console.error('Reset password error:', error);
         res.status(500).json({ error: 'Server error' });
     }
 });
+
+// Set / Change Password while signed in (allows Google-only users to add a password directly)
+const setPasswordSchema = z.object({
+    currentPassword: z.string().optional(),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+});
+
+const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) => {
+    try {
+        const parsed = setPasswordSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password' });
+        }
+        const { currentPassword, newPassword } = parsed.data;
+        const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        if (user.hasPassword) {
+            if (!currentPassword) {
+                return res.status(400).json({ error: 'Current password is required' });
+            }
+            const valid = await bcrypt.compare(currentPassword, user.password);
+            if (!valid) {
+                return res.status(400).json({ error: 'Current password is incorrect' });
+            }
+        }
+
+        const hashedPassword = await bcrypt.hash(newPassword, 12);
+        await prisma.user.update({
+            where: { id: user.id },
+            data: { password: hashedPassword, hasPassword: true },
+        });
+
+        res.json({ message: user.hasPassword ? 'Password updated' : 'Password created', hasPassword: true });
+    } catch (error) {
+        console.error('Set password error:', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+};
+
+router.post('/set-password', authenticateToken, handleSetPassword);
+router.post('/change-password', authenticateToken, handleSetPassword);
 
 // Refresh Token - Get new access token using refresh token
 router.post('/refresh', async (req, res) => {

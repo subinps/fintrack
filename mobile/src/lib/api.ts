@@ -20,7 +20,9 @@ export const CUSTOM_API_URL_KEY = 'custom_api_url';
 
 /** The server URL in force right now (runtime override wins over the build-time env). */
 export async function getApiBaseUrl(): Promise<string> {
-    return (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || API_URL;
+    const resolved = (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || API_URL;
+    api.defaults.baseURL = resolved;
+    return resolved;
 }
 
 // Plain http is only tolerated for a server on the same phone or the local network.
@@ -31,6 +33,7 @@ const FULL_URL = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i;
 export async function setApiBaseUrl(url: string | null): Promise<void> {
     if (!url) {
         await SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY);
+        api.defaults.baseURL = API_URL;
         return;
     }
     const match = FULL_URL.exec(url.trim());
@@ -42,7 +45,9 @@ export async function setApiBaseUrl(url: string | null): Promise<void> {
         throw new Error('Use https:// — plain http is only allowed for a local development server');
     }
     const base = `${protocol}://${hostWithPort}${(match[3] || '').replace(/\/+$/, '')}`;
-    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, base.endsWith('/api') ? base : `${base}/api`);
+    const resolved = base.endsWith('/api') ? base : `${base}/api`;
+    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, resolved);
+    api.defaults.baseURL = resolved;
 }
 
 // Flag to prevent multiple refresh attempts

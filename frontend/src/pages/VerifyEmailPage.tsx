@@ -1,34 +1,114 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { BarChart3, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Mail } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import api from '../lib/api';
 
 export function VerifyEmailPage() {
     const navigate = useNavigate();
+    const location = useLocation();
+    const initialEmail = ((location.state as { email?: string } | null)?.email || '').trim();
+    const [email, setEmail] = useState(initialEmail);
+    const [resending, setResending] = useState(false);
+    const [resent, setResent] = useState(false);
+
+    const handleResend = async (e?: React.FormEvent) => {
+        e?.preventDefault();
+        const trimmed = email.trim();
+        if (!trimmed) {
+            toast.error('Enter your email address first');
+            return;
+        }
+        setResending(true);
+        try {
+            await api.post('/auth/resend-verification', { email: trimmed });
+            setResent(true);
+            toast.success('Verification email sent. Check your inbox.');
+        } catch (error: any) {
+            toast.error(error.response?.data?.error || 'Could not resend verification email');
+        } finally {
+            setResending(false);
+        }
+    };
 
     return (
-        <div className="flex h-screen items-center justify-center bg-background p-4">
-            <Card className="w-full max-w-md text-center">
-                <CardHeader>
-                    <div className="flex justify-center mb-4">
-                        <div className="p-3 rounded-full bg-primary/10">
-                            <Mail className="h-8 w-8 text-primary" />
+        <div className="relative flex min-h-screen items-center justify-center bg-background px-5 py-10">
+            <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-40" aria-hidden="true" />
+            <div className="relative w-full max-w-md rounded-panel border border-border bg-card p-7 shadow-xl sm:p-8">
+                <div className="mb-6 flex items-center justify-between">
+                    <Link to="/" className="inline-flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
+                            <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                        </span>
+                        <span className="text-sm font-semibold tracking-[-0.02em]">FinTrack</span>
+                    </Link>
+                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+                        Verification
+                    </span>
+                </div>
+
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10">
+                    {resent ? (
+                        <CheckCircle2 className="h-6 w-6 text-primary" aria-hidden="true" />
+                    ) : (
+                        <Mail className="h-6 w-6 text-primary" aria-hidden="true" />
+                    )}
+                </div>
+
+                <h1 className="mt-5 text-center text-xl font-semibold tracking-[-0.02em]">
+                    {resent ? 'Verification email resent' : 'Check your inbox'}
+                </h1>
+                <p className="mt-2 text-center text-[13px] leading-relaxed text-muted-foreground">
+                    We sent a verification link
+                    {initialEmail ? (
+                        <>
+                            {' '}to <span className="font-medium text-foreground">{initialEmail}</span>
+                        </>
+                    ) : (
+                        ' to your email address'
+                    )}
+                    . Open the link within 24 hours to activate your account.
+                </p>
+
+                <form onSubmit={handleResend} className="mt-6 space-y-3 rounded-control border border-border bg-surface/60 p-4">
+                    {!initialEmail && (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="resend-email" className="text-xs font-medium">
+                                Email address
+                            </Label>
+                            <Input
+                                id="resend-email"
+                                type="email"
+                                placeholder="you@example.com"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                className="h-10"
+                                required
+                            />
                         </div>
-                    </div>
-                    <CardTitle className="text-2xl">Check your inbox</CardTitle>
-                    <CardDescription className="text-base mt-2">
-                        We've sent a verification link to your email address. Please click the link to activate your account.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <p className="text-sm text-muted-foreground">
-                        Didn't receive the email? Check your spam folder or try signing up again.
+                    )}
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                        Didn&apos;t receive it? Check spam or promotions, or send a fresh link below.
                     </p>
-                    <Button variant="outline" className="w-full" onClick={() => navigate('/login')}>
-                        Back to Login
+                    <Button type="submit" variant="outline" className="h-10 w-full" disabled={resending}>
+                        {resending ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Sending…
+                            </>
+                        ) : (
+                            'Resend verification email'
+                        )}
                     </Button>
-                </CardContent>
-            </Card>
+                </form>
+
+                <Button className="mt-5 h-11 w-full" onClick={() => navigate('/login')}>
+                    Back to sign in
+                </Button>
+            </div>
         </div>
     );
 }

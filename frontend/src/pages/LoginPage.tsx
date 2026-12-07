@@ -36,6 +36,9 @@ export function LoginPage() {
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showResendVerification, setShowResendVerification] = useState(false);
+    const [passwordSetupEmail, setPasswordSetupEmail] = useState<string | null>(null);
+    const [setupLinkSending, setSetupLinkSending] = useState(false);
+    const [setupLinkSent, setSetupLinkSent] = useState(false);
     const [shake, setShake] = useState(false);
     const [googleEnabled, setGoogleEnabled] = useState(false);
     const { login } = useAuth();
@@ -80,6 +83,24 @@ export function LoginPage() {
         }
     };
 
+    const handleSendPasswordSetup = async () => {
+        const targetEmail = (passwordSetupEmail || email).trim();
+        if (!targetEmail) {
+            toast.error('Enter your email address first');
+            return;
+        }
+        setSetupLinkSending(true);
+        try {
+            await api.post('/auth/request-password-setup', { email: targetEmail });
+            setSetupLinkSent(true);
+            toast.success('Check your inbox for a link to create your password.');
+        } catch (error: any) {
+            toast.error(error.response?.data?.error || 'Could not send the setup link');
+        } finally {
+            setSetupLinkSending(false);
+        }
+    };
+
     const triggerShake = () => {
         setShake(true);
         setTimeout(() => setShake(false), 500);
@@ -89,6 +110,8 @@ export function LoginPage() {
         e.preventDefault();
         setLoading(true);
         setShowResendVerification(false);
+        setPasswordSetupEmail(null);
+        setSetupLinkSent(false);
 
         try {
             const endpoint = isLogin ? '/auth/login' : '/auth/register';
@@ -99,13 +122,16 @@ export function LoginPage() {
             if (isLogin) {
                 login(res.data.accessToken, res.data.refreshToken, res.data.user);
             } else {
-                navigate('/verify-email');
+                navigate('/verify-email', { state: { email: email.trim() } });
             }
         } catch (error: any) {
+            const code = error.response?.data?.code;
             const errorMessage = error.response?.data?.error || 'Something went wrong. Try again.';
             triggerShake();
 
-            if (errorMessage.toLowerCase().includes('verify') || error.response?.status === 403) {
+            if (code === 'PASSWORD_NOT_SET') {
+                setPasswordSetupEmail(email.trim());
+            } else if (errorMessage.toLowerCase().includes('verify') || error.response?.status === 403) {
                 setShowResendVerification(true);
             }
 
@@ -271,6 +297,44 @@ export function LoginPage() {
                                 </div>
                             </div>
 
+                            {passwordSetupEmail && (
+                                <div className="rounded-control border border-primary/35 bg-primary/10 p-3.5 space-y-2.5">
+                                    <div className="space-y-1">
+                                        <p className="text-xs font-semibold text-foreground">
+                                            Create a password for {passwordSetupEmail}
+                                        </p>
+                                        <p className="text-[12px] leading-relaxed text-muted-foreground">
+                                            {setupLinkSent
+                                                ? 'We sent a one-time setup link to your inbox. Open it to create a password, then sign in with email.'
+                                                : 'This email uses Google Sign-In and has no password yet. Send a setup link to create a password, or continue with Google.'}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-col gap-2 sm:flex-row">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={handleSendPasswordSetup}
+                                            disabled={setupLinkSending || setupLinkSent}
+                                            className="flex-1"
+                                        >
+                                            {setupLinkSending ? 'Sending…' : setupLinkSent ? 'Setup link sent' : 'Send create-password link'}
+                                        </Button>
+                                        {googleEnabled && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={handleGoogle}
+                                                disabled={loading || setupLinkSending}
+                                                className="flex-1"
+                                            >
+                                                Continue with Google
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
                             {showResendVerification && (
                                 <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
                                     <p className="text-[12px] leading-relaxed text-warning">
@@ -328,7 +392,12 @@ export function LoginPage() {
                         <div className={`${googleEnabled ? 'mt-5' : 'mt-6'} text-center text-[13px] text-muted-foreground`}>
                             <button
                                 type="button"
-                                onClick={() => setIsLogin(!isLogin)}
+                                onClick={() => {
+                                    setIsLogin(!isLogin);
+                                    setPasswordSetupEmail(null);
+                                    setSetupLinkSent(false);
+                                    setShowResendVerification(false);
+                                }}
                                 className="rounded-full px-2 py-1 font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                                 {isLogin ? "Don't have an account? " : 'Already have an account? '}

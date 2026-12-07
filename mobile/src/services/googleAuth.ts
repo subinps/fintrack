@@ -1,6 +1,6 @@
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import api from '../lib/api';
+import api, { getApiBaseUrl } from '../lib/api';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -53,7 +53,12 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
     );
   }
 
-  const baseUrl = (api.defaults.baseURL || '').replace(/\/+$/, '');
+  const rawBaseUrl = await getApiBaseUrl();
+  const trimmedBase = rawBaseUrl.replace(/\/+$/, '');
+  const baseUrl =
+    trimmedBase.startsWith('/') && typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}${trimmedBase}`
+      : trimmedBase;
   if (!baseUrl || !/^https?:\/\//i.test(baseUrl)) {
     throw new Error('Set your server URL first in Server settings before signing in with Google.');
   }

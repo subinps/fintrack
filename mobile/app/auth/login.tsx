@@ -13,7 +13,7 @@ import {
   TextField,
   useTheme,
 } from '../../src/design-system';
-import { space } from '../../src/design-system/tokens';
+import { radius, space } from '../../src/design-system/tokens';
 import api, { getApiBaseUrl, setApiBaseUrl } from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
@@ -25,6 +25,9 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [passwordSetupEmail, setPasswordSetupEmail] = useState<string | null>(null);
+  const [sendingSetup, setSendingSetup] = useState(false);
+  const [setupSent, setSetupSent] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({});
   const [showSettings, setShowSettings] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
@@ -106,8 +109,28 @@ export default function Login() {
     }
   }, [email, showAlert]);
 
+  const handleSendPasswordSetup = useCallback(async () => {
+    const targetEmail = (passwordSetupEmail || email).trim();
+    if (!targetEmail) {
+      showAlert('Error', 'Please enter your email address first.');
+      return;
+    }
+    setSendingSetup(true);
+    try {
+      await api.post('/auth/request-password-setup', { email: targetEmail });
+      setSetupSent(true);
+      showAlert('Check your inbox', `We sent a link to ${targetEmail} to create your password.`);
+    } catch (error: any) {
+      showAlert('Error', error.response?.data?.error || 'Could not send password setup link.');
+    } finally {
+      setSendingSetup(false);
+    }
+  }, [email, passwordSetupEmail, showAlert]);
+
   const handleLogin = async () => {
     setErrors({});
+    setPasswordSetupEmail(null);
+    setSetupSent(false);
     const next: typeof errors = {};
     if (!email) next.email = 'Email address is required';
     else if (!/\S+@\S+\.\S+/.test(email)) next.email = 'Please enter a valid email';
@@ -124,8 +147,12 @@ export default function Login() {
       await signIn(accessToken, refreshToken, user);
     } catch (error: any) {
       const status = error.response?.status;
+      const code = error.response?.data?.code;
       const message = error.response?.data?.error || error.message || 'Connection failed. Check the server URL.';
-      if (status === 403 && String(message).includes('verify')) {
+      if (code === 'PASSWORD_NOT_SET') {
+        setPasswordSetupEmail(email.trim());
+        setErrors({ general: message });
+      } else if (status === 403 && String(message).includes('verify')) {
         showAlert('Email not verified', 'Please verify your email address to sign in.', [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Resend email', onPress: handleResendVerification },
@@ -182,7 +209,34 @@ export default function Login() {
         </>
       }
     >
-      {errors.general ? (
+      {passwordSetupEmail ? (
+        <View
+          style={{
+            padding: space.md,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            backgroundColor: colors.surface,
+            gap: space.sm,
+          }}
+        >
+          <Text variant="label" color={colors.foreground}>
+            Create a password for {passwordSetupEmail}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {setupSent
+              ? 'We sent a one-time setup link to your inbox. Create your password there, then sign in.'
+              : 'You previously signed in with Google and have no password yet. Send a setup link to create a password, or continue with Google.'}
+          </Text>
+          <Button
+            label={sendingSetup ? 'Sending…' : setupSent ? 'Setup link sent' : 'Send create-password link'}
+            size="sm"
+            loading={sendingSetup}
+            disabled={sendingSetup || setupSent}
+            onPress={() => void handleSendPasswordSetup()}
+          />
+        </View>
+      ) : errors.general ? (
         <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
           <Ionicons name="alert-circle" size={18} color={colors.expense} />
           <Text variant="caption" tone="expense" style={{ flex: 1 }}>

@@ -18,6 +18,9 @@ export default function Register() {
   const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [passwordSetupEmail, setPasswordSetupEmail] = useState<string | null>(null);
+  const [sendingSetup, setSendingSetup] = useState(false);
+  const [setupSent, setSetupSent] = useState(false);
   const [success, setSuccess] = useState(false);
   const [resending, setResending] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; general?: string }>({});
@@ -38,12 +41,14 @@ export default function Register() {
 
   const handleSignUp = async () => {
     setErrors({});
+    setPasswordSetupEmail(null);
+    setSetupSent(false);
     const next: typeof errors = {};
     if (!name.trim()) next.name = 'Your name is required';
     if (!email) next.email = 'Email address is required';
     else if (!/\S+@\S+\.\S+/.test(email)) next.email = 'Please enter a valid email';
     if (!password) next.password = 'Password is required';
-    else if (password.length < 6) next.password = 'Use at least 6 characters';
+    else if (password.length < 8) next.password = 'Use at least 8 characters';
     if (Object.keys(next).length > 0) {
       setErrors(next);
       return;
@@ -58,9 +63,29 @@ export default function Register() {
       await api.post('/auth/register', { name: name.trim(), email, password });
       setSuccess(true);
     } catch (error: any) {
-      setErrors({ general: error.response?.data?.error || 'Could not create the account' });
+      const code = error.response?.data?.code;
+      const message = error.response?.data?.error || 'Could not create the account';
+      if (code === 'PASSWORD_NOT_SET') {
+        setPasswordSetupEmail(email.trim());
+      }
+      setErrors({ general: message });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSendPasswordSetup = async () => {
+    const targetEmail = (passwordSetupEmail || email).trim();
+    if (!targetEmail) return;
+    setSendingSetup(true);
+    try {
+      await api.post('/auth/request-password-setup', { email: targetEmail });
+      setSetupSent(true);
+      showAlert('Check your inbox', `We sent a link to ${targetEmail} to create your password.`);
+    } catch (error: any) {
+      showAlert('Error', error.response?.data?.error || 'Could not send password setup link');
+    } finally {
+      setSendingSetup(false);
     }
   };
 
@@ -138,7 +163,34 @@ export default function Register() {
         </Pressable>
       }
     >
-      {errors.general ? (
+      {passwordSetupEmail ? (
+        <View
+          style={{
+            padding: space.md,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            backgroundColor: colors.surface,
+            gap: space.sm,
+          }}
+        >
+          <Text variant="label" color={colors.foreground}>
+            Create a password for {passwordSetupEmail}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {setupSent
+              ? 'We sent a setup link to your inbox. Open it to create a password, then sign in.'
+              : 'This email is already linked to Google Sign-In. Create a password to also sign in with email, or continue with Google.'}
+          </Text>
+          <Button
+            label={sendingSetup ? 'Sending…' : setupSent ? 'Setup link sent' : 'Send create-password link'}
+            size="sm"
+            loading={sendingSetup}
+            disabled={sendingSetup || setupSent}
+            onPress={() => void handleSendPasswordSetup()}
+          />
+        </View>
+      ) : errors.general ? (
         <View style={styles.errorRow}>
           <Ionicons name="alert-circle" size={18} color={colors.expense} />
           <Text variant="caption" tone="expense" style={{ flex: 1 }}>
@@ -179,7 +231,7 @@ export default function Register() {
         <TextField
           label="Password"
           icon="lock-closed-outline"
-          placeholder="At least 6 characters"
+          placeholder="At least 8 characters"
           value={password}
           onChangeText={setPassword}
           error={errors.password}

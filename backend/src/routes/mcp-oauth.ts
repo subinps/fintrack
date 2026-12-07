@@ -15,6 +15,7 @@ import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprot
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { prisma } from '../lib/prisma';
+import { findUserByEmail } from '../lib/auth-users';
 import { logger } from '../lib/logger';
 import { authenticatePersonalToken, hashToken, issueToken } from '../services/tokens';
 import { requestOrigin } from './mcp';
@@ -556,7 +557,19 @@ export function buildMcpOAuthRouter(): express.Router {
             // keep literal
         }
 
-        const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
+        const user = email ? await findUserByEmail(email) : null;
+        if (user && !user.hasPassword) {
+            return res.status(401).type('html').send(
+                renderConsentPage({
+                    requestToken: parsed.data.request_token,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: parsed.data.access_scope,
+                    email,
+                    error: 'This account uses Google Sign-In and does not have a password yet. Create a password in FinTrack first.',
+                })
+            );
+        }
         const passwordOk = user ? await bcrypt.compare(password, user.password) : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).then(() => false);
         if (!user || !passwordOk) {
             return res.status(401).type('html').send(
