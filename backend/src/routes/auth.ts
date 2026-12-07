@@ -316,7 +316,15 @@ async function issueSessionForUser(
 
 function googleCallbackUri(req: express.Request): string {
     if (process.env.GOOGLE_CALLBACK_URL) return process.env.GOOGLE_CALLBACK_URL;
-    const base = process.env.PUBLIC_URL || requestOrigin(req) || `${req.protocol}://${req.get('host')}`;
+    const reqOrigin = requestOrigin(req);
+    const reqHostIsLocal = !reqOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
+    const fallbackApp = process.env.APP_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(process.env.APP_URL)
+        ? process.env.APP_URL
+        : null;
+    const base =
+        process.env.PUBLIC_URL ||
+        (reqHostIsLocal && fallbackApp ? fallbackApp : reqOrigin) ||
+        `${req.protocol}://${req.get('host')}`;
     return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
 }
 

@@ -47,7 +47,10 @@ import {
   useGetTransaction,
   useGetTransactionHistory,
   useTransactionTags,
+  useUpdateAttachment,
+  useUploadAttachment,
   type Account,
+  type MobilePickedFile,
 } from '../../hooks/useQueries';
 import {
   entryAmount,
@@ -72,6 +75,10 @@ import { transactionSourceDetail } from '../../lib/transactionSources';
 import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
 import { SourceBadge } from '../../components/SourceBadge';
 import { JournalView } from './JournalView';
+import {
+  TransactionAttachmentsSection,
+  type PendingLocalAttachment,
+} from './TransactionAttachmentsSection';
 
 export interface EntryScreenProps {
   mode: 'create' | 'edit';
@@ -79,6 +86,9 @@ export interface EntryScreenProps {
   duplicateId?: number;
   /** Opens straight on the splits tab. */
   initialTab?: 'simple' | 'advanced';
+  /** Pre-linked receipt ID when opening from Receipts vault. */
+  initialAttachmentId?: string;
+  initialDescription?: string;
 }
 
 type Tab = 'simple' | 'advanced';
@@ -131,7 +141,14 @@ function cleanDecimalDisplay(value: Paise, currency: string): string {
  * - Custom themed CalendarSheet date picker, interactive tag editor with suggestions, live journal
  *   preview, "Save & another", Duplicate, and Edit History.
  */
-export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: EntryScreenProps) {
+export function EntryScreen({
+  mode,
+  transactionId,
+  duplicateId,
+  initialTab,
+  initialAttachmentId,
+  initialDescription,
+}: EntryScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, currency, locale, reduceMotion } = useTheme();
@@ -144,6 +161,8 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const editTransaction = useEditTransaction();
   const approveTransaction = useApproveTransaction();
   const deleteTransaction = useDeleteTransaction();
+  const uploadAttachment = useUploadAttachment();
+  const updateAttachment = useUpdateAttachment();
 
   const sourceId = mode === 'edit' ? transactionId ?? 0 : duplicateId ?? 0;
   const loaded = useGetTransaction(sourceId);
@@ -167,12 +186,16 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
   const [amount, setAmount] = useState('');
   const [units, setUnits] = useState('');
   const [rows, setRows] = useState<Row[]>(() => [newRow(), newRow()]);
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(initialDescription ?? '');
   const [date, setDate] = useState(todayIso);
   const [tagList, setTagList] = useState<string[]>([]);
   const [tagDraft, setTagDraft] = useState('');
   const [showTags, setShowTags] = useState(false);
   const [showJournal, setShowJournal] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<PendingLocalAttachment[]>([]);
+  const [pendingLinkedIds, setPendingLinkedIds] = useState<string[]>(
+    initialAttachmentId ? [initialAttachmentId] : [],
+  );
 
   const [recentFromIds, setRecentFromIds] = useState<number[]>([]);
   const [recentToIds, setRecentToIds] = useState<number[]>([]);
@@ -673,11 +696,33 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
         router.back();
         return;
       }
-      await addTransaction.mutateAsync(body);
+      const created = (await addTransaction.mutateAsync(body)) as { id?: number } | undefined;
       if (tab === 'simple') {
         if (fromId !== null) void rememberRecent(RECENT_FROM_KEY, recentFromIds, fromId);
         if (toId !== null) void rememberRecent(RECENT_TO_KEY, recentToIds, toId);
       }
+
+      if (created?.id && (pendingFiles.length > 0 || pendingLinkedIds.length > 0)) {
+        const attachmentErrors: string[] = [];
+        for (const item of pendingFiles) {
+          try {
+            await uploadAttachment.mutateAsync({ file: item.file, transactionId: created.id });
+          } catch (err) {
+            attachmentErrors.push(errorMessage(err, `Failed to upload ${item.file.name}`));
+          }
+        }
+        for (const attId of pendingLinkedIds) {
+          try {
+            await updateAttachment.mutateAsync({ id: attId, transactionId: created.id });
+          } catch (err) {
+            attachmentErrors.push(errorMessage(err, 'Failed to link receipt'));
+          }
+        }
+        if (attachmentErrors.length > 0) {
+          notifyError(`Saved transaction, but ${attachmentErrors[0]}`);
+        }
+      }
+
       notifySuccess('Transaction recorded');
       if (repeat) {
         setAttempted(false);
@@ -685,6 +730,8 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
         commitUnitsNow('');
         setDescription('');
         setTagDraft('');
+        setPendingFiles([]);
+        setPendingLinkedIds([]);
         if (tab === 'advanced') {
           commitRowsNow([newRow(), newRow()]);
         } else {
@@ -1429,6 +1476,30 @@ export function EntryScreen({ mode, transactionId, duplicateId, initialTab }: En
                 </View>
               ) : null}
             </Card>
+
+            <TransactionAttachmentsSection
+              mode={mode}
+              transactionId={transactionId}
+              pendingFiles={pendingFiles}
+              onAddPendingFiles={(files: MobilePickedFile[]) => {
+                setPendingFiles((prev) => [
+                  ...prev,
+                  ...files.map((file, idx) => ({
+                    localId: `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+                    file,
+                  })),
+                ]);
+              }}
+              onRemovePendingFile={(localId: string) => {
+                setPendingFiles((prev) => prev.filter((item) => item.localId !== localId));
+              }}
+              pendingLinkedIds={pendingLinkedIds}
+              onTogglePendingLinkedId={(attId: string) => {
+                setPendingLinkedIds((prev) =>
+                  prev.includes(attId) ? prev.filter((id) => id !== attId) : [...prev, attId],
+                );
+              }}
+            />
 
             {tab === 'advanced' || showJournal ? (
               <Card padding={0} variant="outline" style={{ overflow: 'hidden' }}>

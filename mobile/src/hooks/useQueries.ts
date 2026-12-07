@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { Platform } from 'react-native';
 import api from '../lib/api';
 import { minor, Paise } from '../lib/money';
 import { normalizeTransactionSource } from '../lib/transactionSources';
@@ -898,6 +899,146 @@ export function useClearNotifications() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Attachments & Receipts
+// ---------------------------------------------------------------------------
+
+export interface TransactionAttachment {
+  id: string;
+  transactionId: number | null;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  url: string;
+}
+
+export interface AttachmentUsage {
+  usedBytes: number;
+  maxBytes: number;
+  maxFileBytes: number;
+  count: number;
+  provider: 'r2' | 'disk';
+}
+
+export interface MobilePickedFile {
+  uri: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+}
+
+export function useTransactionAttachments(transactionId: number | null, enabled = true) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'transaction', transactionId],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { transactionId } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled: enabled && transactionId != null && transactionId > 0,
+  });
+}
+
+export function useAllAttachments(enabled = true) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'all'],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { limit: 500 } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled,
+  });
+}
+
+export function useUnlinkedAttachments(enabled = true) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'unlinked'],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { unlinked: '1', limit: 500 } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled,
+  });
+}
+
+export function useAttachmentUsage(enabled = true) {
+  return useQuery<AttachmentUsage>({
+    queryKey: ['attachments', 'usage'],
+    queryFn: async () => {
+      const res = await api.get('/attachments/usage');
+      return res.data as AttachmentUsage;
+    },
+    enabled,
+  });
+}
+
+export function useUploadAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { file: MobilePickedFile | File; transactionId?: number | null }) => {
+      const formData = new FormData();
+      if (Platform.OS === 'web' && typeof File !== 'undefined' && input.file instanceof File) {
+        formData.append('file', input.file);
+      } else {
+        const nativeFile = input.file as MobilePickedFile;
+        formData.append('file', {
+          uri: nativeFile.uri,
+          name: nativeFile.name || 'receipt',
+          type: nativeFile.mimeType || 'application/octet-stream',
+        } as unknown as Blob);
+      }
+      if (input.transactionId != null) {
+        formData.append('transactionId', String(input.transactionId));
+      }
+      const res = await api.post('/attachments', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return res.data as TransactionAttachment;
+    },
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      if (created.transactionId != null) {
+        queryClient.invalidateQueries({ queryKey: ['transaction', created.transactionId] });
+      }
+    },
+  });
+}
+
+export function useUpdateAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; filename?: string; transactionId?: number | null }) => {
+      const res = await api.patch(`/attachments/${input.id}`, {
+        ...(input.filename !== undefined ? { filename: input.filename } : {}),
+        ...(input.transactionId !== undefined ? { transactionId: input.transactionId } : {}),
+      });
+      return res.data as TransactionAttachment;
+    },
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      if (updated.transactionId != null) {
+        queryClient.invalidateQueries({ queryKey: ['transaction', updated.transactionId] });
+      }
+    },
+  });
+}
+
+export function useDeleteAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.delete(`/attachments/${id}`);
+      return res.data as { deleted: number };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
     },
   });
 }

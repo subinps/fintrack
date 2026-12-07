@@ -69,9 +69,9 @@ export default function Login() {
   };
 
   const resetToDefault = async () => {
-    setCustomUrl((await getApiBaseUrl()) || '');
     setTestResult(null);
     await setApiBaseUrl(null);
+    setCustomUrl((await getApiBaseUrl()) || '');
   };
 
   const handleTestConnection = async () => {

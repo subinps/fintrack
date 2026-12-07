@@ -178,6 +178,16 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
     toneKey: 'warning',
   },
   {
+    id: 'receipts',
+    groupId: 'daily',
+    title: 'Receipts & documents',
+    subtitle: 'Upload photos/PDFs and link transactions',
+    serverOnlyNote: 'Receipt uploads require a FinTrack server',
+    route: '/receipts',
+    icon: 'document-attach-outline',
+    toneKey: 'info',
+  },
+  {
     id: 'widgets',
     groupId: 'daily',
     title: 'Home screen widgets',

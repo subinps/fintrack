@@ -287,6 +287,7 @@ function Shell() {
           <Stack.Screen name="customize-navigation" />
           <Stack.Screen name="widgets" />
           <Stack.Screen name="search" options={fadeBottomOptions} />
+          <Stack.Screen name="receipts" />
           <Stack.Screen name="import" />
           <Stack.Screen name="reconcile" />
           <Stack.Screen name="connect-ai" />
