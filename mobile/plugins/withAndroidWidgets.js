@@ -696,19 +696,20 @@ module.exports = function withAndroidWidgets(config) {
     if (!contents.includes('FinTrackWidgetPackage')) {
       if (contents.includes('val packages = PackageList(this).packages.toMutableList()')) {
         contents = contents.replace(
-          'val packages = PackageList(this).packages.toMutableList()',
+          'return packages',
+          'packages.add(FinTrackWidgetPackage())\n            return packages',
+        );
+      } else if (contents.includes('val packages = PackageList(this).packages')) {
+        contents = contents.replace(
+          /val packages = PackageList\(this\)\.packages(?!\.toMutableList\(\))/,
           'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FinTrackWidgetPackage())',
         );
-      } else {
+      } else if (contents.includes('val packages: MutableList<ReactPackage> = PackageList(this).packages')) {
         contents = contents.replace(
-          'val packages = PackageList(this).packages',
-          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FinTrackWidgetPackage())',
+          'val packages: MutableList<ReactPackage> = PackageList(this).packages',
+          'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FinTrackWidgetPackage())',
         );
       }
-      contents = contents.replace(
-        'val packages: MutableList<ReactPackage> = PackageList(this).packages',
-        'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FinTrackWidgetPackage())',
-      );
       modConfig.modResults.contents = contents;
     }
     return modConfig;

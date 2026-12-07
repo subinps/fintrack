@@ -415,10 +415,17 @@ module.exports = function withAndroidTouchHaptics(config) {
   config = withMainApplication(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
     if (!contents.includes('TouchHapticsPackage')) {
-      contents = contents.replace(
-        'val packages = PackageList(this).packages',
-        'val packages = PackageList(this).packages.toMutableList()\n            packages.add(TouchHapticsPackage())',
-      );
+      if (contents.includes('val packages = PackageList(this).packages.toMutableList()')) {
+        contents = contents.replace(
+          'return packages',
+          'packages.add(TouchHapticsPackage())\n            return packages',
+        );
+      } else {
+        contents = contents.replace(
+          /val packages = PackageList\(this\)\.packages(?!\.toMutableList\(\))/,
+          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(TouchHapticsPackage())',
+        );
+      }
       contents = contents.replace(
         'val packages: MutableList<ReactPackage> = PackageList(this).packages',
         'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(TouchHapticsPackage())',
