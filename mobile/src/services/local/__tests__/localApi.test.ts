@@ -254,7 +254,8 @@ describe('local API: reports and tax', () => {
         expect(pnl.totalExpenses).toBe('1500.00');
         expect(pnl.netProfit).toBe('8500.00');
 
-        const todayIso = new Date().toISOString().slice(0, 10);
+        const now = new Date();
+        const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         const asOf = todayIso > '2026-11-30' ? todayIso : '2026-11-30';
         const sheet = ok<{ totalAssets: string; balanced: boolean }>(await call('get', `/reports/balance-sheet?asOf=${asOf}`));
         expect(sheet.totalAssets).toBe('13500.00');

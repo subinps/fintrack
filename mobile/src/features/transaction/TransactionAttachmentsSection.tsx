@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -28,7 +28,7 @@ import {
   type MobilePickedFile,
   type TransactionAttachment,
 } from '../../hooks/useQueries';
-import { useAuth } from '../../context/AuthContext';
+import * as SecureStore from '../../lib/secureStore';
 import {
   downloadAttachmentToCache,
   formatFileBytes,
@@ -65,8 +65,27 @@ export function TransactionAttachmentsSection({
   onTogglePendingLinkedId,
 }: TransactionAttachmentsSectionProps) {
   const { colors } = useTheme();
-  const { isLocalMode } = useAuth();
-  const enabled = !isLocalMode;
+  const [isLocalMode, setIsLocalMode] = useState(false);
+  const [modeLoaded, setModeLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void SecureStore.getItemAsync('app_mode')
+      .then((value) => {
+        if (!active) return;
+        setIsLocalMode(value === 'local');
+        setModeLoaded(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setModeLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const enabled = modeLoaded && !isLocalMode;
 
   const attachmentsQuery = useTransactionAttachments(transactionId ?? null, enabled && mode === 'edit');
   const unlinkedQuery = useUnlinkedAttachments(enabled);
