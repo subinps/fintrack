@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -62,7 +62,7 @@ interface SettleTarget {
 }
 
 export default function SplitGroupScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
   const router = useRouter();
   const { colors, locale, currency } = useTheme();
   const symbol = currencySymbol(currency, locale);
@@ -82,6 +82,7 @@ export default function SplitGroupScreen() {
   const setMemberAccount = useSetMemberAccount();
 
   const [expenseSheet, setExpenseSheet] = useState(false);
+  const autoOpenedRef = useRef(false);
   const [memberSheet, setMemberSheet] = useState(false);
   const [dateSheet, setDateSheet] = useState(false);
   const [picker, setPicker] = useState<PickerTarget>(null);
@@ -122,6 +123,14 @@ export default function SplitGroupScreen() {
     () => activeMembers.find((member) => member.id === group.data?.myMemberId || member.isMe),
     [activeMembers, group.data?.myMemberId],
   );
+
+  useEffect(() => {
+    if (add !== '1' || autoOpenedRef.current || !group.data) return;
+    autoOpenedRef.current = true;
+    resetExpenseForm();
+    setExpenseSheet(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [add, group.data]);
   const isOwner = group.data?.isOwner ?? true;
   const memberNameById = (memberId: string) =>
     (group.data?.members ?? []).find((member) => member.id === memberId)?.name ?? 'Someone';
@@ -293,6 +302,28 @@ export default function SplitGroupScreen() {
         <SkeletonList rows={4} />
       ) : (
         <>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Add shared expense"
+                icon="add-circle-outline"
+                size="lg"
+                fullWidth
+                onPress={() => {
+                  resetExpenseForm();
+                  setExpenseSheet(true);
+                }}
+              />
+            </View>
+            <Button
+              label="Add person"
+              icon="person-add-outline"
+              variant="outline"
+              size="lg"
+              onPress={() => setMemberSheet(true)}
+            />
+          </View>
+
           <SectionHeader title="Balances" hint="Paid, owed, net and linked book account" />
           <Card padding={space.lg} style={{ gap: space.md }}>
             {group.data.members.map((member) => {

@@ -134,6 +134,33 @@ export const featureFor = (type: string, value: string | null | undefined): stri
 export const isSystemCategory = (type: string, value: string | null | undefined): boolean =>
   featureFor(type, value) !== null;
 
+export type AccountCategoryKind = 'loan' | 'credit-card' | 'investment' | null;
+
+/** Which category-specific term sheet applies when creating or editing an account. */
+export const accountCategoryKind = (type: string, value: string | null | undefined): AccountCategoryKind => {
+  const upper = type.toUpperCase();
+  const feature = findCategoryDef(upper, value)?.feature ?? featureFor(upper, value);
+  if (feature === 'Investments') return 'investment';
+  if (feature === 'Credit cards') return 'credit-card';
+  if (feature === 'Debts & loans') return 'loan';
+  return null;
+};
+
+/** Reducing-balance monthly EMI in rupees (or null if principal/tenure missing). */
+export const computeMonthlyEmi = (
+  principalRupees: number,
+  annualRatePercent: number,
+  tenureMonths: number,
+): number | null => {
+  if (!Number.isFinite(principalRupees) || principalRupees <= 0) return null;
+  if (!Number.isFinite(tenureMonths) || tenureMonths <= 0) return null;
+  if (!Number.isFinite(annualRatePercent) || annualRatePercent < 0) return null;
+  const r = annualRatePercent / 100 / 12;
+  if (r === 0) return Math.round(principalRupees / tenureMonths);
+  const factor = Math.pow(1 + r, tenureMonths);
+  return Math.round((principalRupees * r * factor) / (factor - 1));
+};
+
 /** The one equity account every opening balance posts against. */
 export const OPENING_BALANCE_ACCOUNT = 'Opening Balance Equity';
 export const OPENING_BALANCE_KEY = 'opening-balance';

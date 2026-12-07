@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage } from '../hooks/useQueries';
+import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage, type TransactionAttachment } from '../hooks/useQueries';
 import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical, Paperclip } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -43,6 +43,7 @@ export function TransactionsTab({
   const restoreTransaction = useRestoreTransaction();
 
   const [open, setOpen] = useState(false);
+  const [seedAttachment, setSeedAttachment] = useState<TransactionAttachment | null>(null);
   const [view, setView] = useState<'ledger' | 'drafts' | 'receipts'>('ledger');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const entrySavedRef = useRef(false);
@@ -275,6 +276,7 @@ export function TransactionsTab({
       const wasNewEntry = !editingTransaction && !duplicateOf;
       setEditingTransaction(null);
       setDuplicateOf(null);
+      setSeedAttachment(null);
       if (wasNewEntry && !entrySavedRef.current) onAddDismissed?.();
       entrySavedRef.current = false;
     }
@@ -420,7 +422,15 @@ export function TransactionsTab({
           }}
         />
       ) : view === 'receipts' ? (
-        <ReceiptsVaultView onOpenTransaction={(txId) => setDetailId(txId)} />
+        <ReceiptsVaultView
+          onOpenTransaction={(txId) => setDetailId(txId)}
+          onCreateTransaction={(attachment) => {
+            setEditingTransaction(null);
+            setDuplicateOf(null);
+            setSeedAttachment(attachment);
+            setOpen(true);
+          }}
+        />
       ) : (
         <>
       {/* Filters */}
@@ -713,6 +723,7 @@ export function TransactionsTab({
         }}
         transaction={editingTransaction}
         duplicateOf={duplicateOf}
+        initialAttachment={seedAttachment}
       />
 
       <TransactionDetailDrawer

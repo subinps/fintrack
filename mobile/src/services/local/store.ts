@@ -28,6 +28,12 @@ export interface AccountDoc {
     lastMarketUpdate?: string | null;
     creditLimit?: number | null;
     minimumDue?: number | null;
+    loanPrincipalPaise?: number | null;
+    tenureMonths?: number | null;
+    emiPaise?: number | null;
+    creditLimitPaise?: number | null;
+    statementDay?: number | null;
+    dueDay?: number | null;
     notes?: string | null;
     createdAt: string;
 }

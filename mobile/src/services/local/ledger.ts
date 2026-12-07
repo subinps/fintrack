@@ -69,6 +69,12 @@ export function serializeAccount(data: Db, account: AccountDoc) {
         lastMarketUpdate: account.lastMarketUpdate ?? null,
         creditLimit: account.creditLimit ?? null,
         minimumDue: account.minimumDue ?? null,
+        loanPrincipalPaise: account.loanPrincipalPaise != null ? paise(account.loanPrincipalPaise) : null,
+        tenureMonths: account.tenureMonths ?? null,
+        emiPaise: account.emiPaise != null ? paise(account.emiPaise) : null,
+        creditLimitPaise: (account.creditLimitPaise ?? account.creditLimit) != null ? paise(account.creditLimitPaise ?? account.creditLimit!) : null,
+        statementDay: account.statementDay ?? null,
+        dueDay: account.dueDay ?? null,
         notes: account.notes ?? null,
         createdAt: account.createdAt,
     };
@@ -202,12 +208,19 @@ function postTransaction(
     return transaction;
 }
 
-/** Parse a client openingBalance value (major units / rupees) into paise, matching backend POST /accounts. */
+/** Parse a client openingBalance / rupee value (major units / rupees) into paise, matching backend POST /accounts. */
 function openingBalanceToPaise(value: unknown): number {
     if (value === undefined || value === null || value === '') return 0;
-    const amount = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(amount)) throw new ApiError(400, 'Opening balance must be a number');
+    const amount = typeof value === 'number' ? value : Number(String(value).replace(/,/g, ''));
+    if (!Number.isFinite(amount)) throw new ApiError(400, 'Amount must be a number');
     return Math.round(amount * 100);
+}
+
+function optionalRupeesToPaise(value: unknown): number | null {
+    if (value === undefined || value === null || value === '') return null;
+    const paise = openingBalanceToPaise(value);
+    if (paise < 0) throw new ApiError(400, 'Amount cannot be negative');
+    return paise;
 }
 
 export async function createAccount(body: Record<string, unknown>) {
@@ -215,6 +228,27 @@ export async function createAccount(body: Record<string, unknown>) {
     const type = ensureType(body.type);
     return mutate((data) => {
         const opening = openingBalanceToPaise(body.openingBalance);
+        const dueDay = body.dueDay === undefined || body.dueDay === null || body.dueDay === '' ? null : Number(body.dueDay);
+        const statementDay = body.statementDay === undefined || body.statementDay === null || body.statementDay === '' ? null : Number(body.statementDay);
+        const loanPrincipalPaise = optionalRupeesToPaise(body.loanPrincipal);
+        const emiPaise = optionalRupeesToPaise(body.emi);
+        const creditLimitVal = optionalRupeesToPaise(body.creditLimit);
+        const resolvedDueDate = body.dueDate
+            ? String(body.dueDate)
+            : dueDay
+              ? (() => {
+                    const now = new Date();
+                    const lastDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+                    let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(dueDay, lastDay)));
+                    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+                    if (d < today) {
+                        const nextLast = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0)).getUTCDate();
+                        d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, Math.min(dueDay, nextLast)));
+                    }
+                    return d.toISOString();
+                })()
+              : null;
+
         const account: AccountDoc = {
             id: nextId(data, 'account'),
             name,
@@ -222,13 +256,25 @@ export async function createAccount(body: Record<string, unknown>) {
             subType: canonicalSubType(type, body.subType ? String(body.subType) : null),
             currency: String(body.currency ?? 'INR'),
             isArchived: false,
-            interestRate: body.interestRate === undefined ? null : Number(body.interestRate),
-            dueDate: body.dueDate ? String(body.dueDate) : null,
-            symbol: body.symbol ? String(body.symbol) : null,
+            interestRate: body.interestRate === undefined || body.interestRate === null || body.interestRate === '' ? null : Number(body.interestRate),
+            dueDate: resolvedDueDate,
+            symbol: body.symbol ? String(body.symbol).trim().toUpperCase() : null,
             units: body.units === undefined || body.units === null || body.units === '' ? null : Number(body.units),
-            averageBuyPrice: body.averageBuyPrice === undefined || body.averageBuyPrice === '' ? null : Number(body.averageBuyPrice),
-            creditLimit: body.creditLimit === undefined || body.creditLimit === '' ? null : money(body.creditLimit as string),
-            minimumDue: body.minimumDue === undefined || body.minimumDue === '' ? null : money(body.minimumDue as string),
+            averageBuyPrice:
+                body.averageBuyPrice !== undefined && body.averageBuyPrice !== null && body.averageBuyPrice !== ''
+                    ? Number(body.averageBuyPrice)
+                    : body.lastMarketPrice !== undefined && body.lastMarketPrice !== null && body.lastMarketPrice !== ''
+                      ? Number(body.lastMarketPrice)
+                      : null,
+            lastMarketPrice: body.lastMarketPrice === undefined || body.lastMarketPrice === null || body.lastMarketPrice === '' ? null : Number(body.lastMarketPrice),
+            creditLimit: creditLimitVal,
+            minimumDue: emiPaise ?? (body.minimumDue === undefined || body.minimumDue === null || body.minimumDue === '' ? null : money(body.minimumDue as string)),
+            loanPrincipalPaise,
+            tenureMonths: body.tenureMonths === undefined || body.tenureMonths === null || body.tenureMonths === '' ? null : Number(body.tenureMonths),
+            emiPaise,
+            creditLimitPaise: creditLimitVal,
+            statementDay,
+            dueDay,
             notes: body.notes ? String(body.notes) : null,
             createdAt: new Date().toISOString(),
         };
@@ -241,7 +287,7 @@ export async function createAccount(body: Record<string, unknown>) {
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'OPENING', sourceId: String(account.id) },
                     [
-                        { accountId: account.id, amount: opening },
+                        { accountId: account.id, amount: opening, units: account.units ?? null },
                         { accountId: equity.id, amount: -opening },
                     ],
                 );
@@ -272,11 +318,25 @@ export async function updateAccount(id: number, body: Record<string, unknown>) {
         if (body.isArchived !== undefined) account.isArchived = Boolean(body.isArchived);
         if (body.interestRate !== undefined) account.interestRate = body.interestRate === '' || body.interestRate === null ? null : Number(body.interestRate);
         if (body.dueDate !== undefined) account.dueDate = body.dueDate ? String(body.dueDate) : null;
-        if (body.symbol !== undefined) account.symbol = body.symbol ? String(body.symbol) : null;
+        if (body.symbol !== undefined) account.symbol = body.symbol ? String(body.symbol).trim().toUpperCase() : null;
         if (body.units !== undefined) account.units = body.units === '' || body.units === null ? null : Number(body.units);
         if (body.averageBuyPrice !== undefined) account.averageBuyPrice = body.averageBuyPrice === '' || body.averageBuyPrice === null ? null : Number(body.averageBuyPrice);
-        if (body.creditLimit !== undefined) account.creditLimit = body.creditLimit === '' || body.creditLimit === null ? null : money(body.creditLimit as string);
+        if (body.lastMarketPrice !== undefined) account.lastMarketPrice = body.lastMarketPrice === '' || body.lastMarketPrice === null ? null : Number(body.lastMarketPrice);
+        if (body.creditLimit !== undefined) {
+            const limit = optionalRupeesToPaise(body.creditLimit);
+            account.creditLimit = limit;
+            account.creditLimitPaise = limit;
+        }
         if (body.minimumDue !== undefined) account.minimumDue = body.minimumDue === '' || body.minimumDue === null ? null : money(body.minimumDue as string);
+        if (body.loanPrincipal !== undefined) account.loanPrincipalPaise = optionalRupeesToPaise(body.loanPrincipal);
+        if (body.tenureMonths !== undefined) account.tenureMonths = body.tenureMonths === '' || body.tenureMonths === null ? null : Number(body.tenureMonths);
+        if (body.emi !== undefined) {
+            const emiVal = optionalRupeesToPaise(body.emi);
+            account.emiPaise = emiVal;
+            account.minimumDue = emiVal;
+        }
+        if (body.statementDay !== undefined) account.statementDay = body.statementDay === '' || body.statementDay === null ? null : Number(body.statementDay);
+        if (body.dueDay !== undefined) account.dueDay = body.dueDay === '' || body.dueDay === null ? null : Number(body.dueDay);
         if (body.notes !== undefined) account.notes = body.notes ? String(body.notes) : null;
         return serializeAccount(data, account);
     });

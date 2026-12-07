@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Button,
   Card,
@@ -9,6 +9,7 @@ import {
   EmptyState,
   ErrorState,
   IconButton,
+  ListItem,
   Money,
   Screen,
   SegmentedControl,
@@ -49,6 +50,7 @@ const POSTING_MODES: { value: SplitPostingMode; label: string; hint: string }[] 
 
 export default function SplitsScreen() {
   const router = useRouter();
+  const { quickAdd } = useLocalSearchParams<{ quickAdd?: string }>();
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
   const groups = useSplitGroups();
@@ -58,12 +60,27 @@ export default function SplitsScreen() {
   const deleteGroup = useDeleteSplitGroup();
 
   const [sheet, setSheet] = useState(false);
+  const [quickPickSheet, setQuickPickSheet] = useState(false);
+  const handledQuickAddRef = useRef(false);
   const [name, setName] = useState('');
   const [postingMode, setPostingMode] = useState<SplitPostingMode>('DRAFT');
   const [rows, setRows] = useState<MemberDraft[]>([emptyMember()]);
   const [pickRowIndex, setPickRowIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [toDelete, setToDelete] = useState<SplitGroupSummary | null>(null);
+
+  useEffect(() => {
+    if (quickAdd !== '1' || handledQuickAddRef.current || groups.isLoading) return;
+    handledQuickAddRef.current = true;
+    const list = groups.data ?? [];
+    if (list.length === 1) {
+      router.replace(`/splits/${list[0].id}?add=1`);
+    } else if (list.length > 1) {
+      setQuickPickSheet(true);
+    } else {
+      setSheet(true);
+    }
+  }, [quickAdd, groups.isLoading, groups.data, router]);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -161,6 +178,30 @@ export default function SplitsScreen() {
               ? 'You are behind across these groups — settle up when you can.'
               : 'Everything is even.'}
         </Text>
+        {(groups.data?.length ?? 0) > 0 ? (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                label="Add shared expense"
+                icon="add-circle-outline"
+                size="md"
+                fullWidth
+                onPress={() => {
+                  const list = groups.data ?? [];
+                  if (list.length === 1) router.push(`/splits/${list[0].id}?add=1`);
+                  else setQuickPickSheet(true);
+                }}
+              />
+            </View>
+            <Button
+              label="New group"
+              variant="outline"
+              icon="people-outline"
+              size="md"
+              onPress={() => setSheet(true)}
+            />
+          </View>
+        ) : null}
       </Card>
 
       {groups.error ? (
@@ -210,11 +251,17 @@ export default function SplitsScreen() {
                       total
                     </Text>
                   </View>
-                  <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
                     <Money value={myNet < 0n ? -myNet : myNet} size="title" color={tone} />
                     <Text variant="caption" color={tone}>
                       {myNet > 0n ? 'owed to you' : myNet < 0n ? 'you owe' : 'settled'}
                     </Text>
+                    <Chip
+                      label="+ Expense"
+                      compact
+                      selected
+                      onPress={() => router.push(`/splits/${group.id}?add=1`)}
+                    />
                   </View>
                 </Card>
               </Pressable>
@@ -352,6 +399,31 @@ export default function SplitsScreen() {
           }
         }}
       />
+
+      <Sheet
+        visible={quickPickSheet}
+        onClose={() => setQuickPickSheet(false)}
+        title="Add shared expense"
+        description="Choose which group this expense belongs to."
+      >
+        <Card padding={0}>
+          {(groups.data ?? []).map((group, idx) => (
+            <ListItem
+              key={group.id}
+              title={group.name}
+              subtitle={`${group.memberCount} ${group.memberCount === 1 ? 'person' : 'people'} · ${group.expenseCount} expenses`}
+              icon="people-outline"
+              iconTone={colors.primary}
+              chevron
+              divider={idx < (groups.data?.length ?? 0) - 1}
+              onPress={() => {
+                setQuickPickSheet(false);
+                router.push(`/splits/${group.id}?add=1`);
+              }}
+            />
+          ))}
+        </Card>
+      </Sheet>
 
       <Dialog
         visible={toDelete !== null}

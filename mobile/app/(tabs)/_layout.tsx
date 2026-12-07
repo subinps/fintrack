@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,23 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
-import { TAB_ROUTES } from '../../src/lib/tabs';
-
-const ICONS: Record<(typeof TAB_ROUTES)[number], keyof typeof Ionicons.glyphMap> = {
-  index: 'home',
-  transactions: 'receipt',
-  plan: 'compass',
-  accounts: 'wallet',
-  settings: 'grid',
-};
-
-const LABELS: Record<(typeof TAB_ROUTES)[number], string> = {
-  index: 'Home',
-  transactions: 'Activity',
-  plan: 'Plan',
-  accounts: 'Wealth',
-  settings: 'More',
-};
+import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 
 const TAB_TRANSITION_SPEC = {
   animation: 'timing' as const,
@@ -42,15 +26,17 @@ const TAB_TRANSITION_SPEC = {
 const TabBarButton = React.memo(function TabBarButton({
   routeName,
   focused,
+  compact,
   onPress,
 }: {
-  routeName: (typeof TAB_ROUTES)[number];
+  routeName: TabRouteId;
   focused: boolean;
+  compact?: boolean;
   onPress: () => void;
 }) {
   const { colors, reduceMotion, screenWidth } = useTheme();
   const active = useSharedValue(focused ? 1 : 0);
-  const pillWidth = screenWidth < 360 ? 48 : 58;
+  const pillWidth = screenWidth < 360 || compact ? 44 : 58;
 
   useEffect(() => {
     const target = focused ? 1 : 0;
@@ -73,8 +59,9 @@ const TabBarButton = React.memo(function TabBarButton({
     transform: [{ scale: 0.94 + active.value * 0.1 }],
   }));
 
-  const icon = ICONS[routeName];
-  const label = LABELS[routeName];
+  const meta = TAB_META[routeName];
+  const icon = meta.icon;
+  const label = meta.label;
 
   return (
     <Pressable
@@ -118,11 +105,13 @@ const TabBarButton = React.memo(function TabBarButton({
 });
 
 function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
-  const { colors } = useTheme();
+  const { colors, tabLayout } = useTheme();
   const insets = useSafeAreaInsets();
+  const activeTabIds = useMemo(() => visibleTabIds(tabLayout), [tabLayout]);
   const currentRouteName = state.routes[state.index]?.name ?? 'index';
   const effectiveActiveName =
-    currentRouteName === 'investments' || currentRouteName === 'debts'
+    (currentRouteName === 'investments' || currentRouteName === 'debts') &&
+    !activeTabIds.includes(currentRouteName as TabRouteId)
       ? 'accounts'
       : currentRouteName;
 
@@ -138,13 +127,14 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
       ]}
     >
       <View style={styles.items}>
-        {TAB_ROUTES.map((routeName) => {
+        {activeTabIds.map((routeName) => {
           const focused = effectiveActiveName === routeName;
           return (
             <TabBarButton
               key={routeName}
               routeName={routeName}
               focused={focused}
+              compact={activeTabIds.length > 5}
               onPress={() => {
                 const route = state.routes.find((r) => r.name === routeName);
                 if (!route) return;

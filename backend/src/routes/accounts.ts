@@ -149,8 +149,17 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 // Create account
 const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] as const;
 const optionalMoney = z.preprocess(
-    (value) => (value === '' || value === null || value === undefined ? undefined : value),
-    z.coerce.number().finite().min(-1e12).max(1e12).optional()
+    (value) => (value === '' || value === null ? null : value),
+    z.coerce.number().finite().min(-1e12).max(1e12).nullable().optional()
+);
+const optionalInt = (min: number, max: number) =>
+    z.preprocess(
+        (value) => (value === '' || value === null ? null : value),
+        z.coerce.number().int().min(min).max(max).nullable().optional()
+    );
+const optionalRupees = z.preprocess(
+    (value) => (value === '' || value === null ? null : value),
+    z.union([z.string(), z.number()]).nullable().optional()
 );
 const ACCOUNT_BASE = {
     name: z.string().trim().min(1, 'Name is required').max(80),
@@ -158,9 +167,18 @@ const ACCOUNT_BASE = {
     subType: z.string().trim().max(60).nullish(),
     interestRate: optionalMoney,
     dueDate: z.string().datetime({ offset: true }).or(z.string().date()).nullish(),
-    symbol: z.string().trim().regex(/^[A-Za-z0-9.\-^]{1,16}$/, 'Invalid symbol').nullish(),
+    symbol: z.preprocess(
+        (value) => (value === '' ? null : value),
+        z.string().trim().regex(/^[A-Za-z0-9.\-^]{1,16}$/, 'Invalid symbol').nullable().optional()
+    ),
     units: optionalMoney,
     lastMarketPrice: optionalMoney,
+    loanPrincipal: optionalRupees,
+    tenureMonths: optionalInt(1, 600),
+    emi: optionalRupees,
+    creditLimit: optionalRupees,
+    statementDay: optionalInt(1, 31),
+    dueDay: optionalInt(1, 31),
 };
 const CREATE_ACCOUNT_SCHEMA = z.object({
     ...ACCOUNT_BASE,
@@ -176,11 +194,22 @@ function toPaise(value: string | number | undefined): bigint {
     return BigInt(Math.round(amount * 100));
 }
 
+function optionalToPaise(value: string | number | null | undefined): bigint | null | undefined {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const paise = toPaise(value);
+    if (paise < 0n) throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount cannot be negative');
+    return paise;
+}
+
 router.post('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const parsed = parseBody(CREATE_ACCOUNT_SCHEMA, req.body);
         if (!parsed.ok) return res.status(400).json(parsed.error);
-        const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice, openingBalance } = parsed.data;
+        const {
+            name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice, openingBalance,
+            loanPrincipal, tenureMonths, emi, creditLimit, statementDay, dueDay,
+        } = parsed.data;
         const openingPaise = toPaise(openingBalance);
 
         const { account } = await createAccount(req.user!.id, {
@@ -189,9 +218,15 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
             subType,
             interestRate,
             dueDate,
-            symbol,
+            symbol: symbol?.toUpperCase() ?? symbol,
             units,
             lastMarketPrice,
+            loanPrincipalPaise: optionalToPaise(loanPrincipal),
+            tenureMonths,
+            emiPaise: optionalToPaise(emi),
+            creditLimitPaise: optionalToPaise(creditLimit),
+            statementDay,
+            dueDay,
             openingPaise,
         });
 
@@ -218,7 +253,10 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const parsed = parseBody(UPDATE_ACCOUNT_SCHEMA, req.body);
         if (!parsed.ok) return res.status(400).json(parsed.error);
         const patch = parsed.data;
-        const { name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice } = patch;
+        const {
+            name, type, subType, interestRate, dueDate, symbol, units, lastMarketPrice,
+            loanPrincipal, tenureMonths, emi, creditLimit, statementDay, dueDay,
+        } = patch;
 
         const account = await updateAccount(req.user!.id, parseInt(id), {
             name,
@@ -226,9 +264,15 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
             subType,
             interestRate,
             dueDate,
-            symbol,
+            symbol: symbol === undefined ? undefined : symbol ? symbol.toUpperCase() : null,
             units,
             lastMarketPrice,
+            loanPrincipalPaise: optionalToPaise(loanPrincipal),
+            tenureMonths,
+            emiPaise: optionalToPaise(emi),
+            creditLimitPaise: optionalToPaise(creditLimit),
+            statementDay,
+            dueDay,
         });
 
         // Fetch balance
@@ -243,6 +287,9 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
             balance: balance.toString(),
         }));
     } catch (error) {
+        if (error instanceof LedgerError) {
+            return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
             return res.status(409).json({ error: 'An account with that name and type already exists' });
         }

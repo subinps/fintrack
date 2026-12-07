@@ -5,11 +5,26 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAddAccount, useAddTransaction, useEditTransaction, useGetAccounts, useTransactionTags, useUploadAttachment, type Account, type Transaction } from '@/hooks/useQueries';
+import {
+  useAddAccount,
+  useAddTransaction,
+  useEditTransaction,
+  useGetAccounts,
+  useTransactionTags,
+  useUpdateAttachment,
+  useUploadAttachment,
+  type Account,
+  type Transaction,
+  type TransactionAttachment,
+} from '@/hooks/useQueries';
 import { TagEditor } from '@/components/TagEditor';
 import { AccountPicker } from '@/components/transaction/AccountPicker';
 import { DateField } from '@/components/transaction/DateField';
-import { PendingAttachmentsPicker, TransactionAttachmentsPanel } from '@/components/transaction/TransactionAttachments';
+import {
+  filenameToDescription,
+  PendingAttachmentsPicker,
+  TransactionAttachmentsPanel,
+} from '@/components/transaction/TransactionAttachments';
 import {
   applyRemainder,
   balanceRemainder,
@@ -24,12 +39,20 @@ import {
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { accountCategoryKind } from '@/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from '@/components/CategoryAccountFields';
 
 interface TransactionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   transaction?: Transaction | null;
   duplicateOf?: Transaction | null;
+  initialAttachment?: TransactionAttachment | null;
   onSuccess?: () => void;
   initialDate?: Date;
 }
@@ -78,11 +101,15 @@ function CreateAccountDialog({
   const [name, setName] = useState(initialName);
   const [type, setType] = useState('EXPENSE');
   const [subType, setSubType] = useState('');
+  const [openingBalance, setOpeningBalance] = useState('');
+  const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setName(initialName);
+    setOpeningBalance('');
+    setCategoryTerms(EMPTY_CATEGORY_TERMS);
     setError(null);
   }, [open, initialName]);
 
@@ -102,11 +129,21 @@ function CreateAccountDialog({
       setError('Give the account a name.');
       return;
     }
+    const kind = accountCategoryKind(type, subType);
+    const categoryPayload = termsToAccountPayload(kind, categoryTerms, { openingBalance });
     try {
-      const account = await addAccount.mutateAsync({ name: name.trim(), type, subType: subType || 'category' });
+      const account = await addAccount.mutateAsync({
+        name: name.trim(),
+        type,
+        subType: subType || 'category',
+        ...(openingBalance.trim() ? { openingBalance } : {}),
+        ...categoryPayload,
+      });
       toast.success('Account created');
       setName('');
       setSubType('');
+      setOpeningBalance('');
+      setCategoryTerms(EMPTY_CATEGORY_TERMS);
       setError(null);
       onCreated?.(account);
       onOpenChange(false);
@@ -136,7 +173,13 @@ function CreateAccountDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="new-account-type">Type</Label>
-              <Select value={type} onValueChange={setType}>
+              <Select
+                value={type}
+                onValueChange={(next) => {
+                  setType(next);
+                  setCategoryTerms(EMPTY_CATEGORY_TERMS);
+                }}
+              >
                 <SelectTrigger id="new-account-type">
                   <SelectValue />
                 </SelectTrigger>
@@ -165,6 +208,28 @@ function CreateAccountDialog({
               </datalist>
             </div>
           </div>
+          {accountCategoryKind(type, subType) && (
+            <div className="space-y-1.5">
+              <Label htmlFor="new-account-opening">Opening balance (₹, optional)</Label>
+              <Input
+                id="new-account-opening"
+                type="number"
+                step="0.01"
+                placeholder="0.00"
+                value={openingBalance}
+                onChange={(event) => setOpeningBalance(event.target.value)}
+              />
+            </div>
+          )}
+          <CategoryAccountFields
+            type={type}
+            subType={subType}
+            terms={categoryTerms}
+            onChange={setCategoryTerms}
+            openingBalance={openingBalance}
+            onOpeningBalanceChange={setOpeningBalance}
+            idPrefix="inline-acct"
+          />
           {error && (
             <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">
               <AlertCircle className="size-3.5" aria-hidden /> {error}
@@ -184,19 +249,21 @@ function CreateAccountDialog({
   );
 }
 
-export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf, onSuccess, initialDate }: TransactionDialogProps) {
+export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf, initialAttachment, onSuccess, initialDate }: TransactionDialogProps) {
   const { data: accounts } = useGetAccounts();
   const { data: knownTags } = useTransactionTags();
   const addTransaction = useAddTransaction();
   const editTransaction = useEditTransaction();
   const addAccount = useAddAccount();
   const uploadAttachment = useUploadAttachment();
+  const updateAttachment = useUpdateAttachment();
 
   const [createTarget, setCreateTarget] = useState<{ kind: 'from' | 'to' | 'split'; index?: number } | null>(null);
   const [createSeed, setCreateSeed] = useState('');
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
   const [tagInput, setTagInput] = useState('');
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [linkedReceipts, setLinkedReceipts] = useState<TransactionAttachment[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -237,9 +304,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
   // The open effect keys on the entry ids so a refetch of the same entry never
   // wipes a half-typed draft; the newest props are read from this ref.
-  const prefill = useRef({ transaction, duplicateOf, initialDate });
+  const prefill = useRef({ transaction, duplicateOf, initialAttachment, initialDate });
   useEffect(() => {
-    prefill.current = { transaction, duplicateOf, initialDate };
+    prefill.current = { transaction, duplicateOf, initialAttachment, initialDate };
   });
 
   const resetForms = useCallback((dateValue?: string) => {
@@ -260,6 +327,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     setAdvancedForm({ description: '', date });
     setTagInput('');
     setPendingFiles([]);
+    setLinkedReceipts([]);
     setFormError(null);
     setMode('simple');
   }, []);
@@ -268,9 +336,10 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     if (!open) return;
     setConfirmDiscard(false);
     setPendingFiles([]);
+    setLinkedReceipts([]);
     setFormError(null);
     touchedRef.current = false;
-    const { transaction: currentEntry, duplicateOf: duplicateEntry, initialDate: dateSeed } = prefill.current;
+    const { transaction: currentEntry, duplicateOf: duplicateEntry, initialAttachment: seedReceipt, initialDate: dateSeed } = prefill.current;
     const prefillSource = currentEntry ?? duplicateEntry ?? null;
     if (prefillSource) {
       setMode('advanced');
@@ -292,13 +361,21 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       setTagInput(((prefillSource.tags as string[] | undefined) ?? []).join(', '));
     } else {
       resetForms(toDateInputValue(prefill.current.initialDate ?? new Date()));
+      if (seedReceipt) {
+        setLinkedReceipts([seedReceipt]);
+        const suggested = filenameToDescription(seedReceipt.filename);
+        if (suggested) {
+          setSimpleForm((prev) => ({ ...prev, description: suggested }));
+          setAdvancedForm((prev) => ({ ...prev, description: suggested }));
+        }
+      }
     }
     const timer = window.setTimeout(() => {
       // Simple mode starts on the amount; multi starts on the first posting amount.
       (amountRef.current ?? debitRef.current)?.focus();
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [open, transaction?.id, duplicateOf?.id, resetForms]);
+  }, [open, transaction?.id, duplicateOf?.id, initialAttachment?.id, resetForms]);
 
   const askClose = () => {
     if (touchedRef.current) {
@@ -514,8 +591,15 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       }
 
       const created = await addTransaction.mutateAsync(payload);
-      if (pendingFiles.length > 0 && created?.id) {
+      if ((pendingFiles.length > 0 || linkedReceipts.length > 0) && created?.id) {
         let failedCount = 0;
+        for (const item of linkedReceipts) {
+          try {
+            await updateAttachment.mutateAsync({ id: item.id, transactionId: created.id });
+          } catch {
+            failedCount += 1;
+          }
+        }
         for (const file of pendingFiles) {
           try {
             await uploadAttachment.mutateAsync({ file, transactionId: created.id });
@@ -524,7 +608,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           }
         }
         if (failedCount > 0) {
-          toast.warning(`Entry saved, but ${failedCount} receipt${failedCount > 1 ? 's' : ''} failed to upload.`);
+          toast.warning(`Entry saved, but ${failedCount} receipt${failedCount > 1 ? 's' : ''} failed to attach.`);
         }
       }
       if (mode === 'simple' && simpleForm.fromAccountId) rememberChoice(RECENT_FROM, simpleForm.fromAccountId);
@@ -962,6 +1046,11 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 onChange={(next) => {
                   markTouched();
                   setPendingFiles(next);
+                }}
+                linkedReceipts={linkedReceipts}
+                onLinkedChange={(next) => {
+                  markTouched();
+                  setLinkedReceipts(next);
                 }}
               />
             )}

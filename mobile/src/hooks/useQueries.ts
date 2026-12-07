@@ -21,6 +21,26 @@ export interface Account {
   averageBuyPrice?: number;
   lastMarketPrice?: string | number; // Decimal in DB, string/number in JSON
   lastMarketUpdate?: string;
+  loanPrincipalPaise?: string | number | null;
+  tenureMonths?: number | null;
+  emiPaise?: string | number | null;
+  creditLimitPaise?: string | number | null;
+  statementDay?: number | null;
+  dueDay?: number | null;
+}
+
+export interface AccountInputPayload extends Partial<Omit<Account, 'interestRate' | 'symbol' | 'units' | 'lastMarketPrice' | 'tenureMonths' | 'statementDay' | 'dueDay'>> {
+  openingBalance?: string;
+  interestRate?: number | null;
+  symbol?: string | null;
+  units?: number | null;
+  lastMarketPrice?: number | null;
+  loanPrincipal?: string | number | null;
+  tenureMonths?: number | null;
+  emi?: string | number | null;
+  creditLimit?: string | number | null;
+  statementDay?: number | null;
+  dueDay?: number | null;
 }
 
 export interface TransactionSplit {
@@ -74,12 +94,14 @@ export function useGetAccounts() {
 export function useAddAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: Partial<Account> & { openingBalance?: string }) => {
+    mutationFn: async (data: AccountInputPayload) => {
       const res = await api.post('/accounts', data);
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['cards'] });
     },
   });
 }
@@ -87,12 +109,14 @@ export function useAddAccount() {
 export function useEditAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: Partial<Account> & { id: number }) => {
+    mutationFn: async (data: AccountInputPayload & { id: number }) => {
       const res = await api.put(`/accounts/${data.id}`, data);
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['cards'] });
     },
   });
 }

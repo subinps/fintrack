@@ -57,6 +57,7 @@
       "./plugins/withAndroidEdgeToEdgeOptOut",
       "./plugins/withAndroidProguardLlama",
       "./plugins/withAndroidTouchHaptics",
+      "./plugins/withAndroidWidgets",
       "llama.rn",
       "expo-router",
       "expo-secure-store",

@@ -49,6 +49,14 @@ import {
   routeFromNotificationData,
   syncLocalBillReminders,
 } from '../src/services/pushNotifications';
+import {
+  buildWidgetSnapshot,
+  hasNativeWidgetSupport,
+  syncHomeWidgets,
+} from '../src/services/widgets';
+import { useGetAccounts, useTransactionFeed } from '../src/hooks/useQueries';
+import { useSafeToSpend } from '../src/hooks/useBudgets';
+import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
@@ -175,6 +183,43 @@ function PushNotificationBridge() {
   return null;
 }
 
+function WidgetBridgeSyncInner() {
+  const { privacy, currency, locale } = useTheme();
+  const accounts = useGetAccounts();
+  const transactions = useTransactionFeed({ limit: 150 });
+  const safeToSpend = useSafeToSpend();
+  const splitGroups = useSplitGroups();
+
+  useEffect(() => {
+    const snapshot = buildWidgetSnapshot({
+      accounts: accounts.data ?? [],
+      transactions: transactions.data ?? [],
+      safeToSpend: safeToSpend.data ?? null,
+      splitGroups: splitGroups.data ?? [],
+      privacy,
+      currency,
+      locale,
+    });
+    void syncHomeWidgets(snapshot);
+  }, [
+    accounts.data,
+    transactions.data,
+    safeToSpend.data,
+    splitGroups.data,
+    privacy,
+    currency,
+    locale,
+  ]);
+
+  return null;
+}
+
+function WidgetBridgeSync() {
+  const { token, isLocalMode } = useAuth();
+  if (!(token || isLocalMode) || !hasNativeWidgetSupport()) return null;
+  return <WidgetBridgeSyncInner />;
+}
+
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
@@ -197,6 +242,7 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <PushNotificationBridge />
+      <WidgetBridgeSync />
       <AppErrorBoundary onGoHome={() => router.replace('/(tabs)')}>
         <Stack
           screenOptions={{
@@ -230,6 +276,8 @@ function Shell() {
           <Stack.Screen name="settings/automation-history" />
           <Stack.Screen name="settings/categories" />
           <Stack.Screen name="settings/sessions" />
+          <Stack.Screen name="customize-navigation" />
+          <Stack.Screen name="widgets" />
           <Stack.Screen name="search" options={fadeBottomOptions} />
           <Stack.Screen name="import" />
           <Stack.Screen name="reconcile" />

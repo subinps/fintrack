@@ -1,12 +1,15 @@
 import express from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { uploadLimiter } from '../lib/validation';
+import { parseBody, uploadLimiter } from '../lib/validation';
 import {
     attachmentStorageProvider,
+    normalizeAttachmentFilename,
     readAttachmentFile,
     removeAttachmentFile,
+    resolveAttachmentMimeType,
     storageKeyFor,
     writeAttachmentFile,
 } from '../lib/attachment-store';
@@ -23,7 +26,9 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
-        if (!ALLOWED.has(file.mimetype)) return cb(new Error('Attach a photo or PDF (max 5 MB).'));
+        const mime = resolveAttachmentMimeType(file.mimetype, file.originalname);
+        if (!ALLOWED.has(mime)) return cb(new Error('Attach a photo or PDF (max 5 MB).'));
+        file.mimetype = mime;
         cb(null, true);
     },
 });
@@ -54,13 +59,22 @@ router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
-    const transactionId = Number.parseInt(String(req.query.transactionId ?? ''), 10);
+    const rawTx = req.query.transactionId;
+    const unlinkedOnly = req.query.unlinked === '1' || req.query.unlinked === 'true';
+    const transactionId = Number.parseInt(String(rawTx ?? ''), 10);
     const rawLimit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit)) : 200;
     const rawPage = req.query.page !== undefined ? Number.parseInt(String(req.query.page)) : 1;
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 500) : 200;
     const page = Number.isFinite(rawPage) ? Math.max(rawPage, 1) : 1;
     const attachments = await prisma.attachment.findMany({
-        where: { userId: req.user!.id, ...(Number.isFinite(transactionId) ? { transactionId } : {}) },
+        where: {
+            userId: req.user!.id,
+            ...(unlinkedOnly
+                ? { transactionId: null }
+                : Number.isFinite(transactionId)
+                  ? { transactionId }
+                  : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit,
         skip: (page - 1) * limit,
@@ -129,9 +143,13 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
     if (!body && attachment.data) body = Buffer.from(attachment.data);
     if (!body) return res.status(404).json({ error: 'Attachment file is missing.' });
     const inline = INLINE_TYPES.has(attachment.mimeType);
+    const isPdf = attachment.mimeType === 'application/pdf';
     res.setHeader('Content-Type', inline ? attachment.mimeType : 'application/octet-stream');
-    // Never let a stored file run as a same-origin document.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    // PDF viewers need plugin/object support when opened directly; other files stay sandboxed.
+    res.setHeader(
+        'Content-Security-Policy',
+        isPdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox"
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.setHeader(
@@ -139,6 +157,60 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
         `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.filename)}`
     );
     res.send(body);
+});
+
+const patchAttachmentSchema = z
+    .object({
+        filename: z.string().max(200).optional(),
+        transactionId: z.number().int().positive().nullable().optional(),
+    })
+    .refine((data) => data.filename !== undefined || data.transactionId !== undefined, {
+        message: 'Provide a filename or transactionId to update.',
+    });
+
+router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
+    const parsed = parseBody(patchAttachmentSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    const existing = await prisma.attachment.findFirst({
+        where: { id: req.params.id, userId: req.user!.id },
+        select: { id: true, filename: true, transactionId: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Attachment not found.' });
+
+    const data: { filename?: string; transactionId?: number | null } = {};
+    if (parsed.data.filename !== undefined) {
+        try {
+            data.filename = normalizeAttachmentFilename(parsed.data.filename, existing.filename);
+        } catch (err) {
+            return res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid file name.' });
+        }
+    }
+
+    if (parsed.data.transactionId !== undefined) {
+        const nextTxId = parsed.data.transactionId;
+        if (nextTxId === null) {
+            data.transactionId = null;
+        } else {
+            const owned = await prisma.transaction.findFirst({
+                where: { id: nextTxId, userId: req.user!.id },
+                select: { id: true },
+            });
+            if (!owned) return res.status(404).json({ error: 'Transaction not found.' });
+            if (existing.transactionId !== nextTxId) {
+                const count = await prisma.attachment.count({ where: { transactionId: nextTxId } });
+                if (count >= 10) return res.status(400).json({ error: 'This transaction already has 10 attachments.' });
+            }
+            data.transactionId = nextTxId;
+        }
+    }
+
+    const updated = await prisma.attachment.update({
+        where: { id: existing.id },
+        data,
+        select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
+    });
+    res.json(shape(updated));
 });
 
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {

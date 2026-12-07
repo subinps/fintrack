@@ -20,6 +20,14 @@ import { space } from '../../src/design-system/tokens';
 import { useDeleteAccount, useEditAccount, useGetAccounts, useGetCategories } from '../../src/hooks/useQueries';
 import { useAlert } from '../../src/context/AlertContext';
 import { decimalToMinor, minor, minorToDecimal, type Paise } from '../../src/lib/money';
+import { accountCategoryKind } from '../../src/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsFromAccount,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from '../../src/components/CategoryAccountFields';
 
 const TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
 
@@ -56,6 +64,7 @@ export default function EditAccountScreen() {
   });
   const [type, setType] = useState<string>('ASSET');
   const [subType, setSubType] = useState('');
+  const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [showCategories, setShowCategories] = useState(false);
   const [customCategory, setCustomCategory] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +78,7 @@ export default function EditAccountScreen() {
     setSeededValues({ key: `acct-${account.id}`, name: account.name, balance: initialBalance });
     setType(account.type);
     setSubType(account.subType ?? '');
+    setCategoryTerms(termsFromAccount(account));
   }, [account]);
 
   const categories = useMemo(() => {
@@ -89,8 +99,13 @@ export default function EditAccountScreen() {
       return;
     }
     setError(null);
+    const kind = accountCategoryKind(type, subType);
+    const categoryPayload = termsToAccountPayload(kind, categoryTerms, {
+      editMode: true,
+      openingBalance: balanceRef.current,
+    });
     try {
-      await editAccount.mutateAsync({ id: accountId, name: trimmedName, type, subType });
+      await editAccount.mutateAsync({ id: accountId, name: trimmedName, type, subType, ...categoryPayload });
       router.back();
     } catch (submitError) {
       snackbar.show({ message: 'Could not save the account', tone: 'expense' });
@@ -162,6 +177,7 @@ export default function EditAccountScreen() {
               onPress={() => {
                 setType(entry);
                 setSubType('');
+                setCategoryTerms(EMPTY_CATEGORY_TERMS);
               }}
             />
           ))}
@@ -184,6 +200,15 @@ export default function EditAccountScreen() {
           />
         </Card>
       </View>
+
+      <CategoryAccountFields
+        type={type}
+        subType={subType}
+        terms={categoryTerms}
+        onChange={setCategoryTerms}
+        openingBalance={seededValues.balance}
+        editMode
+      />
 
       <Button
         label={editAccount.isPending ? 'Saving…' : 'Save changes'}

@@ -770,36 +770,58 @@ function amortise(outstanding: number, annualRate: number, emi: number, maxMonth
     return schedule;
 }
 
+function loanMonthlyPaise(principalPaise: number, annualRate: number, months: number): number {
+    if (principalPaise <= 0 || months <= 0) return 0;
+    const r = annualRate / 100 / 12;
+    if (r === 0) return Math.round(principalPaise / months);
+    const factor = Math.pow(1 + r, months);
+    return Math.round((principalPaise * r * factor) / (factor - 1));
+}
+
+function nextOccurrenceForDay(day: number): { due: string; days: number } {
+    const now = new Date();
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const clamp = (year: number, monthIndex: number) => Math.min(day, new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate());
+    let due = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), clamp(now.getUTCFullYear(), now.getUTCMonth()));
+    if (due < today) {
+        const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+        due = Date.UTC(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth(), clamp(nextMonth.getUTCFullYear(), nextMonth.getUTCMonth()));
+    }
+    return { due: new Date(due).toISOString().slice(0, 10), days: Math.round((due - today) / DAY) };
+}
+
 export async function listLoans() {
     const data = await load();
-    const now = Date.now();
     return data.accounts
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived && !isCard(account))
         .map((account) => {
             const outstandingRaw = -accountBalance(data, account.id);
             const outstanding = Math.max(0, outstandingRaw);
-            const rate = account.interestRate ?? 0;
-            const emi = account.minimumDue ?? 0;
-            const schedule = rate > 0 && emi > 0 ? amortise(outstanding, rate, emi) : [];
+            const principal = account.loanPrincipalPaise ?? Math.max(outstanding, account.creditLimit ?? 0);
+            const rate = account.interestRate ?? null;
+            const tenure = account.tenureMonths ?? null;
+            const emi = account.emiPaise ?? account.minimumDue ?? (rate !== null && tenure ? loanMonthlyPaise(principal, rate, tenure) : 0);
+            const schedule = rate !== null && emi > 0 ? amortise(outstanding, rate, emi) : [];
             const interestRemaining = schedule.reduce((sum, row) => sum + Math.round(Number(row.interest) * 100), 0);
-            const due = account.dueDate ? new Date(account.dueDate) : null;
-            const principal = Math.max(outstanding, account.creditLimit ?? 0);
+            const dueDay = account.dueDay ?? (account.dueDate ? new Date(account.dueDate).getUTCDate() : null);
+            const next = dueDay ? nextOccurrenceForDay(dueDay) : null;
+            const monthsPaid = emi > 0 && tenure ? Math.max(0, Math.min(tenure, Math.round((principal - outstanding) / emi))) : null;
             return {
                 accountId: account.id,
                 name: account.name,
                 subType: account.subType ?? null,
                 outstanding: decimal(outstanding),
                 principal: decimal(principal),
-                interestRate: rate || null,
-                tenureMonths: schedule.length || null,
+                interestRate: rate,
+                tenureMonths: tenure ?? (schedule.length || null),
                 emi: decimal(emi),
-                monthsPaid: null,
+                monthsPaid,
                 monthsRemaining: schedule.length || null,
                 interestRemaining: schedule.length ? decimal(interestRemaining) : null,
                 payoffDate: schedule.length ? schedule[schedule.length - 1].dueDate : null,
-                nextDue: due ? due.toISOString().slice(0, 10) : null,
-                daysToDue: due ? Math.ceil((due.getTime() - now) / DAY) : null,
-                progressPercent: principal > 0 ? Math.min(100, Math.round((outstanding / principal) * 1000) / 10) : 0,
+                nextDue: next?.due ?? null,
+                daysToDue: next?.days ?? null,
+                progressPercent: principal > 0 ? Math.min(100, Math.round(((principal - outstanding) / principal) * 1000) / 10) : 0,
                 schedule: schedule.slice(0, 12),
             };
         });
@@ -810,17 +832,18 @@ export async function loanSchedule(accountId: number, extraRupees = 0) {
     const account = data.accounts.find((row) => row.id === accountId && row.type === 'LIABILITY');
     if (!account) throw new ApiError(404, 'Loan not found');
     const outstanding = Math.max(0, -accountBalance(data, account.id));
-    const principal = Math.max(outstanding, account.creditLimit ?? 0);
+    const principal = account.loanPrincipalPaise ?? Math.max(outstanding, account.creditLimit ?? 0);
     const rate = account.interestRate ?? 0;
-    const emi = Math.max(account.minimumDue ?? 0, Math.round(extraRupees * 100)) + (account.minimumDue ?? 0 ? Math.round(extraRupees * 100) : 0);
-    const schedule = rate > 0 && emi > 0 ? amortise(outstanding, rate, emi) : [];
+    const baseEmi = account.emiPaise ?? account.minimumDue ?? (account.tenureMonths ? loanMonthlyPaise(principal, rate, account.tenureMonths) : 0);
+    const emi = Math.max(baseEmi, Math.round(extraRupees * 100)) + (baseEmi > 0 ? Math.round(extraRupees * 100) : 0);
+    const schedule = rate >= 0 && emi > 0 ? amortise(outstanding, rate, emi) : [];
     const totalInterest = schedule.reduce((sum, row) => sum + Math.round(Number(row.interest) * 100), 0);
     return {
         accountId,
         outstanding: decimal(outstanding),
         principal: decimal(principal),
         interestRate: rate,
-        tenureMonths: schedule.length || 12,
+        tenureMonths: account.tenureMonths ?? (schedule.length || 12),
         extraPayment: decimal(Math.round(extraRupees * 100)),
         totalInterest: decimal(totalInterest),
         schedule: schedule.slice(0, 60),
@@ -829,15 +852,14 @@ export async function loanSchedule(accountId: number, extraRupees = 0) {
 
 export async function listCards() {
     const data = await load();
-    const now = Date.now();
     return data.accounts
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived && isCard(account))
         .map((account) => {
             const outstanding = Math.max(0, -accountBalance(data, account.id));
-            const limit = account.creditLimit ?? 0;
+            const limit = account.creditLimitPaise ?? account.creditLimit ?? 0;
             const utilisation = limit > 0 ? Math.round((outstanding / limit) * 1000) / 10 : null;
-            const due = account.dueDate ? new Date(account.dueDate) : null;
-            const dueDay = due ? due.getDate() : null;
+            const dueDay = account.dueDay ?? (account.dueDate ? new Date(account.dueDate).getUTCDate() : null);
+            const next = dueDay ? nextOccurrenceForDay(dueDay) : null;
             return {
                 accountId: account.id,
                 name: account.name,
@@ -846,22 +868,42 @@ export async function listCards() {
                 utilisationPercent: utilisation,
                 available: limit > 0 ? decimal(limit - outstanding) : null,
                 dueDay,
-                statementDay: null,
-                nextDue: due ? due.toISOString().slice(0, 10) : null,
-                daysToDue: due ? Math.ceil((due.getTime() - now) / DAY) : null,
+                statementDay: account.statementDay ?? null,
+                nextDue: next?.due ?? null,
+                daysToDue: next?.days ?? null,
                 minimumDue: account.minimumDue ? decimal(account.minimumDue) : null,
                 health: utilisation === null ? 'unknown' : utilisation < 30 ? 'low' : utilisation < 60 ? 'medium' : 'high',
             };
         });
 }
 
+const rupeeInputToPaise = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const numeric = typeof value === 'number' ? value : Number(String(value).replace(/,/g, ''));
+    return Number.isFinite(numeric) ? Math.round(numeric * 100) : null;
+};
+
 export async function updateLoanTerms(accountId: number, body: Record<string, unknown>) {
     return mutate((data) => {
         const account = data.accounts.find((row) => row.id === accountId && row.type === 'LIABILITY');
         if (!account) throw new ApiError(404, 'Loan not found');
         if (body.interestRate !== undefined) account.interestRate = body.interestRate === null ? null : Number(body.interestRate);
+        if (body.tenureMonths !== undefined) account.tenureMonths = body.tenureMonths === null ? null : Number(body.tenureMonths);
+        if (body.loanPrincipalPaise !== undefined) account.loanPrincipalPaise = rupeeInputToPaise(body.loanPrincipalPaise);
+        if (body.emiPaise !== undefined) {
+            const val = rupeeInputToPaise(body.emiPaise);
+            account.emiPaise = val;
+            account.minimumDue = val;
+        }
         if (body.minimumDue !== undefined) account.minimumDue = body.minimumDue === null ? null : money(body.minimumDue as string);
-        if (body.creditLimit !== undefined) account.creditLimit = body.creditLimit === null ? null : money(body.creditLimit as string);
+        if (body.creditLimitPaise !== undefined || body.creditLimit !== undefined) {
+            const raw = body.creditLimitPaise !== undefined ? body.creditLimitPaise : body.creditLimit;
+            const val = body.creditLimitPaise !== undefined ? rupeeInputToPaise(raw) : (raw === null ? null : money(raw as string));
+            account.creditLimit = val;
+            account.creditLimitPaise = val;
+        }
+        if (body.dueDay !== undefined) account.dueDay = body.dueDay === null ? null : Number(body.dueDay);
+        if (body.statementDay !== undefined) account.statementDay = body.statementDay === null ? null : Number(body.statementDay);
         if (body.dueDate !== undefined) account.dueDate = body.dueDate ? String(body.dueDate) : null;
         return { success: true };
     });

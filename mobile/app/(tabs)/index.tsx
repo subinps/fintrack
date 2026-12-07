@@ -218,13 +218,22 @@ function HomeScreenContent() {
 
   const actionAndOnboarding = (
     <>
-      <View>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            label="Add transaction"
+            icon="add-circle-outline"
+            size="lg"
+            fullWidth
+            onPress={() => router.push('/add-transaction')}
+          />
+        </View>
         <Button
-          label="Add transaction"
-          icon="add-circle-outline"
+          label="Split"
+          icon="people-outline"
+          variant="outline"
           size="lg"
-          fullWidth
-          onPress={() => router.push('/add-transaction')}
+          onPress={() => router.push('/splits?quickAdd=1')}
         />
       </View>
 
@@ -718,6 +727,11 @@ function HomeScreenContent() {
       right={
         <>
           <AppBarAction
+            icon="people-outline"
+            label="Shared groups"
+            onPress={() => router.push('/splits')}
+          />
+          <AppBarAction
             icon={privacy ? 'eye-off' : 'eye'}
             label={privacy ? 'Show balances' : 'Hide balances'}
             onPress={togglePrivacy}
@@ -794,6 +808,15 @@ function HomeScreenContent() {
         }
       >
         <View style={{ gap: space.xs }}>
+          <Button
+            label="Rearrange tabs & screens"
+            variant="outline"
+            icon="options-outline"
+            onPress={() => {
+              setOverviewCustomiseOpen(false);
+              router.push('/customize-navigation');
+            }}
+          />
           <Card padding={0}>
             {overviewLayout.order.map((cardId, idx, arr) => {
               const meta = OVERVIEW_CARD_META[cardId];

@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {
     attachmentStorageProvider,
+    normalizeAttachmentFilename,
     readAttachmentFile,
     removeAttachmentFile,
+    resolveAttachmentMimeType,
     storageKeyFor,
     writeAttachmentFile,
 } from '../src/lib/attachment-store';
@@ -88,5 +90,15 @@ describe('attachment-store', () => {
         } finally {
             await fs.rm(tmpDir, { recursive: true, force: true });
         }
+    });
+
+    it('sanitizes renamed filenames while preserving extension and normalizes pdf mime types', () => {
+        assert.equal(normalizeAttachmentFilename('  Electricity Bill Dec ', 'scan_01.pdf'), 'Electricity Bill Dec.pdf');
+        assert.equal(normalizeAttachmentFilename('invoice.pdf', 'scan_01.pdf'), 'invoice.pdf');
+        assert.equal(normalizeAttachmentFilename('bad/path\\name', 'receipt.jpg'), 'bad path name.jpg');
+        assert.throws(() => normalizeAttachmentFilename('   ', 'receipt.jpg'), /empty/);
+        assert.equal(resolveAttachmentMimeType('application/x-pdf', 'doc.pdf'), 'application/pdf');
+        assert.equal(resolveAttachmentMimeType('application/octet-stream', 'Bill.PDF'), 'application/pdf');
+        assert.equal(resolveAttachmentMimeType('image/png', 'photo.png'), 'image/png');
     });
 });

@@ -60,15 +60,31 @@ export function useGetAccounts(options?: { enabled?: boolean }) {
   });
 }
 
+export interface AccountInputPayload extends Partial<Omit<Account, 'interestRate' | 'symbol' | 'units' | 'lastMarketPrice' | 'tenureMonths' | 'statementDay' | 'dueDay'>> {
+  openingBalance?: string;
+  interestRate?: number | null;
+  symbol?: string | null;
+  units?: number | null;
+  lastMarketPrice?: number | null;
+  loanPrincipal?: string | number | null;
+  tenureMonths?: number | null;
+  emi?: string | number | null;
+  creditLimit?: string | number | null;
+  statementDay?: number | null;
+  dueDay?: number | null;
+}
+
 export function useAddAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: Partial<Account> & { openingBalance?: string }) => {
+    mutationFn: async (data: AccountInputPayload) => {
       const res = await api.post('/accounts', data);
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['cards'] });
     },
   });
 }
@@ -76,12 +92,14 @@ export function useAddAccount() {
 export function useEditAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: Partial<Account> & { id: number }) => {
+    mutationFn: async (data: AccountInputPayload & { id: number }) => {
       const res = await api.put(`/accounts/${data.id}`, data);
       return res.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['loans'] });
+      queryClient.invalidateQueries({ queryKey: ['cards'] });
     },
   });
 }
@@ -656,6 +674,37 @@ export function useAllAttachments(enabled = true) {
       return (res.data || []) as TransactionAttachment[];
     },
     enabled,
+  });
+}
+
+export function useUnlinkedAttachments(enabled = true) {
+  return useQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'unlinked'],
+    queryFn: async () => {
+      const res = await api.get('/attachments', { params: { unlinked: '1', limit: 500 } });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    enabled,
+  });
+}
+
+export function useUpdateAttachment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; filename?: string; transactionId?: number | null }) => {
+      const res = await api.patch(`/attachments/${input.id}`, {
+        ...(input.filename !== undefined ? { filename: input.filename } : {}),
+        ...(input.transactionId !== undefined ? { transactionId: input.transactionId } : {}),
+      });
+      return res.data as TransactionAttachment;
+    },
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      if (updated.transactionId != null) {
+        queryClient.invalidateQueries({ queryKey: ['transactions', 'detail', updated.transactionId] });
+      }
+    },
   });
 }
 

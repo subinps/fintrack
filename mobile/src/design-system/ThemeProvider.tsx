@@ -35,6 +35,14 @@ import {
   type OverviewLayout,
   type OverviewRange,
 } from '../lib/overviewLayout';
+import {
+  defaultHubLayout,
+  defaultTabLayout,
+  parseHubLayout,
+  parseTabLayout,
+  type HubLayout,
+  type TabLayout,
+} from '../lib/navigationLayout';
 
 export type ThemeMode = 'system' | ThemeName;
 export type DensityMode = 'comfortable' | 'compact';
@@ -69,6 +77,8 @@ const LOCALE_KEY = 'display_locale';
 const NUMBER_SYSTEM_KEY = 'number_system';
 const OVERVIEW_RANGE_KEY = 'overview_range';
 const OVERVIEW_LAYOUT_KEY = 'overview_layout';
+const TAB_LAYOUT_KEY = 'tab_layout';
+const HUB_LAYOUT_KEY = 'hub_layout';
 
 export const CURRENCIES = [
   { code: 'INR', locale: 'en-IN', label: 'Indian rupee' },
@@ -119,6 +129,12 @@ interface ThemeValue {
   resetOverviewLayout: () => void;
   overviewCustomiseOpen: boolean;
   setOverviewCustomiseOpen: (open: boolean) => void;
+  tabLayout: TabLayout;
+  setTabLayout: (next: TabLayout | ((prev: TabLayout) => TabLayout)) => void;
+  resetTabLayout: () => void;
+  hubLayout: HubLayout;
+  setHubLayout: (next: HubLayout | ((prev: HubLayout) => HubLayout)) => void;
+  resetHubLayout: () => void;
   shadow: (level: 1 | 2) => ReturnType<typeof elevation>;
 }
 
@@ -172,6 +188,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [overviewRange, setOverviewRangeState] = useState<OverviewRange>('3M');
   const [overviewLayout, setOverviewLayoutState] = useState<OverviewLayout>(() => defaultOverviewLayout());
   const [overviewCustomiseOpen, setOverviewCustomiseOpen] = useState(false);
+  const [tabLayout, setTabLayoutState] = useState<TabLayout>(() => defaultTabLayout());
+  const [hubLayout, setHubLayoutState] = useState<HubLayout>(() => defaultHubLayout());
 
   useEffect(() => {
     setDefaultNumberSystem(numberSystem);
@@ -199,6 +217,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storedNumberSystem,
         storedOverviewRange,
         storedOverviewLayout,
+        storedTabLayout,
+        storedHubLayout,
       ] = await Promise.all([
         storage.getItemAsync(MODE_KEY),
         storage.getItemAsync(ACCENT_KEY),
@@ -214,6 +234,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storage.getItemAsync(NUMBER_SYSTEM_KEY),
         storage.getItemAsync(OVERVIEW_RANGE_KEY),
         storage.getItemAsync(OVERVIEW_LAYOUT_KEY),
+        storage.getItemAsync(TAB_LAYOUT_KEY),
+        storage.getItemAsync(HUB_LAYOUT_KEY),
       ]);
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
@@ -244,6 +266,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       }
       if (isOverviewRange(storedOverviewRange)) setOverviewRangeState(storedOverviewRange);
       if (storedOverviewLayout) setOverviewLayoutState(parseOverviewLayout(storedOverviewLayout));
+      if (storedTabLayout) setTabLayoutState(parseTabLayout(storedTabLayout));
+      if (storedHubLayout) setHubLayoutState(parseHubLayout(storedHubLayout));
     })();
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => alive && setSystemReduceMotion(enabled))
@@ -345,6 +369,34 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(fresh));
   }, []);
 
+  const setTabLayout = useCallback((next: TabLayout | ((prev: TabLayout) => TabLayout)) => {
+    setTabLayoutState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(resolved));
+      return resolved;
+    });
+  }, []);
+
+  const resetTabLayout = useCallback(() => {
+    const fresh = defaultTabLayout();
+    setTabLayoutState(fresh);
+    void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(fresh));
+  }, []);
+
+  const setHubLayout = useCallback((next: HubLayout | ((prev: HubLayout) => HubLayout)) => {
+    setHubLayoutState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(resolved));
+      return resolved;
+    });
+  }, []);
+
+  const resetHubLayout = useCallback(() => {
+    const fresh = defaultHubLayout();
+    setHubLayoutState(fresh);
+    void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(fresh));
+  }, []);
+
   const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
   const fonts = useMemo(() => resolveFontSet(fontPreset), [fontPreset]);
   const textScale = useMemo(
@@ -392,6 +444,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       resetOverviewLayout,
       overviewCustomiseOpen,
       setOverviewCustomiseOpen,
+      tabLayout,
+      setTabLayout,
+      resetTabLayout,
+      hubLayout,
+      setHubLayout,
+      resetHubLayout,
       shadow: (level: 1 | 2) => elevation(theme, level),
     }),
     [
@@ -431,6 +489,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setOverviewLayout,
       resetOverviewLayout,
       overviewCustomiseOpen,
+      tabLayout,
+      setTabLayout,
+      resetTabLayout,
+      hubLayout,
+      setHubLayout,
+      resetHubLayout,
     ],
   );
 

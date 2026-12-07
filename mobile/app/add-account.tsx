@@ -18,6 +18,13 @@ import {
 import { space } from '../src/design-system/tokens';
 import { useAddAccount, useGetCategories } from '../src/hooks/useQueries';
 import { decimalToMinor, minorToDecimal } from '../src/lib/money';
+import { accountCategoryKind } from '../src/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from '../src/components/CategoryAccountFields';
 
 const TYPES = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
 
@@ -67,19 +74,26 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 
 export default function AddAccountScreen() {
   const router = useRouter();
-  const { name: initialName, type: initialType } = useLocalSearchParams<{ name?: string; type?: string }>();
+  const { name: initialName, type: initialType, subType: initialSubType } = useLocalSearchParams<{
+    name?: string;
+    type?: string;
+    subType?: string;
+  }>();
   const addAccount = useAddAccount();
   const { data: dynamicCategories } = useGetCategories();
   const snackbar = useSnackbar();
   const { colors } = useTheme();
 
+  const resolvedInitialType =
+    initialType && TYPES.includes(initialType as (typeof TYPES)[number]) ? initialType : 'ASSET';
   const defaultName = initialName ? String(initialName) : '';
   const nameRef = useRef(defaultName);
-  const balanceRef = useRef('');
-  const [type, setType] = useState<string>(
-    initialType && TYPES.includes(initialType as (typeof TYPES)[number]) ? initialType : 'ASSET',
+  const [openingBalance, setOpeningBalance] = useState('');
+  const [type, setType] = useState<string>(resolvedInitialType);
+  const [subType, setSubType] = useState(
+    () => initialSubType || (DEFAULT_CATEGORIES[resolvedInitialType] ?? [])[0] || 'Savings',
   );
-  const [subType, setSubType] = useState(() => (DEFAULT_CATEGORIES.ASSET ?? [])[0] ?? 'Savings');
+  const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [showCategories, setShowCategories] = useState(false);
   const [customCategory, setCustomCategory] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -103,13 +117,16 @@ export default function AddAccountScreen() {
     }
     setError(null);
     try {
-      const opening = balanceRef.current.trim();
+      const opening = openingBalance.trim();
+      const kind = accountCategoryKind(type, subType);
+      const categoryPayload = termsToAccountPayload(kind, categoryTerms, { openingBalance: opening });
       await addAccount.mutateAsync({
         name: trimmedName,
         type,
         subType,
         // POST /accounts expects openingBalance in major units (rupees), unlike transaction splits.
         openingBalance: opening ? minorToDecimal(decimalToMinor(opening)) : undefined,
+        ...categoryPayload,
       });
       router.back();
     } catch (submitError) {
@@ -133,10 +150,8 @@ export default function AddAccountScreen() {
         />
         <TextField
           label="Opening balance"
-          defaultValue=""
-          onChangeText={(text) => {
-            balanceRef.current = text;
-          }}
+          value={openingBalance}
+          onChangeText={setOpeningBalance}
           placeholder="0.00"
           keyboardType="decimal-pad"
           amount
@@ -155,6 +170,7 @@ export default function AddAccountScreen() {
               onPress={() => {
                 setType(entry);
                 setSubType((DEFAULT_CATEGORIES[entry] ?? [])[0] ?? '');
+                setCategoryTerms(EMPTY_CATEGORY_TERMS);
               }}
             />
           ))}
@@ -176,6 +192,15 @@ export default function AddAccountScreen() {
           />
         </Card>
       </View>
+
+      <CategoryAccountFields
+        type={type}
+        subType={subType}
+        terms={categoryTerms}
+        onChange={setCategoryTerms}
+        openingBalance={openingBalance}
+        onOpeningBalanceChange={setOpeningBalance}
+      />
 
       <Button
         label={addAccount.isPending ? 'Saving…' : 'Create account'}

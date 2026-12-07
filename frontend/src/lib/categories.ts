@@ -96,7 +96,34 @@ for (const type of CATEGORY_TYPES) {
 export const INVESTMENT_KEYS = ['stock', 'mutual-fund', 'crypto', 'etf', 'bond', 'gold', 'other-investment'];
 export const LIQUID_KEYS = ['savings', 'current', 'wallet', 'cash'];
 export const CARD_KEYS = ['credit-card'];
+export const LOAN_KEYS = ['loan', 'mortgage'];
 export const RECEIVABLE_KEYS = ['receivable'];
+
+export type AccountCategoryKind = 'loan' | 'credit-card' | 'investment' | null;
+
+/** Which category-specific term sheet applies when creating or editing an account. */
+export const accountCategoryKind = (type: string, subType: string | null | undefined): AccountCategoryKind => {
+    const upper = type.toUpperCase();
+    if (upper === 'ASSET' && isOneOf(subType, INVESTMENT_KEYS)) return 'investment';
+    if (upper === 'LIABILITY' && isOneOf(subType, CARD_KEYS)) return 'credit-card';
+    if (upper === 'LIABILITY' && isOneOf(subType, LOAN_KEYS)) return 'loan';
+    return null;
+};
+
+/** Reducing-balance monthly EMI in rupees (or null if principal/tenure missing). */
+export const computeMonthlyEmi = (
+    principalRupees: number,
+    annualRatePercent: number,
+    tenureMonths: number,
+): number | null => {
+    if (!Number.isFinite(principalRupees) || principalRupees <= 0) return null;
+    if (!Number.isFinite(tenureMonths) || tenureMonths <= 0) return null;
+    if (!Number.isFinite(annualRatePercent) || annualRatePercent < 0) return null;
+    const r = annualRatePercent / 100 / 12;
+    if (r === 0) return Math.round(principalRupees / tenureMonths);
+    const factor = Math.pow(1 + r, tenureMonths);
+    return Math.round((principalRupees * r * factor) / (factor - 1));
+};
 
 export const categoryKey = (value: string | null | undefined): string => (value ? slugify(value) : '');
 

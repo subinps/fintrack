@@ -21,6 +21,14 @@ import { History } from 'lucide-react';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { PageHelpButton } from '@/components/system/PageGuide';
+import { accountCategoryKind } from '@/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsFromAccount,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from './CategoryAccountFields';
 
 export function BankAccountsTab({ initialType }: { initialType?: string | null } = {}) {
   const { data: accounts, isLoading } = useGetBankAccounts();
@@ -36,6 +44,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
     subType: 'savings',
     openingBalance: '',
   });
+  const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [selectedType, setSelectedType] = useState<string | null>(initialType ?? null);
 
   // Six months of real money in and out of the liquid accounts, from the whole ledger.
@@ -93,21 +102,29 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       return;
     }
 
+    const accountType = formData.subType === 'credit-card' ? 'LIABILITY' : 'ASSET';
+    const categoryPayload = termsToAccountPayload(accountCategoryKind(accountType, formData.subType), categoryTerms, {
+      editMode,
+      openingBalance: formData.openingBalance,
+    });
+
     try {
       if (editMode && editingAccount) {
         await editAccount.mutateAsync({
           id: editingAccount.id,
           name: formData.name,
-          type: formData.subType === 'credit-card' ? 'LIABILITY' : 'ASSET',
+          type: accountType,
           subType: formData.subType,
+          ...categoryPayload,
         });
         toast.success('Account updated successfully');
       } else {
         await addAccount.mutateAsync({
           name: formData.name,
-          type: formData.subType === 'credit-card' ? 'LIABILITY' : 'ASSET',
+          type: accountType,
           subType: formData.subType,
           openingBalance: formData.openingBalance,
+          ...categoryPayload,
         });
         toast.success('Account added successfully');
       }
@@ -115,6 +132,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       setEditMode(false);
       setEditingAccount(null);
       setFormData({ name: '', subType: 'savings', openingBalance: '' });
+      setCategoryTerms(EMPTY_CATEGORY_TERMS);
     } catch (error) {
       toast.error(editMode ? 'Failed to update account' : 'Failed to add account');
     }
@@ -128,6 +146,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       subType: account.subType || 'savings',
       openingBalance: '', // Cannot edit opening balance easily after creation without complex logic
     });
+    setCategoryTerms(termsFromAccount(account));
     setOpen(true);
   };
 
@@ -146,6 +165,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       setEditMode(false);
       setEditingAccount(null);
       setFormData({ name: '', subType: 'savings', openingBalance: '' });
+      setCategoryTerms(EMPTY_CATEGORY_TERMS);
     }
   };
 
@@ -244,6 +264,15 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                     <p className="text-xs text-muted-foreground">Initial balance in this account</p>
                   </div>
                 )}
+                <CategoryAccountFields
+                  type={formData.subType === 'credit-card' ? 'LIABILITY' : 'ASSET'}
+                  subType={formData.subType}
+                  terms={categoryTerms}
+                  onChange={setCategoryTerms}
+                  openingBalance={formData.openingBalance}
+                  editMode={editMode}
+                  idPrefix="bank"
+                />
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>

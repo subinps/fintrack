@@ -137,3 +137,30 @@ export async function removeAttachmentFile(storageKey: string) {
 
     await fs.rm(resolveKey(storageKey), { force: true });
 }
+
+/**
+ * Clean a user-supplied receipt filename and keep the original extension when
+ * the caller did not specify one (e.g. "Internet Bill" -> "Internet Bill.pdf").
+ */
+export function normalizeAttachmentFilename(rawName: string, currentFilename?: string): string {
+    const cleaned = rawName
+        .replace(/[\r\n\t\0\\/]+/g, ' ')
+        .trim();
+    if (!cleaned) {
+        throw new Error('File name cannot be empty.');
+    }
+    const existingExt = currentFilename ? path.posix.extname(currentFilename) : '';
+    const nextExt = path.posix.extname(cleaned);
+    const withExt = !nextExt && existingExt && existingExt.length <= 10 ? `${cleaned}${existingExt}` : cleaned;
+    return withExt.slice(0, 160);
+}
+
+/** Resolve browser MIME quirks such as application/x-pdf or .pdf sent as octet-stream. */
+export function resolveAttachmentMimeType(mimeType: string, filename: string): string {
+    const normalized = (mimeType || '').toLowerCase().trim();
+    if (normalized === 'application/x-pdf') return 'application/pdf';
+    if ((!normalized || normalized === 'application/octet-stream') && filename.toLowerCase().endsWith('.pdf')) {
+        return 'application/pdf';
+    }
+    return normalized || 'application/octet-stream';
+}

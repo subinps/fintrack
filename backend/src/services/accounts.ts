@@ -4,6 +4,7 @@ import { recordSubType } from '../lib/category-store';
 import { emitLedgerEvent } from '../lib/events';
 import { openingBalanceAccount } from '../lib/opening-balance';
 import { LedgerError, postTransaction } from './ledger';
+import { nextDueDate } from './loans';
 
 export const ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
@@ -17,6 +18,12 @@ export interface AccountInput {
     symbol?: string | null;
     units?: number | null;
     lastMarketPrice?: number | null;
+    loanPrincipalPaise?: bigint | null;
+    tenureMonths?: number | null;
+    emiPaise?: bigint | null;
+    creditLimitPaise?: bigint | null;
+    statementDay?: number | null;
+    dueDay?: number | null;
 }
 
 export type AccountPatch = Partial<AccountInput>;
@@ -30,16 +37,28 @@ export async function createAccount(userId: string, input: AccountInput & { open
     const account = await prisma.$transaction(async (tx) => {
         // One category per canonical key, whether it arrived as "mutual-fund" or "Mutual Fund".
         const canonical = await recordSubType(tx, { userId, type: input.type, subType: input.subType });
+        const resolvedDueDate = input.dueDate
+            ? new Date(input.dueDate)
+            : input.dueDay != null
+              ? new Date(`${nextDueDate(input.dueDay).due}T00:00:00.000Z`)
+              : null;
+
         const created = await tx.account.create({
             data: {
                 name: input.name,
                 type: input.type,
                 subType: canonical,
                 interestRate: input.interestRate ?? null,
-                dueDate: input.dueDate ? new Date(input.dueDate) : null,
+                dueDate: resolvedDueDate,
                 symbol: input.symbol ?? null,
                 units: input.units ?? null,
                 lastMarketPrice: input.lastMarketPrice ?? null,
+                loanPrincipalPaise: input.loanPrincipalPaise ?? null,
+                tenureMonths: input.tenureMonths ?? null,
+                emiPaise: input.emiPaise ?? null,
+                creditLimitPaise: input.creditLimitPaise ?? null,
+                statementDay: input.statementDay ?? null,
+                dueDay: input.dueDay ?? null,
                 userId,
             },
         });
@@ -79,17 +98,34 @@ export async function updateAccount(userId: string, accountId: number, patch: Ac
                 ? undefined
                 : await recordSubType(tx, { userId, type: effectiveType, subType: patch.subType });
 
+        const resolvedDueDate =
+            patch.dueDate !== undefined
+                ? patch.dueDate
+                    ? new Date(patch.dueDate)
+                    : null
+                : patch.dueDay !== undefined
+                  ? patch.dueDay != null
+                      ? new Date(`${nextDueDate(patch.dueDay).due}T00:00:00.000Z`)
+                      : existing.dueDate
+                  : undefined;
+
         return tx.account.update({
             where: { id: existing.id },
             data: {
                 ...(patch.name !== undefined ? { name: patch.name } : {}),
                 ...(patch.type !== undefined ? { type: patch.type } : {}),
                 ...(patch.subType !== undefined ? { subType: canonical } : {}),
-                interestRate: patch.interestRate ?? null,
-                dueDate: patch.dueDate ? new Date(patch.dueDate) : null,
-                symbol: patch.symbol ?? null,
-                units: patch.units ?? null,
-                lastMarketPrice: patch.lastMarketPrice ?? null,
+                ...(patch.interestRate !== undefined ? { interestRate: patch.interestRate } : {}),
+                ...(resolvedDueDate !== undefined ? { dueDate: resolvedDueDate } : {}),
+                ...(patch.symbol !== undefined ? { symbol: patch.symbol } : {}),
+                ...(patch.units !== undefined ? { units: patch.units } : {}),
+                ...(patch.lastMarketPrice !== undefined ? { lastMarketPrice: patch.lastMarketPrice } : {}),
+                ...(patch.loanPrincipalPaise !== undefined ? { loanPrincipalPaise: patch.loanPrincipalPaise } : {}),
+                ...(patch.tenureMonths !== undefined ? { tenureMonths: patch.tenureMonths } : {}),
+                ...(patch.emiPaise !== undefined ? { emiPaise: patch.emiPaise } : {}),
+                ...(patch.creditLimitPaise !== undefined ? { creditLimitPaise: patch.creditLimitPaise } : {}),
+                ...(patch.statementDay !== undefined ? { statementDay: patch.statementDay } : {}),
+                ...(patch.dueDay !== undefined ? { dueDay: patch.dueDay } : {}),
             },
         });
     });

@@ -55,6 +55,7 @@ import api, { clearTokens } from '../../src/lib/api';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { CURRENCIES, type ThemeMode } from '../../src/design-system/ThemeProvider';
 import { selectionHaptic } from '../../src/lib/haptics';
+import { HUB_GROUP_META, HUB_SCREENS } from '../../src/lib/navigationLayout';
 
 type SettingsTab = 'STYLE' | 'TOOLS' | 'SECURITY' | 'ACCOUNT';
 const SETTINGS_TABS: readonly SettingsTab[] = ['TOOLS', 'STYLE', 'SECURITY', 'ACCOUNT'];
@@ -90,6 +91,7 @@ function SettingsScreenContent() {
     setMotionPreference,
     resetOverviewLayout,
     setOverviewCustomiseOpen,
+    hubLayout,
     privacy,
     togglePrivacy,
     reduceMotion,
@@ -99,7 +101,6 @@ function SettingsScreenContent() {
     currency,
     setCurrency,
     locale,
-    wide,
   } = useTheme();
   const snackbar = useSnackbar();
   const [activeTab, setActiveTab] = useState<SettingsTab>('TOOLS');
@@ -519,8 +520,17 @@ function SettingsScreenContent() {
 
   return (
     <Screen
-      title="Settings"
+      title="Hub & Settings"
       eyebrow="Your FinTrack"
+      right={
+        <Button
+          label="Customize"
+          variant="ghost"
+          size="sm"
+          icon="options-outline"
+          onPress={() => router.push('/customize-navigation')}
+        />
+      }
       onSwipeLeft={swipeNextTab}
       onSwipeRight={swipePrevTab}
     >
@@ -749,10 +759,19 @@ function SettingsScreenContent() {
                 divider
               />
               <ListItem
+                title="Rearrange tabs & screens"
+                subtitle="Reorder bottom bar, promote Invest/Debts, or reorder Hub groups"
+                icon="layers-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/customize-navigation')}
+              />
+              <ListItem
                 title="Customise overview cards"
                 subtitle="Reorder or hide cards on the home screen"
                 icon="grid-outline"
-                iconTone={colors.primary}
+                iconTone={colors.investments}
                 chevron
                 divider
                 onPress={() => {
@@ -814,157 +833,55 @@ function SettingsScreenContent() {
         </SubTabScene>
       ) : activeTab === 'TOOLS' ? (
         <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.md }}>
-          <View style={wide ? styles.wideGrid : { gap: space.md }}>
-            <View style={[{ gap: space.sm }, wide ? styles.wideCol : null]}>
-              <SectionHeader title="Analysis & tax" hint="Insights, statements & filings" />
-              <Card padding={0}>
-                <ListItem
-                  title="Insights"
-                  subtitle="Spending pattern and digest"
-                  icon="sparkles-outline"
-                  iconTone={colors.primary}
-                  chevron
-                  divider
-                  onPress={() => router.push('/insights')}
-                />
-                <ListItem
-                  title="Analytics"
-                  subtitle="6-month trend and top categories"
-                  icon="bar-chart-outline"
-                  iconTone={colors.investments}
-                  chevron
-                  divider
-                  onPress={() => router.push('/analytics')}
-                />
-                <ListItem
-                  title="Reports"
-                  subtitle="P&L, balance sheet, cash flow"
-                  icon="document-text-outline"
-                  iconTone={colors.info}
-                  chevron
-                  divider
-                  onPress={() => router.push('/reports')}
-                />
-                <ListItem
-                  title="Tax"
-                  subtitle="Deductions and regime comparison"
-                  icon="calculator-outline"
-                  iconTone={colors.income}
-                  chevron
-                  onPress={() => router.push('/tax')}
-                />
-              </Card>
+          <Card padding={space.md}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="label">Organized by workflow</Text>
+                <Text variant="caption" tone="muted">
+                  Reorder tabs or rearrange these groups anytime.
+                </Text>
+              </View>
+              <Button
+                label="Arrange"
+                variant="outline"
+                size="sm"
+                icon="options-outline"
+                onPress={() => router.push('/customize-navigation')}
+              />
             </View>
+          </Card>
 
-            <View style={[{ gap: space.sm }, wide ? styles.wideCol : null]}>
-              <SectionHeader title="Wealth & ledgers" hint="Holdings, debts & shared trips" />
-              <Card padding={0}>
-                <ListItem
-                  title="Investments"
-                  subtitle="Holdings, cost basis and live prices"
-                  icon="trending-up-outline"
-                  iconTone={colors.investments}
-                  chevron
-                  divider
-                  onPress={() => router.navigate('/(tabs)/investments')}
-                />
-                <ListItem
-                  title="Debts & receivables"
-                  subtitle="Loans, credit cards and money owed"
-                  icon="card-outline"
-                  iconTone={colors.liabilities}
-                  chevron
-                  divider
-                  onPress={() => router.navigate('/(tabs)/debts')}
-                />
-                <ListItem
-                  title="Splits"
-                  subtitle="Shared expenses and who owes what"
-                  icon="people-outline"
-                  iconTone={colors.primary}
-                  chevron
-                  divider
-                  onPress={() => router.push('/splits')}
-                />
-                <ListItem
-                  title="Chart of accounts"
-                  subtitle="Every ledger in one tree"
-                  icon="git-branch-outline"
-                  iconTone={colors.mutedForeground}
-                  chevron
-                  onPress={() => router.push('/chart-of-accounts')}
-                />
-              </Card>
-            </View>
-          </View>
-
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Automation & ledger utilities" />
-            <Card padding={0}>
-              <ListItem
-                title="FinScript Automations"
-                subtitle={isLocalMode ? 'Server scripts need a FinTrack server' : 'Schedules, webhooks & event triggers'}
-                icon="code-slash-outline"
-                iconTone={colors.investments}
-                chevron
-                divider
-                onPress={() => router.push('/automations')}
-              />
-              <ListItem
-                title="AI & Notification Automation"
-                subtitle="Auto-parse bank notifications & local LLM"
-                icon="flash-outline"
-                iconTone={colors.primary}
-                chevron
-                divider
-                onPress={() => router.push('/automation/settings')}
-              />
-              <ListItem
-                title="Bills & recurring"
-                subtitle="Upcoming charges and 30-day forecast"
-                icon="repeat-outline"
-                iconTone={colors.warning}
-                chevron
-                divider
-                onPress={() => router.push('/recurring')}
-              />
-              <ListItem
-                title="Statement import"
-                subtitle="CSV or OFX from your bank"
-                icon="cloud-upload-outline"
-                iconTone={colors.primary}
-                chevron
-                divider
-                onPress={() => router.push('/import')}
-              />
-              <ListItem
-                title="Categories"
-                subtitle="Rename, recolour, reorder"
-                icon="pricetags-outline"
-                iconTone={colors.warning}
-                chevron
-                divider
-                onPress={() => router.push('/settings/categories')}
-              />
-              <ListItem
-                title="Connect AI"
-                subtitle={isLocalMode ? 'MCP clients need a server — tap to see why' : 'Tokens for MCP clients'}
-                icon="hardware-chip-outline"
-                iconTone={colors.info}
-                chevron
-                divider
-                onPress={() => router.push('/connect-ai')}
-              />
-              <ListItem
-                title="Trash"
-                subtitle="Restore voided transactions"
-                icon="trash-outline"
-                iconTone={colors.expense}
-                chevron
-                onPress={() => router.push('/trash')}
-              />
-            </Card>
-          </View>
+          {hubLayout.groupOrder
+            .filter((groupId) => !hubLayout.hiddenGroups.includes(groupId))
+            .map((groupId) => {
+              const meta = HUB_GROUP_META[groupId];
+              const items = HUB_SCREENS.filter(
+                (item) => item.groupId === groupId && !hubLayout.hiddenScreens.includes(item.id),
+              );
+              if (items.length === 0) return null;
+              return (
+                <View key={groupId} style={{ gap: space.sm }}>
+                  <SectionHeader title={meta.title} hint={meta.hint} />
+                  <Card padding={0}>
+                    {items.map((item, idx) => (
+                      <ListItem
+                        key={item.id}
+                        title={item.title}
+                        subtitle={isLocalMode && item.serverOnlyNote ? item.serverOnlyNote : item.subtitle}
+                        icon={item.icon}
+                        iconTone={colors[item.toneKey]}
+                        chevron
+                        divider={idx < items.length - 1}
+                        onPress={() => {
+                          if (item.isTabRoute) router.navigate(item.route as never);
+                          else router.push(item.route as never);
+                        }}
+                      />
+                    ))}
+                  </Card>
+                </View>
+              );
+            })}
         </SubTabScene>
       ) : activeTab === 'SECURITY' ? (
         <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.md }}>

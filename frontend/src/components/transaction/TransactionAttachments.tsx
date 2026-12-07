@@ -1,36 +1,48 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   Cloud,
   Download,
   ExternalLink,
   FileText,
   HardDrive,
   Image as ImageIcon,
+  Link2,
   Loader2,
   Maximize2,
   Paperclip,
+  Pencil,
+  PlusCircle,
   Search,
   Trash2,
+  Unlink,
   Upload,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatBytes } from '@/lib/image-compress';
+import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import {
   useAllAttachments,
   useAttachmentUsage,
   useDeleteAttachment,
+  useGetTransactionPage,
   useTransactionAttachments,
+  useUnlinkedAttachments,
+  useUpdateAttachment,
   useUploadAttachment,
+  type Transaction,
   type TransactionAttachment,
 } from '@/hooks/useQueries';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PdfDocumentPreview } from './PdfPreview';
 
 const ACCEPT_ATTR = 'image/png,image/jpeg,image/webp,image/heic,application/pdf';
 const MAX_CLIENT_FILES_PER_TX = 10;
@@ -39,14 +51,33 @@ export function isPreviewableImage(mimeType: string): boolean {
   return mimeType === 'image/png' || mimeType === 'image/jpeg' || mimeType === 'image/webp';
 }
 
-function useAuthenticatedBlobUrl(attachmentId: string | null, enabled = true) {
+export function isPdfAttachment(attachment: Pick<TransactionAttachment, 'mimeType' | 'filename'>): boolean {
+  const mime = (attachment.mimeType || '').toLowerCase();
+  return mime === 'application/pdf' || mime === 'application/x-pdf' || attachment.filename.toLowerCase().endsWith('.pdf');
+}
+
+export function filenameToDescription(filename: string): string {
+  return filename
+    .replace(/\.[^/.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function useAuthenticatedAttachment(
+  attachmentId: string | null,
+  mimeType: string | undefined,
+  enabled = true
+) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     if (!attachmentId || !enabled) {
       setBlobUrl(null);
+      setBuffer(null);
       return;
     }
 
@@ -56,10 +87,13 @@ function useAuthenticatedBlobUrl(attachmentId: string | null, enabled = true) {
     setError(false);
 
     api
-      .get(`/attachments/${attachmentId}/file`, { responseType: 'blob' })
+      .get<ArrayBuffer>(`/attachments/${attachmentId}/file`, { responseType: 'arraybuffer' })
       .then((res) => {
         if (cancelled) return;
-        createdUrl = URL.createObjectURL(res.data as Blob);
+        const data = res.data;
+        const blob = new Blob([data], { type: mimeType || 'application/octet-stream' });
+        createdUrl = URL.createObjectURL(blob);
+        setBuffer(data);
         setBlobUrl(createdUrl);
       })
       .catch(() => {
@@ -73,15 +107,16 @@ function useAuthenticatedBlobUrl(attachmentId: string | null, enabled = true) {
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [attachmentId, enabled]);
+  }, [attachmentId, mimeType, enabled]);
 
-  return { blobUrl, loading, error };
+  return { blobUrl, buffer, loading, error };
 }
 
 async function downloadAttachment(attachment: TransactionAttachment) {
   try {
-    const res = await api.get(`/attachments/${attachment.id}/file`, { responseType: 'blob' });
-    const url = URL.createObjectURL(res.data as Blob);
+    const res = await api.get<ArrayBuffer>(`/attachments/${attachment.id}/file`, { responseType: 'arraybuffer' });
+    const blob = new Blob([res.data], { type: attachment.mimeType || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = attachment.filename || 'receipt';
@@ -94,6 +129,116 @@ async function downloadAttachment(attachment: TransactionAttachment) {
   }
 }
 
+function InlineRenameControl({
+  attachment,
+  onRenamed,
+  titleClassName,
+}: {
+  attachment: TransactionAttachment;
+  onRenamed?: (updated: TransactionAttachment) => void;
+  titleClassName?: string;
+}) {
+  const updateAttachment = useUpdateAttachment();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(attachment.filename);
+
+  useEffect(() => {
+    if (!editing) setDraft(attachment.filename);
+  }, [attachment.filename, editing]);
+
+  const commit = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      toast.error('File name cannot be empty');
+      return;
+    }
+    if (trimmed === attachment.filename) {
+      setEditing(false);
+      return;
+    }
+    try {
+      const updated = await updateAttachment.mutateAsync({ id: attachment.id, filename: trimmed });
+      toast.success(`Renamed to ${updated.filename}`);
+      setEditing(false);
+      onRenamed?.(updated);
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      toast.error(msg || 'Could not rename receipt');
+    }
+  };
+
+  if (editing) {
+    return (
+      <div className="flex items-center gap-1">
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              setDraft(attachment.filename);
+              setEditing(false);
+            }
+          }}
+          className="h-7 px-2 text-xs"
+          autoFocus
+          disabled={updateAttachment.isPending}
+          aria-label="New receipt file name"
+        />
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="size-6 shrink-0 text-primary"
+          aria-label="Save file name"
+          disabled={updateAttachment.isPending}
+          onClick={() => void commit()}
+        >
+          {updateAttachment.isPending ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3.5" />}
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="size-6 shrink-0"
+          aria-label="Cancel rename"
+          disabled={updateAttachment.isPending}
+          onClick={() => {
+            setDraft(attachment.filename);
+            setEditing(false);
+          }}
+        >
+          <X className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <p className={cn('min-w-0 flex-1 truncate text-xs font-medium text-foreground', titleClassName)} title={attachment.filename}>
+        {attachment.filename}
+      </p>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+        aria-label={`Rename ${attachment.filename}`}
+        onClick={() => {
+          setDraft(attachment.filename);
+          setEditing(true);
+        }}
+      >
+        <Pencil className="size-3" />
+      </Button>
+    </div>
+  );
+}
+
 function AttachmentThumbnail({
   attachment,
   onClick,
@@ -104,7 +249,8 @@ function AttachmentThumbnail({
   className?: string;
 }) {
   const canPreviewImage = isPreviewableImage(attachment.mimeType);
-  const { blobUrl, loading, error } = useAuthenticatedBlobUrl(attachment.id, canPreviewImage);
+  const isPdf = isPdfAttachment(attachment);
+  const { blobUrl, loading, error } = useAuthenticatedAttachment(attachment.id, attachment.mimeType, canPreviewImage);
 
   return (
     <button
@@ -132,7 +278,7 @@ function AttachmentThumbnail({
         <div className="flex flex-col items-center gap-1 px-2 text-center">
           <FileText className="size-6 text-primary" />
           <span className="max-w-full truncate font-mono text-[10px] uppercase text-muted-foreground">
-            {attachment.mimeType === 'application/pdf' ? 'PDF' : 'FILE'}
+            {isPdf ? 'PDF' : 'FILE'}
           </span>
         </div>
       )}
@@ -146,14 +292,20 @@ function AttachmentThumbnail({
 function AttachmentLightbox({
   attachment,
   onClose,
+  onUpdated,
+  onCreateTransaction,
 }: {
   attachment: TransactionAttachment | null;
   onClose: () => void;
+  onUpdated?: (updated: TransactionAttachment) => void;
+  onCreateTransaction?: (attachment: TransactionAttachment) => void;
 }) {
   const isImage = attachment ? isPreviewableImage(attachment.mimeType) : false;
-  const isPdf = attachment?.mimeType === 'application/pdf';
-  const { blobUrl, loading, error } = useAuthenticatedBlobUrl(
+  const isPdf = attachment ? isPdfAttachment(attachment) : false;
+  const effectiveMime = isPdf ? 'application/pdf' : attachment?.mimeType;
+  const { blobUrl, buffer, loading, error } = useAuthenticatedAttachment(
     attachment?.id ?? null,
+    effectiveMime,
     Boolean(attachment && (isImage || isPdf))
   );
 
@@ -161,7 +313,19 @@ function AttachmentLightbox({
     <Dialog open={attachment != null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl overflow-hidden p-0">
         <DialogHeader className="border-b border-border px-5 py-3.5 pr-12">
-          <DialogTitle className="truncate text-sm font-medium">{attachment?.filename ?? 'Receipt'}</DialogTitle>
+          <DialogTitle asChild>
+            <div>
+              {attachment ? (
+                <InlineRenameControl
+                  attachment={attachment}
+                  titleClassName="text-sm font-medium"
+                  onRenamed={onUpdated}
+                />
+              ) : (
+                <span className="text-sm font-medium">Receipt</span>
+              )}
+            </div>
+          </DialogTitle>
           <DialogDescription className="flex items-center gap-2 text-xs">
             {attachment && (
               <>
@@ -179,33 +343,151 @@ function AttachmentLightbox({
               <Loader2 className="size-5 animate-spin" />
               <span>Loading receipt…</span>
             </div>
-          ) : error || !blobUrl ? (
+          ) : error || (!buffer && !blobUrl) ? (
             <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-muted-foreground">
               <FileText className="size-8 text-muted-foreground/60" />
               <p>Preview unavailable for this file type. Download it to view locally.</p>
             </div>
-          ) : isPdf ? (
-            <iframe src={blobUrl} title={attachment?.filename ?? 'PDF preview'} className="h-[65vh] w-full rounded-control border border-border bg-white" />
-          ) : (
+          ) : isPdf && buffer ? (
+            <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
+          ) : blobUrl ? (
             <img
               src={blobUrl}
               alt={attachment?.filename ?? 'Receipt preview'}
               className="max-h-[66vh] max-w-full rounded-control object-contain shadow-sm"
             />
-          )}
+          ) : null}
         </div>
 
         {attachment && (
-          <div className="flex items-center justify-between border-t border-border px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
             <span className="font-mono text-[11px] text-muted-foreground">{attachment.mimeType}</span>
-            <Button type="button" size="sm" variant="outline" onClick={() => void downloadAttachment(attachment)}>
-              <Download className="size-3.5" />
-              Download
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {attachment.transactionId == null && onCreateTransaction && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const target = attachment;
+                    onClose();
+                    onCreateTransaction(target);
+                  }}
+                >
+                  <PlusCircle className="size-3.5" />
+                  Create transaction
+                </Button>
+              )}
+              {blobUrl && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => window.open(blobUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  <ExternalLink className="size-3.5" />
+                  Open
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="outline" onClick={() => void downloadAttachment(attachment)}>
+                <Download className="size-3.5" />
+                Download
+              </Button>
+            </div>
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Reusable popover to pick an unlinked saved receipt from the Receipts tray.
+ */
+function LinkSavedReceiptPopover({
+  excludedIds,
+  disabled,
+  onSelect,
+  label = 'Link saved',
+}: {
+  excludedIds?: Set<string>;
+  disabled?: boolean;
+  onSelect: (attachment: TransactionAttachment) => void | Promise<void>;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const { data: unlinked = [], isLoading } = useUnlinkedAttachments(open);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return unlinked.filter((item) => {
+      if (excludedIds?.has(item.id)) return false;
+      if (!q) return true;
+      return item.filename.toLowerCase().includes(q);
+    });
+  }, [unlinked, excludedIds, search]);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch('');
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={disabled}>
+          <Link2 className="size-3" /> {label}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-2">
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="absolute left-2 top-2 size-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search unlinked receipts…"
+              className="h-7 pl-7 text-xs"
+            />
+          </div>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
+              <Loader2 className="mr-1.5 size-3.5 animate-spin" /> Loading…
+            </div>
+          ) : visible.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-foreground">
+              {search ? 'No matching unlinked receipts' : 'No unlinked receipts saved'}
+            </p>
+          ) : (
+            <ul className="max-h-56 space-y-1 overflow-y-auto">
+              {visible.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      void onSelect(item);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {isPdfAttachment(item) ? (
+                        <FileText className="size-3.5 shrink-0 text-primary" />
+                      ) : (
+                        <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="truncate font-medium text-foreground">{item.filename}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{formatBytes(item.sizeBytes)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -222,9 +504,12 @@ export function TransactionAttachmentsPanel({
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: attachments = [], isLoading } = useTransactionAttachments(transactionId);
   const uploadAttachment = useUploadAttachment();
+  const updateAttachment = useUpdateAttachment();
   const deleteAttachment = useDeleteAttachment();
   const [preview, setPreview] = useState<TransactionAttachment | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  const attachedIds = useMemo(() => new Set(attachments.map((item) => item.id)), [attachments]);
 
   const uploadFiles = async (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
@@ -252,6 +537,20 @@ export function TransactionAttachmentsPanel({
     }
   };
 
+  const linkSaved = async (item: TransactionAttachment) => {
+    if (attachments.length >= MAX_CLIENT_FILES_PER_TX) {
+      toast.error('This entry already has 10 attachments.');
+      return;
+    }
+    try {
+      await updateAttachment.mutateAsync({ id: item.id, transactionId });
+      toast.success(`Linked ${item.filename}`);
+    } catch (err) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      toast.error(msg || `Could not link ${item.filename}`);
+    }
+  };
+
   const handleDelete = async (item: TransactionAttachment) => {
     try {
       await deleteAttachment.mutateAsync(item.id);
@@ -276,24 +575,31 @@ export function TransactionAttachmentsPanel({
         void uploadFiles(e.dataTransfer.files);
       }}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Paperclip className="size-3.5 text-muted-foreground" aria-hidden />
           <h3 id={`tx-attachments-${transactionId}`} className="eyebrow text-muted-foreground">
             Receipts & Attachments ({attachments.length}/10)
           </h3>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          disabled={uploadAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
-          onClick={() => inputRef.current?.click()}
-        >
-          {uploadAttachment.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-          Attach
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <LinkSavedReceiptPopover
+            excludedIds={attachedIds}
+            disabled={updateAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
+            onSelect={linkSaved}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={uploadAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
+            onClick={() => inputRef.current?.click()}
+          >
+            {uploadAttachment.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+            Attach
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -326,42 +632,40 @@ export function TransactionAttachmentsPanel({
         >
           <ImageIcon className="size-4" />
           <span className="text-xs font-medium">Drop a receipt photo or PDF, or click to upload</span>
-          <span className="text-[11px] text-muted-foreground">Images are compressed automatically before saving</span>
+          <span className="text-[11px] text-muted-foreground">Or use Link saved above to attach an uploaded receipt</span>
         </button>
       ) : (
         <div className={cn('grid gap-2.5', compact ? 'grid-cols-3' : 'grid-cols-2')}>
           {attachments.map((item) => (
             <div key={item.id} className="rounded-control border border-border bg-card p-1.5">
               <AttachmentThumbnail attachment={item} onClick={() => setPreview(item)} />
-              <div className="mt-1.5 flex items-center justify-between gap-1 px-0.5">
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] font-medium text-foreground" title={item.filename}>
-                    {item.filename}
-                  </p>
+              <div className="mt-1.5 space-y-1 px-0.5">
+                <InlineRenameControl attachment={item} titleClassName="text-[11px]" />
+                <div className="flex items-center justify-between gap-1">
                   <p className="font-mono text-[10px] text-muted-foreground">{formatBytes(item.sizeBytes)}</p>
-                </div>
-                <div className="flex shrink-0 items-center">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="size-6"
-                    aria-label={`Download ${item.filename}`}
-                    onClick={() => void downloadAttachment(item)}
-                  >
-                    <Download className="size-3" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="size-6 text-destructive hover:text-destructive"
-                    aria-label={`Delete ${item.filename}`}
-                    disabled={deleteAttachment.isPending}
-                    onClick={() => void handleDelete(item)}
-                  >
-                    <Trash2 className="size-3" />
-                  </Button>
+                  <div className="flex shrink-0 items-center">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="size-6"
+                      aria-label={`Download ${item.filename}`}
+                      onClick={() => void downloadAttachment(item)}
+                    >
+                      <Download className="size-3" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="size-6 text-destructive hover:text-destructive"
+                      aria-label={`Delete ${item.filename}`}
+                      disabled={deleteAttachment.isPending}
+                      onClick={() => void handleDelete(item)}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -369,20 +673,28 @@ export function TransactionAttachmentsPanel({
         </div>
       )}
 
-      <AttachmentLightbox attachment={preview} onClose={() => setPreview(null)} />
+      <AttachmentLightbox
+        attachment={preview}
+        onClose={() => setPreview(null)}
+        onUpdated={(updated) => setPreview(updated)}
+      />
     </section>
   );
 }
 
 /**
- * File queue used while creating a brand-new transaction before an ID exists.
+ * File + saved-receipt queue used while creating a brand-new transaction before an ID exists.
  */
 export function PendingAttachmentsPicker({
   files,
   onChange,
+  linkedReceipts = [],
+  onLinkedChange,
 }: {
   files: File[];
   onChange: (next: File[]) => void;
+  linkedReceipts?: TransactionAttachment[];
+  onLinkedChange?: (next: TransactionAttachment[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -403,21 +715,41 @@ export function PendingAttachmentsPicker({
     };
   }, [previews]);
 
+  const linkedIds = useMemo(() => new Set(linkedReceipts.map((item) => item.id)), [linkedReceipts]);
+  const totalCount = files.length + linkedReceipts.length;
+
   const addFiles = (incoming: FileList | null) => {
     if (!incoming || incoming.length === 0) return;
-    const next = [...files, ...Array.from(incoming)].slice(0, MAX_CLIENT_FILES_PER_TX);
+    const remaining = Math.max(0, MAX_CLIENT_FILES_PER_TX - linkedReceipts.length);
+    const next = [...files, ...Array.from(incoming)].slice(0, remaining);
     onChange(next);
   };
 
   return (
     <div className="space-y-1.5 border-t border-border pt-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <Paperclip className="size-3.5 text-muted-foreground" /> Receipts (optional)
         </span>
-        <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => inputRef.current?.click()}>
-          <Upload className="size-3" /> Add file
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {onLinkedChange && (
+            <LinkSavedReceiptPopover
+              excludedIds={linkedIds}
+              disabled={totalCount >= MAX_CLIENT_FILES_PER_TX}
+              onSelect={(item) => onLinkedChange([...linkedReceipts, item])}
+            />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={totalCount >= MAX_CLIENT_FILES_PER_TX}
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload className="size-3" /> Add file
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -431,8 +763,32 @@ export function PendingAttachmentsPicker({
         />
       </div>
 
-      {files.length > 0 && (
+      {totalCount > 0 && (
         <div className="flex flex-wrap gap-2">
+          {linkedReceipts.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center gap-2 rounded-control border border-primary/40 bg-primary/5 py-1 pl-2 pr-1 text-xs"
+            >
+              <Link2 className="size-3.5 shrink-0 text-primary" />
+              <div className="max-w-[10rem]">
+                <p className="truncate text-[11px] font-medium text-foreground">{item.filename}</p>
+                <p className="font-mono text-[10px] text-muted-foreground">Saved · {formatBytes(item.sizeBytes)}</p>
+              </div>
+              {onLinkedChange && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-6"
+                  aria-label={`Unlink ${item.filename}`}
+                  onClick={() => onLinkedChange(linkedReceipts.filter((r) => r.id !== item.id))}
+                >
+                  <X className="size-3" />
+                </Button>
+              )}
+            </div>
+          ))}
           {previews.map(({ file, url }, idx) => (
             <div
               key={`${file.name}-${file.size}-${idx}`}
@@ -465,27 +821,139 @@ export function PendingAttachmentsPicker({
   );
 }
 
+function LinkToTransactionPopover({
+  attachment,
+}: {
+  attachment: TransactionAttachment;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const { data: txPage, isLoading } = useGetTransactionPage({ limit: 40 }, { enabled: open });
+  const updateAttachment = useUpdateAttachment();
+
+  const matching = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (txPage?.data ?? []) as Transaction[];
+    if (!q) return list;
+    return list.filter(
+      (tx) =>
+        (tx.description || '').toLowerCase().includes(q) ||
+        `#${tx.id}`.includes(q)
+    );
+  }, [txPage?.data, search]);
+
+  const txAmount = (tx: Transaction) =>
+    tx.splits.reduce((sum, split) => sum + Math.max(Number(split.amount), 0), 0);
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch('');
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs">
+          <Link2 className="size-3" /> Link
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-2">
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="absolute left-2 top-2 size-3.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search transaction or #id…"
+              className="h-7 pl-7 text-xs"
+            />
+          </div>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
+              <Loader2 className="mr-1.5 size-3.5 animate-spin" /> Loading entries…
+            </div>
+          ) : matching.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-foreground">No matching transactions</p>
+          ) : (
+            <ul className="max-h-56 space-y-1 overflow-y-auto">
+              {matching.map((tx) => (
+                <li key={tx.id}>
+                  <button
+                    type="button"
+                    disabled={updateAttachment.isPending}
+                    onClick={() => {
+                      setOpen(false);
+                      void updateAttachment
+                        .mutateAsync({ id: attachment.id, transactionId: tx.id })
+                        .then(
+                          () => toast.success(`Moved ${attachment.filename} to Entry #${tx.id}`),
+                          (err) => {
+                            const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+                            toast.error(msg || 'Could not link receipt');
+                          }
+                        );
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">{tx.description || `Entry #${tx.id}`}</p>
+                      <p className="font-mono text-[10px] text-muted-foreground">
+                        #{tx.id} · {new Date(tx.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] font-medium text-foreground">
+                      {formatINR(txAmount(tx))}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /**
- * Full Receipts vault view inside TransactionsTab showing storage usage, provider, and all receipts.
+ * Full Receipts inbox & archive view inside TransactionsTab.
+ * Unlinked receipts stay here until linked or turned into a transaction, then move to that transaction.
  */
-export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (txId: number) => void }) {
+export function ReceiptsVaultView({
+  onOpenTransaction,
+  onCreateTransaction,
+}: {
+  onOpenTransaction: (txId: number) => void;
+  onCreateTransaction?: (attachment: TransactionAttachment) => void;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: attachments = [], isLoading } = useAllAttachments(true);
   const { data: usage } = useAttachmentUsage(true);
   const uploadAttachment = useUploadAttachment();
+  const updateAttachment = useUpdateAttachment();
   const deleteAttachment = useDeleteAttachment();
+  const [scope, setScope] = useState<'unlinked' | 'linked' | 'all'>('unlinked');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<TransactionAttachment | null>(null);
 
+  const counts = useMemo(() => {
+    const unlinked = attachments.filter((item) => item.transactionId == null).length;
+    return { unlinked, linked: attachments.length - unlinked, all: attachments.length };
+  }, [attachments]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return attachments;
-    return attachments.filter(
-      (item) =>
+    return attachments.filter((item) => {
+      if (scope === 'unlinked' && item.transactionId != null) return false;
+      if (scope === 'linked' && item.transactionId == null) return false;
+      if (!q) return true;
+      return (
         item.filename.toLowerCase().includes(q) ||
         (item.transactionId != null && `#${item.transactionId}`.includes(q))
-    );
-  }, [attachments, search]);
+      );
+    });
+  }, [attachments, scope, search]);
 
   const usedPercent = usage && usage.maxBytes > 0 ? Math.min(100, Math.round((usage.usedBytes / usage.maxBytes) * 100)) : 0;
 
@@ -509,61 +977,91 @@ export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (t
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground">Receipt Storage</span>
-              {usage && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground">
-                  {usage.provider === 'r2' ? <Cloud className="size-3 text-primary" /> : <HardDrive className="size-3" />}
-                  {usage.provider === 'r2' ? 'Cloudflare R2' : 'Local storage'}
-                </span>
-              )}
-              <span className="font-mono text-xs text-muted-foreground">
-                {usage ? `${formatBytes(usage.usedBytes)} / ${formatBytes(usage.maxBytes)} (${usage.count} files)` : 'Loading…'}
-              </span>
-            </div>
-            <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-surface">
-              <div
-                className={cn(
-                  'h-full rounded-full transition-all',
-                  usedPercent > 85 ? 'bg-destructive' : usedPercent > 65 ? 'bg-warning' : 'bg-primary'
+        <CardContent className="flex flex-col gap-4 p-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-foreground">Receipt Storage</span>
+                {usage && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground">
+                    {usage.provider === 'r2' ? <Cloud className="size-3 text-primary" /> : <HardDrive className="size-3" />}
+                    {usage.provider === 'r2' ? 'Cloudflare R2' : 'Local storage'}
+                  </span>
                 )}
-                style={{ width: `${usedPercent}%` }}
+                <span className="font-mono text-xs text-muted-foreground">
+                  {usage ? `${formatBytes(usage.usedBytes)} / ${formatBytes(usage.maxBytes)} (${usage.count} files)` : 'Loading…'}
+                </span>
+              </div>
+              <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-surface">
+                <div
+                  className={cn(
+                    'h-full rounded-full transition-all',
+                    usedPercent > 85 ? 'bg-destructive' : usedPercent > 65 ? 'bg-warning' : 'bg-primary'
+                  )}
+                  style={{ width: `${usedPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-56">
+                <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter by file or #id…"
+                  className="h-9 pl-8 text-xs"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={uploadAttachment.isPending}
+                onClick={() => inputRef.current?.click()}
+              >
+                {uploadAttachment.isPending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+                Upload receipt
+              </Button>
+              <input
+                ref={inputRef}
+                type="file"
+                accept={ACCEPT_ATTR}
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void uploadStandalone(e.target.files);
+                  e.target.value = '';
+                }}
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-56">
-              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter by file or #id…"
-                className="h-9 pl-8 text-xs"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <div className="inline-flex rounded-full border border-border bg-surface p-0.5 text-xs">
+              {(
+                [
+                  { id: 'unlinked', label: 'Unlinked', count: counts.unlinked },
+                  { id: 'linked', label: 'Linked to entries', count: counts.linked },
+                  { id: 'all', label: 'All', count: counts.all },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setScope(tab.id)}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors',
+                    scope === tab.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {tab.label}
+                  <span className="font-mono text-[10px] text-muted-foreground">{tab.count}</span>
+                </button>
+              ))}
             </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={uploadAttachment.isPending}
-              onClick={() => inputRef.current?.click()}
-            >
-              {uploadAttachment.isPending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-              Upload receipt
-            </Button>
-            <input
-              ref={inputRef}
-              type="file"
-              accept={ACCEPT_ATTR}
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                void uploadStandalone(e.target.files);
-                e.target.value = '';
-              }}
-            />
+            <p className="text-[11px] text-muted-foreground">
+              Upload bills to keep, rename them, and move them to a transaction when posted.
+            </p>
           </div>
         </CardContent>
       </Card>
@@ -575,14 +1073,27 @@ export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (t
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-panel border border-dashed border-border py-16 text-center text-muted-foreground">
+        <div className="rounded-panel border border-dashed border-border py-14 text-center text-muted-foreground">
           <ImageIcon className="mx-auto mb-2 size-7 opacity-50" />
           <p className="text-sm font-medium text-foreground">
-            {search ? 'No matching receipts found' : 'No receipts saved yet'}
+            {search
+              ? 'No matching receipts found'
+              : scope === 'unlinked'
+                ? 'No unlinked receipts waiting'
+                : scope === 'linked'
+                  ? 'No receipts linked to transactions yet'
+                  : 'No receipts saved yet'}
           </p>
           <p className="mt-1 text-xs">
-            Attach bills or photos directly from any transaction or upload here.
+            {scope === 'unlinked' && counts.linked > 0
+              ? `${counts.linked} receipt${counts.linked === 1 ? ' is' : 's are'} already moved onto transactions.`
+              : 'Upload a bill or photo here to save it and create a transaction later.'}
           </p>
+          {scope === 'unlinked' && counts.linked > 0 && !search && (
+            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setScope('linked')}>
+              View linked receipts ({counts.linked})
+            </Button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -591,9 +1102,7 @@ export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (t
               <CardContent className="space-y-2.5 p-3">
                 <AttachmentThumbnail attachment={item} onClick={() => setPreview(item)} />
                 <div className="space-y-1">
-                  <p className="truncate text-xs font-medium text-foreground" title={item.filename}>
-                    {item.filename}
-                  </p>
+                  <InlineRenameControl attachment={item} />
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span className="font-mono">{formatBytes(item.sizeBytes)}</span>
                     <span>
@@ -604,19 +1113,52 @@ export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (t
                     </span>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-1 border-t border-border pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border pt-2">
                   {item.transactionId != null ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-primary"
-                      onClick={() => onOpenTransaction(item.transactionId!)}
-                    >
-                      <ExternalLink className="size-3" /> Entry #{item.transactionId}
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-primary"
+                        onClick={() => onOpenTransaction(item.transactionId!)}
+                      >
+                        <ExternalLink className="size-3" /> Entry #{item.transactionId}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        className="size-7 text-muted-foreground"
+                        title="Unlink from transaction"
+                        aria-label={`Unlink ${item.filename}`}
+                        disabled={updateAttachment.isPending}
+                        onClick={() =>
+                          void updateAttachment
+                            .mutateAsync({ id: item.id, transactionId: null })
+                            .then(
+                              () => toast.success(`Moved ${item.filename} back to Unlinked`),
+                              () => toast.error('Could not unlink receipt')
+                            )
+                        }
+                      >
+                        <Unlink className="size-3" />
+                      </Button>
+                    </div>
                   ) : (
-                    <span className="px-1 text-[11px] text-muted-foreground">Unlinked</span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {onCreateTransaction && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => onCreateTransaction(item)}
+                        >
+                          <PlusCircle className="size-3" /> Create tx
+                        </Button>
+                      )}
+                      <LinkToTransactionPopover attachment={item} />
+                    </div>
                   )}
                   <div className="flex items-center">
                     <Button
@@ -653,7 +1195,12 @@ export function ReceiptsVaultView({ onOpenTransaction }: { onOpenTransaction: (t
         </div>
       )}
 
-      <AttachmentLightbox attachment={preview} onClose={() => setPreview(null)} />
+      <AttachmentLightbox
+        attachment={preview}
+        onClose={() => setPreview(null)}
+        onUpdated={(updated) => setPreview(updated)}
+        onCreateTransaction={onCreateTransaction}
+      />
     </div>
   );
 }

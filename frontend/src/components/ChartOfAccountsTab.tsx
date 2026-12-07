@@ -21,6 +21,14 @@ import { LedgerViewDialog } from './LedgerViewDialog';
 import { IconBadge, type BadgeTone } from '@/components/system/IconBadge';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { formatINR } from '@/lib/finance';
+import { accountCategoryKind } from '@/lib/categories';
+import {
+    CategoryAccountFields,
+    EMPTY_CATEGORY_TERMS,
+    termsFromAccount,
+    termsToAccountPayload,
+    type CategoryAccountTerms,
+} from './CategoryAccountFields';
 import type { LucideIcon } from 'lucide-react';
 import api from '../lib/api';
 import { useImportAccounts } from '../hooks/useFinance';
@@ -265,6 +273,7 @@ export function ChartOfAccountsTab() {
         subType: '',
         openingBalance: '',
     });
+    const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
     const [subTypeOpen, setSubTypeOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -282,6 +291,12 @@ export function ChartOfAccountsTab() {
             return;
         }
 
+        const categoryKind = accountCategoryKind(formData.type, formData.subType);
+        const categoryPayload = termsToAccountPayload(categoryKind, categoryTerms, {
+            editMode,
+            openingBalance: formData.openingBalance,
+        });
+
         try {
             if (editMode && editingAccount) {
                 await editAccount.mutateAsync({
@@ -289,6 +304,7 @@ export function ChartOfAccountsTab() {
                     name: formData.name,
                     type: formData.type,
                     subType: formData.subType,
+                    ...categoryPayload,
                 });
                 toast.success('Account updated successfully');
             } else {
@@ -297,6 +313,7 @@ export function ChartOfAccountsTab() {
                     type: formData.type,
                     subType: formData.subType,
                     openingBalance: formData.openingBalance,
+                    ...categoryPayload,
                 });
                 toast.success('Account created successfully');
             }
@@ -311,6 +328,7 @@ export function ChartOfAccountsTab() {
         setEditMode(false);
         setEditingAccount(null);
         setFormData({ name: '', type: 'ASSET', subType: '', openingBalance: '' });
+        setCategoryTerms(EMPTY_CATEGORY_TERMS);
     };
 
     const handleEdit = (account: Account) => {
@@ -322,6 +340,7 @@ export function ChartOfAccountsTab() {
             subType: account.subType || '',
             openingBalance: '', // Cannot easily edit opening balance
         });
+        setCategoryTerms(termsFromAccount(account));
         setOpen(true);
     };
 
@@ -560,7 +579,7 @@ export function ChartOfAccountsTab() {
                                 Add Account
                             </Button>
                         </DialogTrigger>
-                        <DialogContent>
+                        <DialogContent className="max-h-[85vh] overflow-y-auto">
                             <DialogHeader>
                                 <DialogTitle>{editMode ? 'Edit Account' : 'Create New Account'}</DialogTitle>
                                 <DialogDescription>
@@ -580,7 +599,13 @@ export function ChartOfAccountsTab() {
                                     </div>
                                     <div className="space-y-2">
                                         <Label htmlFor="type">Account Type</Label>
-                                        <Select value={formData.type} onValueChange={(value) => setFormData({ ...formData, type: value, subType: '' })}>
+                                        <Select
+                                            value={formData.type}
+                                            onValueChange={(value) => {
+                                                setFormData({ ...formData, type: value, subType: '' });
+                                                setCategoryTerms(EMPTY_CATEGORY_TERMS);
+                                            }}
+                                        >
                                             <SelectTrigger>
                                                 <SelectValue />
                                             </SelectTrigger>
@@ -656,6 +681,16 @@ export function ChartOfAccountsTab() {
                                         </Popover>
                                         <p className="text-xs text-muted-foreground">Select from existing or type a new one to create a new category.</p>
                                     </div>
+                                    <CategoryAccountFields
+                                        type={formData.type}
+                                        subType={formData.subType}
+                                        terms={categoryTerms}
+                                        onChange={setCategoryTerms}
+                                        openingBalance={formData.openingBalance}
+                                        onOpeningBalanceChange={(next) => setFormData((prev) => ({ ...prev, openingBalance: next }))}
+                                        editMode={editMode}
+                                        idPrefix="coa"
+                                    />
                                     {!editMode && (
                                         <div className="space-y-2">
                                             <Label htmlFor="openingBalance">Opening Balance (₹)</Label>

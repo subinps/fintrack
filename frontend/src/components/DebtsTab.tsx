@@ -12,7 +12,16 @@ import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Account } from '../hooks/useQueries';
+import { accountCategoryKind } from '@/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsFromAccount,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from './CategoryAccountFields';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { liabilityCycle, describeCycle } from '../lib/liability-due';
@@ -36,12 +45,14 @@ export function DebtsTab() {
   const [editingDebt, setEditingDebt] = useState<Account | null>(null);
   const [formData, setFormData] = useState({
     name: '',
+    subType: 'loan',
     amount: '',
     interestRate: '',
     dueDate: '',
     isReceivable: false,
     openingBalance: '',
   });
+  const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
 
   // Ledger Dialog State
   const [ledgerDialog, setLedgerDialog] = useState<{ open: boolean; accountId: number | null; accountName: string }>({
@@ -64,13 +75,23 @@ export function DebtsTab() {
       // If we want to set initial balance, we'd need a transaction.
       // For now, we'll just set the account metadata.
 
+      const type = formData.isReceivable ? 'ASSET' : 'LIABILITY';
+      const subType = formData.isReceivable ? 'receivable' : formData.subType || 'loan';
+      const opening = formData.openingBalance || formData.amount;
+      const categoryKind = accountCategoryKind(type, subType);
+      const categoryPayload = termsToAccountPayload(categoryKind, categoryTerms, {
+        editMode,
+        openingBalance: opening,
+      });
+
       const payload = {
         name: formData.name,
-        type: formData.isReceivable ? 'ASSET' : 'LIABILITY',
-        subType: formData.isReceivable ? 'receivable' : 'debt',
+        type,
+        subType,
         interestRate: formData.interestRate ? parseFloat(formData.interestRate) : undefined,
         dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : undefined,
-        openingBalance: formData.openingBalance || formData.amount, // Use amount as opening balance if not specified
+        openingBalance: opening,
+        ...categoryPayload,
       };
 
       if (editMode && editingDebt) {
@@ -86,7 +107,8 @@ export function DebtsTab() {
       setOpen(false);
       setEditMode(false);
       setEditingDebt(null);
-      setFormData({ name: '', amount: '', interestRate: '', dueDate: '', isReceivable: false, openingBalance: '' });
+      setFormData({ name: '', subType: 'loan', amount: '', interestRate: '', dueDate: '', isReceivable: false, openingBalance: '' });
+      setCategoryTerms(EMPTY_CATEGORY_TERMS);
     } catch (error) {
       toast.error(editMode ? 'Failed to update' : 'Failed to add');
     }
@@ -98,12 +120,14 @@ export function DebtsTab() {
     const isReceivable = debt.type === 'ASSET';
     setFormData({
       name: debt.name,
+      subType: debt.subType || (isReceivable ? 'receivable' : 'loan'),
       amount: debt.balance, // Current balance
       interestRate: debt.interestRate?.toString() || '',
       dueDate: debt.dueDate ? new Date(debt.dueDate).toISOString().split('T')[0] : '',
       isReceivable: isReceivable,
       openingBalance: '',
     });
+    setCategoryTerms(termsFromAccount(debt));
     setOpen(true);
   };
 
@@ -121,7 +145,8 @@ export function DebtsTab() {
     if (!isOpen) {
       setEditMode(false);
       setEditingDebt(null);
-      setFormData({ name: '', amount: '', interestRate: '', dueDate: '', isReceivable: false, openingBalance: '' });
+      setFormData({ name: '', subType: 'loan', amount: '', interestRate: '', dueDate: '', isReceivable: false, openingBalance: '' });
+      setCategoryTerms(EMPTY_CATEGORY_TERMS);
     }
   };
 
@@ -285,7 +310,7 @@ export function DebtsTab() {
               Add entry
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editMode ? 'Edit Entry' : 'Add Debt or Receivable'}</DialogTitle>
               <DialogDescription>Enter the details of your debt or receivable</DialogDescription>
@@ -303,6 +328,30 @@ export function DebtsTab() {
                     onCheckedChange={(checked) => setFormData({ ...formData, isReceivable: checked })}
                   />
                 </div>
+                {!formData.isReceivable && (
+                  <div className="space-y-2">
+                    <Label htmlFor="debt-subtype">Category</Label>
+                    <Select
+                      value={formData.subType}
+                      onValueChange={(value) => {
+                        setFormData({ ...formData, subType: value });
+                        setCategoryTerms(EMPTY_CATEGORY_TERMS);
+                      }}
+                    >
+                      <SelectTrigger id="debt-subtype">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="loan">Loan</SelectItem>
+                        <SelectItem value="mortgage">Mortgage</SelectItem>
+                        <SelectItem value="credit-card">Credit Card</SelectItem>
+                        <SelectItem value="payable">Payable</SelectItem>
+                        <SelectItem value="overdraft">Overdraft</SelectItem>
+                        <SelectItem value="other-liability">Other Liability</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="name">{formData.isReceivable ? 'Receivable Name' : 'Debt Name'}</Label>
                   <Input
@@ -338,17 +387,29 @@ export function DebtsTab() {
                     <p className="text-xs text-muted-foreground">Initial balance if different from Amount</p>
                   </div>
                 )}
-                <div className="space-y-2">
-                  <Label htmlFor="interestRate">Interest Rate (%)</Label>
-                  <Input
-                    id="interestRate"
-                    type="number"
-                    step="0.01"
-                    placeholder="8.5"
-                    value={formData.interestRate}
-                    onChange={(e) => setFormData({ ...formData, interestRate: e.target.value })}
+                {accountCategoryKind(formData.isReceivable ? 'ASSET' : 'LIABILITY', formData.isReceivable ? 'receivable' : formData.subType) ? (
+                  <CategoryAccountFields
+                    type={formData.isReceivable ? 'ASSET' : 'LIABILITY'}
+                    subType={formData.isReceivable ? 'receivable' : formData.subType}
+                    terms={categoryTerms}
+                    onChange={setCategoryTerms}
+                    openingBalance={formData.openingBalance || formData.amount}
+                    editMode={editMode}
+                    idPrefix="debt"
                   />
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label htmlFor="interestRate">Interest Rate (%)</Label>
+                    <Input
+                      id="interestRate"
+                      type="number"
+                      step="0.01"
+                      placeholder="8.5"
+                      value={formData.interestRate}
+                      onChange={(e) => setFormData({ ...formData, interestRate: e.target.value })}
+                    />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="dueDate">Due Date (Optional)</Label>
                   <DatePicker

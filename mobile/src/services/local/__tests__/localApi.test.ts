@@ -876,4 +876,71 @@ describe('local API: ticker search', () => {
         expect(draftsInbox.data[0]?.id).toBe(draft.id);
         expect(draftsInbox.bySource).toEqual([{ source: 'AUTOMATION', label: 'Automation', count: 1 }]);
     });
+
+    it('stores loan, credit-card, and investment terms at account creation and derives EMI and due dates', async () => {
+        await bootstrap();
+
+        const homeLoan = ok<{ id: number; subType: string; loanPrincipalPaise: string; tenureMonths: number; dueDay: number }>(
+            await call('post', '/accounts', {
+                name: 'Home Loan',
+                type: 'LIABILITY',
+                subType: 'Loan',
+                openingBalance: '100000',
+                loanPrincipal: '100000',
+                interestRate: 12,
+                tenureMonths: 12,
+                dueDay: 10,
+            }),
+        );
+        expect(homeLoan.subType).toBe('loan');
+        expect(homeLoan.loanPrincipalPaise).toBe('10000000');
+        expect(homeLoan.tenureMonths).toBe(12);
+        expect(homeLoan.dueDay).toBe(10);
+
+        const loans = ok<{ accountId: number; emi: string; nextDue: string | null }[]>(await call('get', '/loans'));
+        const summary = loans.find((row) => row.accountId === homeLoan.id);
+        expect(summary).toBeTruthy();
+        // 100000 at 12% p.a. over 12 months => ~8884.88
+        expect(Number(summary?.emi)).toBeCloseTo(8884.88, 1);
+        expect(summary?.nextDue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+        const card = ok<{ id: number; subType: string; creditLimitPaise: string; statementDay: number; dueDay: number }>(
+            await call('post', '/accounts', {
+                name: 'Millennia Card',
+                type: 'LIABILITY',
+                subType: 'Credit Card',
+                openingBalance: '15000',
+                creditLimit: '150000',
+                interestRate: 36,
+                statementDay: 20,
+                dueDay: 5,
+            }),
+        );
+        expect(card.subType).toBe('credit-card');
+        expect(card.creditLimitPaise).toBe('15000000');
+        expect(card.statementDay).toBe(20);
+        expect(card.dueDay).toBe(5);
+
+        const cards = ok<{ accountId: number; creditLimit: string | null; statementDay: number | null; dueDay: number | null }[]>(
+            await call('get', '/loans/cards'),
+        );
+        const cardSummary = cards.find((row) => row.accountId === card.id);
+        expect(cardSummary?.creditLimit).toBe('150000.00');
+        expect(cardSummary?.statementDay).toBe(20);
+        expect(cardSummary?.dueDay).toBe(5);
+
+        const holding = ok<{ id: number; symbol: string; units: number }>(
+            await call('post', '/accounts', {
+                name: 'Reliance',
+                type: 'ASSET',
+                subType: 'Stock',
+                symbol: 'reliance.ns',
+                units: 10,
+                lastMarketPrice: 2500,
+                openingBalance: '25000',
+            }),
+        );
+        expect(holding.symbol).toBe('RELIANCE.NS');
+        expect(holding.units).toBe(10);
+    });
 });
