@@ -713,13 +713,15 @@ model SplitGroup {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   emoji     String?
-  postingMode SplitPostingMode @default(DRAFT)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  postingMode     SplitPostingMode @default(DRAFT)
+  crossNetEnabled Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   members         SplitMember[]
   expenses        SplitExpense[]
   settlements     SplitSettlement[]
+  adjustments     SplitAdjustment[]
   counterAccounts SplitCounterAccount[]
 
   @@index([userId])
@@ -857,4 +859,45 @@ model SplitCounterAccount {
 
   @@unique([userId, groupId, memberId])
   @@index([userId, groupId])
+}
+
+/// Persisted cross-net adjustment batch reassigning bilateral member debts into simplified net transfers.
+model SplitAdjustment {
+  id          String   @id @default(uuid())
+  groupId     String
+  group       SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdById String?
+  date        DateTime @default(now())
+  note        String
+  hopsJson    Json
+  explanation String
+  createdAt   DateTime @default(now())
+
+  legs    SplitAdjustmentLeg[]
+  entries SplitAdjustmentEntry[]
+
+  @@index([groupId, date])
+}
+
+/// Per-member counterparty delta produced by a SplitAdjustment; sum across counters per member is always zero.
+model SplitAdjustmentLeg {
+  id              String          @id @default(uuid())
+  adjustmentId    String
+  adjustment      SplitAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+  memberId        String
+  counterMemberId String
+  deltaPaise      BigInt
+
+  @@index([adjustmentId, memberId])
+}
+
+/// Links an applied cross-net adjustment to each active member's balanced GL journal entry.
+model SplitAdjustmentEntry {
+  id            String          @id @default(uuid())
+  adjustmentId  String
+  adjustment    SplitAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+  memberId      String
+  transactionId Int?
+
+  @@unique([adjustmentId, memberId])
 }

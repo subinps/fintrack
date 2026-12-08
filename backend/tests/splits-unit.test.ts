@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma';
 import {
     addExpense,
+    applyCrossNetSettlement,
     balancesFor,
     claimPendingSplitInvitesForUser,
+    computeCrossNetPlan,
     inviteByEmail,
     postMyShare,
     settlePlan,
@@ -32,10 +34,14 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalCounterFindMany = prisma.splitCounterAccount.findMany;
     const originalCounterFindUnique = prisma.splitCounterAccount.findUnique;
     const originalCounterUpsert = prisma.splitCounterAccount.upsert;
+    const originalAdjustmentCreate = prisma.splitAdjustment.create;
+    const originalTxFindMany = prisma.transaction.findMany;
     const originalQueryRaw = prisma.$queryRaw;
     const originalTransaction = prisma.$transaction;
 
     afterEach(() => {
+        prisma.splitAdjustment.create = originalAdjustmentCreate;
+        prisma.transaction.findMany = originalTxFindMany;
         prisma.splitGroup.findFirst = originalGroupFindFirst;
         prisma.splitGroup.findUnique = originalGroupFindUnique;
         prisma.splitGroup.update = originalGroupUpdate;
@@ -690,5 +696,194 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             'Only Bob (creator who chose his category account) should auto-post; Alice must not fall back to random account 150',
         );
         assert.deepEqual(completedShareUpdates, ['mem-b']);
+    });
+
+    it('computes cross-net plan (A owes B 100, B owes C 200 => A pays C 100, B pays C 100) with hops and balanced adjustment legs', () => {
+        const members = [
+            { id: 'mem-a', name: 'Alice' },
+            { id: 'mem-b', name: 'Bob' },
+            { id: 'mem-c', name: 'Charlie' },
+        ];
+        const expenses = [
+            // B paid 100 for A -> A owes B 100
+            {
+                paidById: 'mem-b',
+                amountPaise: 10000n,
+                entryType: 'EXPENSE',
+                shares: [{ memberId: 'mem-a', amountPaise: 10000n }],
+            },
+            // C paid 200 for B -> B owes C 200
+            {
+                paidById: 'mem-c',
+                amountPaise: 20000n,
+                entryType: 'EXPENSE',
+                shares: [{ memberId: 'mem-b', amountPaise: 20000n }],
+            },
+        ];
+
+        const plan = computeCrossNetPlan(members, expenses, []);
+        assert.equal(plan.needsAdjustment, true);
+        assert.deepEqual(plan.directTransfers, [
+            { fromId: 'mem-a', fromName: 'Alice', toId: 'mem-b', toName: 'Bob', amountPaise: '10000' },
+            { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-c', toName: 'Charlie', amountPaise: '20000' },
+        ]);
+        assert.deepEqual(plan.netTransfers, [
+            { fromId: 'mem-a', fromName: 'Alice', toId: 'mem-c', toName: 'Charlie', amountPaise: '10000' },
+            { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-c', toName: 'Charlie', amountPaise: '10000' },
+        ]);
+        assert.deepEqual(plan.hops, [
+            {
+                fromId: 'mem-a',
+                fromName: 'Alice',
+                viaId: 'mem-b',
+                viaName: 'Bob',
+                toId: 'mem-c',
+                toName: 'Charlie',
+                amountPaise: '10000',
+            },
+        ]);
+        assert.ok(plan.explanation.some((line) => line.includes('offsets via Bob')));
+
+        // Every member's bilateral delta legs must sum strictly to 0.
+        for (const m of members) {
+            const sum = plan.legs.filter((l) => l.memberId === m.id).reduce((acc, l) => acc + l.deltaPaise, 0n);
+            assert.equal(sum, 0n);
+        }
+
+        // Applying those legs yields directTransfers === netTransfers and needsAdjustment === false.
+        const after = computeCrossNetPlan(members, expenses, [], [{ legs: plan.legs }]);
+        assert.equal(after.needsAdjustment, false);
+        assert.deepEqual(after.directTransfers, after.netTransfers);
+    });
+
+    it('applyCrossNetSettlement records SplitAdjustment and posts balanced counterparty GL entry for caller', async () => {
+        const postedTxArgs: any[] = [];
+        let createdAdjustment: any = null;
+        let adjustmentEntryUpdated: any = null;
+
+        const baseGroup = {
+            id: 'grp-cn',
+            userId: 'user-a',
+            name: 'Trip CrossNet',
+            emoji: null,
+            postingMode: 'DRAFT',
+            crossNetEnabled: true,
+            user: { name: 'Alice' },
+            members: [
+                { id: 'mem-a', groupId: 'grp-cn', name: 'Alice', email: null, isMe: true, userId: 'user-a', status: 'ACTIVE', postAccountId: null, accountId: null },
+                { id: 'mem-b', groupId: 'grp-cn', name: 'Bob', email: null, isMe: false, userId: 'user-b', status: 'ACTIVE', postAccountId: null, accountId: 301 },
+                { id: 'mem-c', groupId: 'grp-cn', name: 'Charlie', email: null, isMe: false, userId: 'user-c', status: 'ACTIVE', postAccountId: null, accountId: 302 },
+            ],
+            expenses: [
+                {
+                    id: 'exp-1',
+                    entryType: 'EXPENSE',
+                    description: 'Coffee',
+                    amountPaise: 10000n,
+                    date: new Date('2026-12-08T00:00:00Z'),
+                    category: null,
+                    accountId: null,
+                    categoryAccountId: null,
+                    paidById: 'mem-b',
+                    paidBy: { name: 'Bob' },
+                    status: 'APPROVED',
+                    transactionId: null,
+                    approvals: [],
+                    shares: [{ memberId: 'mem-a', amountPaise: 10000n, transactionId: null, shareForBooks: true }],
+                },
+                {
+                    id: 'exp-2',
+                    entryType: 'EXPENSE',
+                    description: 'Dinner',
+                    amountPaise: 20000n,
+                    date: new Date('2026-12-08T00:00:00Z'),
+                    category: null,
+                    accountId: null,
+                    categoryAccountId: null,
+                    paidById: 'mem-c',
+                    paidBy: { name: 'Charlie' },
+                    status: 'APPROVED',
+                    transactionId: null,
+                    approvals: [],
+                    shares: [{ memberId: 'mem-b', amountPaise: 20000n, transactionId: null, shareForBooks: true }],
+                },
+            ],
+            settlements: [],
+            adjustments: [] as any[],
+        };
+
+        prisma.splitGroup.findFirst = (async () => ({
+            ...baseGroup,
+            adjustments: createdAdjustment ? [createdAdjustment] : [],
+        })) as any;
+        prisma.splitGroup.update = (async () => ({})) as any;
+        prisma.splitAdjustment.create = (async (args: any) => {
+            createdAdjustment = {
+                id: 'adj-1',
+                groupId: 'grp-cn',
+                date: new Date('2026-12-08T00:00:00Z'),
+                note: args.data.note,
+                hopsJson: args.data.hopsJson,
+                explanation: args.data.explanation,
+                legs: args.data.legs.create,
+                entries: args.data.entries.create.map((e: any) => ({ ...e, transactionId: null })),
+            };
+            return createdAdjustment;
+        }) as any;
+        prisma.splitCounterAccount.findUnique = (async (args: any) => {
+            const mid = args.where.userId_groupId_memberId.memberId;
+            if (mid === 'mem-b') return { accountId: 301 };
+            if (mid === 'mem-c') return { accountId: 302 };
+            return null;
+        }) as any;
+        prisma.splitCounterAccount.findMany = (async () => [
+            { memberId: 'mem-b', accountId: 301 },
+            { memberId: 'mem-c', accountId: 302 },
+        ]) as any;
+        prisma.attachment.findMany = (async () => []) as any;
+        prisma.$transaction = (async (fn: any) => {
+            const tx = {
+                transaction: {
+                    create: async (args: any) => {
+                        postedTxArgs.push(args.data);
+                        if (createdAdjustment) {
+                            const entry = createdAdjustment.entries.find((e: any) => e.memberId === 'mem-a');
+                            if (entry) entry.transactionId = 990;
+                        }
+                        return { id: 990, userId: 'user-a', splits: args.data.splits.create };
+                    },
+                },
+                transactionHistory: { create: async () => ({}) },
+                account: {
+                    count: async (args: any) => args?.where?.id?.in?.length ?? 2,
+                    findMany: async () => [
+                        { id: 301, type: 'ASSET' },
+                        { id: 302, type: 'ASSET' },
+                    ],
+                },
+                splitAdjustmentEntry: {
+                    upsert: async (args: any) => {
+                        adjustmentEntryUpdated = args.update ?? args.create;
+                        return adjustmentEntryUpdated;
+                    },
+                },
+            };
+            return fn(tx);
+        }) as any;
+        prisma.transaction.findMany = (async () => [{ id: 990 }]) as any;
+
+        const detail = await applyCrossNetSettlement('user-a', 'grp-cn', { postToBooks: true });
+        assert.equal(postedTxArgs.length, 1);
+        assert.deepEqual(postedTxArgs[0].splits.create, [
+            { accountId: 301, amount: 10000n, units: null },
+            { accountId: 302, amount: -10000n, units: null },
+        ]);
+        assert.equal(adjustmentEntryUpdated.transactionId, 990);
+        assert.equal(detail.crossNet?.needsAdjustment, false);
+        assert.deepEqual(detail.transfers, [
+            { fromId: 'mem-a', fromName: 'Alice', toId: 'mem-c', toName: 'Charlie', amountPaise: '10000' },
+            { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-c', toName: 'Charlie', amountPaise: '10000' },
+        ]);
+        assert.equal(detail.crossNet?.appliedAdjustments[0].myTransactionId, 990);
     });
 });

@@ -84,11 +84,51 @@ export interface SplitExpense {
   shares: { memberId: string; amountPaise: string; transactionId: number | null; shareForBooks?: boolean }[];
 }
 
+export interface CrossNetHop {
+  fromId: string;
+  fromName: string;
+  viaId: string;
+  viaName: string;
+  toId: string;
+  toName: string;
+  amountPaise: string;
+}
+
+export interface CrossNetAdjustmentLine {
+  counterMemberId: string;
+  counterMemberName: string;
+  deltaPaise: string;
+}
+
+export interface SplitAppliedAdjustment {
+  id: string;
+  date: string;
+  note: string;
+  explanation: string;
+  hops: CrossNetHop[];
+  myLines: CrossNetAdjustmentLine[];
+  myTransactionId: number | null;
+  canPostToBooks: boolean;
+}
+
+export interface SplitCrossNetInfo {
+  enabled: boolean;
+  needsAdjustment: boolean;
+  directTransfers: SplitTransfer[];
+  netTransfers: SplitTransfer[];
+  memberNets: { memberId: string; name: string; netPaise: string; breakdown: string }[];
+  hops: CrossNetHop[];
+  explanation: string[];
+  myAdjustmentLines: CrossNetAdjustmentLine[];
+  appliedAdjustments: SplitAppliedAdjustment[];
+}
+
 export interface SplitGroupDetail {
   id: string;
   name: string;
   emoji: string | null;
   postingMode: SplitPostingMode;
+  crossNetEnabled?: boolean;
   isOwner: boolean;
   myMemberId: string | null;
   myPostAccountId: number | null;
@@ -109,6 +149,7 @@ export interface SplitGroupDetail {
     myTransactionId?: number | null;
     canPostToBooks?: boolean;
   }[];
+  crossNet?: SplitCrossNetInfo | null;
 }
 
 export interface SplitPerson {
@@ -234,7 +275,7 @@ export function useUpdateSplitGroup() {
     mutationFn: async ({
       groupId,
       ...payload
-    }: { groupId: string; name?: string; emoji?: string | null; postingMode?: SplitPostingMode }) => {
+    }: { groupId: string; name?: string; emoji?: string | null; postingMode?: SplitPostingMode; crossNetEnabled?: boolean }) => {
       const res = await api.patch(`/splits/groups/${groupId}`, payload);
       return res.data.data as SplitGroupDetail;
     },
@@ -501,12 +542,37 @@ export function useAddSplitSettlement() {
       /** Enter the payment in the books instead of only settling the group. */
       post?: boolean;
       accountId?: number | null;
+      applyCrossNet?: boolean;
     }) => {
       const res = await api.post(`/splits/groups/${groupId}/settlements`, payload);
       return res.data.data as SplitGroupDetail;
     },
     onSuccess: () => invalidate(queryClient),
     onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that payment'),
+  });
+}
+
+export function useApplyCrossNetSettlement() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, postToBooks = true }: { groupId: string; postToBooks?: boolean }) => {
+      const res = await api.post(`/splits/groups/${groupId}/cross-net/apply`, { postToBooks });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not apply cross-net adjustment'),
+  });
+}
+
+export function usePostAdjustmentToBooks() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, adjustmentId }: { groupId: string; adjustmentId: string }) => {
+      const res = await api.post(`/splits/groups/${groupId}/adjustments/${adjustmentId}/post`, {});
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not post cross-net adjustment'),
   });
 }
 

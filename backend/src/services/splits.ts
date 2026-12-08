@@ -85,6 +85,295 @@ export interface Transfer {
     amountPaise: string;
 }
 
+export interface CrossNetHop {
+    fromId: string;
+    fromName: string;
+    viaId: string;
+    viaName: string;
+    toId: string;
+    toName: string;
+    amountPaise: string;
+}
+
+export interface CrossNetPlan {
+    directTransfers: Transfer[];
+    netTransfers: Transfer[];
+    needsAdjustment: boolean;
+    memberNets: { memberId: string; name: string; netPaise: string; breakdown: string }[];
+    hops: CrossNetHop[];
+    explanation: string[];
+    legs: { memberId: string; counterMemberId: string; deltaPaise: bigint }[];
+}
+
+const formatInrMinor = (paise: bigint): string => {
+    const abs = paise < 0n ? -paise : paise;
+    const major = abs / 100n;
+    const minor = abs % 100n;
+    return `₹${major.toString()}${minor > 0n ? `.${minor.toString().padStart(2, '0')}` : ''}`;
+};
+
+/**
+ * Computes both direct bilateral payables (`directTransfers`) and component-level
+ * simplified net transfers (`netTransfers`), together with step-by-step explanations
+ * and zero-sum bilateral adjustment legs per member (`Δ = targetNet - currentNet`).
+ */
+export function computeCrossNetPlan(
+    members: { id: string; name: string }[],
+    expenses: {
+        paidById: string;
+        amountPaise: bigint;
+        entryType?: string | null;
+        shares: { memberId: string; amountPaise: bigint }[];
+    }[],
+    settlements: { fromId: string; toId: string; amountPaise: bigint }[],
+    adjustments: { legs: { memberId: string; counterMemberId: string; deltaPaise: bigint }[] }[] = []
+): CrossNetPlan {
+    const ids = members.map((m) => m.id);
+    const idSet = new Set(ids);
+    const nameOf = new Map(members.map((m) => [m.id, m.name]));
+
+    // ledger[u][v] > 0 means v owes u (u holds receivable from v); < 0 means u owes v.
+    const ledger = new Map<string, Map<string, bigint>>();
+    for (const id of ids) ledger.set(id, new Map());
+
+    const addSigned = (creditor: string, debtor: string, amount: bigint) => {
+        if (creditor === debtor || amount === 0n || !idSet.has(creditor) || !idSet.has(debtor)) return;
+        const cMap = ledger.get(creditor)!;
+        const dMap = ledger.get(debtor)!;
+        cMap.set(debtor, (cMap.get(debtor) ?? 0n) + amount);
+        dMap.set(creditor, (dMap.get(creditor) ?? 0n) - amount);
+    };
+
+    for (const expense of expenses) {
+        const isIncome = expense.entryType === 'INCOME';
+        for (const share of expense.shares) {
+            if (share.memberId === expense.paidById || share.amountPaise <= 0n) continue;
+            if (isIncome) {
+                addSigned(share.memberId, expense.paidById, share.amountPaise);
+            } else {
+                addSigned(expense.paidById, share.memberId, share.amountPaise);
+            }
+        }
+    }
+
+    for (const s of settlements) {
+        // Paying from -> to raises `from`'s balance with `to` (less payable / more receivable).
+        addSigned(s.fromId, s.toId, s.amountPaise);
+    }
+
+    for (const adj of adjustments) {
+        for (const leg of adj.legs) {
+            if (!idSet.has(leg.memberId) || !idSet.has(leg.counterMemberId) || leg.memberId === leg.counterMemberId) {
+                continue;
+            }
+            const mMap = ledger.get(leg.memberId)!;
+            mMap.set(leg.counterMemberId, (mMap.get(leg.counterMemberId) ?? 0n) + leg.deltaPaise);
+        }
+    }
+
+    const directTransfers: Transfer[] = [];
+    for (let i = 0; i < ids.length; i += 1) {
+        for (let j = i + 1; j < ids.length; j += 1) {
+            const u = ids[i];
+            const v = ids[j];
+            const val = ledger.get(u)!.get(v) ?? 0n;
+            if (val > 0n) {
+                directTransfers.push({
+                    fromId: v,
+                    fromName: nameOf.get(v) ?? 'Member',
+                    toId: u,
+                    toName: nameOf.get(u) ?? 'Member',
+                    amountPaise: val.toString(),
+                });
+            } else if (val < 0n) {
+                directTransfers.push({
+                    fromId: u,
+                    fromName: nameOf.get(u) ?? 'Member',
+                    toId: v,
+                    toName: nameOf.get(v) ?? 'Member',
+                    amountPaise: (-val).toString(),
+                });
+            }
+        }
+    }
+
+    // Connected components over directTransfers so unrelated sub-groups stay independent.
+    const adjList = new Map<string, Set<string>>(ids.map((id) => [id, new Set()]));
+    for (const t of directTransfers) {
+        adjList.get(t.fromId)?.add(t.toId);
+        adjList.get(t.toId)?.add(t.fromId);
+    }
+    const visited = new Set<string>();
+    const netTransfers: Transfer[] = [];
+    for (const start of ids) {
+        if (visited.has(start)) continue;
+        const queue = [start];
+        const component: string[] = [];
+        visited.add(start);
+        while (queue.length > 0) {
+            const cur = queue.shift()!;
+            component.push(cur);
+            for (const nxt of adjList.get(cur) ?? []) {
+                if (!visited.has(nxt)) {
+                    visited.add(nxt);
+                    queue.push(nxt);
+                }
+            }
+        }
+        if (component.length <= 1) continue;
+        const compBalances = component.map((id) => {
+            let net = 0n;
+            for (const v of ledger.get(id)!.values()) net += v;
+            return { id, name: nameOf.get(id) ?? 'Member', netPaise: net };
+        });
+        netTransfers.push(...settlePlan(compBalances));
+    }
+
+    const targetLedger = new Map<string, Map<string, bigint>>(ids.map((id) => [id, new Map()]));
+    for (const t of netTransfers) {
+        const amt = BigInt(t.amountPaise);
+        const cMap = targetLedger.get(t.toId)!;
+        const dMap = targetLedger.get(t.fromId)!;
+        cMap.set(t.fromId, (cMap.get(t.fromId) ?? 0n) + amt);
+        dMap.set(t.toId, (dMap.get(t.toId) ?? 0n) - amt);
+    }
+
+    const legs: { memberId: string; counterMemberId: string; deltaPaise: bigint }[] = [];
+    for (const u of ids) {
+        for (const v of ids) {
+            if (u === v) continue;
+            const cur = ledger.get(u)!.get(v) ?? 0n;
+            const tgt = targetLedger.get(u)!.get(v) ?? 0n;
+            const delta = tgt - cur;
+            if (delta !== 0n) {
+                legs.push({ memberId: u, counterMemberId: v, deltaPaise: delta });
+            }
+        }
+    }
+
+    // Extract step-by-step chain offsets (from -> via -> to) from the excess matrix.
+    const work = new Map<string, Map<string, bigint>>(
+        ids.map((u) => [u, new Map(ledger.get(u)!.entries())])
+    );
+    const hops: CrossNetHop[] = [];
+    const maxSteps = Math.max(12, ids.length * ids.length);
+    for (let step = 0; step < maxSteps; step += 1) {
+        let matched = false;
+        for (const via of ids) {
+            for (const from of ids) {
+                if (from === via) continue;
+                const curIn = work.get(via)!.get(from) ?? 0n;
+                if (curIn <= 0n) continue;
+                const tgtIn = targetLedger.get(via)!.get(from) ?? 0n;
+                const clampedTgtIn = tgtIn > 0n ? tgtIn : 0n;
+                const inExcess = curIn - clampedTgtIn;
+                if (inExcess <= 0n) continue;
+                for (const to of ids) {
+                    if (to === via) continue;
+                    const curOut = work.get(to)!.get(via) ?? 0n;
+                    if (curOut <= 0n) continue;
+                    const tgtOut = targetLedger.get(to)!.get(via) ?? 0n;
+                    const clampedTgtOut = tgtOut > 0n ? tgtOut : 0n;
+                    const outExcess = curOut - clampedTgtOut;
+                    if (outExcess <= 0n) continue;
+                    const amt = inExcess < outExcess ? inExcess : outExcess;
+                    hops.push({
+                        fromId: from,
+                        fromName: nameOf.get(from) ?? 'Member',
+                        viaId: via,
+                        viaName: nameOf.get(via) ?? 'Member',
+                        toId: to,
+                        toName: nameOf.get(to) ?? 'Member',
+                        amountPaise: amt.toString(),
+                    });
+                    // Reduce from->via by amt, via->to by amt, and shift from->to by amt.
+                    work.get(via)!.set(from, (work.get(via)!.get(from) ?? 0n) - amt);
+                    work.get(from)!.set(via, (work.get(from)!.get(via) ?? 0n) + amt);
+                    work.get(to)!.set(via, (work.get(to)!.get(via) ?? 0n) - amt);
+                    work.get(via)!.set(to, (work.get(via)!.get(to) ?? 0n) + amt);
+                    work.get(to)!.set(from, (work.get(to)!.get(from) ?? 0n) + amt);
+                    work.get(from)!.set(to, (work.get(from)!.get(to) ?? 0n) - amt);
+                    matched = true;
+                    break;
+                }
+                if (matched) break;
+            }
+            if (matched) break;
+        }
+        if (!matched) break;
+    }
+
+    const memberNets = members.map((member) => {
+        const parts: string[] = [];
+        let net = 0n;
+        for (const other of members) {
+            if (other.id === member.id) continue;
+            const bal = ledger.get(member.id)!.get(other.id) ?? 0n;
+            if (bal === 0n) continue;
+            net += bal;
+            parts.push(
+                bal > 0n
+                    ? `+${formatInrMinor(bal)} from ${other.name}`
+                    : `−${formatInrMinor(-bal)} to ${other.name}`
+            );
+        }
+        const netLabel = net > 0n ? `+${formatInrMinor(net)} gets back` : net < 0n ? `−${formatInrMinor(-net)} owes` : '₹0 even';
+        const breakdown = parts.length > 0 ? `${parts.join(' ')} = ${netLabel}` : 'Even (₹0)';
+        return {
+            memberId: member.id,
+            name: member.name,
+            netPaise: net.toString(),
+            breakdown,
+        };
+    });
+
+    const explanation: string[] = [];
+    if (directTransfers.length > 0 && legs.length > 0) {
+        explanation.push(
+            `Direct balances: ${directTransfers
+                .map((t) => `${t.fromName} owes ${t.toName} ${formatInrMinor(BigInt(t.amountPaise))}`)
+                .join('; ')}.`
+        );
+        for (const hop of hops) {
+            if (hop.fromId === hop.toId) {
+                explanation.push(
+                    `Mutual loop through ${hop.viaName} cancels ${formatInrMinor(BigInt(hop.amountPaise))} for ${hop.fromName}.`
+                );
+            } else {
+                explanation.push(
+                    `${hop.fromName} owed ${hop.viaName} and ${hop.viaName} owed ${hop.toName} → ${formatInrMinor(
+                        BigInt(hop.amountPaise)
+                    )} offsets via ${hop.viaName}, so ${hop.fromName} pays ${hop.toName} directly.`
+                );
+            }
+        }
+        if (hops.length === 0) {
+            explanation.push(
+                `Cross-netting consolidates ${directTransfers.length} direct payments into ${netTransfers.length} net transfers while preserving each member's net total.`
+            );
+        }
+        if (netTransfers.length > 0) {
+            explanation.push(
+                `Resulting net plan: ${netTransfers
+                    .map((t) => `${t.fromName} pays ${t.toName} ${formatInrMinor(BigInt(t.amountPaise))}`)
+                    .join('; ')}.`
+            );
+        } else {
+            explanation.push('All balances cancel out cleanly — zero payments needed.');
+        }
+    }
+
+    return {
+        directTransfers,
+        netTransfers,
+        needsAdjustment: legs.length > 0,
+        memberNets,
+        hops,
+        explanation,
+        legs,
+    };
+}
+
 const toBig = (value: bigint | string | number): bigint => BigInt(value as bigint);
 
 export function splitEqually(amountPaise: bigint, count: number): bigint[] {
@@ -265,6 +554,10 @@ export async function groupDetail(userId: string, groupId: string) {
                 orderBy: { date: 'desc' },
             },
             settlements: { orderBy: { date: 'desc' } },
+            adjustments: {
+                include: { legs: true, entries: true },
+                orderBy: { date: 'desc' },
+            },
         },
     });
     if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
@@ -273,10 +566,13 @@ export async function groupDetail(userId: string, groupId: string) {
     // Only approved spending moves balances: pending or rejected expenses are not owed by anyone.
     const counted = group.expenses.filter((expense) => expense.status === 'APPROVED');
     const balances = balancesFor(activeMembers, counted, group.settlements);
-    const transfers = settlePlan(
-        balances.map((member) => ({ id: member.id, name: member.name, netPaise: toBig(member.netPaise) }))
-    );
     const mine = group.members.find((member) => member.userId === userId) ?? group.members.find((member) => member.isMe);
+    const displayNameFor = (member: { name: string; isMe: boolean }) =>
+        member.isMe && member.name === 'You' ? group.user.name : member.name;
+    const namedForPlan = activeMembers.map((m) => ({ id: m.id, name: displayNameFor(m) }));
+    const groupAdjustments = group.adjustments ?? [];
+    const crossNetPlan = computeCrossNetPlan(namedForPlan, counted, group.settlements, groupAdjustments);
+    const transfers = group.crossNetEnabled ? crossNetPlan.netTransfers : crossNetPlan.directTransfers;
     const myCounterRows = await prisma.splitCounterAccount.findMany({
         where: { userId, groupId },
         select: { memberId: true, accountId: true },
@@ -299,13 +595,17 @@ export async function groupDetail(userId: string, groupId: string) {
     const settlementTxIds = group.settlements.flatMap((settlement) =>
         [settlement.transactionId, settlement.counterTransactionId].filter((id): id is number => id != null)
     );
-    const mySettlementTxs = settlementTxIds.length
+    const adjustmentTxIds = groupAdjustments.flatMap((adj) =>
+        adj.entries.map((entry) => entry.transactionId).filter((id): id is number => id != null)
+    );
+    const lookupTxIds = [...new Set([...settlementTxIds, ...adjustmentTxIds])];
+    const myValidTxs = lookupTxIds.length
         ? await prisma.transaction.findMany({
-              where: { userId, id: { in: settlementTxIds }, status: { not: 'VOIDED' }, deletedAt: null },
+              where: { userId, id: { in: lookupTxIds }, status: { not: 'VOIDED' }, deletedAt: null },
               select: { id: true },
           })
         : [];
-    const mySettlementTxSet = new Set(mySettlementTxs.map((tx) => tx.id));
+    const myValidTxSet = new Set(myValidTxs.map((tx) => tx.id));
 
     const expenseIds = group.expenses.map((expense) => expense.id);
     const expenseAttachmentRows = expenseIds.length
@@ -344,6 +644,7 @@ export async function groupDetail(userId: string, groupId: string) {
         name: group.name,
         emoji: group.emoji,
         postingMode: group.postingMode as PostingMode,
+        crossNetEnabled: Boolean(group.crossNetEnabled),
         isOwner: group.userId === userId,
         myMemberId: mine?.id ?? null,
         myPostAccountId: mine?.postAccountId ?? null,
@@ -387,9 +688,9 @@ export async function groupDetail(userId: string, groupId: string) {
         }),
         settlements: group.settlements.map((settlement) => {
             const myTxId =
-                settlement.transactionId && mySettlementTxSet.has(settlement.transactionId)
+                settlement.transactionId && myValidTxSet.has(settlement.transactionId)
                     ? settlement.transactionId
-                    : settlement.counterTransactionId && mySettlementTxSet.has(settlement.counterTransactionId)
+                    : settlement.counterTransactionId && myValidTxSet.has(settlement.counterTransactionId)
                       ? settlement.counterTransactionId
                       : null;
             const iAmInvolved = Boolean(mine && (settlement.fromId === mine.id || settlement.toId === mine.id));
@@ -406,6 +707,55 @@ export async function groupDetail(userId: string, groupId: string) {
                 canPostToBooks: iAmInvolved && myTxId === null,
             };
         }),
+        crossNet:
+            group.crossNetEnabled || groupAdjustments.length > 0
+                ? {
+                      enabled: Boolean(group.crossNetEnabled),
+                      needsAdjustment: Boolean(group.crossNetEnabled) && crossNetPlan.needsAdjustment,
+                      directTransfers: crossNetPlan.directTransfers,
+                      netTransfers: crossNetPlan.netTransfers,
+                      memberNets: crossNetPlan.memberNets,
+                      hops: crossNetPlan.hops,
+                      explanation: crossNetPlan.explanation,
+                      myAdjustmentLines: mine
+                          ? crossNetPlan.legs
+                                .filter((leg) => leg.memberId === mine.id)
+                                .map((leg) => ({
+                                    counterMemberId: leg.counterMemberId,
+                                    counterMemberName:
+                                        namedForPlan.find((m) => m.id === leg.counterMemberId)?.name ?? 'Member',
+                                    deltaPaise: leg.deltaPaise.toString(),
+                                }))
+                          : [],
+                      appliedAdjustments: groupAdjustments.map((adj) => {
+                          const myEntry = mine ? adj.entries.find((e) => e.memberId === mine.id) : undefined;
+                          const myTxId =
+                              myEntry?.transactionId && myValidTxSet.has(myEntry.transactionId)
+                                  ? myEntry.transactionId
+                                  : null;
+                          const myLegs = mine
+                              ? adj.legs
+                                    .filter((l) => l.memberId === mine.id && l.deltaPaise !== 0n)
+                                    .map((l) => ({
+                                        counterMemberId: l.counterMemberId,
+                                        counterMemberName:
+                                            namedForPlan.find((m) => m.id === l.counterMemberId)?.name ?? 'Member',
+                                        deltaPaise: l.deltaPaise.toString(),
+                                    }))
+                              : [];
+                          return {
+                              id: adj.id,
+                              date: adj.date,
+                              note: adj.note,
+                              explanation: adj.explanation,
+                              hops: (adj.hopsJson as CrossNetHop[] | null) ?? [],
+                              myLines: myLegs,
+                              myTransactionId: myTxId,
+                              canPostToBooks: myLegs.length > 0 && myTxId === null,
+                          };
+                      }),
+                  }
+                : null,
     };
 }
 
@@ -595,6 +945,7 @@ export async function createGroup(
         name: string;
         emoji?: string | null;
         postingMode?: PostingMode;
+        crossNetEnabled?: boolean;
         members?: MemberEntry[];
     },
     origins?: InviteOriginOptions,
@@ -606,6 +957,7 @@ export async function createGroup(
             name: input.name.trim(),
             emoji: input.emoji ?? null,
             postingMode: input.postingMode ?? 'DRAFT',
+            crossNetEnabled: Boolean(input.crossNetEnabled),
             members: { create: [{ name: owner?.name ?? 'Owner', isMe: true, userId }] },
         },
     });
@@ -868,7 +1220,7 @@ export async function respondToInviteByToken(token: string, accept: boolean): Pr
 export async function updateGroup(
     userId: string,
     groupId: string,
-    input: { name?: string; emoji?: string | null; postingMode?: PostingMode }
+    input: { name?: string; emoji?: string | null; postingMode?: PostingMode; crossNetEnabled?: boolean }
 ) {
     await ownedGroup(userId, groupId);
     await prisma.splitGroup.update({
@@ -877,6 +1229,7 @@ export async function updateGroup(
             name: input.name?.trim() || undefined,
             emoji: input.emoji === undefined ? undefined : input.emoji,
             postingMode: input.postingMode ?? undefined,
+            ...(input.crossNetEnabled === undefined ? {} : { crossNetEnabled: input.crossNetEnabled }),
         },
     });
     return groupDetail(userId, groupId);
@@ -2077,6 +2430,212 @@ async function settlementCounterAccount(
     return accountId;
 }
 
+async function postMemberAdjustmentEntry(
+    userId: string,
+    groupId: string,
+    groupOwnerId: string,
+    memberId: string,
+    adjustment: { id: string; date: Date; note: string },
+    legs: { counterMemberId: string; deltaPaise: bigint }[],
+    memberMap: Map<string, { id: string; name: string }>
+): Promise<number | null> {
+    const nonZero = legs.filter((l) => l.deltaPaise !== 0n);
+    if (nonZero.length === 0) return null;
+
+    const aggregated = new Map<number, bigint>();
+    for (const leg of nonZero) {
+        const counter = memberMap.get(leg.counterMemberId);
+        if (!counter) continue;
+        const accId = await settlementCounterAccount(userId, groupId, groupOwnerId, counter);
+        aggregated.set(accId, (aggregated.get(accId) ?? 0n) + leg.deltaPaise);
+    }
+
+    const lines = [...aggregated.entries()]
+        .filter(([, amount]) => amount !== 0n)
+        .map(([accountId, amount]) => ({ accountId, amount }));
+    if (lines.length < 2) return null;
+
+    const sum = lines.reduce((s, l) => s + l.amount, 0n);
+    if (sum !== 0n) {
+        throw new LedgerError(500, 'UNBALANCED_ADJUSTMENT', 'Cross-net adjustment legs did not balance to zero');
+    }
+
+    const posted = await prisma.$transaction(async (tx) => {
+        const created = await postTransaction({
+            userId,
+            description: `Cross-net offset: ${adjustment.note}`,
+            date: adjustment.date,
+            source: 'SPLIT',
+            sourceId: adjustment.id,
+            tags: ['split', 'adjustment', 'cross-net'],
+            lines,
+            client: tx,
+        });
+
+        await tx.splitAdjustmentEntry.upsert({
+            where: { adjustmentId_memberId: { adjustmentId: adjustment.id, memberId } },
+            create: { adjustmentId: adjustment.id, memberId, transactionId: created.id },
+            update: { transactionId: created.id },
+        });
+        return created;
+    });
+    emitTransactionPosted(posted);
+    return posted.id;
+}
+
+async function applyCrossNetInternal(
+    userId: string,
+    groupId: string,
+    opts: { postCaller?: boolean } = {}
+): Promise<string | null> {
+    const group = await prisma.splitGroup.findFirst({
+        where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+        include: {
+            user: { select: { name: true } },
+            members: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } },
+            expenses: { where: { status: 'APPROVED' }, include: { shares: true } },
+            settlements: true,
+            adjustments: { include: { legs: true } },
+        },
+    });
+    if (!group || !group.crossNetEnabled) return null;
+
+    const displayName = (m: { name: string; isMe: boolean }) => (m.isMe && m.name === 'You' ? group.user.name : m.name);
+    const memberInfo = group.members.map((m) => ({ id: m.id, name: displayName(m) }));
+    const memberMap = new Map(memberInfo.map((m) => [m.id, m]));
+    const plan = computeCrossNetPlan(memberInfo, group.expenses, group.settlements, group.adjustments);
+    if (!plan.needsAdjustment || plan.legs.length === 0) return null;
+
+    const callerMember =
+        group.members.find((m) => m.userId === userId) ??
+        (group.userId === userId ? group.members.find((m) => m.isMe) : undefined);
+
+    const hopSummary =
+        plan.hops.length > 0
+            ? plan.hops
+                  .slice(0, 3)
+                  .map((h) => `${h.fromName} → ${h.toName} via ${h.viaName} (${formatInrMinor(BigInt(h.amountPaise))})`)
+                  .join(', ')
+            : `Consolidated ${plan.directTransfers.length} direct balances into ${plan.netTransfers.length} net transfers`;
+    const fullExplanation = plan.explanation.join('\n');
+
+    const involvedMemberIds = [...new Set(plan.legs.map((l) => l.memberId))];
+    const createdAdj = await prisma.splitAdjustment.create({
+        data: {
+            groupId,
+            createdById: callerMember?.id ?? null,
+            note: hopSummary,
+            hopsJson: plan.hops as any,
+            explanation: fullExplanation,
+            legs: {
+                create: plan.legs.map((l) => ({
+                    memberId: l.memberId,
+                    counterMemberId: l.counterMemberId,
+                    deltaPaise: l.deltaPaise,
+                })),
+            },
+            entries: {
+                create: involvedMemberIds.map((memberId) => ({ memberId })),
+            },
+        },
+    });
+
+    for (const member of group.members) {
+        const mUserId = member.userId ?? (member.isMe ? group.userId : null);
+        if (!mUserId) continue;
+        const memberLegs = plan.legs.filter((l) => l.memberId === member.id);
+        if (memberLegs.length === 0) continue;
+
+        const shouldPost =
+            (mUserId === userId && opts.postCaller !== false) ||
+            (mUserId !== userId && group.postingMode === 'AUTO');
+        if (!shouldPost) continue;
+
+        try {
+            await postMemberAdjustmentEntry(
+                mUserId,
+                groupId,
+                group.userId,
+                member.id,
+                { id: createdAdj.id, date: createdAdj.date, note: createdAdj.note },
+                memberLegs,
+                memberMap
+            );
+        } catch (error) {
+            logger.warn({ err: error, adjustmentId: createdAdj.id, memberId: member.id }, 'adjustment post skipped for member');
+        }
+    }
+
+    return createdAdj.id;
+}
+
+/**
+ * Applies current cross-netting offsets as a persisted group adjustment and (by default)
+ * records the caller's balanced counterparty journal entry in their ledger.
+ */
+export async function applyCrossNetSettlement(
+    userId: string,
+    groupId: string,
+    opts?: { postToBooks?: boolean }
+) {
+    const group = await accessibleGroup(userId, groupId);
+    if (!group.crossNetEnabled) {
+        throw new LedgerError(400, 'CROSS_NET_DISABLED', 'Enable cross-net settlement in group settings first');
+    }
+    await applyCrossNetInternal(userId, groupId, { postCaller: opts?.postToBooks !== false });
+    await prisma.splitGroup.update({ where: { id: groupId }, data: { updatedAt: new Date() } });
+    return groupDetail(userId, groupId);
+}
+
+/** Posts an individual active member's side of an applied cross-net adjustment to their GL. */
+export async function postAdjustmentToBooks(
+    userId: string,
+    groupId: string,
+    adjustmentId: string
+) {
+    const group = await accessibleGroup(userId, groupId);
+    const mine = await myMember(groupId, userId);
+    const adjustment = await prisma.splitAdjustment.findFirst({
+        where: { id: adjustmentId, groupId },
+        include: { legs: true, entries: true },
+    });
+    if (!adjustment) throw new LedgerError(404, 'ADJUSTMENT_NOT_FOUND', 'That cross-net adjustment was not found');
+
+    const myEntry = adjustment.entries.find((e) => e.memberId === mine.id);
+    if (myEntry?.transactionId) {
+        const existingTx = await prisma.transaction.findFirst({
+            where: { id: myEntry.transactionId, userId, status: { not: 'VOIDED' }, deletedAt: null },
+            select: { id: true },
+        });
+        if (existingTx) {
+            throw new LedgerError(409, 'ALREADY_POSTED', 'This adjustment is already in your ledger');
+        }
+    }
+
+    const myLegs = adjustment.legs.filter((l) => l.memberId === mine.id && l.deltaPaise !== 0n);
+    if (myLegs.length === 0) {
+        throw new LedgerError(400, 'NOT_INVOLVED', 'You have no balance adjustments in this offset');
+    }
+
+    const activeMembers = await prisma.splitMember.findMany({
+        where: { groupId, status: 'ACTIVE' },
+        select: { id: true, name: true },
+    });
+    const memberMap = new Map(activeMembers.map((m) => [m.id, m]));
+
+    await postMemberAdjustmentEntry(
+        userId,
+        groupId,
+        group.userId,
+        mine.id,
+        { id: adjustment.id, date: adjustment.date, note: adjustment.note },
+        myLegs.map((l) => ({ counterMemberId: l.counterMemberId, deltaPaise: l.deltaPaise })),
+        memberMap
+    );
+
+    return groupDetail(userId, groupId);
+}
+
 export async function addSettlement(
     userId: string,
     groupId: string,
@@ -2088,9 +2647,14 @@ export async function addSettlement(
         /** Enter the payment in the books, not just in the group's balances. */
         post?: boolean;
         accountId?: number | null;
+        /** When settling a cross-net edge while offsets are pending, crystallize the adjustment first so counterparty ledgers zero out cleanly. */
+        applyCrossNet?: boolean;
     }
 ) {
     const group = await accessibleGroup(userId, groupId);
+    if (group.crossNetEnabled && input.applyCrossNet !== false) {
+        await applyCrossNetInternal(userId, groupId, { postCaller: Boolean(input.post) });
+    }
     if (input.amountPaise <= 0n) {
         throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount must be greater than zero');
     }

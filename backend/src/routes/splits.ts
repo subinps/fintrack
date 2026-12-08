@@ -8,6 +8,7 @@ import {
     addExpense,
     addMember,
     addSettlement,
+    applyCrossNetSettlement,
     attachReceiptsToExpense,
     createGroup,
     deleteExpense,
@@ -16,6 +17,7 @@ import {
     inviteByEmail,
     listGroups,
     listInvites,
+    postAdjustmentToBooks,
     postMyShare,
     postSettlementToBooks,
     personBalances,
@@ -106,6 +108,7 @@ const groupSchema = z.object({
     name: z.string().trim().min(1).max(80),
     emoji: z.string().trim().max(8).nullish(),
     postingMode: postingModeSchema.optional(),
+    crossNetEnabled: z.boolean().optional(),
     members: z.array(memberSchema).max(50).optional(),
 });
 
@@ -113,6 +116,7 @@ const groupPatchSchema = z.object({
     name: z.string().trim().min(1).max(80).optional(),
     emoji: z.string().trim().max(8).nullish(),
     postingMode: postingModeSchema.optional(),
+    crossNetEnabled: z.boolean().optional(),
 });
 
 const memberPatchSchema = z.object({
@@ -158,6 +162,7 @@ const settlementSchema = z.object({
     note: z.string().trim().max(120).nullish(),
     post: z.boolean().optional(),
     accountId: z.coerce.number().int().positive().nullish(),
+    applyCrossNet: z.boolean().optional(),
 });
 
 const postAccountSchema = z.object({ accountId: z.coerce.number().int().positive() });
@@ -363,6 +368,7 @@ router.post('/groups/:id/settlements', writeLimiter, async (req: AuthRequest, re
                 note: parsed.data.note ?? null,
                 post: parsed.data.post ?? false,
                 accountId: parsed.data.accountId ?? null,
+                applyCrossNet: parsed.data.applyCrossNet,
             }),
         });
     } catch (error) {
@@ -379,6 +385,30 @@ router.post('/groups/:id/settlements/:settlementId/post', writeLimiter, async (r
     try {
         res.status(201).json({
             data: await postSettlementToBooks(req.user!.id, req.params.id, req.params.settlementId, parsed.data.accountId),
+        });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.post('/groups/:id/cross-net/apply', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(z.object({ postToBooks: z.boolean().optional() }), req.body ?? {});
+    if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
+    try {
+        res.status(201).json({
+            data: await applyCrossNetSettlement(req.user!.id, req.params.id, {
+                postToBooks: parsed.data.postToBooks,
+            }),
+        });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.post('/groups/:id/adjustments/:adjustmentId/post', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        res.status(201).json({
+            data: await postAdjustmentToBooks(req.user!.id, req.params.id, req.params.adjustmentId),
         });
     } catch (error) {
         handleError(res, error);

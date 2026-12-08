@@ -41,9 +41,11 @@ import {
   useAddSplitExpense,
   useAddSplitMember,
   useAddSplitSettlement,
+  useApplyCrossNetSettlement,
   useAttachExpenseReceipts,
   useDeleteSplitExpense,
   useDeleteSplitGroup,
+  usePostAdjustmentToBooks,
   usePostSplitSettlement,
   usePostSplitShare,
   useRemoveExpenseReceipt,
@@ -107,6 +109,8 @@ export default function SplitGroupScreen() {
   const removeReceipt = useRemoveExpenseReceipt();
   const postShare = usePostSplitShare();
   const postSettlement = usePostSplitSettlement();
+  const applyCrossNet = useApplyCrossNetSettlement();
+  const postAdjustment = usePostAdjustmentToBooks();
   const respondToExpense = useRespondToExpense();
   const settle = useAddSplitSettlement();
   const addMember = useAddSplitMember();
@@ -153,6 +157,7 @@ export default function SplitGroupScreen() {
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupEmoji, setEditGroupEmoji] = useState('');
   const [editGroupMode, setEditGroupMode] = useState<SplitPostingMode>('DRAFT');
+  const [editGroupCrossNet, setEditGroupCrossNet] = useState(false);
   const [editMemberTarget, setEditMemberTarget] = useState<{
     id: string;
     name: string;
@@ -399,6 +404,7 @@ export default function SplitGroupScreen() {
     setEditGroupName(group.data.name);
     setEditGroupEmoji(group.data.emoji ?? '');
     setEditGroupMode(group.data.postingMode ?? 'DRAFT');
+    setEditGroupCrossNet(Boolean(group.data.crossNetEnabled));
     setGroupSettingsSheet(true);
   }
 
@@ -867,6 +873,131 @@ export default function SplitGroupScreen() {
                     })}
                   </Card>
                 )}
+
+                {group.data.crossNetEnabled || (group.data.crossNet?.appliedAdjustments?.length ?? 0) > 0 ? (
+                  <>
+                    <SectionHeader
+                      title="Cross-net settlement & adjustments"
+                      hint={
+                        group.data.crossNet?.needsAdjustment
+                          ? 'Offset calculation & adjustment entries ready'
+                          : 'Multi-person chain simplification enabled'
+                      }
+                    />
+                    {group.data.crossNet?.needsAdjustment ? (
+                      <Card padding={space.lg} style={{ gap: space.md, borderColor: colors.primary }}>
+                        <View style={{ gap: space.xs }}>
+                          <Text variant="eyebrow" color={colors.primary}>
+                            HOW IT WAS CALCULATED
+                          </Text>
+                          {group.data.crossNet.explanation.map((line, idx) => (
+                            <Text key={idx} variant="caption">
+                              {line}
+                            </Text>
+                          ))}
+                        </View>
+
+                        <View style={{ gap: space.xs }}>
+                          <Text variant="eyebrow" tone="muted">
+                            BEFORE → SUGGESTED NET
+                          </Text>
+                          {group.data.crossNet.directTransfers.map((t) => (
+                            <Text key={`mob-before-${t.fromId}-${t.toId}`} variant="caption" tone="muted">
+                              Direct: {t.fromName} → {t.toName} {symbol}
+                              {minorToDecimal(BigInt(t.amountPaise), currency)}
+                            </Text>
+                          ))}
+                          {group.data.crossNet.netTransfers.map((t) => (
+                            <Text key={`mob-after-${t.fromId}-${t.toId}`} variant="caption" color={colors.primary}>
+                              Net: {t.fromName} → {t.toName} {symbol}
+                              {minorToDecimal(BigInt(t.amountPaise), currency)}
+                            </Text>
+                          ))}
+                        </View>
+
+                        {group.data.crossNet.myAdjustmentLines.length > 0 ? (
+                          <View style={{ gap: space.xs }}>
+                            <Text variant="eyebrow" tone="muted">
+                              YOUR ADJUSTMENT ENTRY (COUNTERPARTY GL OFFSET)
+                            </Text>
+                            {group.data.crossNet.myAdjustmentLines.map((line) => {
+                              const amt = BigInt(line.deltaPaise);
+                              return (
+                                <Text
+                                  key={line.counterMemberId}
+                                  variant="caption"
+                                  color={amt > 0n ? colors.income : colors.expense}
+                                >
+                                  • {line.counterMemberName} {amt > 0n ? 'Dr +' : 'Cr −'}
+                                  {symbol}
+                                  {minorToDecimal(amt < 0n ? -amt : amt, currency)}
+                                </Text>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+
+                        <Button
+                          label={applyCrossNet.isPending ? 'Posting…' : 'Apply & post adjustment to ledger'}
+                          size="md"
+                          loading={applyCrossNet.isPending}
+                          disabled={applyCrossNet.isPending}
+                          onPress={() => {
+                            if (!group.data) return;
+                            void applyCrossNet
+                              .mutateAsync({ groupId: group.data.id, postToBooks: true })
+                              .then(() => snackbar.show({ message: 'Cross-net adjustment posted to ledger', tone: 'income' }))
+                              .catch((cause) => notify(errorMessage(cause, 'Could not apply adjustment')));
+                          }}
+                        />
+                      </Card>
+                    ) : null}
+
+                    {(group.data.crossNet?.appliedAdjustments.length ?? 0) > 0 ? (
+                      <View style={{ gap: space.sm }}>
+                        {group.data.crossNet!.appliedAdjustments.map((adj) => (
+                          <Card key={adj.id} padding={space.md} style={{ gap: space.xs }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                              <View style={{ flex: 1 }}>
+                                <Text variant="label">{adj.note}</Text>
+                                <Text variant="caption" tone="muted">
+                                  {new Date(adj.date).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
+                                </Text>
+                              </View>
+                              {adj.myTransactionId ? (
+                                <Chip label="In ledger" icon="checkmark-circle-outline" compact selected />
+                              ) : adj.canPostToBooks ? (
+                                <Button
+                                  label="Post to books"
+                                  size="sm"
+                                  variant="tonal"
+                                  onPress={() => {
+                                    if (!group.data) return;
+                                    void postAdjustment
+                                      .mutateAsync({ groupId: group.data.id, adjustmentId: adj.id })
+                                      .then(() => snackbar.show({ message: 'Adjustment posted to ledger', tone: 'income' }))
+                                      .catch((cause) => notify(errorMessage(cause, 'Could not post adjustment')));
+                                  }}
+                                />
+                              ) : null}
+                            </View>
+                            {adj.explanation ? (
+                              <Text variant="caption" tone="muted">
+                                {adj.explanation}
+                              </Text>
+                            ) : null}
+                          </Card>
+                        ))}
+                      </View>
+                    ) : !group.data.crossNet?.needsAdjustment ? (
+                      <Card padding={space.md}>
+                        <Text variant="body" tone="muted">
+                          Cross-net settlement is enabled. Direct balances already match net payables.
+                        </Text>
+                      </Card>
+                    ) : null}
+                  </>
+                ) : null}
               </View>
             ) : null}
 
@@ -1076,7 +1207,8 @@ export default function SplitGroupScreen() {
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text variant="label">Group settings & posting</Text>
                       <Text variant="caption" tone="muted">
-                        {group.data.postingMode === 'AUTO' ? 'Auto-post enabled' : 'Manual approval mode'} · Rename or delete group
+                        {group.data.postingMode === 'AUTO' ? 'Auto-post' : 'Manual/Approval'} ·{' '}
+                        {group.data.crossNetEnabled ? 'Cross-net on' : 'Direct settle'}
                       </Text>
                     </View>
                     <Button label="Configure" icon="settings-outline" variant="outline" size="sm" onPress={openGroupSettings} />
@@ -1833,6 +1965,7 @@ export default function SplitGroupScreen() {
                     name: editGroupName.trim(),
                     emoji: editGroupEmoji.trim() || null,
                     postingMode: editGroupMode,
+                    crossNetEnabled: editGroupCrossNet,
                   });
                   setGroupSettingsSheet(false);
                   snackbar.show({ message: 'Group settings updated', tone: 'income' });
@@ -1890,6 +2023,20 @@ export default function SplitGroupScreen() {
                 : editGroupMode === 'AUTO'
                   ? 'Your entries post right away; entries added by others ask which Expense, Asset, Liability, or Income account to use.'
                   : 'Everyone must approve an expense before shares post to any books.'}
+            </Text>
+          </View>
+          <View style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
+              CROSS-NET SETTLEMENT
+            </Text>
+            <Chip
+              label={editGroupCrossNet ? 'Cross-net enabled' : 'Enable cross-net settlement'}
+              icon="git-compare-outline"
+              selected={editGroupCrossNet}
+              onPress={() => setEditGroupCrossNet((prev) => !prev)}
+            />
+            <Text variant="caption" tone="muted">
+              Simplifies chains (e.g. A owes B ₹100 and B owes C ₹200 → A pays C ₹100 and B pays C ₹100), shows the step-by-step calculation, and posts balanced counterparty adjustment entries to your ledger.
             </Text>
           </View>
         </View>

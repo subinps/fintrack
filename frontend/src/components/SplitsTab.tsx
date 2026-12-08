@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowRightLeft,
   BookOpen,
   Check,
   Clock3,
@@ -41,11 +42,13 @@ import {
   useAddSplitExpense,
   useAddSplitMember,
   useAddSplitSettlement,
+  useApplyCrossNetSettlement,
   useAttachExpenseReceipts,
   useCreateSplitGroup,
   useDeleteSplitExpense,
   useDeleteSplitGroup,
   useInviteByEmail,
+  usePostAdjustmentToBooks,
   usePostSplitSettlement,
   usePostSplitShare,
   useRemoveExpenseReceipt,
@@ -1741,6 +1744,8 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const removeGroup = useDeleteSplitGroup();
   const postShare = usePostSplitShare();
   const postSettlement = usePostSplitSettlement();
+  const applyCrossNet = useApplyCrossNetSettlement();
+  const postAdjustment = usePostAdjustmentToBooks();
   const updateGroup = useUpdateSplitGroup();
   const updateMember = useUpdateSplitMember();
   const setPostAccount = useSetSplitPostAccount();
@@ -1765,6 +1770,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [editGroupName, setEditGroupName] = useState('');
   const [editGroupEmoji, setEditGroupEmoji] = useState('');
   const [editGroupMode, setEditGroupMode] = useState<SplitPostingMode>('DRAFT');
+  const [editGroupCrossNet, setEditGroupCrossNet] = useState(false);
   const [editMemberTarget, setEditMemberTarget] = useState<{
     id: string;
     name: string;
@@ -1941,11 +1947,19 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             <p className="mt-1 text-xs text-muted-foreground">
               {group.members.length} people · {money(group.totalPaise)} shared
             </p>
-            <p className="mono mt-1.5 inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
-              {group.postingMode === 'APPROVE' ? <ShieldCheck className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />}
-              {postingModeLabel(group.postingMode)}
-              {group.isOwner ? '' : ' · shared with you'}
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <p className="mono inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
+                {group.postingMode === 'APPROVE' ? <ShieldCheck className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />}
+                {postingModeLabel(group.postingMode)}
+                {group.isOwner ? '' : ' · shared with you'}
+              </p>
+              {group.crossNetEnabled ? (
+                <p className="mono inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary">
+                  <ArrowRightLeft className="h-3 w-3" />
+                  Cross-net on
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1962,6 +1976,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   setEditGroupName(group.name);
                   setEditGroupEmoji(group.emoji ?? '');
                   setEditGroupMode(group.postingMode);
+                  setEditGroupCrossNet(Boolean(group.crossNetEnabled));
                   setEditGroupOpen(true);
                 }}
               >
@@ -2465,6 +2480,206 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
               </ul>
             )}
           </section>
+
+          {group.crossNetEnabled || (group.crossNet?.appliedAdjustments?.length ?? 0) > 0 ? (
+            <section className="panel space-y-4 p-5 lg:col-span-2" aria-labelledby="cross-net-heading">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ArrowRightLeft className="h-4 w-4 text-primary" />
+                    <h2 id="cross-net-heading" className="text-sm font-semibold text-foreground">
+                      Cross-net settlement &amp; calculation
+                    </h2>
+                    {group.crossNet?.needsAdjustment ? (
+                      <span className="mono rounded-full bg-warning/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-warning">
+                        Adjustment needed
+                      </span>
+                    ) : group.crossNetEnabled ? (
+                      <span className="mono rounded-full bg-success/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-success">
+                        Netted
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Simplifies multi-person debt chains into direct net payments and generates balanced counterparty ledger adjustments.
+                  </p>
+                </div>
+                {group.crossNet?.needsAdjustment ? (
+                  <Button
+                    size="sm"
+                    disabled={applyCrossNet.isPending}
+                    onClick={async () => {
+                      try {
+                        await applyCrossNet.mutateAsync({ groupId, postToBooks: true });
+                        toast.success('Cross-net adjustment applied and posted to ledger');
+                      } catch {
+                        /* handled in hook */
+                      }
+                    }}
+                  >
+                    {applyCrossNet.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                    Apply &amp; post adjustment to ledger
+                  </Button>
+                ) : null}
+              </div>
+
+              {group.crossNet?.needsAdjustment ? (
+                <div className="space-y-3 rounded-panel border border-primary/25 bg-primary/[0.03] p-4">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5 rounded-panel border border-border bg-surface p-3">
+                      <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                        Before cross-net (direct payables)
+                      </p>
+                      <ul className="space-y-1 text-xs">
+                        {group.crossNet.directTransfers.map((t) => (
+                          <li key={`before-${t.fromId}-${t.toId}`} className="flex items-center justify-between gap-2">
+                            <span>
+                              {t.fromName} → {t.toName}
+                            </span>
+                            <span className="font-mono font-medium tabular-nums">{money(t.amountPaise)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5 rounded-panel border border-border bg-surface p-3">
+                      <p className="mono text-[10px] uppercase tracking-[0.1em] text-primary">
+                        After cross-net (suggested net payable)
+                      </p>
+                      {group.crossNet.netTransfers.length === 0 ? (
+                        <p className="text-xs text-success">All mutual debts cancel out (₹0 payable)</p>
+                      ) : (
+                        <ul className="space-y-1 text-xs">
+                          {group.crossNet.netTransfers.map((t) => (
+                            <li key={`after-${t.fromId}-${t.toId}`} className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-foreground">
+                                {t.fromName} → {t.toName}
+                              </span>
+                              <span className="font-mono font-semibold tabular-nums text-primary">
+                                {money(t.amountPaise)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+
+                  {group.crossNet.explanation.length > 0 ? (
+                    <div className="space-y-1.5 rounded-panel border border-border bg-surface px-3 py-2.5 text-xs">
+                      <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                        How it was calculated
+                      </p>
+                      {group.crossNet.explanation.map((line, i) => (
+                        <p key={i} className="leading-relaxed text-foreground">
+                          {line}
+                        </p>
+                      ))}
+                      <div className="mt-2 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
+                        {group.crossNet.memberNets.map((m) => (
+                          <p key={m.memberId}>
+                            <span className="font-medium text-foreground">{m.name}:</span> {m.breakdown}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {group.crossNet.myAdjustmentLines.length > 0 ? (
+                    <div className="space-y-1.5 rounded-panel border border-border bg-surface px-3 py-2.5 text-xs">
+                      <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                        Your ledger adjustment entry (balanced offset, no bank impact)
+                      </p>
+                      <ul className="space-y-1">
+                        {group.crossNet.myAdjustmentLines.map((line) => {
+                          const amt = Number(line.deltaPaise);
+                          return (
+                            <li key={line.counterMemberId} className="flex items-center justify-between gap-2 font-mono">
+                              <span className="text-foreground">
+                                {line.counterMemberName}{' '}
+                                <span className="text-muted-foreground">{amt > 0 ? 'Dr' : 'Cr'}</span>
+                              </span>
+                              <span className={amt > 0 ? 'text-success' : 'text-destructive'}>
+                                {amt > 0 ? '+' : '−'}
+                                {money(String(Math.abs(amt)))}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {(group.crossNet?.appliedAdjustments.length ?? 0) > 0 ? (
+                <div className="space-y-2">
+                  <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                    Adjustment entries ({group.crossNet!.appliedAdjustments.length})
+                  </p>
+                  <ul className="divide-y divide-border rounded-panel border border-border bg-surface/40">
+                    {group.crossNet!.appliedAdjustments.map((adj) => (
+                      <li key={adj.id} className="space-y-2 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-foreground">{adj.note}</p>
+                            <p className="text-[11px] text-muted-foreground">{day(adj.date)}</p>
+                          </div>
+                          {adj.myTransactionId ? (
+                            <span className="mono inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-success">
+                              <Check className="h-3 w-3" />
+                              In your ledger
+                            </span>
+                          ) : adj.canPostToBooks ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 border-primary/40 text-xs text-primary hover:bg-primary/10"
+                              disabled={postAdjustment.isPending}
+                              onClick={async () => {
+                                try {
+                                  await postAdjustment.mutateAsync({ groupId, adjustmentId: adj.id });
+                                  toast.success('Adjustment journal entry posted to your ledger');
+                                } catch {
+                                  /* handled in hook */
+                                }
+                              }}
+                            >
+                              Post adjustment to books
+                            </Button>
+                          ) : null}
+                        </div>
+                        {adj.explanation ? (
+                          <p className="whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
+                            {adj.explanation}
+                          </p>
+                        ) : null}
+                        {adj.myLines.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            {adj.myLines.map((line) => {
+                              const amt = Number(line.deltaPaise);
+                              return (
+                                <span
+                                  key={line.counterMemberId}
+                                  className="mono rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-foreground"
+                                >
+                                  {line.counterMemberName} {amt > 0 ? 'Dr +' : 'Cr −'}
+                                  {money(String(Math.abs(amt)))}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : !group.crossNet?.needsAdjustment ? (
+                <p className="rounded-panel border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
+                  No multi-person chains to offset right now. Direct balances already match net payables.
+                </p>
+              ) : null}
+            </section>
+          ) : null}
         </div>
       ) : null}
 
@@ -2708,9 +2923,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             ) : null}
 
             {group.isOwner ? (
-              <section className="panel space-y-2 p-5" aria-labelledby="posting-heading">
+              <section className="panel space-y-3 p-5" aria-labelledby="posting-heading">
                 <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
-                  Posting mode
+                  Posting &amp; settlement rules
                 </h2>
                 <Select
                   value={group.postingMode}
@@ -2732,6 +2947,22 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 <p className="text-[11px] text-muted-foreground">
                   {POSTING_MODES.find((entry) => entry.value === group.postingMode)?.hint}
                 </p>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-panel border border-border bg-surface/60 px-3 py-2.5">
+                  <Checkbox
+                    checked={Boolean(group.crossNetEnabled)}
+                    onCheckedChange={(checked) =>
+                      updateGroup.mutate({ groupId, crossNetEnabled: Boolean(checked) })
+                    }
+                    aria-label="Enable cross-net settlement"
+                    className="mt-0.5"
+                  />
+                  <span className="text-xs leading-relaxed text-foreground">
+                    Cross-net settlement
+                    <span className="block text-[11px] text-muted-foreground">
+                      Simplifies chains (e.g. A owes B, B owes C → A pays C directly) and creates balanced counterparty adjustment entries for your ledger.
+                    </span>
+                  </span>
+                </label>
               </section>
             ) : null}
 
@@ -2954,6 +3185,20 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 {POSTING_MODES.find((entry) => entry.value === editGroupMode)?.hint}
               </p>
             </div>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-panel border border-border bg-surface/60 px-3 py-2.5">
+              <Checkbox
+                checked={editGroupCrossNet}
+                onCheckedChange={(checked) => setEditGroupCrossNet(Boolean(checked))}
+                aria-label="Enable cross-net settlement"
+                className="mt-0.5"
+              />
+              <span className="text-xs leading-relaxed text-foreground">
+                Enable cross-net settlement
+                <span className="block text-[11px] text-muted-foreground">
+                  Compute simplified net payables across members, show step-by-step calculation, and post counterparty offset entries to ledger.
+                </span>
+              </span>
+            </label>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditGroupOpen(false)}>
@@ -2968,6 +3213,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     name: editGroupName.trim(),
                     emoji: editGroupEmoji.trim() || null,
                     postingMode: editGroupMode,
+                    crossNetEnabled: editGroupCrossNet,
                   });
                   setEditGroupOpen(false);
                 } catch {
