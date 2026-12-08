@@ -446,11 +446,68 @@ describe('local API: split groups', () => {
             ],
         });
 
-        const people = ok<{ data: { name: string; balancePaise: string; nature: string }[] }>(await call('get', '/splits/people')).data;
+        const people = ok<{ data: { name: string; balancePaise: string; nature: string; myMemberId?: string | null }[] }>(await call('get', '/splits/people')).data;
         expect(people).toHaveLength(1);
         expect(people[0].name).toBe('Asha');
         expect(people[0].balancePaise).toBe('60000');
         expect(people[0].nature).toBe('RECEIVABLE');
+        expect(people[0].myMemberId).toBe(me.id);
+    });
+
+    it('supports DRAFT postMine on addExpense and custom expense category/description on post share', async () => {
+        const { bank, food } = await bootstrap();
+        const rent = ok<{ id: number }>(
+            await call('post', '/accounts', { name: 'Rent', type: 'EXPENSE', subType: 'category' }),
+        );
+        const group = ok<{ data: { id: string; members: { id: string; isMe: boolean; name: string }[] } }>(
+            await call('post', '/splits/groups', {
+                name: 'Dinner Club',
+                postingMode: 'DRAFT',
+                members: [{ name: 'Asha', createAccount: true }],
+            }),
+        ).data;
+        const me = group.members.find((m) => m.isMe)!;
+        const asha = group.members.find((m) => !m.isMe)!;
+
+        // First: creator pays with postMine: true -> immediately recorded in ledger
+        const postedImmediate = ok<{ data: { expenses: { id: string; transactionId: number | null }[] } }>(
+            await call('post', `/splits/groups/${group.id}/expenses`, {
+                description: 'Pizza',
+                amountPaise: '20000',
+                paidById: me.id,
+                memberIds: [me.id, asha.id],
+                accountId: bank.id,
+                categoryAccountId: food.id,
+                postMine: true,
+            }),
+        ).data;
+        expect(postedImmediate.expenses[0].transactionId).toBeTruthy();
+
+        // Second: other member paid -> DRAFT waits until "Add to books" is submitted with category & description
+        const pendingOtherPaid = ok<{ data: { expenses: { id: string; description: string; transactionId: number | null }[] } }>(
+            await call('post', `/splits/groups/${group.id}/expenses`, {
+                description: 'Utility share',
+                amountPaise: '40000',
+                paidById: asha.id,
+                memberIds: [me.id, asha.id],
+            }),
+        ).data;
+        const utilityExp = pendingOtherPaid.expenses.find((e) => e.description === 'Utility share')!;
+        expect(utilityExp.transactionId).toBeNull();
+
+        const postRes = ok<{ data: { transactionId: number; amountPaise: string } }>(
+            await call('post', `/splits/groups/${group.id}/expenses/${utilityExp.id}/post`, {
+                categoryAccountId: rent.id,
+                description: 'Electricity portion',
+            }),
+        ).data;
+        expect(postRes.amountPaise).toBe('20000');
+
+        const txDetail = ok<{ description: string; splits: { accountId: number; amount: string }[] }>(
+            await call('get', `/transactions/${postRes.transactionId}`),
+        );
+        expect(txDetail.description).toBe('Shared: Electricity portion');
+        expect(txDetail.splits.some((s) => s.accountId === rent.id && s.amount === '20000')).toBe(true);
     });
 });
 

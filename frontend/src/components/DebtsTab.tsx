@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt, useGetTransactions } from '../hooks/useQueries';
+import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt, useGetTransactions, useGetAccounts } from '../hooks/useQueries';
 import { useSplitPeople } from '../hooks/useSplits';
-import { Plus, CreditCard, AlertCircle, Edit, Trash2, TrendingUp, Users } from 'lucide-react';
+import { SettleUpDialog, type SettlementTarget } from './SplitsTab';
+import { Plus, CreditCard, AlertCircle, Edit, Trash2, TrendingUp, Users, Check } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -39,7 +40,13 @@ export function DebtsTab() {
   const deleteDebt = useDeleteDebt();
   // Shared-group people are read from the ledger, so their nature follows the closing
   // balance: a receivable while they owe, a payable once the owner owes them.
-  const { data: people } = useSplitPeople();
+  const { data: people, refetch: refetchPeople } = useSplitPeople();
+  const { data: allAccounts } = useGetAccounts();
+  const [settlePerson, setSettlePerson] = useState<{
+    groupId: string;
+    myMemberId: string;
+    target: SettlementTarget;
+  } | null>(null);
   const [open, setOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editingDebt, setEditingDebt] = useState<Account | null>(null);
@@ -532,6 +539,49 @@ export function DebtsTab() {
                         {person.transactionCount} ledger {person.transactionCount === 1 ? 'entry' : 'entries'} ·{' '}
                         {receivable ? 'receivable while the balance stays positive' : settled ? 'flips once someone owes' : 'payable while the balance is negative'}
                       </p>
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        {!settled && person.myMemberId ? (
+                          <Button
+                            size="sm"
+                            variant={receivable ? 'outline' : 'default'}
+                            onClick={() => {
+                              const absAmount = String(Math.abs(Number(person.balancePaise)));
+                              const target: SettlementTarget = receivable
+                                ? {
+                                    fromId: person.memberId,
+                                    toId: person.myMemberId!,
+                                    fromName: person.name,
+                                    toName: 'You',
+                                    amountPaise: absAmount,
+                                  }
+                                : {
+                                    fromId: person.myMemberId!,
+                                    toId: person.memberId,
+                                    fromName: 'You',
+                                    toName: person.name,
+                                    amountPaise: absAmount,
+                                  };
+                              setSettlePerson({
+                                groupId: person.groupId,
+                                myMemberId: person.myMemberId!,
+                                target,
+                              });
+                            }}
+                          >
+                            <Check className="mr-1.5 h-3.5 w-3.5" />
+                            Settle
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setLedgerDialog({ open: true, accountId: person.accountId, accountName: person.name })
+                          }
+                        >
+                          View ledger
+                        </Button>
+                      </div>
                     </CardContent>
                   </Card>
                 );
@@ -596,6 +646,19 @@ export function DebtsTab() {
         accountName={ledgerDialog.accountName}
         onAccountChange={(id: number, name: string) => setLedgerDialog({ open: true, accountId: id, accountName: name })}
       />
+
+      {settlePerson ? (
+        <SettleUpDialog
+          key={`${settlePerson.groupId}:${settlePerson.target.fromId}:${settlePerson.target.toId}`}
+          target={settlePerson.target}
+          groupId={settlePerson.groupId}
+          myMemberId={settlePerson.myMemberId}
+          myPostAccountId={null}
+          accounts={allAccounts ?? []}
+          onClose={() => setSettlePerson(null)}
+          onSaved={() => void refetchPeople()}
+        />
+      ) : null}
     </div>
   );
 }

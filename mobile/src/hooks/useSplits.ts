@@ -12,6 +12,7 @@ export interface SplitMemberBalance {
   status?: 'ACTIVE' | 'INVITED' | 'DECLINED';
   postAccountId?: number | null;
   accountId: number | null;
+  myCounterAccountId?: number | null;
   paidPaise: string;
   owedPaise: string;
   settledPaise: string;
@@ -85,6 +86,7 @@ export interface SplitGroupDetail {
 export interface SplitPerson {
   accountId: number;
   memberId: string;
+  myMemberId?: string | null;
   name: string;
   email: string | null;
   groupId: string;
@@ -237,6 +239,7 @@ export function useAddSplitExpense() {
       category?: string;
       accountId?: number | null;
       categoryAccountId?: number | null;
+      postMine?: boolean;
     }) => {
       const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
       return res.data.data as SplitGroupDetail;
@@ -335,15 +338,26 @@ export function usePostSplitShare() {
       groupId,
       expenseId,
       accountId,
+      categoryAccountId,
+      counterAccountId,
+      description,
+      date,
     }: {
       groupId: string;
       expenseId: string;
       accountId?: number;
+      categoryAccountId?: number;
+      counterAccountId?: number;
+      description?: string;
+      date?: string;
     }) => {
-      const res = await api.post(
-        `/splits/groups/${groupId}/expenses/${expenseId}/post`,
-        accountId !== undefined ? { accountId } : {},
-      );
+      const payload: Record<string, unknown> = {};
+      if (accountId !== undefined) payload.accountId = accountId;
+      if (categoryAccountId !== undefined) payload.categoryAccountId = categoryAccountId;
+      if (counterAccountId !== undefined) payload.counterAccountId = counterAccountId;
+      if (description) payload.description = description;
+      if (date) payload.date = date;
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, payload);
       return res.data.data as { transactionId: number; amountPaise: string };
     },
     onSuccess: () => {

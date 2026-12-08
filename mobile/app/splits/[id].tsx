@@ -47,7 +47,9 @@ type PickerTarget =
   | null
   | { kind: 'expenseAccount' }
   | { kind: 'categoryAccount' }
-  | { kind: 'postShare'; expense: SplitExpense }
+  | { kind: 'postShareBank' }
+  | { kind: 'postShareCategory' }
+  | { kind: 'postShareCounter' }
   | { kind: 'postSettlement'; settlement: SplitGroupDetail['settlements'][number] }
   | { kind: 'memberAccount'; memberId: string; memberName: string }
   | { kind: 'newMemberAccount' }
@@ -84,9 +86,15 @@ export default function SplitGroupScreen() {
   const [expenseSheet, setExpenseSheet] = useState(false);
   const autoOpenedRef = useRef(false);
   const [memberSheet, setMemberSheet] = useState(false);
-  const [dateSheet, setDateSheet] = useState(false);
+  const [dateTarget, setDateTarget] = useState<null | 'expense' | 'postShare'>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [selectedExpense, setSelectedExpense] = useState<SplitExpense | null>(null);
+  const [postShareTarget, setPostShareTarget] = useState<SplitExpense | null>(null);
+  const [postShareDesc, setPostShareDesc] = useState('');
+  const [postShareDate, setPostShareDate] = useState(() => toLocalIsoDate(new Date()));
+  const [postShareCategoryId, setPostShareCategoryId] = useState<number | null>(null);
+  const [postShareAccountId, setPostShareAccountId] = useState<number | null>(null);
+  const [postShareCounterId, setPostShareCounterId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [description, setDescription] = useState('');
@@ -98,6 +106,7 @@ export default function SplitGroupScreen() {
   const [customShares, setCustomShares] = useState<Record<string, string>>({});
   const [accountId, setAccountId] = useState<number | null>(null);
   const [categoryAccountId, setCategoryAccountId] = useState<number | null>(null);
+  const [postToMyBooks, setPostToMyBooks] = useState(true);
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
@@ -114,6 +123,10 @@ export default function SplitGroupScreen() {
     const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
   }, [accounts]);
+  const expenseAccounts = useMemo(
+    () => accounts.filter((account) => account.type === 'EXPENSE'),
+    [accounts],
+  );
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const activeMembers = useMemo(
     () => (group.data?.members ?? []).filter((member) => !member.status || member.status === 'ACTIVE'),
@@ -156,8 +169,34 @@ export default function SplitGroupScreen() {
     setSplitMode('EQUAL');
     setIncluded(activeMembers.map((member) => member.id));
     setCustomShares({});
-    setAccountId(null);
-    setCategoryAccountId(null);
+    setAccountId(paymentAccounts[0]?.id ?? null);
+    setCategoryAccountId(expenseAccounts[0]?.id ?? null);
+    setPostToMyBooks(true);
+  }
+
+  function openPostShareSheet(exp: SplitExpense) {
+    const iAmPayer = exp.paidById === me?.id;
+    const payerMember = (group.data?.members ?? []).find((m) => m.id === exp.paidById);
+    const matchingCat =
+      (exp.categoryAccountId && expenseAccounts.find((a) => a.id === exp.categoryAccountId)?.id) ||
+      (exp.category &&
+        expenseAccounts.find((a) => a.name.trim().toLowerCase() === exp.category!.trim().toLowerCase())?.id) ||
+      expenseAccounts[0]?.id ||
+      null;
+    const matchingBank =
+      (exp.accountId && paymentAccounts.find((a) => a.id === exp.accountId)?.id) ||
+      (group.data?.myPostAccountId && paymentAccounts.find((a) => a.id === group.data?.myPostAccountId)?.id) ||
+      paymentAccounts[0]?.id ||
+      null;
+    const existingCounter =
+      payerMember?.myCounterAccountId ?? (isOwner ? payerMember?.accountId ?? null : null);
+
+    setPostShareDesc(exp.description);
+    setPostShareDate(String(exp.date).slice(0, 10));
+    setPostShareCategoryId(matchingCat);
+    setPostShareAccountId(iAmPayer ? matchingBank : null);
+    setPostShareCounterId(!iAmPayer ? existingCounter : null);
+    setPostShareTarget(exp);
   }
 
   async function submitExpense() {
@@ -165,6 +204,13 @@ export default function SplitGroupScreen() {
     const trimmed = description.trim();
     if (!trimmed || totalPaise <= 0) {
       notify('Add a description and an amount above zero');
+      return;
+    }
+
+    const postingMode = group.data.postingMode ?? 'DRAFT';
+    const willPostMine = postingMode === 'DRAFT' && payerId === me?.id && postToMyBooks;
+    if (payerId === me?.id && (postingMode === 'AUTO' || willPostMine) && !accountId) {
+      notify('Pick the account you paid from');
       return;
     }
 
@@ -190,10 +236,14 @@ export default function SplitGroupScreen() {
         date,
         accountId: payerId === me?.id ? accountId : null,
         categoryAccountId,
+        ...(postingMode === 'DRAFT' && payerId === me?.id ? { postMine: willPostMine } : {}),
         ...(splitMode === 'EQUAL' ? { memberIds: equalMemberIds } : { shares: shareList }),
       });
       setExpenseSheet(false);
-      snackbar.show({ message: `${trimmed} added`, tone: 'income' });
+      snackbar.show({
+        message: willPostMine ? `${trimmed} added and recorded in your books` : `${trimmed} added`,
+        tone: 'income',
+      });
     } catch (cause) {
       notify(errorMessage(cause, 'Could not add that expense'));
     } finally {
@@ -328,20 +378,23 @@ export default function SplitGroupScreen() {
           <Card padding={space.lg} style={{ gap: space.md }}>
             {group.data.members.map((member) => {
               const net = minor(member.netPaise);
+              const isSelfMember = member.id === me?.id;
               const tone = net > 0n ? colors.income : net < 0n ? colors.expense : colors.mutedForeground;
-              const linkedAccount = member.accountId ? accountById.get(member.accountId) : undefined;
+              const resolvedCounterId =
+                member.myCounterAccountId ?? (isOwner ? member.accountId : null);
+              const linkedAccount = resolvedCounterId ? accountById.get(resolvedCounterId) : undefined;
               return (
                 <View key={member.id} style={{ gap: space.xs }}>
                   <View style={styles.memberRow}>
-                    <View style={[styles.avatar, { backgroundColor: member.isMe ? colors.primarySoft : colors.surfaceStrong }]}>
-                      <Text variant="label" color={member.isMe ? colors.primaryStrong : colors.foreground}>
+                    <View style={[styles.avatar, { backgroundColor: isSelfMember ? colors.primarySoft : colors.surfaceStrong }]}>
+                      <Text variant="label" color={isSelfMember ? colors.primaryStrong : colors.foreground}>
                         {member.name.charAt(0).toUpperCase()}
                       </Text>
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text variant="body">
                         {member.name}
-                        {member.isMe ? ' (you)' : ''}
+                        {isSelfMember ? ' (you)' : ''}
                       </Text>
                       <Text variant="caption" tone="muted">
                         paid{' '}
@@ -360,7 +413,7 @@ export default function SplitGroupScreen() {
                         {net > 0n ? 'gets back' : net < 0n ? 'owes' : 'even'}
                       </Text>
                     </View>
-                    {!member.isMe ? (
+                    {isOwner && !isSelfMember ? (
                       <Pressable
                         onPress={() => setToRemove({ id: member.id, name: member.name })}
                         hitSlop={8}
@@ -375,7 +428,7 @@ export default function SplitGroupScreen() {
                       </Pressable>
                     ) : null}
                   </View>
-                  {isOwner && !member.isMe ? (
+                  {!isSelfMember ? (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingLeft: 48 }}>
                       <Chip
                         label={linkedAccount ? `Books: ${linkedAccount.name}` : 'Link book account'}
@@ -429,8 +482,8 @@ export default function SplitGroupScreen() {
                   <Card key={`${transfer.fromId}-${transfer.toId}`} padding={space.lg} style={styles.transfer}>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text variant="body">
-                        {transfer.fromName === me?.name ? 'You' : transfer.fromName} →{' '}
-                        {transfer.toName === me?.name ? 'you' : transfer.toName}
+                        {transfer.fromId === me?.id ? 'You' : transfer.fromName} →{' '}
+                        {transfer.toId === me?.id ? 'you' : transfer.toName}
                       </Text>
                       <Money value={minor(transfer.amountPaise)} size="title" />
                       {mine ? (
@@ -502,25 +555,45 @@ export default function SplitGroupScreen() {
             <Card padding={0}>
               {group.data.expenses.map((expense, index) => {
                 const inMyBooks = Boolean(expense.myShareTransactionId);
+                const iAmPayer = expense.paidById === me?.id;
+                const myShare = expense.shares.find((s) => s.memberId === me?.id);
+                const myShareAmt = myShare ? Number(myShare.amountPaise) : 0;
+                const canAddToBooks =
+                  expense.status !== 'PENDING' &&
+                  expense.status !== 'REJECTED' &&
+                  !inMyBooks &&
+                  (iAmPayer || myShareAmt > 0);
                 return (
                   <ListItem
                     key={expense.id}
                     title={expense.description}
-                    subtitle={`${expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
+                    subtitle={`${iAmPayer ? 'You' : expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
                       day: 'numeric',
                       month: 'short',
                     })}${expense.category ? ` · ${expense.category}` : ''}${
+                      !iAmPayer && myShareAmt > 0
+                        ? ` · You owe ${expense.paidByName} ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
+                        : ''
+                    }${
                       expense.status === 'PENDING'
                         ? ' · Pending approval'
                         : expense.status === 'REJECTED'
                           ? ' · Rejected'
                           : inMyBooks
                             ? ' · In your books'
-                            : ''
+                            : canAddToBooks
+                              ? ' · Tap to add to books'
+                              : ''
                     }`}
                     divider={index < group.data!.expenses.length - 1}
                     trailing={<Money value={minor(expense.amountPaise)} size="title" />}
-                    onPress={() => setSelectedExpense(expense)}
+                    onPress={() => {
+                      if (canAddToBooks) {
+                        openPostShareSheet(expense);
+                      } else {
+                        setSelectedExpense(expense);
+                      }
+                    }}
                   />
                 );
               })}
@@ -572,7 +645,7 @@ export default function SplitGroupScreen() {
               field
               onPress={() => {
                 Keyboard.dismiss();
-                setDateSheet(true);
+                setDateTarget('expense');
               }}
             />
             {payerId === me?.id ? (
@@ -699,6 +772,21 @@ export default function SplitGroupScreen() {
               ))}
             </View>
           )}
+          {(group.data?.postingMode ?? 'DRAFT') === 'DRAFT' && payerId === me?.id ? (
+            <View style={{ gap: space.xs }}>
+              <Chip
+                label={postToMyBooks ? 'Record in my books now (on)' : 'Record in my books now (off)'}
+                icon={postToMyBooks ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                selected={postToMyBooks}
+                onPress={() => setPostToMyBooks((prev) => !prev)}
+              />
+              <Text variant="caption" tone="muted">
+                {postToMyBooks
+                  ? 'Books your share as expense + members owed from your bank; others still add to their own books.'
+                  : 'Saves only to the group first; you can add to books later.'}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Sheet>
 
@@ -761,6 +849,21 @@ export default function SplitGroupScreen() {
               }}
             />
           </View>
+          {(group.data?.postingMode ?? 'DRAFT') === 'DRAFT' && payerId === me?.id ? (
+            <View style={{ gap: space.xs }}>
+              <Chip
+                label={postToMyBooks ? 'Record in my books now (on)' : 'Record in my books now (off)'}
+                icon={postToMyBooks ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                selected={postToMyBooks}
+                onPress={() => setPostToMyBooks((prev) => !prev)}
+              />
+              <Text variant="caption" tone="muted">
+                {postToMyBooks
+                  ? 'Books your share as expense + members owed from your bank; others still add to their own books.'
+                  : 'Saves only to the group first; you can add to books later.'}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Sheet>
 
@@ -853,40 +956,245 @@ export default function SplitGroupScreen() {
               </View>
             </Pressable>
           ) : null}
+          {(group.data?.postingMode ?? 'DRAFT') === 'DRAFT' && payerId === me?.id ? (
+            <View style={{ gap: space.xs }}>
+              <Chip
+                label={postToMyBooks ? 'Record in my books now (on)' : 'Record in my books now (off)'}
+                icon={postToMyBooks ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                selected={postToMyBooks}
+                onPress={() => setPostToMyBooks((prev) => !prev)}
+              />
+              <Text variant="caption" tone="muted">
+                {postToMyBooks
+                  ? 'Books your share as expense + members owed from your bank; others still add to their own books.'
+                  : 'Saves only to the group first; you can add to books later.'}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Sheet>
 
       <CalendarSheet
-        visible={dateSheet}
-        value={date}
+        visible={dateTarget !== null}
+        value={dateTarget === 'postShare' ? postShareDate : date}
         onSelect={(iso) => {
-          setDate(iso);
-          setDateSheet(false);
+          if (dateTarget === 'postShare') setPostShareDate(iso);
+          else setDate(iso);
+          setDateTarget(null);
         }}
-        onClose={() => setDateSheet(false)}
+        onClose={() => setDateTarget(null)}
       />
+
+      <Sheet
+        visible={postShareTarget !== null}
+        onClose={() => setPostShareTarget(null)}
+        title="Add shared expense to your books"
+        description={
+          postShareTarget
+            ? postShareTarget.paidById === me?.id
+              ? `You paid ${symbol}${minorToDecimal(BigInt(postShareTarget.amountPaise), currency)} for ${postShareTarget.description}.`
+              : `${postShareTarget.paidByName} paid · You owe ${postShareTarget.paidByName} ${symbol}${minorToDecimal(
+                  BigInt(postShareTarget.shares.find((s) => s.memberId === me?.id)?.amountPaise ?? '0'),
+                  currency,
+                )}.`
+            : undefined
+        }
+        footer={
+          postShareTarget ? (
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button
+                label="Remove"
+                variant="outline"
+                onPress={() => {
+                  const exp = postShareTarget;
+                  setPostShareTarget(null);
+                  if (!group.data || !exp) return;
+                  void deleteExpense
+                    .mutateAsync({ groupId: group.data.id, expenseId: exp.id })
+                    .then(() => snackbar.show({ message: `${exp.description} removed`, tone: 'default' }))
+                    .catch((cause) => notify(errorMessage(cause, 'Could not remove that expense')));
+                }}
+              />
+              <View style={{ flex: 1 }}>
+                <Button
+                  label={postShare.isPending ? 'Adding…' : 'Add to books'}
+                  size="lg"
+                  fullWidth
+                  loading={postShare.isPending}
+                  disabled={postShare.isPending}
+                  onPress={async () => {
+                    if (!group.data || !postShareTarget) return;
+                    const iAmPayer = postShareTarget.paidById === me?.id;
+                    if (iAmPayer && !postShareAccountId) {
+                      notify('Pick which account you paid from');
+                      return;
+                    }
+                    try {
+                      await postShare.mutateAsync({
+                        groupId: group.data.id,
+                        expenseId: postShareTarget.id,
+                        ...(iAmPayer && postShareAccountId ? { accountId: postShareAccountId } : {}),
+                        ...(postShareCategoryId ? { categoryAccountId: postShareCategoryId } : {}),
+                        ...(!iAmPayer && postShareCounterId ? { counterAccountId: postShareCounterId } : {}),
+                        ...(postShareDesc.trim() ? { description: postShareDesc.trim() } : {}),
+                        ...(postShareDate ? { date: postShareDate } : {}),
+                      });
+                      setPostShareTarget(null);
+                      snackbar.show({ message: 'Added to your books', tone: 'income' });
+                    } catch (cause) {
+                      notify(errorMessage(cause, 'Could not add to books'));
+                    }
+                  }}
+                />
+              </View>
+            </View>
+          ) : undefined
+        }
+      >
+        {postShareTarget ? (() => {
+          const iAmPayer = postShareTarget.paidById === me?.id;
+          const myShareAmt = postShareTarget.shares.find((s) => s.memberId === me?.id)?.amountPaise ?? '0';
+          const catName =
+            (postShareCategoryId && accountById.get(postShareCategoryId)?.name) ||
+            postShareTarget.category ||
+            'Expense';
+          const bankName =
+            (postShareAccountId && accountById.get(postShareAccountId)?.name) || 'Bank / Cash';
+          const counterName =
+            (postShareCounterId && accountById.get(postShareCounterId)?.name) || postShareTarget.paidByName;
+          return (
+            <View style={{ gap: space.md, paddingBottom: space.xl }}>
+              <TextField
+                label="Description in your books"
+                value={postShareDesc}
+                onChangeText={setPostShareDesc}
+                placeholder={postShareTarget.description}
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Chip
+                  label={postShareDate}
+                  icon="calendar-outline"
+                  compact
+                  field
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setDateTarget('postShare');
+                  }}
+                />
+                <Chip
+                  label={`Category: ${catName}`}
+                  icon="pricetags-outline"
+                  compact
+                  selected={postShareCategoryId !== null}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setPicker({ kind: 'postShareCategory' });
+                  }}
+                />
+                {iAmPayer ? (
+                  <Chip
+                    label={`Paid from: ${bankName}`}
+                    icon="wallet-outline"
+                    compact
+                    selected={postShareAccountId !== null}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPicker({ kind: 'postShareBank' });
+                    }}
+                  />
+                ) : (
+                  <Chip
+                    label={
+                      postShareCounterId
+                        ? `${postShareTarget.paidByName}: ${counterName}`
+                        : `${postShareTarget.paidByName} (auto person account)`
+                    }
+                    icon="person-outline"
+                    compact
+                    selected={postShareCounterId !== null}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPicker({ kind: 'postShareCounter' });
+                    }}
+                  />
+                )}
+              </View>
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  WHAT HITS YOUR BOOKS
+                </Text>
+                {iAmPayer ? (
+                  <>
+                    {Number(myShareAmt) > 0 ? (
+                      <Text variant="caption">
+                        • {catName} Dr {symbol}
+                        {minorToDecimal(BigInt(myShareAmt), currency)}
+                      </Text>
+                    ) : null}
+                    {postShareTarget.shares
+                      .filter((s) => s.memberId !== me?.id && Number(s.amountPaise) > 0)
+                      .map((s) => (
+                        <Text key={s.memberId} variant="caption">
+                          • {memberNameById(s.memberId)} Dr {symbol}
+                          {minorToDecimal(BigInt(s.amountPaise), currency)}
+                        </Text>
+                      ))}
+                    <Text variant="caption" color={colors.mutedForeground}>
+                      • To {bankName} Cr {symbol}
+                      {minorToDecimal(BigInt(postShareTarget.amountPaise), currency)}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text variant="caption">
+                      • {catName} Dr {symbol}
+                      {minorToDecimal(BigInt(myShareAmt), currency)}
+                    </Text>
+                    <Text variant="caption" color={colors.mutedForeground}>
+                      • To {counterName} Cr {symbol}
+                      {minorToDecimal(BigInt(myShareAmt), currency)}
+                    </Text>
+                  </>
+                )}
+              </Card>
+            </View>
+          );
+        })() : null}
+      </Sheet>
 
       <AccountPickerSheet
         visible={picker !== null}
         accounts={accounts}
         title={
-          picker?.kind === 'categoryAccount'
+          picker?.kind === 'categoryAccount' || picker?.kind === 'postShareCategory'
             ? 'Expense category account'
             : picker?.kind === 'memberAccount'
               ? `Account for ${picker.memberName}`
-              : 'Choose account'
+              : picker?.kind === 'postShareCounter'
+                ? 'Counterparty person account'
+                : 'Choose account'
         }
-        types={picker?.kind === 'categoryAccount' ? ['EXPENSE'] : ['ASSET', 'LIABILITY']}
+        types={
+          picker?.kind === 'categoryAccount' || picker?.kind === 'postShareCategory'
+            ? ['EXPENSE']
+            : ['ASSET', 'LIABILITY']
+        }
         selectedId={
           picker?.kind === 'expenseAccount'
             ? accountId
             : picker?.kind === 'categoryAccount'
               ? categoryAccountId
-              : picker?.kind === 'newMemberAccount'
-                ? memberAccountId
-                : picker?.kind === 'settleAccount'
-                  ? settleAccountId
-                  : null
+              : picker?.kind === 'postShareBank'
+                ? postShareAccountId
+                : picker?.kind === 'postShareCategory'
+                  ? postShareCategoryId
+                  : picker?.kind === 'postShareCounter'
+                    ? postShareCounterId
+                    : picker?.kind === 'newMemberAccount'
+                      ? memberAccountId
+                      : picker?.kind === 'settleAccount'
+                        ? settleAccountId
+                        : null
         }
         onClose={() => setPicker(null)}
         onPick={(account) => {
@@ -894,6 +1202,9 @@ export default function SplitGroupScreen() {
           if (picker.kind === 'expenseAccount') setAccountId(account.id);
           else if (picker.kind === 'settleAccount') setSettleAccountId(account.id);
           else if (picker.kind === 'categoryAccount') setCategoryAccountId(account.id);
+          else if (picker.kind === 'postShareBank') setPostShareAccountId(account.id);
+          else if (picker.kind === 'postShareCategory') setPostShareCategoryId(account.id);
+          else if (picker.kind === 'postShareCounter') setPostShareCounterId(account.id);
           else if (picker.kind === 'newMemberAccount') {
             setMemberAccountMode('existing');
             setMemberAccountId(account.id);
@@ -902,11 +1213,6 @@ export default function SplitGroupScreen() {
               .mutateAsync({ groupId: group.data.id, memberId: picker.memberId, accountId: account.id })
               .then(() => snackbar.show({ message: `Linked ${picker.memberName} to ${account.name}`, tone: 'income' }))
               .catch((cause) => notify(errorMessage(cause, 'Could not link account')));
-          } else if (picker.kind === 'postShare' && group.data) {
-            void postShare
-              .mutateAsync({ groupId: group.data.id, expenseId: picker.expense.id, accountId: account.id })
-              .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
-              .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
           } else if (picker.kind === 'postSettlement' && group.data) {
             void postSettlement
               .mutateAsync({ groupId: group.data.id, settlementId: picker.settlement.id, accountId: account.id })
@@ -979,24 +1285,7 @@ export default function SplitGroupScreen() {
                   onPress: () => {
                     const exp = selectedExpense;
                     setSelectedExpense(null);
-                    if (!group.data || !exp) return;
-                    const iAmPayer = exp.paidById === me?.id;
-                    const ownAccount =
-                      (exp.accountId && accountById.has(exp.accountId) ? exp.accountId : null) ??
-                      group.data.myPostAccountId ??
-                      null;
-                    if (!iAmPayer || ownAccount) {
-                      void postShare
-                        .mutateAsync({
-                          groupId: group.data.id,
-                          expenseId: exp.id,
-                          accountId: iAmPayer ? ownAccount ?? undefined : undefined,
-                        })
-                        .then(() => snackbar.show({ message: 'Posted to your ledger', tone: 'income' }))
-                        .catch((cause) => notify(errorMessage(cause, 'Could not post share')));
-                    } else {
-                      setPicker({ kind: 'postShare', expense: exp });
-                    }
+                    if (exp) openPostShareSheet(exp);
                   },
                 },
               ]

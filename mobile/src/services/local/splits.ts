@@ -135,6 +135,7 @@ function groupDetail(data: Db, groupId: string) {
             email: row.member.email ?? null,
             isMe: row.member.isSelf,
             accountId: row.member.accountId ?? null,
+            myCounterAccountId: row.member.accountId ?? null,
             paidPaise: paise(row.paid),
             owedPaise: paise(row.owed),
             settledPaise: paise(row.settledIn - row.settledOut),
@@ -177,6 +178,7 @@ export async function personBalances() {
     return data.splitMembers
         .filter((member) => !member.isSelf && member.accountId != null)
         .map((member) => {
+            const self = selfMember(data, member.groupId);
             const balance = accountBalance(data, member.accountId!);
             const txCount = new Set(
                 data.splits
@@ -186,6 +188,7 @@ export async function personBalances() {
             return {
                 accountId: member.accountId!,
                 memberId: member.id,
+                myMemberId: self?.id ?? null,
                 name: member.name,
                 email: member.email ?? null,
                 groupId: member.groupId,
@@ -317,7 +320,13 @@ export async function removeMember(groupId: string, memberId: string) {
     });
 }
 
-function postOwnerEntryInDb(data: Db, groupId: string, expenseId: string, accountId?: number | null) {
+function postOwnerEntryInDb(
+    data: Db,
+    groupId: string,
+    expenseId: string,
+    opts?: number | null | { accountId?: number | null; categoryAccountId?: number | null; counterAccountId?: number | null; description?: string; date?: string },
+) {
+    const options = typeof opts === 'number' || opts == null ? { accountId: opts ?? null } : opts;
     const expense = data.splitExpenses.find((row) => row.id === expenseId && row.groupId === groupId);
     if (!expense) throw new ApiError(404, 'Expense not found');
     if (expense.transactionId) throw new ApiError(409, 'This share is already in your ledger');
@@ -326,21 +335,23 @@ function postOwnerEntryInDb(data: Db, groupId: string, expenseId: string, accoun
     const shares = sharesOf(data, expense.id);
     const myShare = shares.find((row) => row.memberId === me.id);
     const myAmount = money(myShare?.amountPaise ?? 0);
-    if (myAmount <= 0) throw new ApiError(400, 'You have no share in this expense');
-
     const iAmPayer = expense.paidByMemberId === me.id;
-    const sourceId = accountId ?? expense.accountId;
+    if (!iAmPayer && myAmount <= 0) throw new ApiError(400, 'You have no share in this expense');
+
+    const sourceId = options.accountId ?? expense.accountId;
     if (iAmPayer && (!sourceId || !data.accounts.some((row) => row.id === sourceId))) {
         throw new ApiError(400, 'Pick an account to post from');
     }
     const members = membersOf(data, groupId);
+    const desiredCatId = options.categoryAccountId ?? expense.categoryAccountId;
     const expenseAccount =
-        (expense.categoryAccountId && data.accounts.find((row) => row.id === expense.categoryAccountId && row.type === 'EXPENSE')) ||
+        (desiredCatId && data.accounts.find((row) => row.id === desiredCatId && row.type === 'EXPENSE')) ||
         (expense.category && data.accounts.find((row) => row.type === 'EXPENSE' && row.name.toLowerCase() === expense.category!.toLowerCase())) ||
         data.accounts.find((row) => row.type === 'EXPENSE');
     if (!expenseAccount) throw new ApiError(400, 'Add an expense account before posting');
 
-    const lines: { accountId: number; amount: number }[] = [{ accountId: expenseAccount.id, amount: myAmount }];
+    const lines: { accountId: number; amount: number }[] = [];
+    if (myAmount > 0) lines.push({ accountId: expenseAccount.id, amount: myAmount });
     if (iAmPayer) {
         for (const share of shares) {
             if (share.memberId === me.id) continue;
@@ -353,16 +364,27 @@ function postOwnerEntryInDb(data: Db, groupId: string, expenseId: string, accoun
         lines.push({ accountId: sourceId!, amount: -money(expense.amountPaise) });
     } else {
         const payer = members.find((row) => row.id === expense.paidByMemberId);
-        if (payer) {
+        const explicitCounter = options.counterAccountId
+            ? data.accounts.find((row) => row.id === options.counterAccountId && (row.type === 'ASSET' || row.type === 'LIABILITY'))
+            : undefined;
+        if (explicitCounter) {
+            lines.push({ accountId: explicitCounter.id, amount: -myAmount });
+        } else if (payer) {
             lines.push({ accountId: ensurePersonAccountInDb(data, payer), amount: -myAmount });
         } else if (sourceId) {
             lines.push({ accountId: sourceId, amount: -myAmount });
         }
     }
 
+    const cleanDesc = options.description?.trim();
     const transaction = postLines(
         data,
-        { description: `Shared: ${expense.description}`, date: expense.date, source: 'SPLIT', sourceId: expense.id },
+        {
+            description: cleanDesc ? (cleanDesc.startsWith('Shared:') ? cleanDesc : `Shared: ${cleanDesc}`) : `Shared: ${expense.description}`,
+            date: options.date || expense.date,
+            source: 'SPLIT',
+            sourceId: expense.id,
+        },
         lines,
     );
     expense.transactionId = transaction.id;
@@ -428,7 +450,8 @@ export async function addExpense(groupId: string, body: Record<string, unknown>)
         for (const share of shareRows) {
             data.splitShares.push({ id: nextKey('ss'), expenseId: expense.id, memberId: share.memberId, amountPaise: paise(share.amountPaise) });
         }
-        if (group.postingMode === 'AUTO' && accountId) {
+        const postMine = Boolean(body.postMine);
+        if ((group.postingMode === 'AUTO' || postMine) && accountId) {
             try {
                 postOwnerEntryInDb(data, groupId, expense.id, accountId);
             } catch {
@@ -511,7 +534,19 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
 
 export async function postShare(groupId: string, expenseId: string, body: Record<string, unknown>) {
     const accountId = body.accountId != null ? Number(body.accountId) : undefined;
-    return mutate((data) => postOwnerEntryInDb(data, groupId, expenseId, accountId));
+    const categoryAccountId = body.categoryAccountId != null ? Number(body.categoryAccountId) : undefined;
+    const counterAccountId = body.counterAccountId != null ? Number(body.counterAccountId) : undefined;
+    const description = typeof body.description === 'string' ? body.description : undefined;
+    const date = typeof body.date === 'string' ? body.date : undefined;
+    return mutate((data) =>
+        postOwnerEntryInDb(data, groupId, expenseId, {
+            accountId,
+            categoryAccountId,
+            counterAccountId,
+            description,
+            date,
+        }),
+    );
 }
 
 export async function deleteGroup(id: string) {

@@ -1,7 +1,8 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
+  Button,
   Card,
   EmptyState,
   ErrorState,
@@ -11,25 +12,36 @@ import {
   Screen,
   SegmentedControl,
   SectionHeader,
+  Sheet,
   SkeletonList,
   SubTabScene,
   Text,
+  TextField,
+  useSnackbar,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space } from '../../src/design-system/tokens';
-import { useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
-import { useSplitPeople } from '../../src/hooks/useSplits';
-import { minor, sumPaise } from '../../src/lib/money';
+import { radius, space } from '../../src/design-system/tokens';
+import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
+import { useAddAccount, useGetAccounts, useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
+import { useAddSplitSettlement, useSplitPeople, type SplitPerson } from '../../src/hooks/useSplits';
+import { currencySymbol, majorToMinor, minor, minorToDecimal, sumPaise } from '../../src/lib/money';
+import { errorMessage, notify } from '../../src/lib/notify';
 
 type Mode = 'DEBT' | 'RECEIVABLE' | 'PEOPLE';
 const DEBT_MODES: readonly Mode[] = ['DEBT', 'RECEIVABLE', 'PEOPLE'];
 
 function DebtsScreenContent() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, currency, locale } = useTheme();
+  const symbol = currencySymbol(currency, locale);
+  const snackbar = useSnackbar();
   const [mode, setMode] = useState<Mode>('DEBT');
   const [modeDir, setModeDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [settleTarget, setSettleTarget] = useState<SplitPerson | null>(null);
+  const [settleAmount, setSettleAmount] = useState('');
+  const [settleAccountId, setSettleAccountId] = useState<number | null>(null);
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
 
   const selectMode = (next: Mode) => {
     if (next === mode) return;
@@ -52,6 +64,26 @@ function DebtsScreenContent() {
   const debts = useGetDebts();
   const receivables = useGetReceivables();
   const people = useSplitPeople();
+  const accountsQuery = useGetAccounts();
+  const addAccount = useAddAccount();
+  const addSettlement = useAddSplitSettlement();
+
+  const paymentAccounts = useMemo(() => {
+    const usable = (accountsQuery.data ?? []).filter((acc) => acc.type === 'ASSET' || acc.type === 'LIABILITY');
+    return [...usable.filter((acc) => acc.type === 'ASSET'), ...usable.filter((acc) => acc.type === 'LIABILITY')];
+  }, [accountsQuery.data]);
+  const accountById = useMemo(
+    () => new Map((accountsQuery.data ?? []).map((a) => [a.id, a])),
+    [accountsQuery.data],
+  );
+
+  const openPersonSettle = (person: SplitPerson) => {
+    const abs = minor(person.balancePaise);
+    const positive = abs < 0n ? -abs : abs;
+    setSettleTarget(person);
+    setSettleAmount(minorToDecimal(positive, currency));
+    setSettleAccountId((cur) => cur ?? paymentAccounts[0]?.id ?? null);
+  };
 
   const personAccountIds = useMemo(
     () => new Set((people.data ?? []).map((person) => person.accountId)),
@@ -190,31 +222,41 @@ function DebtsScreenContent() {
                       ? 'You owe'
                       : 'Settled';
                 return (
-                  <ListItem
-                    key={`${person.groupId}-${person.memberId}-${person.accountId}`}
-                    title={person.name}
-                    subtitle={`${person.groupName} · ${person.transactionCount} ${
-                      person.transactionCount === 1 ? 'entry' : 'entries'
-                    } · ${statusLabel}`}
-                    icon="person-outline"
-                    iconTone={personTone}
-                    trailing={
-                      <Money
-                        value={balance}
-                        size="body"
-                        tone={
-                          person.nature === 'RECEIVABLE'
-                            ? 'income'
-                            : person.nature === 'PAYABLE'
-                              ? 'expense'
-                              : 'muted'
-                        }
-                      />
-                    }
-                    chevron
-                    divider={index < peopleList.length - 1}
-                    onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: person.accountId } })}
-                  />
+                  <View key={`${person.groupId}-${person.memberId}-${person.accountId}`}>
+                    <ListItem
+                      title={person.name}
+                      subtitle={`${person.groupName} · ${person.transactionCount} ${
+                        person.transactionCount === 1 ? 'entry' : 'entries'
+                      } · ${statusLabel}`}
+                      icon="person-outline"
+                      iconTone={personTone}
+                      trailing={
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                          <Money
+                            value={balance}
+                            size="body"
+                            tone={
+                              person.nature === 'RECEIVABLE'
+                                ? 'income'
+                                : person.nature === 'PAYABLE'
+                                  ? 'expense'
+                                  : 'muted'
+                            }
+                          />
+                          {person.nature !== 'SETTLED' && person.myMemberId ? (
+                            <Button
+                              label="Settle"
+                              size="sm"
+                              variant={person.nature === 'PAYABLE' ? 'filled' : 'tonal'}
+                              onPress={() => openPersonSettle(person)}
+                            />
+                          ) : null}
+                        </View>
+                      }
+                      divider={index < peopleList.length - 1}
+                      onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: person.accountId } })}
+                    />
+                  </View>
                 );
               })}
             </Card>
@@ -274,6 +316,112 @@ function DebtsScreenContent() {
             : router.push({ pathname: '/add-account', params: { type: isDebt ? 'LIABILITY' : 'ASSET' } })
         }
         style={{ alignSelf: 'flex-start' }}
+      />
+
+      <Sheet
+        visible={settleTarget !== null}
+        onClose={() => setSettleTarget(null)}
+        title={settleTarget?.nature === 'PAYABLE' ? `Pay ${settleTarget?.name}` : `Receive from ${settleTarget?.name}`}
+        description={
+          settleTarget
+            ? settleTarget.nature === 'PAYABLE'
+              ? `Choose which bank or cash account you paid ${settleTarget.name} from.`
+              : `Choose which bank or cash account received ${settleTarget.name}'s payment.`
+            : undefined
+        }
+        footer={
+          settleTarget ? (
+            <Button
+              label={addSettlement.isPending ? 'Recording…' : 'Record settlement'}
+              size="lg"
+              fullWidth
+              loading={addSettlement.isPending}
+              disabled={addSettlement.isPending}
+              onPress={async () => {
+                if (!settleTarget?.myMemberId) return;
+                const amountPaise = majorToMinor(settleAmount || '0', currency);
+                if (Number(amountPaise) <= 0) {
+                  notify('Enter an amount above zero');
+                  return;
+                }
+                if (!settleAccountId) {
+                  notify('Pick the account the payment went through');
+                  return;
+                }
+                const isPayable = settleTarget.nature === 'PAYABLE';
+                try {
+                  await addSettlement.mutateAsync({
+                    groupId: settleTarget.groupId,
+                    fromId: isPayable ? settleTarget.myMemberId : settleTarget.memberId,
+                    toId: isPayable ? settleTarget.memberId : settleTarget.myMemberId,
+                    amountPaise: amountPaise.toString(),
+                    note: 'Settle up',
+                    post: true,
+                    accountId: settleAccountId,
+                  });
+                  setSettleTarget(null);
+                  snackbar.show({ message: 'Settlement recorded in your books', tone: 'income' });
+                } catch (cause) {
+                  notify(errorMessage(cause, 'Could not record settlement'));
+                }
+              }}
+            />
+          ) : undefined
+        }
+      >
+        {settleTarget ? (
+          <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+            <TextField
+              label={settleTarget.nature === 'PAYABLE' ? 'Amount paid' : 'Amount received'}
+              prefix={symbol}
+              value={settleAmount}
+              onChangeText={setSettleAmount}
+              keyboardType="decimal-pad"
+            />
+            <Pressable
+              onPress={() => {
+                Keyboard.dismiss();
+                setAccountPickerOpen(true);
+              }}
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radius.md,
+                paddingHorizontal: space.md,
+                paddingVertical: space.md,
+                backgroundColor: colors.surface,
+              }}
+            >
+              <Text variant="caption" tone="muted">
+                {settleTarget.nature === 'PAYABLE' ? 'Paid from' : 'Received in'}
+              </Text>
+              <Text variant="body">
+                {accountById.get(settleAccountId ?? -1)?.name ?? 'Choose bank or cash account'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </Sheet>
+
+      <AccountPickerSheet
+        visible={accountPickerOpen}
+        accounts={accountsQuery.data ?? []}
+        title={settleTarget?.nature === 'PAYABLE' ? 'Paid from account' : 'Received in account'}
+        types={['ASSET', 'LIABILITY']}
+        selectedId={settleAccountId}
+        onClose={() => setAccountPickerOpen(false)}
+        onPick={(acc) => {
+          setSettleAccountId(acc.id);
+          setAccountPickerOpen(false);
+        }}
+        onCreate={async (input) => {
+          try {
+            return await addAccount.mutateAsync(input);
+          } catch (error) {
+            notify(errorMessage(error, 'Could not create account'));
+            return null;
+          }
+        }}
       />
     </Screen>
   );

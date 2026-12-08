@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { findUserByEmail } from '../lib/auth-users';
 import { emitTransactionPosted, LedgerError, postTransaction } from './ledger';
 import { createNotification } from './notifications';
 import { logger } from '../lib/logger';
@@ -25,6 +26,7 @@ export interface MemberBalance {
     status: MemberStatus;
     postAccountId: number | null;
     accountId: number | null;
+    myCounterAccountId?: number | null;
     paidPaise: string;
     owedPaise: string;
     settledPaise: string;
@@ -44,6 +46,7 @@ export interface MemberEntry {
 export interface PersonBalance {
     accountId: number;
     memberId: string;
+    myMemberId: string | null;
     name: string;
     email: string | null;
     groupId: string;
@@ -237,10 +240,24 @@ export async function groupDetail(userId: string, groupId: string) {
         balances.map((member) => ({ id: member.id, name: member.name, netPaise: toBig(member.netPaise) }))
     );
     const mine = group.members.find((member) => member.userId === userId) ?? group.members.find((member) => member.isMe);
+    const myCounterRows = await prisma.splitCounterAccount.findMany({
+        where: { userId, groupId },
+        select: { memberId: true, accountId: true },
+    });
+    const myCounterMap = new Map(myCounterRows.map((row) => [row.memberId, row.accountId]));
     // Rows created before the owner's name was stored read “You” for everyone; show who owns the group.
-    const named = balances.map((member) =>
-        member.isMe && member.name === 'You' ? { ...member, name: group.user.name } : member
-    );
+    const named = balances.map((member) => {
+        const displayName = member.isMe && member.name === 'You' ? group.user.name : member.name;
+        const counterId =
+            group.userId === userId
+                ? (member.accountId ?? myCounterMap.get(member.id) ?? null)
+                : (myCounterMap.get(member.id) ?? null);
+        return {
+            ...member,
+            name: displayName,
+            myCounterAccountId: counterId,
+        };
+    });
 
     const settlementTxIds = group.settlements.flatMap((settlement) =>
         [settlement.transactionId, settlement.counterTransactionId].filter((id): id is number => id != null)
@@ -342,8 +359,9 @@ async function linkOrInvite(
     entry: { name?: string; email?: string | null }
 ) {
     const email = entry.email?.trim().toLowerCase() ?? null;
-    const user = email
-        ? await prisma.user.findUnique({ where: { email }, select: { id: true, name: true, email: true } })
+    const matchedUser = email ? await findUserByEmail(email) : null;
+    const user = matchedUser
+        ? { id: matchedUser.id, name: matchedUser.name, email: matchedUser.email }
         : null;
 
     if (user && user.id !== ownerId) {
@@ -477,7 +495,7 @@ export async function inviteByEmail(userId: string, groupId: string, email: stri
     const group = await ownedGroup(userId, groupId);
     const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const normalised = email.trim().toLowerCase();
-    const user = await prisma.user.findUnique({ where: { email: normalised }, select: { id: true } });
+    const user = await findUserByEmail(normalised);
     if (!user) throw new LedgerError(404, 'NO_ACCOUNT', 'No FinTrack account uses that email yet');
     if (user.id === userId) throw new LedgerError(400, 'SELF_INVITE', 'You already own this group');
     const existing = await prisma.splitMember.findFirst({ where: { groupId, userId: user.id } });
@@ -567,13 +585,44 @@ export async function addMember(userId: string, groupId: string, input: MemberEn
     return groupDetail(userId, groupId);
 }
 
-/** Owner only: which account in their books tracks this member (or create one). */
+/** Any active member: links or creates the account in THEIR books that tracks another member. */
 export async function setMemberAccount(userId: string, groupId: string, memberId: string, entry: MemberEntry) {
-    await ownedGroup(userId, groupId);
-    const member = await prisma.splitMember.findFirst({ where: { id: memberId, groupId }, select: { id: true } });
+    const group = await accessibleGroup(userId, groupId);
+    const member = await prisma.splitMember.findFirst({ where: { id: memberId, groupId }, select: { id: true, name: true, userId: true, isMe: true } });
     if (!member) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'That member is not in this group');
-    const accountId = await linkMemberAccount(userId, memberId, { ...entry, createAccount: entry.createAccount ?? entry.accountId == null });
-    return { accountId };
+    if (member.userId === userId || (member.isMe && group.userId === userId)) {
+        throw new LedgerError(400, 'SELF_ACCOUNT', 'Pick another person in the group to link');
+    }
+
+    let resolvedAccountId: number | null = null;
+    if (entry.accountId != null) {
+        const account = await prisma.account.findFirst({
+            where: { id: entry.accountId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+            select: { id: true },
+        });
+        if (!account) {
+            throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'That account is not an asset or liability in your books');
+        }
+        resolvedAccountId = account.id;
+    } else if (entry.createAccount ?? true) {
+        if (group.userId === userId) {
+            resolvedAccountId = await ensurePersonAccount(userId, memberId);
+        } else {
+            resolvedAccountId = await settlementCounterAccount(userId, groupId, group.userId, member);
+        }
+    }
+
+    if (resolvedAccountId != null) {
+        await prisma.splitCounterAccount.upsert({
+            where: { userId_groupId_memberId: { userId, groupId, memberId } },
+            create: { userId, groupId, memberId, accountId: resolvedAccountId },
+            update: { accountId: resolvedAccountId },
+        });
+        if (group.userId === userId) {
+            await prisma.splitMember.update({ where: { id: memberId }, data: { accountId: resolvedAccountId } });
+        }
+    }
+    return { accountId: resolvedAccountId };
 }
 
 export async function removeMember(userId: string, groupId: string, memberId: string) {
@@ -613,6 +662,13 @@ export async function setPostAccount(userId: string, groupId: string, accountId:
  * - If someone else paid, debits this member's expense account and credits the payer's
  *   person account in this member's books (no bank/cash account touched).
  */
+export interface PostEntryOptions {
+    categoryAccountId?: number | null;
+    counterAccountId?: number | null;
+    description?: string | null;
+    date?: Date | null;
+}
+
 async function postEntryForMember(
     userId: string,
     groupOwnerId: string,
@@ -630,7 +686,8 @@ async function postEntryForMember(
         transactionId: number | null;
         shares: { memberId: string; amountPaise: bigint; transactionId: number | null }[];
     },
-    accountId: number | null
+    accountId: number | null,
+    options?: PostEntryOptions
 ) {
     const iAmPayer = expense.paidById === member.id;
     const isOwner = groupOwnerId === userId;
@@ -643,10 +700,11 @@ async function postEntryForMember(
         throw new LedgerError(400, 'NOT_INVOLVED', 'You have no share in this expense');
     }
 
-    const ownedCategoryId = expense.categoryAccountId
+    const requestedCategoryId = options?.categoryAccountId ?? expense.categoryAccountId;
+    const ownedCategoryId = requestedCategoryId
         ? (
               await prisma.account.findFirst({
-                  where: { id: expense.categoryAccountId, userId, type: 'EXPENSE' },
+                  where: { id: requestedCategoryId, userId, type: 'EXPENSE' },
                   select: { id: true },
               })
           )?.id ?? null
@@ -689,7 +747,7 @@ async function postEntryForMember(
             const otherMember = otherMap.get(share.memberId);
             if (!otherMember) continue;
             lines.push({
-                accountId: await settlementCounterAccount(userId, groupOwnerId, otherMember),
+                accountId: await settlementCounterAccount(userId, expense.groupId, groupOwnerId, otherMember),
                 amount: share.amountPaise,
             });
         }
@@ -700,18 +758,43 @@ async function postEntryForMember(
             select: { id: true, name: true },
         });
         if (!payer) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'Payer was not found in this group');
-        const counterAccountId = await settlementCounterAccount(userId, groupOwnerId, payer);
+
+        let counterAccountId: number;
+        if (options?.counterAccountId) {
+            const verified = await prisma.account.findFirst({
+                where: { id: options.counterAccountId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+                select: { id: true },
+            });
+            if (!verified) {
+                throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'That counterparty account is not an asset or liability in your books');
+            }
+            counterAccountId = verified.id;
+            await prisma.splitCounterAccount.upsert({
+                where: { userId_groupId_memberId: { userId, groupId: expense.groupId, memberId: payer.id } },
+                create: { userId, groupId: expense.groupId, memberId: payer.id, accountId: counterAccountId },
+                update: { accountId: counterAccountId },
+            });
+        } else {
+            counterAccountId = await settlementCounterAccount(userId, expense.groupId, groupOwnerId, payer);
+        }
+
         lines.push(
             { accountId: expenseAccountId, amount: myShare!.amountPaise },
             { accountId: counterAccountId, amount: -myShare!.amountPaise }
         );
     }
 
+    const cleanDesc = options?.description?.trim();
+    const ledgerDescription = cleanDesc
+        ? (cleanDesc.startsWith('Shared:') ? cleanDesc : `Shared: ${cleanDesc}`)
+        : `Shared: ${expense.description}`;
+    const ledgerDate = options?.date ?? expense.date;
+
     const posted = await prisma.$transaction(async (tx) => {
         const created = await postTransaction({
             userId,
-            description: `Shared: ${expense.description}`,
-            date: expense.date,
+            description: ledgerDescription,
+            date: ledgerDate,
             source: 'SPLIT',
             sourceId: expense.id,
             lines,
@@ -796,19 +879,27 @@ async function expenseAccountFor(userId: string, chosenId: number | null, catego
  * group's balance for that person — one account can serve several groups.
  */
 export async function personBalances(userId: string): Promise<PersonBalance[]> {
-    const ownedMembers = await prisma.splitMember.findMany({
-        where: { group: { userId }, accountId: { not: null }, status: { not: 'DECLINED' } },
-        include: { group: { select: { id: true, name: true } } },
-    });
-
-    const joinedMembers = await prisma.splitMember.findMany({
-        where: {
-            group: { userId: { not: userId }, members: { some: { userId, status: 'ACTIVE' } } },
-            OR: [{ userId: null }, { userId: { not: userId } }],
-            status: 'ACTIVE',
-        },
-        include: { group: { select: { id: true, name: true } } },
-    });
+    const [counterRows, ownedMembers, joinedMembers] = await Promise.all([
+        prisma.splitCounterAccount.findMany({
+            where: { userId },
+            include: {
+                group: { select: { id: true, name: true } },
+                member: { select: { id: true, name: true, email: true, status: true } },
+            },
+        }),
+        prisma.splitMember.findMany({
+            where: { group: { userId }, accountId: { not: null }, status: { not: 'DECLINED' } },
+            include: { group: { select: { id: true, name: true } } },
+        }),
+        prisma.splitMember.findMany({
+            where: {
+                group: { userId: { not: userId }, members: { some: { userId, status: 'ACTIVE' } } },
+                OR: [{ userId: null }, { userId: { not: userId } }],
+                status: 'ACTIVE',
+            },
+            include: { group: { select: { id: true, name: true } } },
+        }),
+    ]);
 
     const joinedAccounts = joinedMembers.length
         ? await prisma.account.findMany({
@@ -826,20 +917,44 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
         email: string | null;
         groupId: string;
         groupName: string;
-    }[] = ownedMembers.map((member) => ({
-        accountId: member.accountId!,
-        boundAccountId: member.accountId!,
-        memberId: member.id,
-        name: member.name,
-        email: member.email,
-        groupId: member.group.id,
-        groupName: member.group.name,
-    }));
+    }[] = [];
+    const seenKeys = new Set<string>();
+    const pushResolved = (entry: (typeof resolved)[number]) => {
+        const key = `${entry.groupId}:${entry.memberId}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        resolved.push(entry);
+    };
+
+    for (const row of counterRows) {
+        if (row.member.status === 'DECLINED') continue;
+        pushResolved({
+            accountId: row.accountId,
+            boundAccountId: row.accountId,
+            memberId: row.member.id,
+            name: row.member.name,
+            email: row.member.email,
+            groupId: row.group.id,
+            groupName: row.group.name,
+        });
+    }
+
+    for (const member of ownedMembers) {
+        pushResolved({
+            accountId: member.accountId!,
+            boundAccountId: member.accountId!,
+            memberId: member.id,
+            name: member.name,
+            email: member.email,
+            groupId: member.group.id,
+            groupName: member.group.name,
+        });
+    }
 
     for (const member of joinedMembers) {
         const accountId = joinedByName.get(member.name.trim().toLowerCase());
         if (!accountId) continue;
-        resolved.push({
+        pushResolved({
             accountId,
             boundAccountId: null,
             memberId: member.id,
@@ -906,12 +1021,26 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
         if (only) addTo(only, split.accountId, split.amount);
     }
 
+    const groupIds = [...new Set(resolved.map((entry) => entry.groupId))];
+    const myGroupMembers = groupIds.length
+        ? await prisma.splitMember.findMany({
+              where: { groupId: { in: groupIds }, userId, status: 'ACTIVE' },
+              orderBy: { isMe: 'desc' },
+              select: { id: true, groupId: true },
+          })
+        : [];
+    const myMemberByGroup = new Map<string, string>();
+    for (const row of myGroupMembers) {
+        if (!myMemberByGroup.has(row.groupId)) myMemberByGroup.set(row.groupId, row.id);
+    }
+
     return resolved.map((entry) => {
         const total = totals.get(`${entry.groupId}:${entry.accountId}`);
         const balance = total?.sum ?? 0n;
         return {
             accountId: entry.accountId,
             memberId: entry.memberId,
+            myMemberId: myMemberByGroup.get(entry.groupId) ?? null,
             name: entry.name,
             email: entry.email,
             groupId: entry.groupId,
@@ -971,6 +1100,8 @@ export async function addExpense(
         accountId?: number | null;
         /// The expense account the owner's share debits.
         categoryAccountId?: number | null;
+        /// In DRAFT mode, immediately post the creator's own entry while other members still review and add theirs.
+        postMine?: boolean;
     }
 ) {
     const group = await accessibleGroup(userId, groupId);
@@ -1034,20 +1165,38 @@ export async function addExpense(
                       }
                     : undefined,
         },
+        include: { shares: true },
     });
     await prisma.splitGroup.update({ where: { id: groupId }, data: { updatedAt: new Date() } });
 
     if (mode === 'AUTO') {
         await autoPost(groupId, expense.id);
+    } else if (mode === 'DRAFT' && input.postMine) {
+        const iAmPayer = expense.paidById === me.id;
+        const creatorHasShare = expense.shares.some((share) => share.memberId === me.id && share.amountPaise > 0n);
+        if (iAmPayer || creatorHasShare) {
+            const explicitOrDefault = iAmPayer ? input.accountId ?? me.postAccountId ?? null : null;
+            if (!iAmPayer || explicitOrDefault) {
+                await postEntryForMember(userId, group.userId, me, expense, explicitOrDefault, {
+                    categoryAccountId: input.categoryAccountId ?? null,
+                });
+            }
+        }
     }
     if (mode === 'AUTO' || mode === 'DRAFT') {
+        const payerName = members.find((m) => m.id === expense.paidById)?.name ?? me.name;
         for (const member of members) {
             if (!member.userId || member.id === me.id) continue;
+            const memberShare = expense.shares.find((s) => s.memberId === member.id);
+            const shareText =
+                memberShare && memberShare.amountPaise > 0n && expense.paidById !== member.id
+                    ? ` Your share owed to ${payerName} is ₹${(Number(memberShare.amountPaise) / 100).toFixed(2)}.`
+                    : '';
             await createNotification({
                 userId: member.userId,
                 type: 'split_expense',
                 title: `New split in ${group.name}: ${expense.description}`,
-                body: `${me.name} added ₹${(Number(expense.amountPaise) / 100).toFixed(2)}. Open Shared Splits to view your share.`,
+                body: `${payerName} paid ₹${(Number(expense.amountPaise) / 100).toFixed(2)}.${shareText} Open Shared Splits to add it to your books.`,
                 href: '/?tab=shared',
             }).catch(() => undefined);
         }
@@ -1091,10 +1240,28 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
 /** The account in the poster's books that tracks the other person in a settlement or split. */
 async function settlementCounterAccount(
     userId: string,
+    groupId: string,
     ownerId: string,
     member: { id: string; name: string }
 ): Promise<number> {
-    if (ownerId === userId) return ensurePersonAccount(userId, member.id);
+    const mapped = await prisma.splitCounterAccount.findUnique({
+        where: { userId_groupId_memberId: { userId, groupId, memberId: member.id } },
+        select: { accountId: true },
+    });
+    if (mapped) return mapped.accountId;
+
+    if (ownerId === userId) {
+        const ownerAccId = await ensurePersonAccount(userId, member.id);
+        await prisma.splitCounterAccount
+            .upsert({
+                where: { userId_groupId_memberId: { userId, groupId, memberId: member.id } },
+                create: { userId, groupId, memberId: member.id, accountId: ownerAccId },
+                update: { accountId: ownerAccId },
+            })
+            .catch(() => undefined);
+        return ownerAccId;
+    }
+
     const name = member.name.trim() || 'Shared person';
     const existing =
         (await prisma.account.findFirst({
@@ -1105,23 +1272,34 @@ async function settlementCounterAccount(
             where: { userId, type: { in: ['ASSET', 'LIABILITY'] }, name: { equals: name, mode: 'insensitive' } },
             select: { id: true },
         }));
-    if (existing) return existing.id;
+    let accountId = existing?.id;
 
-    try {
-        const created = await prisma.account.create({
-            data: { userId, name, type: 'ASSET', subType: 'receivable' },
-            select: { id: true },
-        });
-        return created.id;
-    } catch (error) {
-        if ((error as { code?: string }).code !== 'P2002') throw error;
-        const raced = await prisma.account.findFirst({
-            where: { userId, name: { equals: name, mode: 'insensitive' } },
-            select: { id: true },
-        });
-        if (!raced) throw error;
-        return raced.id;
+    if (!accountId) {
+        try {
+            const created = await prisma.account.create({
+                data: { userId, name, type: 'ASSET', subType: 'receivable' },
+                select: { id: true },
+            });
+            accountId = created.id;
+        } catch (error) {
+            if ((error as { code?: string }).code !== 'P2002') throw error;
+            const raced = await prisma.account.findFirst({
+                where: { userId, name: { equals: name, mode: 'insensitive' } },
+                select: { id: true },
+            });
+            if (!raced) throw error;
+            accountId = raced.id;
+        }
     }
+
+    await prisma.splitCounterAccount
+        .upsert({
+            where: { userId_groupId_memberId: { userId, groupId, memberId: member.id } },
+            create: { userId, groupId, memberId: member.id, accountId },
+            update: { accountId },
+        })
+        .catch(() => undefined);
+    return accountId;
 }
 
 export async function addSettlement(
@@ -1172,7 +1350,7 @@ export async function addSettlement(
         });
         if (!account) throw new LedgerError(400, 'ACCOUNT_REQUIRED', 'Pick the account the payment went through');
         accountId = account.id;
-        counterAccountId = await settlementCounterAccount(userId, group.userId, other);
+        counterAccountId = await settlementCounterAccount(userId, groupId, group.userId, other);
     }
 
     // In AUTO mode, if the other linked party has a posting account, resolve their accounts too
@@ -1193,7 +1371,7 @@ export async function addSettlement(
         });
         if (verifiedOtherAcc) {
             otherAccount = verifiedOtherAcc.id;
-            otherPersonAccount = await settlementCounterAccount(otherUserId, group.userId, callerMember);
+            otherPersonAccount = await settlementCounterAccount(otherUserId, groupId, group.userId, callerMember);
         }
     }
 
@@ -1331,7 +1509,7 @@ export async function postSettlementToBooks(
         : null;
     if (!account) throw new LedgerError(400, 'ACCOUNT_REQUIRED', 'Pick the account the payment went through');
 
-    const counterAccountId = await settlementCounterAccount(userId, group.userId, other);
+    const counterAccountId = await settlementCounterAccount(userId, groupId, group.userId, other);
     const receivedAt = iAmReceiver ? account.id : counterAccountId;
     const paidFrom = iAmReceiver ? counterAccountId : account.id;
 
@@ -1371,7 +1549,19 @@ export async function postSettlementToBooks(
 }
 
 /** Posts this user's own share — DRAFT groups use this; AUTO has already done it. */
-export async function postMyShare(userId: string, groupId: string, expenseId: string, accountId?: number) {
+export async function postMyShare(
+    userId: string,
+    groupId: string,
+    expenseId: string,
+    input?: number | {
+        accountId?: number;
+        categoryAccountId?: number;
+        counterAccountId?: number;
+        description?: string;
+        date?: Date;
+    }
+) {
+    const opts = typeof input === 'number' ? { accountId: input } : input ?? {};
     const group = await accessibleGroup(userId, groupId);
     const member = await myMember(groupId, userId);
     const expense = await prisma.splitExpense.findFirst({
@@ -1386,11 +1576,16 @@ export async function postMyShare(userId: string, groupId: string, expenseId: st
     if (!iAmPayer && !expense.shares.some((share) => share.memberId === member.id)) {
         throw new LedgerError(400, 'NOT_INVOLVED', 'You have no share in this expense');
     }
-    const target = accountId ?? member.postAccountId ?? (iAmPayer ? expense.accountId : null) ?? null;
+    const target = opts.accountId ?? member.postAccountId ?? (iAmPayer ? expense.accountId : null) ?? null;
     if (iAmPayer && !target) {
         throw new LedgerError(400, 'NO_ACCOUNT', 'Choose the account this bill was paid from');
     }
-    return postEntryForMember(userId, group.userId, member, expense, target);
+    return postEntryForMember(userId, group.userId, member, expense, target, {
+        categoryAccountId: opts.categoryAccountId ?? null,
+        counterAccountId: opts.counterAccountId ?? null,
+        description: opts.description ?? null,
+        date: opts.date ?? null,
+    });
 }
 
 /** APPROVE groups: one member signs off; when the last one does, every share posts. */

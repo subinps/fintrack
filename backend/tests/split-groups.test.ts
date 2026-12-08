@@ -483,4 +483,122 @@ describe('linked split groups', () => {
         assert.equal(afterVoid.body.data.settlements[0].myTransactionId, null);
         assert.equal(afterVoid.body.data.settlements[0].canPostToBooks, true);
     });
+
+    it('records payer immediately with postMine while other members add to books with custom category and settle both sides', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Shared Flat 3-Way',
+            postingMode: 'DRAFT',
+            members: [
+                { email: guest.email, createAccount: true },
+                { name: 'Charlie', createAccount: true },
+            ],
+        });
+        assert.equal(created.status, 201);
+        const groupId = created.body.data.id;
+        await api(`/api/splits/invites/${groupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: true },
+        });
+
+        const ownerView0 = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        const ownerMember = ownerView0.body.data.members.find((m: any) => m.userId === owner.id);
+        const guestMember = ownerView0.body.data.members.find((m: any) => m.userId === guest.id);
+        const charlieMember = ownerView0.body.data.members.find((m: any) => m.name === 'Charlie');
+
+        // A pays 30000 paise (300 INR) split equally across A, B, Charlie (10000 each) with postMine: true.
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                description: 'Wifi bill',
+                amountPaise: '30000',
+                paidById: ownerMember.id,
+                memberIds: [ownerMember.id, guestMember.id, charlieMember.id],
+                accountId: owner.accounts.bank,
+                categoryAccountId: owner.accounts.food,
+                postMine: true,
+                date: today,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+        const expenseId = added.body.expenseId;
+
+        // A's books have Expense Dr 100, B Dr 100, Charlie Dr 100, Bank Cr 300 immediately.
+        const ownerExp = added.body.data.expenses.find((e: any) => e.id === expenseId);
+        assert.ok(ownerExp.myShareTransactionId, 'payer entry recorded immediately');
+        const ownerTx = await prisma.transaction.findUnique({
+            where: { id: ownerExp.myShareTransactionId },
+            include: { splits: true },
+        });
+        assert.equal(ownerTx?.splits.length, 4);
+        assert.equal(ownerTx?.splits.find((s) => s.accountId === owner.accounts.bank)?.amount, -30000n);
+        assert.equal(ownerTx?.splits.find((s) => s.accountId === owner.accounts.food)?.amount, 10000n);
+        assert.equal(ownerTx?.splits.find((s) => s.accountId === guestMember.accountId)?.amount, 10000n);
+        assert.equal(ownerTx?.splits.find((s) => s.accountId === charlieMember.accountId)?.amount, 10000n);
+
+        // B sees it still unposted in B's books, chooses B's Transport expense account + custom description.
+        const guestBefore = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        const guestExp = guestBefore.body.data.expenses.find((e: any) => e.id === expenseId);
+        assert.equal(guestExp.myShareTransactionId, null);
+        assert.equal(guestExp.mySharePaise, '10000');
+
+        const postedB = await api(`/api/splits/groups/${groupId}/expenses/${expenseId}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: {
+                categoryAccountId: guest.accounts.transport,
+                description: 'Shared internet bill',
+                date: today,
+            },
+        });
+        assert.equal(postedB.status, 201, JSON.stringify(postedB.body));
+
+        const guestTx = await prisma.transaction.findUnique({
+            where: { id: postedB.body.data.transactionId },
+            include: { splits: true },
+        });
+        assert.equal(guestTx?.description, 'Shared: Shared internet bill');
+        assert.equal(guestTx?.splits.find((s) => s.accountId === guest.accounts.transport)?.amount, 10000n);
+        const ownerCreditedLine = guestTx?.splits.find((s) => s.accountId !== guest.accounts.transport);
+        assert.equal(ownerCreditedLine?.amount, -10000n);
+
+        // B's /splits/people reports B owes A 10000 paise (PAYABLE) with myMemberId populated.
+        const guestPeople = await api('/api/splits/people', { token: guest.token });
+        const aInB = guestPeople.body.data.find((p: any) => p.groupId === groupId && p.memberId === ownerMember.id);
+        assert.equal(aInB?.nature, 'PAYABLE');
+        assert.equal(aInB?.balancePaise, '-10000');
+        assert.equal(aInB?.myMemberId, guestMember.id);
+
+        // B settles 10000 from B's bank account -> A's account in B's books clears to 0 (SETTLED).
+        const settledB = await api(`/api/splits/groups/${groupId}/settlements`, {
+            method: 'POST',
+            token: guest.token,
+            body: {
+                fromId: guestMember.id,
+                toId: ownerMember.id,
+                amountPaise: '10000',
+                post: true,
+                accountId: guest.accounts.bank,
+            },
+        });
+        assert.equal(settledB.status, 201);
+        const guestPeopleAfter = await api('/api/splits/people', { token: guest.token });
+        const aInBAfter = guestPeopleAfter.body.data.find((p: any) => p.groupId === groupId && p.memberId === ownerMember.id);
+        assert.equal(aInBAfter?.balancePaise, '0');
+        assert.equal(aInBAfter?.nature, 'SETTLED');
+
+        // A can also record B's settlement receipt into A's bank account, clearing A's receivable from B.
+        const settlementId = settledB.body.data.settlements[0].id;
+        const postedA = await api(`/api/splits/groups/${groupId}/settlements/${settlementId}/post`, {
+            method: 'POST',
+            token: owner.token,
+            body: { accountId: owner.accounts.bank },
+        });
+        assert.equal(postedA.status, 201);
+        const ownerPeopleAfter = await api('/api/splits/people', { token: owner.token });
+        const bInAAfter = ownerPeopleAfter.body.data.find((p: any) => p.groupId === groupId && p.memberId === guestMember.id);
+        assert.equal(bInAAfter?.balancePaise, '0');
+        assert.equal(bInAAfter?.nature, 'SETTLED');
+    });
 });

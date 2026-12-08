@@ -84,6 +84,7 @@ const expenseSchema = z.object({
         .optional(),
     accountId: z.coerce.number().int().positive().nullish(),
     categoryAccountId: z.coerce.number().int().positive().nullish(),
+    postMine: z.boolean().optional(),
 });
 
 const settlementSchema = z.object({
@@ -95,7 +96,15 @@ const settlementSchema = z.object({
     accountId: z.coerce.number().int().positive().nullish(),
 });
 
-const postShareSchema = z.object({ accountId: z.coerce.number().int().positive() });
+const postAccountSchema = z.object({ accountId: z.coerce.number().int().positive() });
+
+const postShareSchema = z.object({
+    accountId: z.coerce.number().int().positive().optional(),
+    categoryAccountId: z.coerce.number().int().positive().optional(),
+    counterAccountId: z.coerce.number().int().positive().optional(),
+    description: z.string().trim().min(1).max(160).optional(),
+    date: isoDateSchema.optional(),
+});
 
 router.get('/groups', readLimiter, async (req: AuthRequest, res) => {
     try {
@@ -188,6 +197,7 @@ router.post('/groups/:id/expenses', writeLimiter, async (req: AuthRequest, res) 
             })),
             accountId: parsed.data.accountId ?? null,
             categoryAccountId: parsed.data.categoryAccountId ?? null,
+            postMine: parsed.data.postMine ?? false,
         });
         const detail = await groupDetail(req.user!.id, req.params.id);
         res.status(201).json({ data: detail, expenseId: expense.id });
@@ -239,13 +249,16 @@ router.post('/groups/:id/settlements/:settlementId/post', writeLimiter, async (r
 });
 
 router.post('/groups/:id/expenses/:expenseId/post', writeLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(
-        z.object({ accountId: z.coerce.number().int().positive().optional() }),
-        req.body
-    );
+    const parsed = parseBody(postShareSchema, req.body ?? {});
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
-        const result = await postMyShare(req.user!.id, req.params.id, req.params.expenseId, parsed.data.accountId);
+        const result = await postMyShare(req.user!.id, req.params.id, req.params.expenseId, {
+            accountId: parsed.data.accountId,
+            categoryAccountId: parsed.data.categoryAccountId,
+            counterAccountId: parsed.data.counterAccountId,
+            description: parsed.data.description,
+            date: parsed.data.date ? new Date(parsed.data.date) : undefined,
+        });
         res.status(201).json({ data: result });
     } catch (error) {
         handleError(res, error);
@@ -300,7 +313,7 @@ router.post('/groups/:id/expenses/:expenseId/respond', writeLimiter, async (req:
 });
 
 router.post('/groups/:id/post-account', writeLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(postShareSchema, req.body);
+    const parsed = parseBody(postAccountSchema, req.body);
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         res.json({ data: await setPostAccount(req.user!.id, req.params.id, parsed.data.accountId) });

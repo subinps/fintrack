@@ -14,6 +14,8 @@ export interface SplitMemberBalance {
   postAccountId: number | null;
   /// The account in the owner's books that tracks this person.
   accountId: number | null;
+  /// The account in the current viewer's books that tracks this person.
+  myCounterAccountId?: number | null;
   paidPaise: string;
   owedPaise: string;
   settledPaise: string;
@@ -98,6 +100,7 @@ export interface SplitGroupDetail {
 export interface SplitPerson {
   accountId: number;
   memberId: string;
+  myMemberId?: string | null;
   name: string;
   email: string | null;
   groupId: string;
@@ -342,6 +345,8 @@ export function useAddSplitExpense() {
       accountId?: number | null;
       /// The expense account the owner's own share debits.
       categoryAccountId?: number | null;
+      /// Immediately post the creator's own entry in DRAFT mode.
+      postMine?: boolean;
     }) => {
       const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
       return res.data.data as SplitGroupDetail;
@@ -417,13 +422,29 @@ export function usePostSplitShare() {
       groupId,
       expenseId,
       accountId,
+      categoryAccountId,
+      counterAccountId,
+      description,
+      date,
     }: {
       groupId: string;
       expenseId: string;
       /** Only needed when you paid: a share someone else fronted credits them instead. */
       accountId?: number | null;
+      /** Expense category account in the caller's own books. */
+      categoryAccountId?: number | null;
+      /** Person/counterparty account in the caller's own books (for non-payers). */
+      counterAccountId?: number | null;
+      description?: string;
+      date?: string;
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, accountId ? { accountId } : {});
+      const payload: Record<string, unknown> = {};
+      if (accountId != null) payload.accountId = accountId;
+      if (categoryAccountId != null) payload.categoryAccountId = categoryAccountId;
+      if (counterAccountId != null) payload.counterAccountId = counterAccountId;
+      if (description) payload.description = description;
+      if (date) payload.date = date;
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, payload);
       return res.data.data as { transactionId: number; amountPaise: string };
     },
     onSuccess: () => {

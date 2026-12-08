@@ -50,6 +50,7 @@ model User {
   taxProfile         TaxProfile?
   splitGroups        SplitGroup[]
   splitMemberships   SplitMember[]
+  splitCounterAccounts SplitCounterAccount[]
   pushTokens         PushToken[]
   mcpOAuthCodes      McpOAuthCode[]
   mcpOAuthRefreshes  McpOAuthRefreshToken[]
@@ -411,9 +412,10 @@ model Account {
   budgetItems BudgetItem[]
   linkedGoals Goal[]
   importRules ImportRule[]
-  splitPersonFor SplitMember[] @relation("SplitPersonAccount")
-  splitSourceFor SplitExpense[] @relation("SplitExpenseSource")
-  splitCategoryFor SplitExpense[] @relation("SplitExpenseCategory")
+  splitPersonFor       SplitMember[]         @relation("SplitPersonAccount")
+  splitCounterAccounts SplitCounterAccount[] @relation("SplitCounterAccountRef")
+  splitSourceFor       SplitExpense[]        @relation("SplitExpenseSource")
+  splitCategoryFor     SplitExpense[]        @relation("SplitExpenseCategory")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -714,9 +716,10 @@ model SplitGroup {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members     SplitMember[]
-  expenses    SplitExpense[]
-  settlements SplitSettlement[]
+  members         SplitMember[]
+  expenses        SplitExpense[]
+  settlements     SplitSettlement[]
+  counterAccounts SplitCounterAccount[]
 
   @@index([userId])
 }
@@ -746,8 +749,9 @@ model SplitMember {
   shares    SplitShare[]
   paid      SplitExpense[]      @relation("SplitPaidBy")
   paidOut   SplitSettlement[]   @relation("SettleFrom")
-  paidIn    SplitSettlement[]   @relation("SettleTo")
-  approvals SplitApproval[]
+  paidIn          SplitSettlement[]     @relation("SettleTo")
+  approvals       SplitApproval[]
+  counterAccounts SplitCounterAccount[]
 
   @@index([groupId])
   @@index([userId])
@@ -829,4 +833,22 @@ model SplitSettlement {
   counterTransactionId Int?
 
   @@index([groupId, date])
+}
+
+/// Per-user ledger account representing another member inside a shared group.
+model SplitCounterAccount {
+  id        String      @id @default(uuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId   String
+  group     SplitGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    SplitMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  accountId Int
+  account   Account     @relation("SplitCounterAccountRef", fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([userId, groupId, memberId])
+  @@index([userId, groupId])
 }

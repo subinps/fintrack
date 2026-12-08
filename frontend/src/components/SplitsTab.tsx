@@ -516,6 +516,7 @@ function GroupExpenseDialog({
   const [custom, setCustom] = useState<Record<string, string>>({});
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [postToMyBooks, setPostToMyBooks] = useState(true);
 
   const payerId = paidById || me?.id || '';
   const selected = (included ?? members.map((member) => member.id)).filter((id) => members.some((m) => m.id === id));
@@ -565,6 +566,7 @@ function GroupExpenseDialog({
     setCustom({});
     setAccountId('');
     setCategoryId('');
+    setPostToMyBooks(true);
   };
 
   const submit = async () => {
@@ -576,7 +578,8 @@ function GroupExpenseDialog({
       toast.error('Enter an amount above zero');
       return;
     }
-    if (iAmPayer && !accountId) {
+    const willPostMine = group.postingMode === 'DRAFT' && iAmPayer && postToMyBooks;
+    if (iAmPayer && (group.postingMode === 'AUTO' || willPostMine) && !accountId) {
       toast.error('Choose the account you paid from');
       return;
     }
@@ -595,13 +598,18 @@ function GroupExpenseDialog({
         amountPaise: String(total),
         paidById: payerId,
         date,
-        accountId: iAmPayer ? Number(accountId) : null,
+        accountId: iAmPayer && accountId ? Number(accountId) : null,
         categoryAccountId: categoryId ? Number(categoryId) : null,
+        ...(group.postingMode === 'DRAFT' ? { postMine: willPostMine } : {}),
         ...(splitMode === 'EQUAL'
           ? { memberIds: selected }
           : { shares: [...customShares].map(([memberId, value]) => ({ memberId, amountPaise: String(value) })) }),
       });
-      toast.success('Expense added to the group');
+      toast.success(
+        willPostMine
+          ? 'Expense recorded in your books and shared with the group'
+          : 'Expense added to the group'
+      );
       reset();
       onOpenChange(false);
       onSaved();
@@ -846,10 +854,27 @@ function GroupExpenseDialog({
               </ul>
               <p className="mt-1.5 text-[11px] text-muted-foreground">
                 {iAmPayer
-                  ? `${payerName} paid; everyone else's share lands in their person account as a receivable.`
+                  ? `${payerName} paid; everyone else's share lands in their person account as a receivable, and each member decides when to add their share to their own books.`
                   : `${payerName} fronted the bill; your share is booked against them, not a bank account.`}
               </p>
             </div>
+          ) : null}
+
+          {group.postingMode === 'DRAFT' && iAmPayer ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-panel border border-border bg-surface/60 px-3 py-2.5">
+              <Checkbox
+                checked={postToMyBooks}
+                onCheckedChange={(checked) => setPostToMyBooks(Boolean(checked))}
+                aria-label="Record this expense in my books now"
+                className="mt-0.5"
+              />
+              <span className="text-xs leading-relaxed text-foreground">
+                Record in my books right away
+                <span className="block text-[11px] text-muted-foreground">
+                  Debits your expense &amp; each member&apos;s receivable and credits {sourceName ?? 'your bank account'}. Other members still review and add their share to their own books.
+                </span>
+              </span>
+            </label>
           ) : null}
         </div>
         <DialogFooter>
@@ -866,8 +891,264 @@ function GroupExpenseDialog({
   );
 }
 
-/** One suggested payment: who pays whom, and the full amount that closes the gap. */
-interface SettlementTarget {
+function PostShareDialog({
+  expense,
+  group,
+  accounts,
+  onClose,
+  onSaved,
+}: {
+  expense: SplitExpense;
+  group: SplitGroupDetail;
+  accounts: Account[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const postShare = usePostSplitShare();
+  const me = group.members.find((m) => m.id === group.myMemberId) ?? group.members.find((m) => m.isMe);
+  const iAmPayer = expense.paidById === me?.id;
+  const payer = group.members.find((m) => m.id === expense.paidById);
+  const myShare = expense.shares.find((s) => s.memberId === me?.id);
+  const myShareAmount = myShare ? Number(myShare.amountPaise) : 0;
+
+  const expenseAccounts = useMemo(
+    () => accounts.filter((account) => account.type === 'EXPENSE'),
+    [accounts]
+  );
+  const paymentAccounts = useMemo(() => {
+    const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
+  }, [accounts]);
+
+  const initialCategoryId = useMemo(() => {
+    if (expense.categoryAccountId && expenseAccounts.some((a) => a.id === expense.categoryAccountId)) {
+      return String(expense.categoryAccountId);
+    }
+    if (expense.category) {
+      const byName = expenseAccounts.find(
+        (a) => a.name.trim().toLowerCase() === expense.category!.trim().toLowerCase()
+      );
+      if (byName) return String(byName.id);
+    }
+    return expenseAccounts[0] ? String(expenseAccounts[0].id) : '';
+  }, [expense.categoryAccountId, expense.category, expenseAccounts]);
+
+  const [description, setDescription] = useState(expense.description);
+  const [date, setDate] = useState(() => String(expense.date).slice(0, 10));
+  const [categoryAccountId, setCategoryAccountId] = useState(initialCategoryId);
+  const [accountId, setAccountId] = useState(() => {
+    const preferred =
+      (expense.accountId && paymentAccounts.some((a) => a.id === expense.accountId) ? expense.accountId : null) ??
+      (group.myPostAccountId && paymentAccounts.some((a) => a.id === group.myPostAccountId) ? group.myPostAccountId : null) ??
+      paymentAccounts[0]?.id ??
+      null;
+    return preferred ? String(preferred) : '';
+  });
+  const [counterAccountId, setCounterAccountId] = useState(() => {
+    const existing = payer?.myCounterAccountId ?? payer?.accountId ?? null;
+    return existing ? String(existing) : 'auto';
+  });
+
+  const chosenExpenseName =
+    expenseAccounts.find((a) => String(a.id) === categoryAccountId)?.name ?? 'Expense';
+  const chosenPaymentName =
+    paymentAccounts.find((a) => String(a.id) === accountId)?.name ?? 'Bank / Cash';
+  const chosenCounterName =
+    counterAccountId === 'auto'
+      ? payer?.name ?? 'Payer'
+      : paymentAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Payer';
+
+  const submit = async () => {
+    if (iAmPayer && !accountId) {
+      toast.error('Choose the account you paid from');
+      return;
+    }
+    try {
+      const result = await postShare.mutateAsync({
+        groupId: group.id,
+        expenseId: expense.id,
+        ...(iAmPayer ? { accountId: Number(accountId) } : {}),
+        ...(categoryAccountId ? { categoryAccountId: Number(categoryAccountId) } : {}),
+        ...(!iAmPayer && counterAccountId !== 'auto' ? { counterAccountId: Number(counterAccountId) } : {}),
+        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(date ? { date } : {}),
+      });
+      toast.success(
+        iAmPayer
+          ? `Recorded ${money(result.amountPaise)} paid from ${chosenPaymentName}`
+          : `Added ${money(result.amountPaise)} to ${chosenExpenseName} — ${chosenCounterName} credited`
+      );
+      onSaved();
+      onClose();
+    } catch {
+      /* handled in hook */
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Add shared expense to your books</DialogTitle>
+          <DialogDescription>
+            {iAmPayer
+              ? `You paid ${money(expense.amountPaise)} for “${expense.description}”. Choose your category and paying account.`
+              : `${expense.paidByName} paid ${money(expense.amountPaise)} · You owe ${expense.paidByName} ${money(String(myShareAmount))}. Pick which expense category this belongs to.`}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {!iAmPayer ? (
+            <div className="rounded-panel border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+              <span className="font-medium">You owe {expense.paidByName} {money(String(myShareAmount))}</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                No bank account is deducted yet. This records your expense and tracks what you owe {expense.paidByName}.
+              </span>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="post-share-category">What expense category is this?</Label>
+            {expenseAccounts.length === 0 ? (
+              <p className="rounded-panel border border-dashed border-border px-2.5 py-2 text-xs text-muted-foreground">
+                Create an expense account first in Categories / Chart of Accounts.
+              </p>
+            ) : (
+              <Select value={categoryAccountId} onValueChange={setCategoryAccountId}>
+                <SelectTrigger id="post-share-category" aria-label="Expense category account">
+                  <SelectValue placeholder="Choose expense category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseAccounts.map((account) => (
+                    <SelectItem key={account.id} value={String(account.id)}>
+                      {account.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="post-share-desc">Description in your books</Label>
+              <Input
+                id="post-share-desc"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder={expense.description}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="post-share-date">Date</Label>
+              <DatePicker id="post-share-date" label="Entry date" value={date} onChange={setDate} />
+            </div>
+          </div>
+
+          {iAmPayer ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="post-share-bank">Paid from account</Label>
+              <Select value={accountId} onValueChange={setAccountId}>
+                <SelectTrigger id="post-share-bank" aria-label="Account paid from">
+                  <SelectValue placeholder="Choose bank or cash account" />
+                </SelectTrigger>
+                <SelectContent>
+                  {paymentAccounts.map((account) => (
+                    <SelectItem key={account.id} value={String(account.id)}>
+                      {account.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="post-share-counter">{expense.paidByName}&apos;s account in your books</Label>
+              <Select value={counterAccountId} onValueChange={setCounterAccountId}>
+                <SelectTrigger id="post-share-counter" aria-label="Counterparty person account">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto-use / create “{payer?.name ?? 'Payer'}” account</SelectItem>
+                  {paymentAccounts.map((account) => (
+                    <SelectItem key={account.id} value={String(account.id)}>
+                      {account.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="rounded-panel border border-border bg-surface p-3">
+            <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">What hits your books</p>
+            <ul className="mt-1.5 space-y-0.5 font-mono text-[11px] tabular-nums text-foreground">
+              {iAmPayer ? (
+                <>
+                  {myShareAmount > 0 ? (
+                    <li className="flex justify-between gap-3">
+                      <span>
+                        {chosenExpenseName} <span className="text-muted-foreground">Dr</span>
+                      </span>
+                      <span>{money(String(myShareAmount))}</span>
+                    </li>
+                  ) : null}
+                  {expense.shares
+                    .filter((s) => s.memberId !== me?.id && Number(s.amountPaise) > 0)
+                    .map((s) => (
+                      <li key={s.memberId} className="flex justify-between gap-3">
+                        <span>
+                          {group.members.find((m) => m.id === s.memberId)?.name ?? 'Member'}{' '}
+                          <span className="text-muted-foreground">Dr</span>
+                        </span>
+                        <span>{money(s.amountPaise)}</span>
+                      </li>
+                    ))}
+                  <li className="flex justify-between gap-3 border-t border-border pt-1">
+                    <span>
+                      {chosenPaymentName} <span className="text-muted-foreground">Cr</span>
+                    </span>
+                    <span>{money(expense.amountPaise)}</span>
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li className="flex justify-between gap-3">
+                    <span>
+                      {chosenExpenseName} <span className="text-muted-foreground">Dr</span>
+                    </span>
+                    <span>{money(String(myShareAmount))}</span>
+                  </li>
+                  <li className="flex justify-between gap-3 border-t border-border pt-1">
+                    <span>
+                      {chosenCounterName} <span className="text-muted-foreground">Cr</span>
+                    </span>
+                    <span>{money(String(myShareAmount))}</span>
+                  </li>
+                </>
+              )}
+            </ul>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            onClick={submit}
+            disabled={postShare.isPending || expenseAccounts.length === 0 || (iAmPayer && !accountId)}
+          >
+            {postShare.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Add to books
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface SettlementTarget {
   fromId: string;
   toId: string;
   fromName: string;
@@ -879,7 +1160,7 @@ interface SettlementTarget {
  * Records a real payment, not just a group balance. Asks where the money landed and how much came
  * in, then either posts it to the books (clearing what the other person owes) or only settles the group.
  */
-function SettleUpDialog({
+export function SettleUpDialog({
   target,
   groupId,
   myMemberId,
@@ -1137,6 +1418,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [inviteEmail, setInviteEmail] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [postExpenseTarget, setPostExpenseTarget] = useState<SplitExpense | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
   const [postSettlementTarget, setPostSettlementTarget] = useState<SplitGroupDetail['settlements'][number] | null>(null);
   const [postSettlementAccountId, setPostSettlementAccountId] = useState<number | null>(null);
@@ -1210,27 +1492,6 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
     try {
       await invite.mutateAsync({ groupId, email });
       setInviteEmail('');
-    } catch {
-      /* handled in the hook */
-    }
-  };
-
-  const handlePostShare = async (expense: SplitExpense) => {
-    const iAmPayer = expense.paidById === group.myMemberId;
-    const accountId = iAmPayer ? group.myPostAccountId ?? accounts?.find((candidate: any) => candidate.type === 'ASSET')?.id : null;
-    if (iAmPayer && !accountId) {
-      toast.error('Add a bank or cash account first');
-      return;
-    }
-    const account = accountId ? accounts?.find((candidate: any) => candidate.id === accountId) : null;
-    const payerName = group.members.find((member) => member.id === expense.paidById)?.name ?? 'They';
-    try {
-      const result = await postShare.mutateAsync({ groupId, expenseId: expense.id, accountId: accountId ?? null });
-      toast.success(
-        account
-          ? `Posted ${money(result.amountPaise)} to ${account.name}`
-          : `Posted ${money(result.amountPaise)} — ${payerName} is credited what they fronted`
-      );
     } catch {
       /* handled in the hook */
     }
@@ -1328,9 +1589,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       <Avatar name={transfer.fromName} />
                       <div className="min-w-0">
                         <p className="truncate text-sm text-foreground">
-                          {transfer.fromName === me?.name ? 'You' : transfer.fromName}
+                          {transfer.fromId === me?.id ? 'You' : transfer.fromName}
                           <ArrowRight className="mx-1 inline h-3 w-3 text-muted-foreground" aria-label="pays" />
-                          {transfer.toName === me?.name ? 'you' : transfer.toName}
+                          {transfer.toId === me?.id ? 'you' : transfer.toName}
                         </p>
                         {mine ? (
                           <p className="text-[11px] text-muted-foreground">
@@ -1427,17 +1688,34 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   const myShare = expense.shares.find((share) => share.memberId === me?.id);
                   const myApproval = expense.approvals.find((approval) => approval.memberId === me?.id);
                   const waitingOnMe = expense.status === 'PENDING' && myApproval?.status === 'PENDING';
+                  const iAmPayer = expense.paidById === me?.id;
+                  const canAddToBooks =
+                    expense.status === 'APPROVED' &&
+                    !expense.myShareTransactionId &&
+                    Boolean(iAmPayer || (myShare && Number(myShare.amountPaise) > 0));
+                  const iOweAmount =
+                    !iAmPayer && myShare && Number(myShare.amountPaise) > 0 ? myShare.amountPaise : null;
                   return (
-                    <li key={expense.id} className="py-3">
+                    <li
+                      key={expense.id}
+                      className={cn(
+                        'py-3',
+                        canAddToBooks && 'cursor-pointer rounded-panel px-2 transition-colors hover:bg-surface/70'
+                      )}
+                      onClick={canAddToBooks ? () => setPostExpenseTarget(expense) : undefined}
+                    >
                       <div className="flex flex-wrap items-start gap-3">
                         <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm text-foreground">{expense.description}</p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {expense.paidByName}
-                            <span className="hidden sm:inline"> paid</span> · {day(expense.date)}
+                            {iAmPayer ? 'You paid' : `${expense.paidByName} paid`} · {day(expense.date)}
                             <span className="hidden sm:inline"> · split {expense.shares.length} ways</span>
-                            {expense.mySharePaise ? ` · your share ${money(expense.mySharePaise)}` : ''}
+                            {iOweAmount
+                              ? ` · You owe ${expense.paidByName} ${money(iOweAmount)}`
+                              : expense.mySharePaise
+                                ? ` · your share ${money(expense.mySharePaise)}`
+                                : ''}
                           </p>
                           {expense.status !== 'APPROVED' ? (
                             <p
@@ -1453,7 +1731,10 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
+                        <div
+                          className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end"
+                          onClick={(event) => event.stopPropagation()}
+                        >
                           <span className="font-mono text-sm tabular-nums text-foreground">{money(expense.amountPaise)}</span>
                           <div className="flex shrink-0 flex-wrap gap-1">
                           {waitingOnMe ? (
@@ -1481,19 +1762,19 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                                 Reject
                               </Button>
                             </>
-                          ) : expense.status === 'APPROVED' && !expense.myShareTransactionId && myShare ? (
+                          ) : canAddToBooks ? (
                             <Button
                               size="sm"
-                              variant="ghost"
-                              className="min-h-11"
-                              onClick={() => handlePostShare(expense)}
+                              variant="outline"
+                              className="min-h-11 border-primary/40 text-primary hover:bg-primary/10"
+                              onClick={() => setPostExpenseTarget(expense)}
                               disabled={postShare.isPending}
                             >
                               Add to books
                             </Button>
                           ) : expense.myShareTransactionId ? (
                             <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-success">
-                              posted
+                              in your books
                             </span>
                           ) : null}
                           {expense.status !== 'PENDING' ? (
@@ -1548,9 +1829,13 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       ) : null}
                     </span>
                   </div>
-                  {group.isOwner && !isMine(member.id) ? (
+                  {!isMine(member.id) ? (
                     <Select
-                      value={member.accountId ? String(member.accountId) : 'new'}
+                      value={
+                        (member.myCounterAccountId ?? (group.isOwner ? member.accountId : null))
+                          ? String(member.myCounterAccountId ?? member.accountId)
+                          : 'new'
+                      }
                       onValueChange={(value) =>
                         setMemberAccount.mutate({
                           groupId,
@@ -1694,6 +1979,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
       </div>
 
       <GroupExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} group={group} onSaved={() => refetch()} />
+
+      {postExpenseTarget ? (
+        <PostShareDialog
+          expense={postExpenseTarget}
+          group={group}
+          accounts={accounts ?? []}
+          onClose={() => setPostExpenseTarget(null)}
+          onSaved={() => refetch()}
+        />
+      ) : null}
 
       {settleTarget ? (
         <SettleUpDialog
