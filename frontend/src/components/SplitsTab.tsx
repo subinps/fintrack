@@ -65,7 +65,7 @@ import {
 
 const POSTING_MODES: { value: SplitPostingMode; label: string; hint: string }[] = [
   { value: 'DRAFT', label: 'Draft', hint: 'Each person posts their own share when they are ready.' },
-  { value: 'AUTO', label: 'Auto post', hint: 'Shares land in every linked ledger as soon as an expense is saved.' },
+  { value: 'AUTO', label: 'Auto post', hint: 'Your entries post right away; entries added by others ask which Expense / Asset / Liability / Income account to use.' },
   { value: 'APPROVE', label: 'Approve first', hint: 'Everyone signs off before any share is posted.' },
 ];
 
@@ -648,6 +648,10 @@ function GroupExpenseDialog({
       toast.error(isIncome ? 'Choose the account that received the income' : 'Choose the account you paid from');
       return;
     }
+    if ((group.postingMode === 'AUTO' || willPostMine) && !categoryId && targetAccounts.length > 0) {
+      toast.error(`Choose which ${meta.label.toLowerCase()} account this belongs to`);
+      return;
+    }
     if (!balanced) {
       toast.error(
         leftover > 0
@@ -1155,7 +1159,7 @@ function PostShareDialog({
       );
       if (byName) return String(byName.id);
     }
-    return list[0] ? String(list[0].id) : '';
+    return '';
   };
 
   const [description, setDescription] = useState(expense.description);
@@ -1185,6 +1189,10 @@ function PostShareDialog({
       : paymentAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Counterparty';
 
   const submit = async () => {
+    if (!categoryAccountId) {
+      toast.error(`Choose which ${targetMeta.label.toLowerCase()} account to book this in`);
+      return;
+    }
     if (iAmPayer && !accountId) {
       toast.error(isIncome ? 'Choose the account that received the income' : 'Choose the account you paid from');
       return;
@@ -1248,7 +1256,7 @@ function PostShareDialog({
           <div className="space-y-1.5">
             <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Book in your ledger as</Label>
             <div className="grid grid-cols-4 gap-1 rounded-panel border border-border bg-surface p-1">
-              {ENTRY_TYPES.filter((t) => (isIncome ? t.value === 'INCOME' : t.value !== 'INCOME')).map((option) => (
+              {ENTRY_TYPES.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -1277,7 +1285,11 @@ function PostShareDialog({
               </p>
             ) : (
               <Select value={categoryAccountId} onValueChange={setCategoryAccountId}>
-                <SelectTrigger id="post-share-category" aria-label={targetMeta.accountLabel}>
+                <SelectTrigger
+                  id="post-share-category"
+                  aria-label={targetMeta.accountLabel}
+                  className={!categoryAccountId ? 'border-primary/60 bg-primary/[0.04]' : undefined}
+                >
                   <SelectValue placeholder={`Choose ${targetMeta.label.toLowerCase()} account`} />
                 </SelectTrigger>
                 <SelectContent>
@@ -1758,6 +1770,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
     userId?: string | null;
   } | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [detailExpenseId, setDetailExpenseId] = useState<string | null>(null);
   const [postExpenseTarget, setPostExpenseTarget] = useState<SplitExpense | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
   const [postSettlementTarget, setPostSettlementTarget] = useState<SplitGroupDetail['settlements'][number] | null>(null);
@@ -2078,11 +2091,8 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 return (
                   <li
                     key={expense.id}
-                    className={cn(
-                      'py-3.5',
-                      canAddToBooks && 'cursor-pointer rounded-panel px-2 transition-colors hover:bg-surface/70'
-                    )}
-                    onClick={canAddToBooks ? () => setPostExpenseTarget(expense) : undefined}
+                    className="cursor-pointer rounded-panel px-2 py-3.5 transition-colors hover:bg-surface/70"
+                    onClick={() => setDetailExpenseId(expense.id)}
                   >
                     <div className="flex flex-wrap items-start gap-3">
                       <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -2691,6 +2701,51 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
 
       <GroupExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} group={group} onSaved={() => refetch()} />
 
+      {(() => {
+        const detailExpense = detailExpenseId
+          ? group.expenses.find((e) => e.id === detailExpenseId) ?? null
+          : null;
+        if (!detailExpense) return null;
+        const statusInfo = classifyExpense(detailExpense);
+        return (
+          <SplitExpenseDetailDialog
+            expense={detailExpense}
+            group={group}
+            meId={me?.id ?? null}
+            waitingOnMe={statusInfo.waitingOnMe}
+            canAddToBooks={statusInfo.canAddToBooks}
+            inMyBooks={statusInfo.inMyBooks}
+            iAmPayer={statusInfo.iAmPayer}
+            memberName={memberName}
+            responding={respondToExpense.isPending}
+            uploadingReceipt={uploadAttachment.isPending || attachReceipts.isPending}
+            onClose={() => setDetailExpenseId(null)}
+            onAddToBooks={() => {
+              setDetailExpenseId(null);
+              setPostExpenseTarget(detailExpense);
+            }}
+            onApprove={() =>
+              respondToExpense.mutate({ groupId, expenseId: detailExpense.id, decision: 'APPROVE' })
+            }
+            onReject={() =>
+              respondToExpense.mutate({ groupId, expenseId: detailExpense.id, decision: 'REJECT' })
+            }
+            onDelete={() => {
+              deleteExpense.mutate({ groupId, expenseId: detailExpense.id });
+              setDetailExpenseId(null);
+            }}
+            onPreviewAttachment={(att) => setPreviewAttachment(att)}
+            onRemoveAttachment={(attachmentId) =>
+              removeReceipt.mutate({ groupId, expenseId: detailExpense.id, attachmentId })
+            }
+            onAttachReceipt={() => {
+              setAttachTargetExpenseId(detailExpense.id);
+              attachInputRef.current?.click();
+            }}
+          />
+        );
+      })()}
+
       {postExpenseTarget ? (
         <PostShareDialog
           expense={postExpenseTarget}
@@ -2935,6 +2990,255 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
         onClose={() => setPreviewAttachment(null)}
       />
     </div>
+  );
+}
+
+function SplitExpenseDetailDialog({
+  expense,
+  group,
+  meId,
+  waitingOnMe,
+  canAddToBooks,
+  inMyBooks,
+  iAmPayer,
+  memberName,
+  responding,
+  uploadingReceipt,
+  onClose,
+  onAddToBooks,
+  onApprove,
+  onReject,
+  onDelete,
+  onPreviewAttachment,
+  onRemoveAttachment,
+  onAttachReceipt,
+}: {
+  expense: SplitExpense;
+  group: SplitGroupDetail;
+  meId: string | null;
+  waitingOnMe: boolean;
+  canAddToBooks: boolean;
+  inMyBooks: boolean;
+  iAmPayer: boolean;
+  memberName: (id: string) => string;
+  responding: boolean;
+  uploadingReceipt: boolean;
+  onClose: () => void;
+  onAddToBooks: () => void;
+  onApprove: () => void;
+  onReject: () => void;
+  onDelete: () => void;
+  onPreviewAttachment: (att: SplitExpenseAttachment) => void;
+  onRemoveAttachment: (attachmentId: string) => void;
+  onAttachReceipt: () => void;
+}) {
+  const meta = entryTypeMeta(expense.entryType);
+  const isIncome = expense.entryType === 'INCOME';
+  const myShare = expense.shares.find((s) => s.memberId === meId);
+  const memberById = new Map(group.members.map((m) => [m.id, m]));
+
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mono rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+              {meta.label}
+            </span>
+            {waitingOnMe ? (
+              <span className="mono rounded-full bg-warning/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-warning">
+                Approval needed
+              </span>
+            ) : expense.status === 'PENDING' ? (
+              <span className="mono rounded-full bg-warning/10 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-warning">
+                Pending approval
+              </span>
+            ) : expense.status === 'REJECTED' ? (
+              <span className="mono rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-destructive">
+                Rejected
+              </span>
+            ) : inMyBooks ? (
+              <span className="mono rounded-full bg-success/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-success">
+                In your books
+              </span>
+            ) : canAddToBooks ? (
+              <span className="mono rounded-full bg-primary/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.08em] text-primary">
+                Ready for books
+              </span>
+            ) : null}
+          </div>
+          <DialogTitle className="mt-1">{expense.description}</DialogTitle>
+          <DialogDescription>
+            {isIncome
+              ? iAmPayer
+                ? 'You received'
+                : `${expense.paidByName} received`
+              : iAmPayer
+                ? 'You paid'
+                : `${expense.paidByName} paid`}{' '}
+            {money(expense.amountPaise)} · {day(expense.date)}
+            {expense.category ? ` · ${expense.category}` : ''}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-panel border border-border bg-surface px-3 py-2.5">
+              <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Total amount</p>
+              <p className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground">
+                {money(expense.amountPaise)}
+              </p>
+            </div>
+            <div className="rounded-panel border border-border bg-surface px-3 py-2.5">
+              <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Your share</p>
+              <p className="mt-1 font-mono text-base font-semibold tabular-nums text-foreground">
+                {myShare ? money(myShare.amountPaise) : money('0')}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+              Split breakdown ({expense.shares.length})
+            </p>
+            <ul className="divide-y divide-border rounded-panel border border-border bg-surface/50">
+              {expense.shares.map((share) => {
+                const member = memberById.get(share.memberId);
+                const isSelf = share.memberId === meId;
+                const isPayerRow = share.memberId === expense.paidById;
+                return (
+                  <li key={share.memberId} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar name={member?.name ?? memberName(share.memberId)} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {isSelf ? `${member?.name ?? 'You'} (you)` : member?.name ?? memberName(share.memberId)}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {isPayerRow ? (isIncome ? 'Received bill' : 'Paid bill') : 'Member share'}
+                          {share.transactionId ? ' · In ledger' : share.shareForBooks === false ? ' · History only' : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-medium tabular-nums text-foreground">
+                      {money(share.amountPaise)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          {expense.approvals && expense.approvals.length > 0 ? (
+            <div className="space-y-2">
+              <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Approvals</p>
+              <div className="flex flex-wrap gap-1.5">
+                {expense.approvals.map((approval) => (
+                  <span
+                    key={approval.memberId}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px]',
+                      approval.status === 'APPROVED'
+                        ? 'border-success/30 bg-success/10 text-success'
+                        : approval.status === 'REJECTED'
+                          ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                          : 'border-warning/30 bg-warning/10 text-warning'
+                    )}
+                  >
+                    {approval.memberId === meId ? 'You' : memberName(approval.memberId)} ·{' '}
+                    {approval.status.toLowerCase()}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                Receipts ({expense.attachments?.length ?? 0})
+              </p>
+              {(expense.attachments?.length ?? 0) < 10 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onAttachReceipt}
+                  disabled={uploadingReceipt}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Attach receipt
+                </Button>
+              ) : null}
+            </div>
+            {(expense.attachments?.length ?? 0) > 0 ? (
+              <ul className="space-y-1.5">
+                {expense.attachments!.map((att) => (
+                  <li
+                    key={att.id}
+                    className="flex items-center justify-between gap-2 rounded-panel border border-border bg-surface px-3 py-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onPreviewAttachment(att)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-primary"
+                    >
+                      <Paperclip className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span className="truncate font-medium">{att.filename}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                        {formatBytes(att.sizeBytes)}
+                      </span>
+                    </button>
+                    {att.uploadedByMe || group.isOwner ? (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveAttachment(att.id)}
+                        aria-label={`Remove receipt ${att.filename}`}
+                        className="rounded p-1 text-muted-foreground hover:text-destructive"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-panel border border-dashed border-border px-3 py-3 text-center text-xs text-muted-foreground">
+                No receipts attached yet.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <DialogFooter className="flex-wrap gap-2">
+          {expense.status !== 'PENDING' ? (
+            <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={onDelete}>
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Delete
+            </Button>
+          ) : null}
+          <div className="flex flex-1 flex-wrap justify-end gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Close
+            </Button>
+            {waitingOnMe ? (
+              <>
+                <Button variant="outline" disabled={responding} onClick={onReject}>
+                  Reject
+                </Button>
+                <Button disabled={responding} onClick={onApprove}>
+                  <Check className="mr-1.5 h-4 w-4" />
+                  Approve
+                </Button>
+              </>
+            ) : canAddToBooks ? (
+              <Button onClick={onAddToBooks}>Add to books</Button>
+            ) : null}
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

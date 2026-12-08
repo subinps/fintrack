@@ -244,8 +244,6 @@ export default function SplitGroupScreen() {
       (exp.categoryAccountId && accounts.find((a) => a.id === exp.categoryAccountId)?.id) ||
       (exp.category &&
         matchingList.find((a) => a.name.trim().toLowerCase() === exp.category!.trim().toLowerCase())?.id) ||
-      matchingList[0]?.id ||
-      expenseAccounts[0]?.id ||
       null;
     const matchingBank =
       (exp.accountId && paymentAccounts.find((a) => a.id === exp.accountId)?.id) ||
@@ -746,13 +744,7 @@ export default function SplitGroupScreen() {
                           }${statusTag}`}
                           divider={index < visibleEntries.length - 1}
                           trailing={<Money value={minor(expense.amountPaise)} size="title" />}
-                          onPress={() => {
-                            if (canAddToBooks) {
-                              openPostShareSheet(expense);
-                            } else {
-                              setSelectedExpense(expense);
-                            }
-                          }}
+                          onPress={() => setSelectedExpense(expense)}
                         />
                       );
                     })}
@@ -1603,6 +1595,10 @@ export default function SplitGroupScreen() {
                   onPress={async () => {
                     if (!group.data || !postShareTarget) return;
                     const iAmPayer = postShareTarget.paidById === me?.id;
+                    if (!postShareCategoryId) {
+                      notify('Choose which Expense, Asset, Liability, or Income account to book this into');
+                      return;
+                    }
                     if (iAmPayer && !postShareAccountId) {
                       notify('Pick which account you paid from');
                       return;
@@ -1634,8 +1630,7 @@ export default function SplitGroupScreen() {
           const myShareAmt = postShareTarget.shares.find((s) => s.memberId === me?.id)?.amountPaise ?? '0';
           const catName =
             (postShareCategoryId && accountById.get(postShareCategoryId)?.name) ||
-            postShareTarget.category ||
-            'Expense';
+            'Choose Expense / Asset / Liability / Income';
           const bankName =
             (postShareAccountId && accountById.get(postShareAccountId)?.name) || 'Bank / Cash';
           const counterName =
@@ -1660,7 +1655,7 @@ export default function SplitGroupScreen() {
                   }}
                 />
                 <Chip
-                  label={`Account: ${catName}`}
+                  label={postShareCategoryId ? `Account: ${catName}` : catName}
                   icon="pricetags-outline"
                   compact
                   selected={postShareCategoryId !== null}
@@ -1889,7 +1884,7 @@ export default function SplitGroupScreen() {
               {editGroupMode === 'DRAFT'
                 ? 'Balances stay in the group until each member adds their share to their books.'
                 : editGroupMode === 'AUTO'
-                  ? 'Shares land in each member’s linked posting account automatically.'
+                  ? 'Your entries post right away; entries added by others ask which Expense, Asset, Liability, or Income account to use.'
                   : 'Everyone must approve an expense before shares post to any books.'}
             </Text>
           </View>
@@ -2069,9 +2064,7 @@ export default function SplitGroupScreen() {
           picker?.kind === 'categoryAccount'
             ? [entryType]
             : picker?.kind === 'postShareCategory'
-              ? postShareTarget?.entryType === 'INCOME'
-                ? ['INCOME']
-                : ['EXPENSE', 'ASSET', 'LIABILITY']
+              ? ['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME']
               : ['ASSET', 'LIABILITY']
         }
         selectedId={
@@ -2125,96 +2118,257 @@ export default function SplitGroupScreen() {
         }}
       />
 
-      <Dialog
-        visible={selectedExpense !== null}
-        onClose={() => setSelectedExpense(null)}
-        title={selectedExpense?.description ?? 'Expense'}
-        message={
-          selectedExpense?.status === 'PENDING'
-            ? 'This expense is waiting for member approval before it posts.'
-            : selectedExpense?.myShareTransactionId
-              ? 'Your side of this expense is already posted to your ledger.'
-              : 'Post your share to the ledger or remove this expense from the group.'
-        }
-        actions={[
-          { label: 'Close', onPress: () => setSelectedExpense(null) },
-          ...(selectedExpense?.status === 'PENDING' &&
-          selectedExpense.approvals?.some((a) => a.memberId === me?.id && a.status === 'PENDING')
-            ? [
-                {
-                  label: 'Approve',
-                  variant: 'filled' as const,
-                  onPress: () => {
-                    const exp = selectedExpense;
-                    setSelectedExpense(null);
-                    if (!group.data || !exp) return;
-                    void respondToExpense
-                      .mutateAsync({ groupId: group.data.id, expenseId: exp.id, decision: 'APPROVE' })
-                      .then(() => snackbar.show({ message: 'Expense approved', tone: 'income' }))
-                      .catch((cause) => notify(errorMessage(cause, 'Could not approve')));
-                  },
-                },
-                {
-                  label: 'Reject',
-                  variant: 'danger' as const,
-                  onPress: () => {
-                    const exp = selectedExpense;
-                    setSelectedExpense(null);
-                    if (!group.data || !exp) return;
-                    void respondToExpense
-                      .mutateAsync({ groupId: group.data.id, expenseId: exp.id, decision: 'REJECT' })
-                      .then(() => snackbar.show({ message: 'Expense rejected', tone: 'default' }))
-                      .catch((cause) => notify(errorMessage(cause, 'Could not reject')));
-                  },
-                },
-              ]
-            : []),
-          ...(selectedExpense &&
-          selectedExpense.status !== 'PENDING' &&
-          selectedExpense.status !== 'REJECTED' &&
-          !selectedExpense.myShareTransactionId
-            ? [
-                {
-                  label: 'Post to ledger',
-                  variant: 'filled' as const,
-                  onPress: () => {
-                    const exp = selectedExpense;
-                    setSelectedExpense(null);
-                    if (exp) openPostShareSheet(exp);
-                  },
-                },
-              ]
-            : []),
-          ...(selectedExpense
-            ? [
-                {
-                  label:
-                    (selectedExpense.attachments?.length ?? 0) > 0
-                      ? `Receipts (${selectedExpense.attachments!.length})`
-                      : 'Attach receipt',
-                  onPress: () => {
-                    const exp = selectedExpense;
-                    setSelectedExpense(null);
-                    if (exp) setReceiptsSheetExpenseId(exp.id);
-                  },
-                },
-              ]
-            : []),
-          {
-            label: 'Remove',
-            variant: 'danger' as const,
-            onPress: () => {
-              const exp = selectedExpense;
-              setSelectedExpense(null);
-              if (!group.data || !exp) return;
-              void deleteExpense
-                .mutateAsync({ groupId: group.data.id, expenseId: exp.id })
-                .then(() => snackbar.show({ message: `${exp.description} removed`, tone: 'default' }))
-                .catch((cause) => notify(errorMessage(cause, 'Could not remove that expense')));
-            },
-          },
-        ]}
-      />
+      {(() => {
+        const liveExpense = selectedExpense
+          ? (group.data?.expenses.find((e) => e.id === selectedExpense.id) ?? selectedExpense)
+          : null;
+        if (!liveExpense) return null;
+        const isIncome = liveExpense.entryType === 'INCOME';
+        const iAmPayer = liveExpense.paidById === me?.id;
+        const myShare = liveExpense.shares.find((s) => s.memberId === me?.id);
+        const waitingOnMe =
+          liveExpense.status === 'PENDING' &&
+          liveExpense.approvals?.some((a) => a.memberId === me?.id && a.status === 'PENDING');
+        const inMyBooks = Boolean(liveExpense.myShareTransactionId);
+        const canAddToBooks =
+          liveExpense.status !== 'PENDING' &&
+          liveExpense.status !== 'REJECTED' &&
+          !inMyBooks &&
+          liveExpense.myShareSharedForBooks !== false &&
+          (iAmPayer || (myShare ? Number(myShare.amountPaise) > 0 : false));
+        const typeLabel = liveExpense.entryType
+          ? liveExpense.entryType.charAt(0) + liveExpense.entryType.slice(1).toLowerCase()
+          : 'Expense';
+        const statusText = waitingOnMe
+          ? 'Approval needed'
+          : liveExpense.status === 'PENDING'
+            ? 'Pending approval'
+            : liveExpense.status === 'REJECTED'
+              ? 'Rejected'
+              : inMyBooks
+                ? 'In your books'
+                : canAddToBooks
+                  ? 'Ready for books'
+                  : 'History only';
+
+        return (
+          <Sheet
+            visible={selectedExpense !== null}
+            onClose={() => setSelectedExpense(null)}
+            title={liveExpense.description}
+            description={`${iAmPayer ? 'You' : liveExpense.paidByName} ${isIncome ? 'received' : 'paid'} · ${new Date(
+              liveExpense.date,
+            ).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}${
+              liveExpense.category ? ` · ${liveExpense.category}` : ''
+            }`}
+            footer={
+              <View style={{ gap: space.sm }}>
+                {waitingOnMe ? (
+                  <View style={{ flexDirection: 'row', gap: space.sm }}>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        label="Reject"
+                        variant="outline"
+                        fullWidth
+                        onPress={() => {
+                          setSelectedExpense(null);
+                          if (!group.data) return;
+                          void respondToExpense
+                            .mutateAsync({ groupId: group.data.id, expenseId: liveExpense.id, decision: 'REJECT' })
+                            .then(() => snackbar.show({ message: 'Entry rejected', tone: 'default' }))
+                            .catch((cause) => notify(errorMessage(cause, 'Could not reject')));
+                        }}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        label="Approve"
+                        fullWidth
+                        onPress={() => {
+                          setSelectedExpense(null);
+                          if (!group.data) return;
+                          void respondToExpense
+                            .mutateAsync({ groupId: group.data.id, expenseId: liveExpense.id, decision: 'APPROVE' })
+                            .then(() => snackbar.show({ message: 'Entry approved', tone: 'income' }))
+                            .catch((cause) => notify(errorMessage(cause, 'Could not approve')));
+                        }}
+                      />
+                    </View>
+                  </View>
+                ) : canAddToBooks ? (
+                  <Button
+                    label="Add to books"
+                    size="lg"
+                    fullWidth
+                    onPress={() => {
+                      setSelectedExpense(null);
+                      openPostShareSheet(liveExpense);
+                    }}
+                  />
+                ) : null}
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  {liveExpense.status !== 'PENDING' ? (
+                    <Button
+                      label="Remove"
+                      variant="outline"
+                      onPress={() => {
+                        setSelectedExpense(null);
+                        if (!group.data) return;
+                        void deleteExpense
+                          .mutateAsync({ groupId: group.data.id, expenseId: liveExpense.id })
+                          .then(() => snackbar.show({ message: `${liveExpense.description} removed`, tone: 'default' }))
+                          .catch((cause) => notify(errorMessage(cause, 'Could not remove that entry')));
+                      }}
+                    />
+                  ) : null}
+                  <View style={{ flex: 1 }}>
+                    <Button label="Close" variant="ghost" fullWidth onPress={() => setSelectedExpense(null)} />
+                  </View>
+                </View>
+              </View>
+            }
+          >
+            <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Chip label={typeLabel} compact />
+                <Chip
+                  label={statusText}
+                  compact
+                  selected={inMyBooks || canAddToBooks || waitingOnMe}
+                />
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
+                  <Text variant="eyebrow" tone="muted">
+                    TOTAL AMOUNT
+                  </Text>
+                  <Money value={minor(liveExpense.amountPaise)} size="title" />
+                </Card>
+                <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
+                  <Text variant="eyebrow" tone="muted">
+                    YOUR SHARE
+                  </Text>
+                  <Money value={minor(myShare?.amountPaise ?? '0')} size="title" />
+                </Card>
+              </View>
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  SPLIT BREAKDOWN ({liveExpense.shares.length})
+                </Text>
+                <Card padding={space.md} style={{ gap: space.sm }}>
+                  {liveExpense.shares.map((share) => {
+                    const member = group.data?.members.find((m) => m.id === share.memberId);
+                    const isSelf = share.memberId === me?.id;
+                    const isPayerRow = share.memberId === liveExpense.paidById;
+                    return (
+                      <View key={share.memberId} style={styles.memberRow}>
+                        <View
+                          style={[
+                            styles.avatar,
+                            { backgroundColor: isSelf ? colors.primarySoft : colors.surfaceStrong },
+                          ]}
+                        >
+                          <Text variant="label" color={isSelf ? colors.primaryStrong : colors.foreground}>
+                            {(member?.name ?? memberNameById(share.memberId)).charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text variant="body">
+                            {member?.name ?? memberNameById(share.memberId)}
+                            {isSelf ? ' (you)' : ''}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {isPayerRow ? (isIncome ? 'Received' : 'Paid') : 'Share'}
+                            {share.transactionId ? ' · In ledger' : share.shareForBooks === false ? ' · History only' : ''}
+                          </Text>
+                        </View>
+                        <Money value={minor(share.amountPaise)} size="body" />
+                      </View>
+                    );
+                  })}
+                </Card>
+              </View>
+
+              {liveExpense.approvals && liveExpense.approvals.length > 0 ? (
+                <View style={{ gap: space.xs }}>
+                  <Text variant="eyebrow" tone="muted">
+                    APPROVALS
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {liveExpense.approvals.map((approval) => (
+                      <Chip
+                        key={approval.memberId}
+                        label={`${approval.memberId === me?.id ? 'You' : memberNameById(approval.memberId)}: ${approval.status.toLowerCase()}`}
+                        compact
+                        selected={approval.status === 'APPROVED'}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={{ gap: space.xs }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text variant="eyebrow" tone="muted">
+                    RECEIPTS ({liveExpense.attachments?.length ?? 0})
+                  </Text>
+                  {(liveExpense.attachments?.length ?? 0) < 10 ? (
+                    <Chip
+                      label="Attach receipt"
+                      icon="attach-outline"
+                      compact
+                      onPress={() => void handlePickExpenseReceipts(liveExpense.id)}
+                    />
+                  ) : null}
+                </View>
+                {(liveExpense.attachments?.length ?? 0) > 0 ? (
+                  <View style={{ gap: space.xs }}>
+                    {liveExpense.attachments!.map((att) => (
+                      <Card key={att.id} padding={space.md}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                          <Pressable
+                            onPress={() => void handleOpenSplitReceipt(att)}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+                          >
+                            <Ionicons name="document-attach-outline" size={18} color={colors.primary} />
+                            <View style={{ flex: 1 }}>
+                              <Text variant="body" numberOfLines={1}>
+                                {att.filename}
+                              </Text>
+                              <Text variant="caption" tone="muted">
+                                {formatFileBytes(att.sizeBytes)} · Tap to preview
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {(att.uploadedByMe || isOwner) && group.data ? (
+                            <IconButton
+                              icon="trash-outline"
+                              label={`Remove ${att.filename}`}
+                              onPress={() =>
+                                void removeReceipt.mutateAsync({
+                                  groupId: group.data!.id,
+                                  expenseId: liveExpense.id,
+                                  attachmentId: att.id,
+                                })
+                              }
+                            />
+                          ) : null}
+                        </View>
+                      </Card>
+                    ))}
+                  </View>
+                ) : (
+                  <Text variant="caption" tone="muted">
+                    No receipts attached yet.
+                  </Text>
+                )}
+              </View>
+            </View>
+          </Sheet>
+        );
+      })()}
 
       <Dialog
         visible={toRemove !== null}

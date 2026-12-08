@@ -584,4 +584,111 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         assert.equal(notifications[0].type, 'split_invite');
         assert.match(notifications[0].body, /2 existing shared expenses/);
     });
+
+    it('AUTO mode posts creator share with explicit categoryAccountId and skips other members without dumping to random account', async () => {
+        const postedTxUsers: string[] = [];
+
+        prisma.splitGroup.findFirst = (async () => ({
+            id: 'grp-auto',
+            userId: 'user-a',
+            name: 'Auto Group',
+            postingMode: 'AUTO',
+        })) as any;
+        prisma.splitGroup.findUnique = (async () => ({ userId: 'user-a' })) as any;
+        prisma.splitGroup.update = (async () => ({})) as any;
+        prisma.splitMember.findFirst = (async () => ({
+            id: 'mem-b',
+            groupId: 'grp-auto',
+            userId: 'user-b',
+            name: 'Bob',
+            isMe: false,
+            status: 'ACTIVE',
+            postAccountId: 201,
+        })) as any;
+        prisma.splitMember.findMany = (async (args: any) => {
+            if (args?.where?.id?.in) return [{ id: 'mem-a', name: 'Alice' }];
+            return [
+                { id: 'mem-a', groupId: 'grp-auto', name: 'Alice', userId: 'user-a', isMe: true, status: 'ACTIVE', postAccountId: 101 },
+                { id: 'mem-b', groupId: 'grp-auto', name: 'Bob', userId: 'user-b', isMe: false, status: 'ACTIVE', postAccountId: 201 },
+            ];
+        }) as any;
+        prisma.splitMember.findUnique = (async () => ({ id: 'mem-b', name: 'Bob' })) as any;
+
+        const createdExpense = {
+            id: 'exp-auto-1',
+            groupId: 'grp-auto',
+            entryType: 'EXPENSE',
+            description: 'Dinner out',
+            amountPaise: 20000n,
+            date: new Date('2026-12-08T00:00:00Z'),
+            category: null,
+            accountId: 201,
+            categoryAccountId: 250,
+            paidById: 'mem-b',
+            transactionId: null,
+            status: 'APPROVED',
+            shares: [
+                { memberId: 'mem-a', amountPaise: 10000n, transactionId: null },
+                { memberId: 'mem-b', amountPaise: 10000n, transactionId: null },
+            ],
+        };
+        prisma.splitExpense.create = (async () => createdExpense) as any;
+        prisma.splitExpense.findFirst = (async () => createdExpense) as any;
+        prisma.account.findFirst = (async (args: any) => {
+            // Only Bob owns category account 250 and bank account 201; Alice owns unrelated expense account 150.
+            if (args?.where?.userId === 'user-b' && args?.where?.id === 250) return { id: 250, type: 'EXPENSE' };
+            if (args?.where?.userId === 'user-b' && args?.where?.id === 201) return { id: 201, type: 'ASSET' };
+            if (args?.where?.userId === 'user-a' && args?.where?.type === 'EXPENSE' && !args?.where?.id) {
+                return { id: 150, type: 'EXPENSE' };
+            }
+            return null;
+        }) as any;
+        const completedShareUpdates: string[] = [];
+        prisma.splitCounterAccount.findUnique = (async () => ({ accountId: 301 })) as any;
+        prisma.$transaction = (async (fn: any) => {
+            const tx = {
+                transaction: {
+                    create: async (args: any) => {
+                        postedTxUsers.push(args.data.userId);
+                        return { id: 950, userId: args.data.userId, splits: args.data.splits.create };
+                    },
+                },
+                transactionHistory: { create: async () => ({}) },
+                account: {
+                    count: async (args: any) => args?.where?.id?.in?.length ?? 2,
+                    findMany: async () => [
+                        { id: 250, type: 'EXPENSE' },
+                        { id: 301, type: 'ASSET' },
+                        { id: 201, type: 'ASSET' },
+                    ],
+                },
+                splitShare: {
+                    updateMany: async (args: any) => {
+                        completedShareUpdates.push(args?.where?.memberId);
+                        return { count: 1 };
+                    },
+                },
+                attachment: { findMany: async () => [] },
+            };
+            return fn(tx);
+        }) as any;
+        prisma.notification.create = (async () => ({ id: 1 })) as any;
+        prisma.pushToken.findMany = (async () => []) as any;
+
+        await addExpense('user-b', 'grp-auto', {
+            description: 'Dinner out',
+            amountPaise: 20000n,
+            paidById: 'mem-b',
+            memberIds: ['mem-a', 'mem-b'],
+            accountId: 201,
+            categoryAccountId: 250,
+        });
+
+        assert.deepEqual(
+            postedTxUsers,
+            ['user-b'],
+            'Only Bob (creator who chose his category account) should auto-post; Alice must not fall back to random account 150',
+        );
+        assert.deepEqual(completedShareUpdates, ['mem-b']);
+    });
 });

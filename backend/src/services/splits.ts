@@ -1154,6 +1154,7 @@ export interface PostEntryOptions {
     counterAccountId?: number | null;
     description?: string | null;
     date?: Date | null;
+    requireExplicitCategory?: boolean;
 }
 
 type AttachmentDbClient = Pick<typeof prisma, 'attachment'>;
@@ -1271,6 +1272,13 @@ async function postEntryForMember(
               })
           )?.id ?? null
         : null;
+    if (options?.requireExplicitCategory && !ownedCategoryId) {
+        throw new LedgerError(
+            400,
+            'CATEGORY_ACCOUNT_REQUIRED',
+            `Choose which ${entryType.toLowerCase()} account to book this share into`,
+        );
+    }
     const targetAccountId = await targetAccountFor(userId, ownedCategoryId, expense.category, entryType);
 
     const lines: { accountId: number; amount: bigint }[] = [];
@@ -1410,7 +1418,7 @@ async function postEntryForMember(
                 data: {
                     transactionId: created.id,
                     ...(resolvedPayingAccountId ? { accountId: resolvedPayingAccountId } : {}),
-                    categoryAccountId: targetAccountId,
+                    ...(expense.categoryAccountId == null ? { categoryAccountId: targetAccountId } : {}),
                 },
             });
             if (claimed.count !== 1) {
@@ -1697,7 +1705,14 @@ async function autoPost(groupId: string, expenseId: string) {
             const explicitOrDefault = isPayer
                 ? member.postAccountId ?? expense.accountId ?? null
                 : null;
-            const result = await postEntryForMember(member.userId, group.userId, member, expense, explicitOrDefault);
+            const result = await postEntryForMember(
+                member.userId,
+                group.userId,
+                member,
+                expense,
+                explicitOrDefault,
+                { requireExplicitCategory: true },
+            );
             posted.push({ memberId: member.id, transactionId: result.transactionId });
         } catch (error) {
             logger.warn({ err: error, expenseId, memberId: member.id }, 'auto-post skipped for member');
@@ -1768,13 +1783,21 @@ export async function addExpense(
     }
 
     let resolvedEntryType: SplitEntryType = input.entryType ?? 'EXPENSE';
-    if (!input.entryType && input.categoryAccountId) {
+    let verifiedCategoryAccountId: number | null = null;
+    if (input.categoryAccountId) {
         const catAcc = await prisma.account.findFirst({
-            where: { id: input.categoryAccountId, userId },
-            select: { type: true },
+            where: {
+                id: input.categoryAccountId,
+                userId,
+                type: { in: ['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME'] },
+            },
+            select: { id: true, type: true },
         });
-        if (catAcc && (catAcc.type === 'ASSET' || catAcc.type === 'LIABILITY' || catAcc.type === 'INCOME' || catAcc.type === 'EXPENSE')) {
-            resolvedEntryType = catAcc.type;
+        if (catAcc) {
+            verifiedCategoryAccountId = catAcc.id;
+            if (!input.entryType) {
+                resolvedEntryType = catAcc.type as SplitEntryType;
+            }
         }
     }
 
@@ -1801,7 +1824,7 @@ export async function addExpense(
             date: input.date ?? new Date(),
             category: input.category ?? null,
             accountId: input.accountId ?? null,
-            categoryAccountId: input.categoryAccountId ?? null,
+            categoryAccountId: verifiedCategoryAccountId,
             paidById: input.paidById,
             status: mode === 'APPROVE' ? 'PENDING' : 'APPROVED',
             shares: { create: shares },

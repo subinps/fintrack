@@ -112,7 +112,7 @@ describe('linked split groups', () => {
         assert.equal(unknown.body.code, 'NO_ACCOUNT');
     });
 
-    it('AUTO posts every member share into their own ledger', async () => {
+    it('AUTO posts creator share with explicit category account and asks other members to choose theirs', async () => {
         const created = await createGroup(owner.token, {
             name: 'Electricity',
             postingMode: 'AUTO',
@@ -121,7 +121,7 @@ describe('linked split groups', () => {
         const groupId = created.body.data.id;
         await api(`/api/splits/invites/${groupId}/respond`, { method: 'POST', token: guest.token, body: { accept: true } });
 
-        // Each member chooses the account their share posts from.
+        // Each member configures their bank/posting account (personal/bank accounts can be fixed).
         for (const [token, account] of [
             [owner.token, owner.accounts.bank],
             [guest.token, guest.accounts.bank],
@@ -135,18 +135,42 @@ describe('linked split groups', () => {
         }
 
         const ownerMemberId = created.body.data.members[0].id;
+        const guestMemberId = await memberIdFor(groupId, guest.token, guest.id);
         const added = await api(`/api/splits/groups/${groupId}/expenses`, {
             method: 'POST',
             token: owner.token,
-            body: { description: 'Power bill', amountPaise: 200000, date: today, paidById: ownerMemberId, category: 'Food' },
+            body: {
+                description: 'Power bill',
+                amountPaise: 200000,
+                date: today,
+                paidById: ownerMemberId,
+                categoryAccountId: owner.accounts.expense,
+            },
         });
         assert.equal(added.status, 201, JSON.stringify(added.body));
 
-        const detail = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
-        const expense = detail.body.data.expenses[0];
-        assert.equal(expense.status, 'APPROVED');
-        assert.ok(expense.shares.every((share: any) => share.transactionId), 'AUTO should post every share');
-        assert.equal(detail.body.data.totalPaise, '200000');
+        const detailBefore = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        const expenseBefore = detailBefore.body.data.expenses[0];
+        assert.equal(expenseBefore.status, 'APPROVED');
+        const ownerShareBefore = expenseBefore.shares.find((s: any) => s.memberId === ownerMemberId);
+        const guestShareBefore = expenseBefore.shares.find((s: any) => s.memberId === guestMemberId);
+        assert.ok(ownerShareBefore?.transactionId, 'creator share with chosen category account auto-posts');
+        assert.equal(guestShareBefore?.transactionId, null, 'other member must choose their own expense/asset/liability/income account');
+
+        // Guest explicitly chooses which Expense/Asset/Liability/Income account to book their share under.
+        const postedGuest = await api(`/api/splits/groups/${groupId}/expenses/${expenseBefore.id}/post-share`, {
+            method: 'POST',
+            token: guest.token,
+            body: { categoryAccountId: guest.accounts.expense },
+        });
+        assert.equal(postedGuest.status, 201, JSON.stringify(postedGuest.body));
+
+        const detailAfter = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.ok(
+            detailAfter.body.data.expenses[0].shares.every((share: any) => share.transactionId),
+            'both shares are now linked in ledgers'
+        );
+        assert.equal(detailAfter.body.data.totalPaise, '200000');
 
         // Each ledger holds its own half, tagged as shared spending.
         const mine = await splitTransactions(owner.id);
@@ -423,7 +447,7 @@ describe('linked split groups', () => {
         const guestMemberId = await memberIdFor(groupId, guest.token, guest.id);
 
         // Guest pays 40000 paise (400 INR) split equally: guest bank -400, guest expense +200, owner receivable +200.
-        // Owner ledger automatically gets: owner expense +200, guest payable -200.
+        // Owner does NOT get dumped into a random expense account; owner chooses their own category account when adding to books.
         const added = await api(`/api/splits/groups/${groupId}/expenses`, {
             method: 'POST',
             token: guest.token,
@@ -433,14 +457,22 @@ describe('linked split groups', () => {
                 paidById: guestMemberId,
                 memberIds: [ownerMemberId, guestMemberId],
                 accountId: guest.accounts.bank,
+                categoryAccountId: guest.accounts.expense,
                 date: today,
             },
         });
         assert.equal(added.status, 201, JSON.stringify(added.body));
 
         const guestExpense = added.body.data.expenses[0];
-        assert.ok(guestExpense.myShareTransactionId, 'payer non-owner should have their full transaction posted');
-        assert.ok(guestExpense.transactionId, 'owner should also have their share posted automatically');
+        assert.ok(guestExpense.myShareTransactionId, 'payer creator should have their full transaction posted');
+        assert.equal(guestExpense.transactionId, null, 'owner share should wait until owner chooses their expense account');
+
+        const ownerPost = await api(`/api/splits/groups/${groupId}/expenses/${guestExpense.id}/post-share`, {
+            method: 'POST',
+            token: owner.token,
+            body: { categoryAccountId: owner.accounts.expense },
+        });
+        assert.equal(ownerPost.status, 201, JSON.stringify(ownerPost.body));
 
         const guestLedgerEntry = await prisma.transaction.findUnique({
             where: { id: guestExpense.myShareTransactionId },
