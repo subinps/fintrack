@@ -999,17 +999,21 @@ export default function SplitGroupScreen() {
                             />
                             {!linkedAccount ? (
                               <Chip
-                                label="Create person account"
-                                icon="person-add-outline"
+                                label="View ledger"
+                                icon="open-outline"
                                 compact
                                 onPress={() => {
                                   if (!group.data) return;
                                   void setMemberAccount
                                     .mutateAsync({ groupId: group.data.id, memberId: member.id, accountId: null })
-                                    .then(() =>
-                                      snackbar.show({ message: `Created account for ${member.name}`, tone: 'income' }),
-                                    )
-                                    .catch((cause) => notify(errorMessage(cause, 'Could not create account')));
+                                    .then((res) => {
+                                      if (res?.accountId) {
+                                        router.push({ pathname: '/ledger/[id]', params: { id: res.accountId } });
+                                      } else {
+                                        snackbar.show({ message: `Created account for ${member.name}`, tone: 'income' });
+                                      }
+                                    })
+                                    .catch((cause) => notify(errorMessage(cause, 'Could not open ledger')));
                                 }}
                               />
                             ) : (

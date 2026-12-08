@@ -243,6 +243,12 @@ function DebtsScreenContent() {
                                   : 'muted'
                             }
                           />
+                          <Button
+                            label="Ledger"
+                            size="sm"
+                            variant="outline"
+                            onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: person.accountId } })}
+                          />
                           {person.nature !== 'SETTLED' && person.myMemberId ? (
                             <Button
                               label="Settle"

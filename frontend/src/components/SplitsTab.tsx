@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   Clock3,
   Download,
@@ -34,6 +35,7 @@ import api from '@/lib/api';
 import { formatBytes } from '@/lib/image-compress';
 import { DatePicker } from '@/components/system/DatePicker';
 import { PdfDocumentPreview } from '@/components/transaction/PdfPreview';
+import { LedgerViewDialog } from './LedgerViewDialog';
 import { useGetAccounts, useUploadAttachment, type Account } from '../hooks/useQueries';
 import {
   useAddSplitExpense,
@@ -1772,6 +1774,11 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [detailExpenseId, setDetailExpenseId] = useState<string | null>(null);
   const [postExpenseTarget, setPostExpenseTarget] = useState<SplitExpense | null>(null);
+  const [ledgerDialog, setLedgerDialog] = useState<{ open: boolean; accountId: number | null; accountName: string }>({
+    open: false,
+    accountId: null,
+    accountName: '',
+  });
   const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
   const [postSettlementTarget, setPostSettlementTarget] = useState<SplitGroupDetail['settlements'][number] | null>(null);
   const [postSettlementAccountId, setPostSettlementAccountId] = useState<number | null>(null);
@@ -1817,6 +1824,40 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
 
   const memberName = (memberId: string) =>
     members.find((member) => member.id === memberId)?.name ?? 'Someone';
+
+  const openMemberLedger = async (member: {
+    id: string;
+    name: string;
+    accountId: number | null;
+    myCounterAccountId?: number | null;
+  }) => {
+    const linkedId = member.myCounterAccountId ?? (group.isOwner ? member.accountId : null);
+    if (linkedId) {
+      const linkedAcc = (accounts ?? []).find((a: any) => a.id === linkedId);
+      setLedgerDialog({
+        open: true,
+        accountId: linkedId,
+        accountName: linkedAcc?.name ?? member.name,
+      });
+      return;
+    }
+    try {
+      const res = await setMemberAccount.mutateAsync({
+        groupId,
+        memberId: member.id,
+        accountId: null,
+      });
+      if (res?.accountId) {
+        setLedgerDialog({
+          open: true,
+          accountId: res.accountId,
+          accountName: member.name,
+        });
+      }
+    } catch {
+      /* toast handled in hook */
+    }
+  };
   const myTransfers = me
     ? group.transfers.filter((transfer) => transfer.fromId === me.id || transfer.toId === me.id)
     : group.transfers;
@@ -2455,18 +2496,33 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       paid {money(member.paidPaise)} · share {money(member.owedPaise)}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <span
-                      className={cn(
-                        'font-mono text-sm font-semibold tabular-nums',
-                        net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
-                      )}
-                    >
-                      {net === 0 ? 'Even' : `${net > 0 ? '+' : '−'}${money(String(Math.abs(net)))}`}
-                    </span>
-                    <p className="text-[10px] text-muted-foreground">
-                      {net > 0 ? 'gets back' : net < 0 ? 'owes' : 'settled'}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <span
+                        className={cn(
+                          'font-mono text-sm font-semibold tabular-nums',
+                          net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
+                        )}
+                      >
+                        {net === 0 ? 'Even' : `${net > 0 ? '+' : '−'}${money(String(Math.abs(net)))}`}
+                      </span>
+                      <p className="text-[10px] text-muted-foreground">
+                        {net > 0 ? 'gets back' : net < 0 ? 'owes' : 'settled'}
+                      </p>
+                    </div>
+                    {!isMine(member.id) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5 text-xs"
+                        disabled={setMemberAccount.isPending}
+                        onClick={() => void openMemberLedger(member)}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        View ledger
+                      </Button>
+                    ) : null}
                   </div>
                 </li>
               );
@@ -2503,6 +2559,19 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                         <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
                       ) : null}
                     </div>
+                    {!isMine(member.id) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 shrink-0 gap-1.5 text-xs"
+                        disabled={setMemberAccount.isPending}
+                        onClick={() => void openMemberLedger(member)}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        View ledger
+                      </Button>
+                    ) : null}
                     {group.isOwner && !isMine(member.id) ? (
                       <Button
                         type="button"
@@ -2988,6 +3057,14 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
       <SplitReceiptPreviewDialog
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(null)}
+      />
+
+      <LedgerViewDialog
+        open={ledgerDialog.open}
+        onOpenChange={(open) => setLedgerDialog((prev) => ({ ...prev, open }))}
+        accountId={ledgerDialog.accountId}
+        accountName={ledgerDialog.accountName}
+        onAccountChange={(id, name) => setLedgerDialog({ open: true, accountId: id, accountName: name })}
       />
     </div>
   );
