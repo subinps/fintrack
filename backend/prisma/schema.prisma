@@ -800,14 +800,16 @@ model SplitApproval {
 }
 
 model SplitShare {
-  id          String   @id @default(uuid())
-  expenseId   String
-  expense     SplitExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  memberId    String
-  member      SplitMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  amountPaise BigInt
+  id            String       @id @default(uuid())
+  expenseId     String
+  expense       SplitExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  memberId      String
+  member        SplitMember  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  amountPaise   BigInt
   /// This member's own ledger entry, once their share is posted
   transactionId Int?
+  /// Whether this expense should be offered as a new entry in the member's own books
+  shareForBooks Boolean      @default(true)
 
   @@unique([expenseId, memberId])
   @@index([memberId])

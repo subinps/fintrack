@@ -222,10 +222,13 @@ del('/recurring/[^/]+', ({ params }) => recurring.deleteRecurringRule(params[1])
 // --- split groups ----------------------------------------------------------
 // The backend answers these with a { data } envelope and the hooks read
 // res.data.data, so the local shapes must match or settlements vanish silently.
+get('/splits/invites', () => ({ data: [] }));
+post('/splits/invites/[^/]+/respond', () => ({ data: { joined: false } }));
 get('/splits/people', async () => ({ data: await splits.personBalances() }));
 get('/splits/groups', async () => ({ data: await splits.listGroups() }));
 post('/splits/groups', async ({ body: input }) => ({ data: await splits.createGroup(input) }));
 post('/splits/groups/[^/]+/members/[^/]+/account', async ({ params, body: input }) => ({ data: await splits.setMemberAccount(params[1], params[2], input) }));
+patch('/splits/groups/[^/]+/members/[^/]+', async ({ params, body: input }) => ({ data: await splits.updateMember(params[1], params[2], input) }));
 post('/splits/groups/[^/]+/members', async ({ params, body: input }) => ({ data: await splits.addMember(params[1], input) }));
 del('/splits/groups/[^/]+/members/[^/]+', async ({ params }) => ({ data: await splits.removeMember(params[1], params[2]) }));
 post('/splits/groups/[^/]+/expenses/[^/]+/post', async ({ params, body: input }) => ({ data: await splits.postShare(params[1], params[2], input) }));

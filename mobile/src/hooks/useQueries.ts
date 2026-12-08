@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Platform } from 'react-native';
-import api from '../lib/api';
+import api, { getRefreshToken } from '../lib/api';
 import { minor, Paise } from '../lib/money';
 import { normalizeTransactionSource } from '../lib/transactionSources';
 import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from '../services/pushPreferences';
@@ -568,10 +568,24 @@ export const useResetData = () => {
   });
 };
 
-export const useDeleteUser = () => {
+export const useSendDeleteAccountOtp = () => {
   return useMutation({
     mutationFn: async () => {
-      const { data } = await api.delete('/auth/delete-account');
+      const { data } = await api.post<{
+        message: string;
+        challengeToken: string;
+        maskedEmail: string;
+        expiresInSeconds: number;
+      }>('/auth/delete-account/send-otp');
+      return data;
+    },
+  });
+};
+
+export const useDeleteUser = () => {
+  return useMutation({
+    mutationFn: async (input?: { otp: string; challengeToken: string }) => {
+      const { data } = await api.delete('/auth/delete-account', input ? { data: input } : undefined);
       return data;
     },
   });
@@ -590,7 +604,10 @@ export const useGetSessions = () => {
   return useQuery<Session[]>({
     queryKey: ['sessions'],
     queryFn: async () => {
-      const { data } = await api.get('/auth/sessions');
+      const currentRefreshToken = await getRefreshToken();
+      const { data } = await api.get('/auth/sessions', {
+        params: currentRefreshToken ? { currentRefreshToken } : undefined,
+      });
       return data;
     },
   });
@@ -615,8 +632,15 @@ export const useRevokeSession = () => {
 export const useRevokeOtherSessions = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (password: string) => {
-      const { data } = await api.delete('/auth/sessions/others', { data: { password } });
+    mutationFn: async (input: string | { password?: string; confirm?: string }) => {
+      const currentRefreshToken = await getRefreshToken();
+      const payload = typeof input === 'string' ? { password: input } : input;
+      const { data } = await api.delete('/auth/sessions/others', {
+        data: {
+          ...payload,
+          ...(currentRefreshToken ? { currentRefreshToken } : {}),
+        },
+      });
       return data;
     },
     onSuccess: () => {

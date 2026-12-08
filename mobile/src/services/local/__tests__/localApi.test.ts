@@ -508,6 +508,23 @@ describe('local API: split groups', () => {
         );
         expect(txDetail.description).toBe('Shared: Electricity portion');
         expect(txDetail.splits.some((s) => s.accountId === rent.id && s.amount === '20000')).toBe(true);
+
+        const editedGroup = ok<{ data: { name: string; postingMode: string; members: { id: string; name: string; email: string | null }[] } }>(
+            await call('patch', `/splits/groups/${group.id}`, { name: 'Flat 2026', postingMode: 'AUTO' }),
+        ).data;
+        expect(editedGroup.name).toBe('Flat 2026');
+        expect(editedGroup.postingMode).toBe('AUTO');
+
+        const editedMemberRes = ok<{ data: { members: { id: string; name: string; email: string | null }[] } }>(
+            await call('patch', `/splits/groups/${group.id}/members/${asha.id}`, {
+                name: 'Asha M',
+                email: 'asha@example.com',
+            }),
+        ).data;
+        expect(editedMemberRes.members.find((m) => m.id === asha.id)).toMatchObject({
+            name: 'Asha M',
+            email: 'asha@example.com',
+        });
     });
 });
 

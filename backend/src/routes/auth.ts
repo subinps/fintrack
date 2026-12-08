@@ -4,10 +4,12 @@ import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { UAParser } from 'ua-parser-js';
 import rateLimit from 'express-rate-limit';
 import { renderAuthEmail, renderVerificationResultPage } from '../lib/email';
 import { findOrCreateGoogleUser, findUserByEmail, normalizeEmail } from '../lib/auth-users';
+import { DeleteOtpError, generateDeleteAccountOtpChallenge, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
+import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
+import { resetUserFinancialData } from '../lib/reset-user-data';
 import { queueEmail } from '../services/email-queue';
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
@@ -255,24 +257,6 @@ router.post('/login', authLimiter, async (req, res) => {
     }
 });
 
-function parseDeviceName(userAgent: string): string {
-    const parser = new UAParser(userAgent);
-    const result = parser.getResult();
-    let deviceName = '';
-    if (result.device.vendor && result.device.model) {
-        deviceName = `${result.device.vendor} ${result.device.model}`;
-    } else if (result.device.model) {
-        deviceName = result.device.model;
-    }
-    if (result.os.name) {
-        deviceName = deviceName ? `${deviceName} - ${result.os.name}` : result.os.name;
-    }
-    if (result.browser.name) {
-        deviceName = deviceName ? `${deviceName} - ${result.browser.name}` : result.browser.name;
-    }
-    return deviceName || 'Unknown Device';
-}
-
 async function issueSessionForUser(
     user: { id: string; email: string; name: string },
     req: express.Request,
@@ -288,8 +272,8 @@ async function issueSessionForUser(
         REFRESH_SECRET,
         { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
     );
-    const deviceName = parseDeviceName(req.headers['user-agent'] || '');
-    const ip = req.ip || req.socket.remoteAddress || 'Unknown IP';
+    const deviceName = parseSessionDeviceName(req);
+    const ip = extractClientIp(req);
 
     await prisma.session.create({
         data: {
@@ -792,15 +776,50 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
 
         // Mark current session by comparing hashed refresh token
         const currentHashedToken = presentedRefreshToken ? hashToken(presentedRefreshToken) : null;
+        const parsedCurrentDevice = parseSessionDeviceName(req);
+        const parsedCurrentIp = extractClientIp(req);
 
-        const sessionsWithCurrent = sessions.map(s => ({
-            id: s.id,
-            device: s.device,
-            ip: s.ip,
-            lastActive: s.lastActive,
-            createdAt: s.createdAt,
-            isCurrent: currentHashedToken ? s.token === currentHashedToken : false
-        }));
+        const sessionsWithCurrent = await Promise.all(
+            sessions.map(async (s) => {
+                const isCurrent = currentHashedToken ? s.token === currentHashedToken : false;
+                let device = s.device || 'Unknown Device';
+                let ip = cleanIpDisplay(s.ip);
+
+                if (isCurrent) {
+                    const needsDeviceUpgrade =
+                        !s.device ||
+                        s.device === 'Unknown Device' ||
+                        (typeof req.headers['x-device-name'] === 'string' &&
+                            req.headers['x-device-name'].trim().length > 0 &&
+                            parsedCurrentDevice !== 'Unknown Device' &&
+                            s.device !== parsedCurrentDevice);
+                    const nextDevice = needsDeviceUpgrade && parsedCurrentDevice !== 'Unknown Device'
+                        ? parsedCurrentDevice
+                        : device;
+                    const nextIp = parsedCurrentIp !== 'Unknown IP' ? parsedCurrentIp : ip;
+
+                    if (nextDevice !== s.device || nextIp !== s.ip) {
+                        device = nextDevice;
+                        ip = nextIp;
+                        await prisma.session
+                            .update({
+                                where: { id: s.id },
+                                data: { device: nextDevice, ip: nextIp, lastActive: new Date() },
+                            })
+                            .catch(() => undefined);
+                    }
+                }
+
+                return {
+                    id: s.id,
+                    device,
+                    ip,
+                    lastActive: s.lastActive,
+                    createdAt: s.createdAt,
+                    isCurrent,
+                };
+            }),
+        );
 
         res.json(sessionsWithCurrent);
     } catch (error) {
@@ -811,20 +830,23 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
 // Revoke All Other Sessions
 router.delete('/sessions/others', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { password, currentRefreshToken } = req.body ?? {};
+        const { password, confirm, currentRefreshToken } = req.body ?? {};
         const userId = req.user!.id;
 
-        if (!password) {
-            return res.status(400).json({ error: 'Password required' });
-        }
-
-        // Verify password
+        // Verify password when password auth is set; Google-only accounts confirm explicitly.
         const user = await prisma.user.findUnique({ where: { id: userId } });
         if (!user) return res.status(404).json({ error: 'User not found' });
 
-        const validPassword = await bcrypt.compare(password, user.password);
-        if (!validPassword) {
-            return res.status(400).json({ error: 'Invalid password' });
+        if (user.hasPassword) {
+            if (!password) {
+                return res.status(400).json({ error: 'Password required' });
+            }
+            const validPassword = await bcrypt.compare(password, user.password);
+            if (!validPassword) {
+                return res.status(400).json({ error: 'Invalid password' });
+            }
+        } else if (confirm !== 'REVOKE' && !password) {
+            return res.status(400).json({ error: 'Confirmation required to revoke other sessions' });
         }
 
         const presentedRefreshToken =
@@ -873,21 +895,82 @@ router.delete('/sessions/:id', authenticateToken, async (req: AuthRequest, res) 
     }
 });
 
-// Delete Account
-router.delete('/delete-account', authenticateToken, async (req: AuthRequest, res) => {
+// Request Email OTP before permanently deleting account
+router.post('/delete-account/send-otp', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
-
-        // Manually delete transactions first to avoid FK constraint issues with Accounts
-        await prisma.transaction.deleteMany({
-            where: { userId },
-    });
-
-        // Delete user (Cascade will handle Sessions, Accounts, Snapshots)
-        await prisma.user.delete({
+        const user = await prisma.user.findUnique({
             where: { id: userId },
-    });
+            select: { id: true, name: true, email: true },
+        });
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
 
+        const { code, challengeToken, maskedEmail, expiresInSeconds } = generateDeleteAccountOtpChallenge(
+            user.id,
+            user.email,
+            JWT_SECRET,
+        );
+
+        const emailHtml = renderAuthEmail({
+            badge: 'Account deletion',
+            preheader: `Your FinTrack account deletion code is ${code}.`,
+            title: 'Confirm account deletion',
+            greeting: `Hi ${user.name},`,
+            paragraphs: [
+                'We received a request to permanently delete your FinTrack account and erase all financial data.',
+                `Verification code: ${code}`,
+                'Enter this 6-digit code in FinTrack to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.',
+            ],
+            expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
+            securityNote:
+                'If you did not request to delete your account, ignore this email and consider changing your password or revoking unrecognized sessions.',
+        });
+
+        await queueEmail(user.email, `FinTrack deletion code: ${code}`, emailHtml);
+
+        res.json({
+            message: `Verification code sent to ${maskedEmail}`,
+            challengeToken,
+            maskedEmail,
+            expiresInSeconds,
+        });
+    } catch (error) {
+        console.error('Send delete OTP error:', error);
+        res.status(500).json({ error: 'Failed to send verification code' });
+    }
+});
+
+// Delete Account (requires email OTP validation)
+router.delete('/delete-account', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
+    try {
+        const userId = req.user!.id;
+        const body = (req.body ?? {}) as { otp?: unknown; challengeToken?: unknown };
+        const otp = typeof body.otp === 'string' ? body.otp : String(req.query?.otp ?? '');
+        const challengeToken =
+            typeof body.challengeToken === 'string'
+                ? body.challengeToken
+                : typeof req.query?.challengeToken === 'string'
+                  ? req.query.challengeToken
+                  : '';
+
+        try {
+            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, JWT_SECRET);
+        } catch (err) {
+            if (err instanceof DeleteOtpError) {
+                return res.status(err.statusCode).json({ error: err.message, code: err.code });
+            }
+            throw err;
+        }
+
+        await prisma.$transaction(async (tx) => {
+            await tx.recurringOccurrence.deleteMany({ where: { rule: { userId } } });
+            await tx.transaction.deleteMany({ where: { userId } });
+            await tx.user.delete({ where: { id: userId } });
+        });
+
+        res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
         res.json({ message: 'Account deleted successfully' });
     } catch (error) {
         console.error('Delete account error:', error);
@@ -895,40 +978,19 @@ router.delete('/delete-account', authenticateToken, async (req: AuthRequest, res
     }
 });
 
-// Reset User Data
-router.post('/reset-data', authenticateToken, async (req: AuthRequest, res) => {
+// Reset User Data (/reset-data and legacy /reset alias)
+const handleResetData: express.RequestHandler = async (req: AuthRequest, res) => {
     try {
-        const userId = req.user!.id;
-
-        // Use transaction to ensure all or nothing
-        await prisma.$transaction(async (tx) => {
-            // 1. Delete all transactions (cascades to splits)
-            await tx.transaction.deleteMany({
-                where: { userId },
-    });
-
-            // 2. Delete all accounts
-            await tx.account.deleteMany({
-                where: { userId },
-    });
-
-            // 3. Delete all categories (optional, but cleaner for full reset)
-            await tx.category.deleteMany({
-                where: { userId },
-    });
-
-            // 4. Delete snapshots
-            await tx.netWorthSnapshot.deleteMany({
-                where: { userId }
-    });
-    });
-
+        await resetUserFinancialData(req.user!.id);
         res.json({ message: 'All data reset successfully' });
     } catch (error) {
         console.error('Reset error:', error);
-        res.status(500).json({ error: 'Server error' });
+        res.status(500).json({ error: 'Failed to reset user data' });
     }
-});
+};
+
+router.post('/reset-data', authenticateToken, handleResetData);
+router.post('/reset', authenticateToken, handleResetData);
 
 // Request Password Setup (for Google-only accounts wanting to also sign in with email)
 router.post('/request-password-setup', authLimiter, async (req, res) => {
@@ -1184,12 +1246,22 @@ router.post('/refresh', async (req, res) => {
             { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
         );
 
+        const parsedDevice = parseSessionDeviceName(req);
+        const nextDevice =
+            !session.device ||
+            session.device === 'Unknown Device' ||
+            (typeof req.headers['x-device-name'] === 'string' && parsedDevice !== 'Unknown Device')
+                ? parsedDevice
+                : session.device;
+        const parsedIp = extractClientIp(req);
+        const nextIp = parsedIp !== 'Unknown IP' ? parsedIp : cleanIpDisplay(session.ip);
+
         if (!fromCookie) {
             // Bearer clients (the Expo app): keep the session as-is and return only the
             // access token, which is exactly what those clients expect today.
             await prisma.session.update({
                 where: { id: session.id },
-                data: { lastActive: new Date() }
+                data: { lastActive: new Date(), device: nextDevice, ip: nextIp }
             });
             return res.json({ accessToken, expiresIn: 900 });
         }
@@ -1207,8 +1279,8 @@ router.post('/refresh', async (req, res) => {
                 data: {
                     userId: user.id,
                     token: hashToken(rotatedRefreshToken),
-                    device: session.device,
-                    ip: session.ip,
+                    device: nextDevice,
+                    ip: nextIp,
                 },
             }),
         ]);

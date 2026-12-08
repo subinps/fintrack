@@ -6,8 +6,10 @@ import {
   Clock3,
   Loader2,
   MailPlus,
+  Pencil,
   Plus,
   Receipt,
+  Settings2,
   ShieldCheck,
   Trash2,
   Users,
@@ -43,6 +45,7 @@ import {
   useSplitGroups,
   useSplitInvites,
   useUpdateSplitGroup,
+  useUpdateSplitMember,
   type SplitExpense,
   type SplitGroupDetail,
   type SplitPostingMode,
@@ -1409,6 +1412,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const postShare = usePostSplitShare();
   const postSettlement = usePostSplitSettlement();
   const updateGroup = useUpdateSplitGroup();
+  const updateMember = useUpdateSplitMember();
   const setPostAccount = useSetSplitPostAccount();
   const setMemberAccount = useSetMemberAccount();
   const respondToExpense = useRespondToExpense();
@@ -1417,6 +1421,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [newMember, setNewMember] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editGroupOpen, setEditGroupOpen] = useState(false);
+  const [editGroupName, setEditGroupName] = useState('');
+  const [editGroupEmoji, setEditGroupEmoji] = useState('');
+  const [editGroupMode, setEditGroupMode] = useState<SplitPostingMode>('DRAFT');
+  const [editMemberTarget, setEditMemberTarget] = useState<{
+    id: string;
+    name: string;
+    email: string | null;
+    userId?: string | null;
+  } | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [postExpenseTarget, setPostExpenseTarget] = useState<SplitExpense | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettlementTarget | null>(null);
@@ -1522,10 +1536,25 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
         </div>
         <div className="flex gap-2">
           {group.isOwner ? (
-            <Button variant="outline" className="min-h-11 text-destructive" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete group
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                onClick={() => {
+                  setEditGroupName(group.name);
+                  setEditGroupEmoji(group.emoji ?? '');
+                  setEditGroupMode(group.postingMode);
+                  setEditGroupOpen(true);
+                }}
+              >
+                <Settings2 className="mr-2 h-4 w-4" />
+                Group settings
+              </Button>
+              <Button variant="outline" className="min-h-11 text-destructive" onClick={() => setDeleteOpen(true)}>
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete group
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
@@ -1692,6 +1721,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   const canAddToBooks =
                     expense.status === 'APPROVED' &&
                     !expense.myShareTransactionId &&
+                    expense.myShareSharedForBooks !== false &&
                     Boolean(iAmPayer || (myShare && Number(myShare.amountPaise) > 0));
                   const iOweAmount =
                     !iAmPayer && myShare && Number(myShare.amountPaise) > 0 ? myShare.amountPaise : null;
@@ -1776,6 +1806,10 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                             <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-success">
                               in your books
                             </span>
+                          ) : !iAmPayer && myShare && expense.myShareSharedForBooks === false ? (
+                            <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                              history only
+                            </span>
                           ) : null}
                           {expense.status !== 'PENDING' ? (
                             <Button
@@ -1822,12 +1856,36 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 <li key={member.id} className="space-y-1 py-1">
                   <div className="flex items-center gap-2 text-sm text-foreground">
                     <Avatar name={member.name} me={isMine(member.id)} />
-                    <span className="min-w-0 flex-1 truncate">
-                      {isMine(member.id) ? 'You' : member.name}
-                      {member.userId && !isMine(member.id) ? (
-                        <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-primary">linked</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate">
+                        {isMine(member.id) ? 'You' : member.name}
+                        {member.userId && !isMine(member.id) ? (
+                          <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-primary">linked</span>
+                        ) : null}
+                      </p>
+                      {member.email && !isMine(member.id) ? (
+                        <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
                       ) : null}
-                    </span>
+                    </div>
+                    {group.isOwner && !isMine(member.id) ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                        aria-label={`Edit ${member.name}`}
+                        onClick={() =>
+                          setEditMemberTarget({
+                            id: member.id,
+                            name: member.name,
+                            email: member.email,
+                            userId: member.userId,
+                          })
+                        }
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : null}
                   </div>
                   {!isMine(member.id) ? (
                     <Select
@@ -1865,10 +1923,27 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             {group.invited.length > 0 ? (
               <div className="rounded-panel border border-dashed border-border px-2.5 py-2">
                 <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-warning">Invited · waiting</p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-1 space-y-1">
                   {group.invited.map((entry) => (
-                    <li key={entry.id} className="text-[12px] text-muted-foreground [overflow-wrap:anywhere]">
-                      {entry.email ?? entry.name}
+                    <li key={entry.id} className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                      <span className="min-w-0 truncate">{entry.email ?? entry.name}</span>
+                      {group.isOwner ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] text-primary hover:text-primary"
+                          onClick={() =>
+                            setEditMemberTarget({
+                              id: entry.id,
+                              name: entry.name,
+                              email: entry.email,
+                            })
+                          }
+                        >
+                          Edit
+                        </Button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -2069,6 +2144,98 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
         </Dialog>
       ) : null}
 
+      <Dialog open={editGroupOpen} onOpenChange={setEditGroupOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit group settings</DialogTitle>
+            <DialogDescription>
+              Update the group name, icon, or how shared expenses are posted into members&apos; books.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-1">
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-group-emoji">Icon</Label>
+                <Input
+                  id="edit-group-emoji"
+                  value={editGroupEmoji}
+                  onChange={(e) => setEditGroupEmoji(e.target.value)}
+                  placeholder="👥"
+                  maxLength={8}
+                  className="text-center text-lg"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-group-name">Group name</Label>
+                <Input
+                  id="edit-group-name"
+                  value={editGroupName}
+                  onChange={(e) => setEditGroupName(e.target.value)}
+                  placeholder="e.g. Flatmates"
+                  maxLength={80}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-group-mode">Posting mode</Label>
+              <Select value={editGroupMode} onValueChange={(v) => setEditGroupMode(v as SplitPostingMode)}>
+                <SelectTrigger id="edit-group-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {POSTING_MODES.map((entry) => (
+                    <SelectItem key={entry.value} value={entry.value}>
+                      {entry.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {POSTING_MODES.find((entry) => entry.value === editGroupMode)?.hint}
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setEditGroupOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!editGroupName.trim() || updateGroup.isPending}
+              onClick={async () => {
+                try {
+                  await updateGroup.mutateAsync({
+                    groupId,
+                    name: editGroupName.trim(),
+                    emoji: editGroupEmoji.trim() || null,
+                    postingMode: editGroupMode,
+                  });
+                  setEditGroupOpen(false);
+                } catch {
+                  /* toast handled in hook */
+                }
+              }}
+            >
+              {updateGroup.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save settings
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {editMemberTarget ? (
+        <EditMemberDialog
+          key={editMemberTarget.id}
+          group={group}
+          member={editMemberTarget}
+          isPending={updateMember.isPending}
+          onClose={() => setEditMemberTarget(null)}
+          onSave={async (payload) => {
+            await updateMember.mutateAsync({ groupId, memberId: editMemberTarget.id, ...payload });
+            setEditMemberTarget(null);
+          }}
+        />
+      ) : null}
+
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -2095,5 +2262,225 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function EditMemberDialog({
+  group,
+  member,
+  isPending,
+  onClose,
+  onSave,
+}: {
+  group: SplitGroupDetail;
+  member: { id: string; name: string; email: string | null; userId?: string | null };
+  isPending: boolean;
+  onClose: () => void;
+  onSave: (payload: { name: string; email: string | null; shareExpenseIds?: string[] }) => Promise<void>;
+}) {
+  const [name, setName] = useState(member.name);
+  const [email, setEmail] = useState(member.email ?? '');
+
+  // Pre-check expenses already assigned to this member with shareForBooks !== false
+  const initialSelected = useMemo(() => {
+    const ids: string[] = [];
+    for (const exp of group.expenses) {
+      const share = exp.shares.find((s) => s.memberId === member.id);
+      if (share && share.shareForBooks !== false) {
+        ids.push(exp.id);
+      }
+    }
+    return ids;
+  }, [group.expenses, member.id]);
+
+  const [shareExisting, setShareExisting] = useState(() => initialSelected.length > 0);
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialSelected);
+
+  const toggleExpense = (expenseId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(expenseId) ? prev.filter((id) => id !== expenseId) : [...prev, expenseId]
+    );
+  };
+
+  const hasEmail = Boolean(email.trim());
+  const emailChanged = email.trim().toLowerCase() !== (member.email ?? '').trim().toLowerCase();
+  const selectableExpenses = useMemo(
+    () =>
+      group.expenses.filter((exp) => {
+        const hasShare = exp.shares.some((s) => s.memberId === member.id);
+        const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
+        return hasShare || !anyPosted;
+      }),
+    [group.expenses, member.id]
+  );
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      toast.error('Name is required');
+      return;
+    }
+    const cleanEmail = email.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error('Enter a valid email address');
+      return;
+    }
+    try {
+      await onSave({
+        name: name.trim(),
+        email: cleanEmail || null,
+        ...(hasEmail && selectableExpenses.length > 0
+          ? { shareExpenseIds: shareExisting ? selectedIds : [] }
+          : {}),
+      });
+    } catch {
+      /* toast handled in hook */
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit member details</DialogTitle>
+          <DialogDescription>
+            {member.email
+              ? 'Update their name or fix an email typo. If the corrected email belongs to a FinTrack user, an invitation will be sent to them.'
+              : 'Update their name or link their FinTrack email to invite them and share expenses to their books.'}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-member-name">Name</Label>
+              <Input
+                id="edit-member-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Name"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-member-email">Email (FinTrack invite)</Label>
+              <Input
+                id="edit-member-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="friend@example.com"
+              />
+            </div>
+          </div>
+
+          {emailChanged && hasEmail ? (
+            <p className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">
+              If a FinTrack user uses <span className="font-medium">{email.trim()}</span>, this member link and invite
+              will be sent to them (email + mobile alert).
+            </p>
+          ) : null}
+
+          {hasEmail && selectableExpenses.length > 0 ? (
+            <div className="space-y-2.5 rounded-panel border border-border bg-surface/50 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Share existing expenses to their books?</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Choose which past entries should appear for them to add as new entries on their books.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={shareExisting ? 'secondary' : 'ghost'}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => {
+                      setShareExisting(true);
+                      if (selectedIds.length === 0) {
+                        setSelectedIds(selectableExpenses.map((e) => e.id));
+                      }
+                    }}
+                  >
+                    Yes, choose
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!shareExisting ? 'secondary' : 'ghost'}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setShareExisting(false)}
+                  >
+                    New only
+                  </Button>
+                </div>
+              </div>
+
+              {shareExisting ? (
+                <>
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      {selectedIds.length} of {selectableExpenses.length} selected
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="text-primary hover:underline"
+                        onClick={() => setSelectedIds(selectableExpenses.map((e) => e.id))}
+                      >
+                        Select all
+                      </button>
+                      <button
+                        type="button"
+                        className="hover:underline"
+                        onClick={() => setSelectedIds([])}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                    {selectableExpenses.map((exp) => {
+                      const share = exp.shares.find((s) => s.memberId === member.id);
+                      const checked = selectedIds.includes(exp.id);
+                      return (
+                        <label
+                          key={exp.id}
+                          className={cn(
+                            'flex cursor-pointer items-center gap-3 rounded-lg border px-2.5 py-2 transition-colors',
+                            checked ? 'border-primary/40 bg-primary/5' : 'border-border/70 bg-card'
+                          )}
+                        >
+                          <Checkbox checked={checked} onCheckedChange={() => toggleExpense(exp.id)} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-foreground">{exp.description}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {day(exp.date)} · {exp.paidByName} paid {money(exp.amountPaise)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                            {share ? `share ${money(share.amountPaise)}` : 'add to split'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Save member
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

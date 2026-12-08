@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   CalendarSheet,
@@ -29,16 +30,20 @@ import { useAddAccount, useGetAccounts } from '../../src/hooks/useQueries';
 import {
   type SplitExpense,
   type SplitGroupDetail,
+  type SplitPostingMode,
   useAddSplitExpense,
   useAddSplitMember,
   useAddSplitSettlement,
   useDeleteSplitExpense,
+  useDeleteSplitGroup,
   usePostSplitSettlement,
   usePostSplitShare,
   useRemoveSplitMember,
   useRespondToExpense,
   useSetMemberAccount,
   useSplitGroup,
+  useUpdateSplitGroup,
+  useUpdateSplitMember,
 } from '../../src/hooks/useSplits';
 import { currencySymbol, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
@@ -73,6 +78,9 @@ export default function SplitGroupScreen() {
   const group = useSplitGroup(id ?? null);
   const accountsQuery = useGetAccounts();
   const addAccount = useAddAccount();
+  const deleteGroup = useDeleteSplitGroup();
+  const updateGroup = useUpdateSplitGroup();
+  const updateMember = useUpdateSplitMember();
   const addExpense = useAddSplitExpense();
   const deleteExpense = useDeleteSplitExpense();
   const postShare = usePostSplitShare();
@@ -112,6 +120,19 @@ export default function SplitGroupScreen() {
   const [memberEmail, setMemberEmail] = useState('');
   const [memberAccountMode, setMemberAccountMode] = useState<'new' | 'existing' | 'none'>('new');
   const [memberAccountId, setMemberAccountId] = useState<number | null>(null);
+  const [groupSettingsSheet, setGroupSettingsSheet] = useState(false);
+  const [editGroupName, setEditGroupName] = useState('');
+  const [editGroupEmoji, setEditGroupEmoji] = useState('');
+  const [editGroupMode, setEditGroupMode] = useState<SplitPostingMode>('DRAFT');
+  const [editMemberTarget, setEditMemberTarget] = useState<{
+    id: string;
+    name: string;
+    email: string | null;
+  } | null>(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberEmail, setEditMemberEmail] = useState('');
+  const [shareExisting, setShareExisting] = useState(false);
+  const [selectedShareExpenseIds, setSelectedShareExpenseIds] = useState<string[]>([]);
   const [toRemove, setToRemove] = useState<{ id: string; name: string } | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null);
   const [settleAmount, setSettleAmount] = useState('');
@@ -321,6 +342,28 @@ export default function SplitGroupScreen() {
     }
   }
 
+  function openGroupSettings() {
+    if (!group.data) return;
+    setEditGroupName(group.data.name);
+    setEditGroupEmoji(group.data.emoji ?? '');
+    setEditGroupMode(group.data.postingMode ?? 'DRAFT');
+    setGroupSettingsSheet(true);
+  }
+
+  function openEditMember(member: { id: string; name: string; email: string | null }) {
+    const initial = (group.data?.expenses ?? [])
+      .filter((exp) => {
+        const share = exp.shares.find((s) => s.memberId === member.id);
+        return share && share.shareForBooks !== false;
+      })
+      .map((exp) => exp.id);
+    setEditMemberTarget(member);
+    setEditMemberName(member.name);
+    setEditMemberEmail(member.email ?? '');
+    setSelectedShareExpenseIds(initial);
+    setShareExisting(initial.length > 0);
+  }
+
   function openSettle(transfer: SettleTarget) {
     setSettleTarget(transfer);
     setSettleAmount(minorToDecimal(BigInt(transfer.amountPaise)));
@@ -336,6 +379,9 @@ export default function SplitGroupScreen() {
       eyebrow={group.data ? `${group.data.members.length} people` : undefined}
       right={
         <>
+          {isOwner && group.data ? (
+            <IconButton icon="settings-outline" label="Group settings" onPress={openGroupSettings} />
+          ) : null}
           <IconButton icon="person-add-outline" label="Add a person" onPress={() => setMemberSheet(true)} />
           <IconButton icon="add" label="Add an expense" variant="solid" onPress={() => {
             resetExpenseForm();
@@ -396,6 +442,11 @@ export default function SplitGroupScreen() {
                         {member.name}
                         {isSelfMember ? ' (you)' : ''}
                       </Text>
+                      {member.email && !isSelfMember ? (
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
+                          {member.email}
+                        </Text>
+                      ) : null}
                       <Text variant="caption" tone="muted">
                         paid{' '}
                         {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
@@ -413,6 +464,17 @@ export default function SplitGroupScreen() {
                         {net > 0n ? 'gets back' : net < 0n ? 'owes' : 'even'}
                       </Text>
                     </View>
+                    {isOwner && !isSelfMember ? (
+                      <Pressable
+                        onPress={() => openEditMember({ id: member.id, name: member.name, email: member.email })}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${member.name}`}
+                        style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
+                      >
+                        <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
+                      </Pressable>
+                    ) : null}
                     {isOwner && !isSelfMember ? (
                       <Pressable
                         onPress={() => setToRemove({ id: member.id, name: member.name })}
@@ -465,6 +527,31 @@ export default function SplitGroupScreen() {
                 </View>
               );
             })}
+            {(group.data.invited?.length ?? 0) > 0 ? (
+              <View style={{ gap: space.xs, paddingTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
+                <Text variant="eyebrow" tone="muted">
+                  INVITED · WAITING
+                </Text>
+                {group.data.invited!.map((entry) => (
+                  <View key={entry.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                    <View style={{ flex: 1 }}>
+                      <Text variant="body" numberOfLines={1}>{entry.name}</Text>
+                      {entry.email ? (
+                        <Text variant="caption" tone="muted" numberOfLines={1}>{entry.email}</Text>
+                      ) : null}
+                    </View>
+                    {isOwner ? (
+                      <Chip
+                        label="Edit"
+                        icon="create-outline"
+                        compact
+                        onPress={() => openEditMember(entry)}
+                      />
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </Card>
 
           <SectionHeader title="Settle up" hint="Fewest payments to make everyone even" />
@@ -562,6 +649,7 @@ export default function SplitGroupScreen() {
                   expense.status !== 'PENDING' &&
                   expense.status !== 'REJECTED' &&
                   !inMyBooks &&
+                  expense.myShareSharedForBooks !== false &&
                   (iAmPayer || myShareAmt > 0);
                 return (
                   <ListItem
@@ -1157,6 +1245,244 @@ export default function SplitGroupScreen() {
                   </>
                 )}
               </Card>
+            </View>
+          );
+        })() : null}
+      </Sheet>
+
+      <Sheet
+        visible={groupSettingsSheet}
+        onClose={() => setGroupSettingsSheet(false)}
+        title="Group settings"
+        description="Edit the group name, icon, or how expenses post to members' books."
+        footer={
+          <View style={{ gap: space.sm }}>
+            <Button
+              label={updateGroup.isPending ? 'Saving…' : 'Save settings'}
+              size="lg"
+              fullWidth
+              loading={updateGroup.isPending}
+              disabled={!editGroupName.trim() || updateGroup.isPending}
+              onPress={async () => {
+                if (!group.data || !editGroupName.trim()) return;
+                try {
+                  await updateGroup.mutateAsync({
+                    groupId: group.data.id,
+                    name: editGroupName.trim(),
+                    emoji: editGroupEmoji.trim() || null,
+                    postingMode: editGroupMode,
+                  });
+                  setGroupSettingsSheet(false);
+                  snackbar.show({ message: 'Group settings updated', tone: 'income' });
+                } catch (cause) {
+                  notify(errorMessage(cause, 'Could not update group settings'));
+                }
+              }}
+            />
+            <Button
+              label="Delete group"
+              variant="ghost"
+              size="sm"
+              accent={colors.expense}
+              onPress={() => {
+                if (!group.data) return;
+                setGroupSettingsSheet(false);
+                void deleteGroup.mutateAsync(group.data.id).then(() => router.back());
+              }}
+            />
+          </View>
+        }
+      >
+        <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <TextField
+            label="Group name"
+            value={editGroupName}
+            onChangeText={setEditGroupName}
+            placeholder="e.g. Flatmates"
+            maxLength={80}
+          />
+          <TextField
+            label="Emoji icon"
+            value={editGroupEmoji}
+            onChangeText={setEditGroupEmoji}
+            placeholder="👥"
+            maxLength={8}
+          />
+          <View style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
+              POSTING MODE
+            </Text>
+            <SegmentedControl<SplitPostingMode>
+              value={editGroupMode}
+              onChange={setEditGroupMode}
+              dense
+              options={[
+                { value: 'DRAFT', label: 'Draft' },
+                { value: 'AUTO', label: 'Auto post' },
+                { value: 'APPROVE', label: 'Approve' },
+              ]}
+            />
+            <Text variant="caption" tone="muted">
+              {editGroupMode === 'DRAFT'
+                ? 'Balances stay in the group until each member adds their share to their books.'
+                : editGroupMode === 'AUTO'
+                  ? 'Shares land in each member’s linked posting account automatically.'
+                  : 'Everyone must approve an expense before shares post to any books.'}
+            </Text>
+          </View>
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={editMemberTarget !== null}
+        onClose={() => setEditMemberTarget(null)}
+        title="Edit member details"
+        description="Update name or fix their email. If the email belongs to a FinTrack user, an invitation goes to them."
+        footer={
+          editMemberTarget ? (
+            <Button
+              label={updateMember.isPending ? 'Saving…' : 'Save member'}
+              size="lg"
+              fullWidth
+              loading={updateMember.isPending}
+              disabled={!editMemberName.trim() || updateMember.isPending}
+              onPress={async () => {
+                if (!group.data || !editMemberTarget) return;
+                const cleanName = editMemberName.trim();
+                const cleanEmail = editMemberEmail.trim();
+                if (!cleanName) {
+                  notify('Name is required');
+                  return;
+                }
+                if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                  notify('Enter a valid email address');
+                  return;
+                }
+                const selectable = (group.data.expenses ?? []).filter((exp) => {
+                  const hasShare = exp.shares.some((s) => s.memberId === editMemberTarget.id);
+                  const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
+                  return hasShare || !anyPosted;
+                });
+                try {
+                  const res = await updateMember.mutateAsync({
+                    groupId: group.data.id,
+                    memberId: editMemberTarget.id,
+                    name: cleanName,
+                    email: cleanEmail || null,
+                    ...(cleanEmail && selectable.length > 0
+                      ? { shareExpenseIds: shareExisting ? selectedShareExpenseIds : [] }
+                      : {}),
+                  });
+                  setEditMemberTarget(null);
+                  snackbar.show({
+                    message:
+                      res.linkedUserFound && res.invitedEmail
+                        ? `Updated & invited ${res.invitedEmail}`
+                        : 'Member updated',
+                    tone: 'income',
+                  });
+                } catch (cause) {
+                  notify(errorMessage(cause, 'Could not update member'));
+                }
+              }}
+            />
+          ) : undefined
+        }
+      >
+        {editMemberTarget ? (() => {
+          const cleanEmail = editMemberEmail.trim();
+          const selectable = (group.data?.expenses ?? []).filter((exp) => {
+            const hasShare = exp.shares.some((s) => s.memberId === editMemberTarget.id);
+            const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
+            return hasShare || !anyPosted;
+          });
+          return (
+            <View style={{ gap: space.md, paddingBottom: space.xl }}>
+              <TextField
+                label="Name"
+                value={editMemberName}
+                onChangeText={setEditMemberName}
+                placeholder="Member name"
+              />
+              <TextField
+                label="Email (FinTrack invite)"
+                value={editMemberEmail}
+                onChangeText={setEditMemberEmail}
+                placeholder="friend@example.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+              {cleanEmail && selectable.length > 0 ? (
+                <View style={{ gap: space.sm }}>
+                  <Text variant="eyebrow" tone="muted">
+                    SHARE EXISTING EXPENSES TO THEIR BOOKS?
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: space.xs }}>
+                    <Chip
+                      label="Choose expenses"
+                      compact
+                      selected={shareExisting}
+                      onPress={() => {
+                        setShareExisting(true);
+                        if (selectedShareExpenseIds.length === 0) {
+                          setSelectedShareExpenseIds(selectable.map((e) => e.id));
+                        }
+                      }}
+                    />
+                    <Chip
+                      label="New expenses only"
+                      compact
+                      selected={!shareExisting}
+                      onPress={() => setShareExisting(false)}
+                    />
+                  </View>
+                  {shareExisting ? (
+                    <View style={{ gap: space.xs }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text variant="caption" tone="muted">
+                          {selectedShareExpenseIds.length} of {selectable.length} selected
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: space.sm }}>
+                          <Pressable onPress={() => setSelectedShareExpenseIds(selectable.map((e) => e.id))}>
+                            <Text variant="caption" color={colors.accent}>Select all</Text>
+                          </Pressable>
+                          <Pressable onPress={() => setSelectedShareExpenseIds([])}>
+                            <Text variant="caption" tone="muted">Clear</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                      <Card padding={0}>
+                        {selectable.map((exp, idx) => {
+                          const checked = selectedShareExpenseIds.includes(exp.id);
+                          const share = exp.shares.find((s) => s.memberId === editMemberTarget.id);
+                          return (
+                            <ListItem
+                              key={exp.id}
+                              title={exp.description}
+                              subtitle={`${new Date(exp.date).toLocaleDateString(locale, {
+                                day: 'numeric',
+                                month: 'short',
+                              })} · ${exp.paidByName} paid ${symbol}${minorToDecimal(BigInt(exp.amountPaise), currency)}${
+                                share
+                                  ? ` · share ${symbol}${minorToDecimal(BigInt(share.amountPaise), currency)}`
+                                  : ' · add to split'
+                              }`}
+                              icon={checked ? 'checkbox' : 'square-outline'}
+                              iconTone={checked ? colors.primary : colors.mutedForeground}
+                              divider={idx < selectable.length - 1}
+                              onPress={() =>
+                                setSelectedShareExpenseIds((prev) =>
+                                  prev.includes(exp.id) ? prev.filter((eid) => eid !== exp.id) : [...prev, exp.id],
+                                )
+                              }
+                            />
+                          );
+                        })}
+                      </Card>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           );
         })() : null}

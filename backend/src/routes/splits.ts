@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { renderInviteResultPage } from '../lib/email';
+import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
 import { badRequest, isoDateSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import {
     addExpense,
@@ -16,16 +18,62 @@ import {
     postMyShare,
     postSettlementToBooks,
     personBalances,
+    respondToInviteByToken,
     setMemberAccount,
     removeMember,
     respondToExpense,
     respondToInvite,
     setPostAccount,
     updateGroup,
+    updateMember,
 } from '../services/splits';
 import { LedgerError } from '../services/ledger';
 
 const router = Router();
+
+// Email invitation acceptance / decline links (signed token, clicked directly from mail clients)
+router.get('/invites/accept', async (req, res) => {
+    const webUrl = `${resolveWebOrigin(req)}/?tab=shared`;
+    try {
+        const token = typeof req.query.token === 'string' ? req.query.token : '';
+        const outcome = await respondToInviteByToken(token, true);
+        const statusCode = outcome.status === 'invalid' || outcome.status === 'expired' ? 400 : 200;
+        return res.status(statusCode).type('html').send(
+            renderInviteResultPage({
+                status: outcome.status,
+                groupName: outcome.groupName,
+                webUrl: outcome.groupId ? `${resolveWebOrigin(req)}/?tab=shared` : webUrl,
+                mobileAppUrl: outcome.groupId ? `fintrack://splits/${outcome.groupId}` : 'fintrack://splits',
+            }),
+        );
+    } catch (error) {
+        console.error('[splits] invite accept error:', error);
+        return res.status(500).type('html').send(
+            renderInviteResultPage({ status: 'invalid', webUrl }),
+        );
+    }
+});
+
+router.get('/invites/decline', async (req, res) => {
+    const webUrl = `${resolveWebOrigin(req)}/?tab=shared`;
+    try {
+        const token = typeof req.query.token === 'string' ? req.query.token : '';
+        const outcome = await respondToInviteByToken(token, false);
+        const statusCode = outcome.status === 'invalid' || outcome.status === 'expired' ? 400 : 200;
+        return res.status(statusCode).type('html').send(
+            renderInviteResultPage({
+                status: outcome.status,
+                groupName: outcome.groupName,
+                webUrl,
+            }),
+        );
+    } catch (error) {
+        console.error('[splits] invite decline error:', error);
+        return res.status(500).type('html').send(
+            renderInviteResultPage({ status: 'invalid', webUrl }),
+        );
+    }
+});
 
 router.use(authenticateToken);
 
@@ -63,6 +111,12 @@ const groupPatchSchema = z.object({
     name: z.string().trim().min(1).max(80).optional(),
     emoji: z.string().trim().max(8).nullish(),
     postingMode: postingModeSchema.optional(),
+});
+
+const memberPatchSchema = z.object({
+    name: z.string().trim().min(1).max(60).optional(),
+    email: z.union([z.string().trim().email().max(160), z.literal('')]).nullish(),
+    shareExpenseIds: z.array(z.string().uuid()).max(500).optional(),
 });
 
 const inviteSchema = z.object({ email: z.string().trim().email().max(160) });
@@ -118,7 +172,10 @@ router.post('/groups', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(groupSchema, req.body);
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
-        const group = await createGroup(req.user!.id, parsed.data);
+        const group = await createGroup(req.user!.id, parsed.data, {
+            apiOrigin: resolveApiOrigin(req),
+            webOrigin: resolveWebOrigin(req),
+        });
         res.status(201).json({ data: group });
     } catch (error) {
         handleError(res, error);
@@ -156,7 +213,43 @@ router.post('/groups/:id/members', writeLimiter, async (req: AuthRequest, res) =
     const parsed = parseBody(memberSchema, req.body);
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
-        res.status(201).json({ data: await addMember(req.user!.id, req.params.id, parsed.data) });
+        res.status(201).json({
+            data: await addMember(req.user!.id, req.params.id, parsed.data, {
+                apiOrigin: resolveApiOrigin(req),
+                webOrigin: resolveWebOrigin(req),
+            }),
+        });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.patch('/groups/:id/members/:memberId', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(memberPatchSchema, req.body);
+    if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
+    try {
+        const cleanEmail =
+            parsed.data.email === undefined
+                ? undefined
+                : parsed.data.email === null || parsed.data.email === ''
+                  ? null
+                  : parsed.data.email;
+        res.json({
+            data: await updateMember(
+                req.user!.id,
+                req.params.id,
+                req.params.memberId,
+                {
+                    name: parsed.data.name,
+                    email: cleanEmail,
+                    shareExpenseIds: parsed.data.shareExpenseIds,
+                },
+                {
+                    apiOrigin: resolveApiOrigin(req),
+                    webOrigin: resolveWebOrigin(req),
+                },
+            ),
+        });
     } catch (error) {
         handleError(res, error);
     }
@@ -294,7 +387,12 @@ router.post('/groups/:id/invites', writeLimiter, async (req: AuthRequest, res) =
     const parsed = parseBody(inviteSchema, req.body);
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
-        res.status(201).json({ data: await inviteByEmail(req.user!.id, req.params.id, parsed.data.email) });
+        res.status(201).json({
+            data: await inviteByEmail(req.user!.id, req.params.id, parsed.data.email, {
+                apiOrigin: resolveApiOrigin(req),
+                webOrigin: resolveWebOrigin(req),
+            }),
+        });
     } catch (error) {
         handleError(res, error);
     }

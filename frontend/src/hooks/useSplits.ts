@@ -66,8 +66,9 @@ export interface SplitExpense {
   transactionId: number | null;
   myShareTransactionId: number | null;
   mySharePaise: string | null;
+  myShareSharedForBooks?: boolean;
   approvals: { memberId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' }[];
-  shares: { memberId: string; amountPaise: string; transactionId: number | null }[];
+  shares: { memberId: string; amountPaise: string; transactionId: number | null; shareForBooks?: boolean }[];
 }
 
 export interface SplitGroupDetail {
@@ -310,6 +311,41 @@ export function useSetMemberAccount() {
     },
     onSuccess: () => invalidate(queryClient),
     onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not link that account'),
+  });
+}
+
+export function useUpdateSplitMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      memberId,
+      name,
+      email,
+      shareExpenseIds,
+    }: {
+      groupId: string;
+      memberId: string;
+      name?: string;
+      email?: string | null;
+      shareExpenseIds?: string[];
+    }) => {
+      const res = await api.patch(`/splits/groups/${groupId}/members/${memberId}`, {
+        ...(name !== undefined ? { name } : {}),
+        ...(email !== undefined ? { email } : {}),
+        ...(shareExpenseIds !== undefined ? { shareExpenseIds } : {}),
+      });
+      return res.data.data as SplitGroupDetail & { linkedUserFound?: boolean; invitedEmail?: string | null };
+    },
+    onSuccess: (data) => {
+      invalidate(queryClient);
+      if (data.linkedUserFound && data.invitedEmail) {
+        toast.success(`Saved & sent invite to ${data.invitedEmail}`);
+      } else {
+        toast.success('Member updated');
+      }
+    },
+    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not update that member'),
   });
 }
 

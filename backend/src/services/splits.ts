@@ -1,8 +1,17 @@
 import { prisma } from '../lib/prisma';
 import { findUserByEmail } from '../lib/auth-users';
+import { renderAuthEmail } from '../lib/email';
+import { resolveApiOrigin } from '../lib/request-origin';
+import { signSplitInviteToken, verifySplitInviteToken } from '../lib/split-invite-token';
+import { queueEmail } from './email-queue';
 import { emitTransactionPosted, LedgerError, postTransaction } from './ledger';
 import { createNotification } from './notifications';
 import { logger } from '../lib/logger';
+
+export interface InviteOriginOptions {
+    apiOrigin?: string;
+    webOrigin?: string;
+}
 
 /**
  * Phase 8: shared expenses. Balances and settle-up plans are derived on every
@@ -301,6 +310,7 @@ export async function groupDetail(userId: string, groupId: string) {
                 transactionId: expense.transactionId,
                 myShareTransactionId: myTxId,
                 mySharePaise: myShare?.amountPaise.toString() ?? null,
+                myShareSharedForBooks: myShare ? myShare.shareForBooks : true,
                 approvals: expense.approvals.map((approval) => ({
                     memberId: approval.memberId,
                     status: approval.status,
@@ -309,6 +319,7 @@ export async function groupDetail(userId: string, groupId: string) {
                     memberId: share.memberId,
                     amountPaise: share.amountPaise.toString(),
                     transactionId: share.transactionId,
+                    shareForBooks: share.shareForBooks,
                 })),
             };
         }),
@@ -336,15 +347,65 @@ export async function groupDetail(userId: string, groupId: string) {
     };
 }
 
-async function notifyInvite(userId: string, groupName: string, inviterName: string) {
+async function notifyInvite(
+    userId: string,
+    groupId: string,
+    memberId: string,
+    groupName: string,
+    inviterName: string,
+    origins?: InviteOriginOptions,
+    sharedExpenseCount = 0,
+) {
+    const sharedNote =
+        sharedExpenseCount > 0
+            ? ` ${sharedExpenseCount} existing shared ${sharedExpenseCount === 1 ? 'expense is' : 'expenses are'} ready to add to your books.`
+            : '';
+
     await createNotification({
         userId,
         type: 'split_invite',
         title: `Invitation to ${groupName}`,
-        body: `${inviterName} invited you to share expenses in “${groupName}”. Accept to see the group in your FinTrack.`,
-        href: '/?tab=shared',
-        email: true,
+        body: `${inviterName} invited you to share expenses in “${groupName}”. Accept to join the group.${sharedNote}`,
+        href: '/splits',
+        email: false,
     }).catch(() => undefined);
+
+    try {
+        const recipient = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true, name: true },
+        });
+        if (!recipient?.email) return;
+
+        const token = signSplitInviteToken({ groupId, memberId, userId });
+        const apiBase = (origins?.apiOrigin || resolveApiOrigin()).replace(/\/+$/, '');
+        const acceptUrl = `${apiBase}/api/splits/invites/accept?token=${encodeURIComponent(token)}`;
+        const paragraphs = [
+            `${inviterName} invited you to join the shared expense group “${groupName}” on FinTrack.`,
+            ...(sharedExpenseCount > 0
+                ? [
+                      `${sharedExpenseCount} existing shared ${sharedExpenseCount === 1 ? 'expense has' : 'expenses have'} been shared with you so you can review and add them to your own books once you join.`,
+                  ]
+                : []),
+            'Click the button below to accept the invitation immediately, or respond inside the FinTrack web or mobile app.',
+        ];
+
+        const html = renderAuthEmail({
+            badge: 'Shared group invite',
+            preheader: `${inviterName} invited you to ${groupName} on FinTrack.`,
+            title: `Join “${groupName}” on FinTrack`,
+            greeting: `Hi ${recipient.name || 'there'},`,
+            paragraphs,
+            buttonText: 'Accept Invitation',
+            buttonUrl: acceptUrl,
+            expiryNotice: 'This acceptance link expires in 7 days.',
+            securityNote: 'You received this because a FinTrack member added your email to a shared expense group.',
+        });
+
+        await queueEmail(recipient.email, `${inviterName} invited you to ${groupName} on FinTrack`, html);
+    } catch (err) {
+        logger.warn({ err, userId, groupId }, 'Failed to send split invite email');
+    }
 }
 
 /**
@@ -356,7 +417,8 @@ async function linkOrInvite(
     ownerId: string,
     ownerName: string,
     groupId: string,
-    entry: { name?: string; email?: string | null }
+    entry: { name?: string; email?: string | null },
+    origins?: InviteOriginOptions,
 ) {
     const email = entry.email?.trim().toLowerCase() ?? null;
     const matchedUser = email ? await findUserByEmail(email) : null;
@@ -367,20 +429,20 @@ async function linkOrInvite(
     if (user && user.id !== ownerId) {
         const existing = await prisma.splitMember.findFirst({ where: { groupId, userId: user.id } });
         if (existing) {
-            if (existing.status === 'DECLINED') {
+            if (existing.status === 'DECLINED' || existing.status === 'INVITED') {
                 await prisma.splitMember.update({
                     where: { id: existing.id },
                     data: { status: 'INVITED', invitedAt: new Date(), respondedAt: null },
                 });
                 const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true } });
-                await notifyInvite(user.id, group?.name ?? 'a group', ownerName);
+                await notifyInvite(user.id, groupId, existing.id, group?.name ?? 'a group', ownerName, origins);
             }
             return existing.id;
         }
         const created = await prisma.splitMember.create({
             data: {
                 groupId,
-                name: user.name,
+                name: entry.name?.trim() || user.name,
                 email: user.email,
                 userId: user.id,
                 status: 'INVITED',
@@ -388,7 +450,7 @@ async function linkOrInvite(
             },
         });
         const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true } });
-        await notifyInvite(user.id, group?.name ?? 'a group', ownerName);
+        await notifyInvite(user.id, groupId, created.id, group?.name ?? 'a group', ownerName, origins);
         return created.id;
     }
 
@@ -407,7 +469,8 @@ export async function createGroup(
         emoji?: string | null;
         postingMode?: PostingMode;
         members?: MemberEntry[];
-    }
+    },
+    origins?: InviteOriginOptions,
 ) {
     const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const created = await prisma.splitGroup.create({
@@ -421,7 +484,7 @@ export async function createGroup(
     });
 
     for (const entry of input.members ?? []) {
-        const memberId = await linkOrInvite(userId, owner?.name ?? 'Someone', created.id, entry);
+        const memberId = await linkOrInvite(userId, owner?.name ?? 'Someone', created.id, entry, origins);
         if (memberId) await linkMemberAccount(userId, memberId, entry);
     }
     return groupDetail(userId, created.id);
@@ -491,7 +554,7 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
 }
 
 /** Invite a FinTrack user by email to a group that already exists. */
-export async function inviteByEmail(userId: string, groupId: string, email: string) {
+export async function inviteByEmail(userId: string, groupId: string, email: string, origins?: InviteOriginOptions) {
     const group = await ownedGroup(userId, groupId);
     const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const normalised = email.trim().toLowerCase();
@@ -502,7 +565,7 @@ export async function inviteByEmail(userId: string, groupId: string, email: stri
     if (existing && existing.status === 'ACTIVE') {
         throw new LedgerError(409, 'ALREADY_MEMBER', 'That person is already in this group');
     }
-    await linkOrInvite(userId, owner?.name ?? 'Someone', group.id, { email: normalised });
+    await linkOrInvite(userId, owner?.name ?? 'Someone', group.id, { email: normalised }, origins);
     return groupDetail(userId, groupId);
 }
 
@@ -555,6 +618,36 @@ export async function respondToInvite(userId: string, groupId: string, accept: b
     return { joined: true as const, group: await groupDetail(userId, groupId) };
 }
 
+export async function respondToInviteByToken(token: string, accept: boolean): Promise<{
+    status: 'accepted' | 'already_accepted' | 'declined' | 'expired' | 'invalid';
+    groupName?: string;
+    groupId?: string;
+}> {
+    const payload = verifySplitInviteToken(token);
+    if (!payload) {
+        return { status: 'invalid' };
+    }
+    const member = await prisma.splitMember.findFirst({
+        where: { id: payload.memberId, groupId: payload.groupId, userId: payload.userId },
+        include: { group: { select: { id: true, name: true, userId: true } } },
+    });
+    if (!member) {
+        return { status: 'invalid' };
+    }
+    if (accept && member.status === 'ACTIVE') {
+        return { status: 'already_accepted', groupName: member.group.name, groupId: member.groupId };
+    }
+    if (!accept && member.status === 'DECLINED') {
+        return { status: 'declined', groupName: member.group.name, groupId: member.groupId };
+    }
+    await respondToInvite(payload.userId, payload.groupId, accept);
+    return {
+        status: accept ? 'accepted' : 'declined',
+        groupName: member.group.name,
+        groupId: member.groupId,
+    };
+}
+
 export async function updateGroup(
     userId: string,
     groupId: string,
@@ -577,12 +670,181 @@ export async function deleteGroup(userId: string, groupId: string) {
     await prisma.splitGroup.delete({ where: { id: groupId } });
 }
 
-export async function addMember(userId: string, groupId: string, input: MemberEntry) {
+export async function addMember(userId: string, groupId: string, input: MemberEntry, origins?: InviteOriginOptions) {
     const group = await ownedGroup(userId, groupId);
     const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
-    const memberId = await linkOrInvite(userId, owner?.name ?? 'Someone', group.id, input);
+    const memberId = await linkOrInvite(userId, owner?.name ?? 'Someone', group.id, input, origins);
     if (memberId) await linkMemberAccount(userId, memberId, input);
     return groupDetail(userId, groupId);
+}
+
+/**
+ * Edit a member's details (name, corrected/linked email) and choose which existing
+ * group expenses should be shared with them for adding into their own books.
+ */
+export async function updateMember(
+    userId: string,
+    groupId: string,
+    memberId: string,
+    input: {
+        name?: string;
+        email?: string | null;
+        shareExpenseIds?: string[];
+    },
+    origins?: InviteOriginOptions,
+) {
+    const group = await ownedGroup(userId, groupId);
+    const existing = await prisma.splitMember.findFirst({
+        where: { id: memberId, groupId },
+    });
+    if (!existing) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'That member is not in this group');
+    if (existing.isMe || existing.userId === userId) {
+        if (input.name?.trim()) {
+            await prisma.splitMember.update({
+                where: { id: memberId },
+                data: { name: input.name.trim() },
+            });
+        }
+        return groupDetail(userId, groupId);
+    }
+
+    const emailProvided = input.email !== undefined;
+    const nextEmail = emailProvided ? (input.email?.trim().toLowerCase() || null) : existing.email;
+    const emailChanged = emailProvided && nextEmail !== (existing.email?.trim().toLowerCase() || null);
+
+    let matchedUser: { id: string; name: string; email: string } | null = null;
+    if (nextEmail) {
+        const found = await findUserByEmail(nextEmail);
+        if (found) {
+            if (found.id === userId) {
+                throw new LedgerError(400, 'SELF_INVITE', 'That email belongs to your own FinTrack account');
+            }
+            const conflict = await prisma.splitMember.findFirst({
+                where: { groupId, userId: found.id, id: { not: memberId } },
+                select: { id: true },
+            });
+            if (conflict) {
+                throw new LedgerError(409, 'ALREADY_MEMBER', 'Another member in this group is already linked to that FinTrack user');
+            }
+            matchedUser = { id: found.id, name: found.name, email: found.email };
+        }
+    }
+
+    const nextUserId = matchedUser ? matchedUser.id : emailProvided ? null : existing.userId;
+    const userChanged = existing.userId !== nextUserId;
+    const nextName = input.name?.trim() || existing.name;
+    const shouldInvite =
+        Boolean(matchedUser) &&
+        (userChanged || emailChanged || existing.status === 'DECLINED' || !existing.userId);
+
+    const { sharedCount, newlyEnabledCount } = await prisma.$transaction(async (tx) => {
+        await tx.splitMember.update({
+            where: { id: memberId },
+            data: {
+                name: nextName,
+                ...(emailProvided ? { email: matchedUser?.email ?? nextEmail } : {}),
+                ...(emailProvided || matchedUser
+                    ? {
+                          userId: nextUserId,
+                          ...(userChanged || shouldInvite
+                              ? {
+                                    postAccountId: null,
+                                    status: matchedUser ? 'INVITED' : 'ACTIVE',
+                                    invitedAt: matchedUser ? new Date() : null,
+                                    respondedAt: null,
+                                }
+                              : {}),
+                      }
+                    : {}),
+            },
+        });
+
+        if (userChanged) {
+            await tx.splitApproval.updateMany({
+                where: { memberId, expense: { groupId, status: 'PENDING' } },
+                data: { status: 'PENDING', respondedAt: null },
+            });
+        }
+
+        let enabled = 0;
+        let newlyEnabled = 0;
+        if (Array.isArray(input.shareExpenseIds)) {
+            const selectedSet = new Set(input.shareExpenseIds);
+            const groupExpenses = await tx.splitExpense.findMany({
+                where: { groupId },
+                include: { shares: true },
+            });
+
+            for (const exp of groupExpenses) {
+                const mineShare = exp.shares.find((s) => s.memberId === memberId);
+                const wantShare = selectedSet.has(exp.id);
+
+                if (mineShare) {
+                    if (wantShare) enabled += 1;
+                    if (wantShare && !mineShare.shareForBooks) newlyEnabled += 1;
+                    await tx.splitShare.update({
+                        where: { id: mineShare.id },
+                        data: {
+                            shareForBooks: wantShare,
+                            ...(userChanged ? { transactionId: null } : {}),
+                        },
+                    });
+                } else if (wantShare) {
+                    // Only rebalance shares for expenses that have not yet been posted to any ledger.
+                    const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
+                    if (!anyPosted) {
+                        const existingMemberIds = exp.shares.map((s) => s.memberId);
+                        const participants = [...existingMemberIds, memberId];
+                        const amounts = splitEqually(exp.amountPaise, participants.length);
+                        for (let idx = 0; idx < existingMemberIds.length; idx += 1) {
+                            await tx.splitShare.update({
+                                where: { expenseId_memberId: { expenseId: exp.id, memberId: existingMemberIds[idx] } },
+                                data: { amountPaise: amounts[idx] },
+                            });
+                        }
+                        await tx.splitShare.create({
+                            data: {
+                                expenseId: exp.id,
+                                memberId,
+                                amountPaise: amounts[participants.length - 1],
+                                shareForBooks: true,
+                            },
+                        });
+                        enabled += 1;
+                        newlyEnabled += 1;
+                    }
+                }
+            }
+        } else {
+            enabled = await tx.splitShare.count({
+                where: { memberId, shareForBooks: true, transactionId: null },
+            });
+        }
+
+        return { sharedCount: enabled, newlyEnabledCount: newlyEnabled };
+    });
+
+    const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    const ownerName = owner?.name ?? 'Someone';
+
+    if (matchedUser && shouldInvite) {
+        await notifyInvite(matchedUser.id, groupId, memberId, group.name, ownerName, origins, sharedCount);
+    } else if (matchedUser && newlyEnabledCount > 0) {
+        await createNotification({
+            userId: matchedUser.id,
+            type: 'split_expense',
+            title: `Shared expenses in ${group.name}`,
+            body: `${ownerName} shared ${newlyEnabledCount} existing ${newlyEnabledCount === 1 ? 'expense' : 'expenses'} with you for your books.`,
+            href: '/splits',
+        }).catch(() => undefined);
+    }
+
+    const detail = await groupDetail(userId, groupId);
+    return {
+        ...detail,
+        linkedUserFound: Boolean(matchedUser),
+        invitedEmail: matchedUser?.email ?? nextEmail,
+    };
 }
 
 /** Any active member: links or creates the account in THEIR books that tracks another member. */
@@ -805,7 +1067,7 @@ async function postEntryForMember(
         if (myShare) {
             const linked = await tx.splitShare.updateMany({
                 where: { expenseId: expense.id, memberId: member.id, transactionId: null },
-                data: { transactionId: created.id },
+                data: { transactionId: created.id, shareForBooks: true },
             });
             if (linked.count !== 1) {
                 throw new LedgerError(409, 'ALREADY_POSTED', 'This share is already in the ledger');

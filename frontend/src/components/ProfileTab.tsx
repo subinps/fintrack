@@ -1,54 +1,158 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { User, Mail, Shield, Trash2, Smartphone, Laptop, Globe, Download, Upload, LayoutDashboard, Sun, LayoutGrid, Sparkles } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Database,
+  Download,
+  Globe,
+  KeyRound,
+  Laptop,
+  LayoutDashboard,
+  LayoutGrid,
+  Loader2,
+  LogOut,
+  Mail,
+  Palette,
+  Pencil,
+  RefreshCw,
+  Shield,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { PageGuide } from '@/components/system/PageGuide';
 import { AppearanceSettings } from '@/components/system/AppearanceSettings';
 import { PAGE_HELP } from '@/lib/page-help';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
-import { requestOverviewLayoutReset } from '@/lib/ui-prefs';
-import { requestOverviewCustomise } from '@/lib/ui-prefs';
+import { requestOverviewLayoutReset, requestOverviewCustomise } from '@/lib/ui-prefs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import { useResetData } from '../hooks/useQueries';
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { formatDistanceToNow } from 'date-fns';
+import { format, formatDistanceToNow } from 'date-fns';
 
 interface Session {
   id: string;
   device: string | null;
   ip: string | null;
   lastActive: string;
+  createdAt?: string;
   isCurrent: boolean;
+}
+
+interface AccountMeResponse {
+  id: string;
+  name: string;
+  email: string;
+  createdAt?: string;
+  hasPassword?: boolean;
+  googleConnected?: boolean;
 }
 
 const SESSION_PREVIEW = 4;
 
+function isMobileDeviceLabel(device?: string | null): boolean {
+  const lower = (device || '').toLowerCase();
+  return (
+    lower.includes('mobile') ||
+    lower.includes('android') ||
+    lower.includes('iphone') ||
+    lower.includes('ipad') ||
+    lower.includes('ios') ||
+    lower.includes('expo') ||
+    lower.includes('fintrack app') ||
+    lower.includes('pixel') ||
+    lower.includes('samsung') ||
+    lower.includes('oneplus') ||
+    lower.includes('xiaomi') ||
+    lower.includes('redmi')
+  );
+}
+
+function formatCleanIp(ip?: string | null): string {
+  if (!ip) return 'Unknown IP';
+  const trimmed = ip.trim();
+  if (trimmed.toLowerCase().startsWith('::ffff:')) {
+    return trimmed.slice(7);
+  }
+  if (trimmed === '::1') return '127.0.0.1';
+  return trimmed;
+}
+
+function getInitials(name?: string | null): string {
+  const parts = (name || 'U').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } = {}) {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { motion, setMotion } = useMotionPreference();
   const resetData = useResetData();
   const queryClient = useQueryClient();
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'account' | 'appearance' | 'data'>('account');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
+
   const [editNameOpen, setEditNameOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [updateProfileLoading, setUpdateProfileLoading] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+
   const [revokePasswordOpen, setRevokePasswordOpen] = useState(false);
   const [revokePassword, setRevokePassword] = useState('');
   const [showAllSessions, setShowAllSessions] = useState(false);
+
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteChallengeToken, setDeleteChallengeToken] = useState<string | null>(null);
+  const [deleteOtpSentTo, setDeleteOtpSentTo] = useState<string | null>(null);
+  const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
   const [landing, setLanding] = useState(() => {
     try {
       return localStorage.getItem('fintrack:landing') || 'overview';
@@ -67,8 +171,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
     toast.success('Start screen updated');
   };
 
-  // Fetch current account auth status (hasPassword / googleConnected)
-  const { data: accountInfo } = useQuery<{ hasPassword?: boolean; googleConnected?: boolean }>({
+  const { data: accountInfo } = useQuery<AccountMeResponse>({
     queryKey: ['auth-me'],
     queryFn: async () => {
       const res = await api.get('/auth/me');
@@ -76,9 +179,16 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
     },
   });
   const hasPassword = accountInfo?.hasPassword !== false;
+  const googleConnected = Boolean(accountInfo?.googleConnected ?? user?.googleConnected);
+  const joinedRaw = accountInfo?.createdAt ?? user?.createdAt;
+  const joinedLabel = joinedRaw ? format(new Date(joinedRaw), 'MMM d, yyyy') : null;
 
-  // Fetch Sessions
-  const { data: sessions, isLoading: sessionsLoading } = useQuery<Session[]>({
+  const {
+    data: sessions,
+    isLoading: sessionsLoading,
+    isFetching: sessionsFetching,
+    refetch: refetchSessions,
+  } = useQuery<Session[]>({
     queryKey: ['sessions'],
     queryFn: async () => {
       const res = await api.get('/auth/sessions');
@@ -86,80 +196,80 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
     },
   });
 
-  const currentSession = sessions?.find(s => s.isCurrent);
-  const otherSessions = sessions?.filter(s => !s.isCurrent) || [];
-  const desktopSessions = otherSessions.filter(s => !s.device?.toLowerCase().includes('mobile'));
-  const mobileSessions = otherSessions.filter(s => s.device?.toLowerCase().includes('mobile'));
+  const currentSession = sessions?.find((s) => s.isCurrent);
+  const otherSessions = sessions?.filter((s) => !s.isCurrent) || [];
+  const mobileSessions = otherSessions.filter((s) => isMobileDeviceLabel(s.device));
+  const desktopSessions = otherSessions.filter((s) => !isMobileDeviceLabel(s.device));
   const shownDesktop = showAllSessions ? desktopSessions : desktopSessions.slice(0, SESSION_PREVIEW);
   const shownMobile = showAllSessions ? mobileSessions : mobileSessions.slice(0, SESSION_PREVIEW);
 
-  // Revoke Session Mutation
   const revokeSession = useMutation({
     mutationFn: async (sessionId: string) => {
       await api.delete(`/auth/sessions/${sessionId}`);
     },
     onSuccess: () => {
-      toast.success('Session revoked');
+      toast.success('Device signed out');
       queryClient.invalidateQueries({ queryKey: ['sessions'] });
     },
-    onError: () => {
-      toast.error('Failed to revoke session');
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.error || 'Failed to revoke session');
     },
   });
 
-  // Revoke Others Mutation
   const revokeOthers = useMutation({
-    mutationFn: async (password: string) => {
-      await api.delete('/auth/sessions/others', { data: { password } });
+    mutationFn: async (payload: { password?: string; confirm?: string }) => {
+      await api.delete('/auth/sessions/others', { data: payload });
     },
     onSuccess: () => {
-      toast.success('All other sessions revoked');
+      toast.success('All other devices signed out');
       setRevokePasswordOpen(false);
       setRevokePassword('');
       queryClient.invalidateQueries({ queryKey: ['sessions'] });
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Failed to revoke sessions');
+      toast.error(error?.response?.data?.error || 'Failed to revoke sessions');
     },
   });
 
-  const handleRevokeOthersClick = () => {
-    setRevokePassword('');
-    setRevokePasswordOpen(true);
-  };
-
   const confirmRevokeOthers = (e: React.FormEvent) => {
     e.preventDefault();
-    if (revokePassword) {
-      revokeOthers.mutate(revokePassword);
+    if (hasPassword) {
+      if (!revokePassword.trim()) return;
+      revokeOthers.mutate({ password: revokePassword });
+      return;
     }
+    revokeOthers.mutate({ confirm: 'REVOKE' });
   };
 
   const handleResetData = async () => {
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
     try {
       await resetData.mutateAsync();
-      toast.success('All data has been reset successfully');
-    } catch (error) {
-      toast.error('Failed to reset data');
+      toast.success('All financial data has been reset');
+      setResetConfirmText('');
+      setResetDialogOpen(false);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Failed to reset data');
     }
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editName.trim()) {
-      toast.error("Name cannot be empty");
+      toast.error('Name cannot be empty');
       return;
     }
     setUpdateProfileLoading(true);
     try {
-      await api.put('/auth/me', { name: editName });
-      toast.success('Profile updated successfully');
+      await api.put('/auth/me', { name: editName.trim() });
+      await Promise.all([
+        refreshUser(),
+        queryClient.invalidateQueries({ queryKey: ['auth-me'] }),
+      ]);
+      toast.success('Profile updated');
       setEditNameOpen(false);
-      // Ideally refetch user here, but for now we rely on page refresh or context update if available
-      // Assuming useAuth provides a way to refresh user or we just reload
-      window.location.reload();
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Failed to update profile');
+      toast.error(error?.response?.data?.error || 'Failed to update profile');
     } finally {
       setUpdateProfileLoading(false);
     }
@@ -172,7 +282,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("New passwords don't match");
+      toast.error("Passwords don't match");
       return;
     }
     setPasswordLoading(true);
@@ -185,19 +295,89 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       setNewPassword('');
       setConfirmPassword('');
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Failed to update password');
+      toast.error(error?.response?.data?.error || 'Failed to update password');
     } finally {
       setPasswordLoading(false);
     }
   };
 
-  const handleDeleteAccount = async () => {
+  const handleExport = async () => {
+    setExporting(true);
     try {
-      await api.delete('/auth/delete-account');
-      toast.success('Account deleted successfully');
-      logout();
-    } catch (error) {
-      toast.error('Failed to delete account');
+      const response = await api.get('/user/export', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `fintrack_backup_${new Date().toISOString().split('T')[0]}.json`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Backup downloaded');
+    } catch {
+      toast.error('Failed to export data');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImportFile) return;
+    const file = pendingImportFile;
+    setImporting(true);
+    const toastId = toast.loading('Importing backup...');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      await api.post('/user/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      await queryClient.invalidateQueries();
+      toast.success('Data imported successfully', { id: toastId });
+      setPendingImportFile(null);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Failed to import data', { id: toastId });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleSendDeleteOtp = async () => {
+    setSendingDeleteOtp(true);
+    try {
+      const res = await api.post('/auth/delete-account/send-otp');
+      setDeleteChallengeToken(res.data.challengeToken);
+      setDeleteOtpSentTo(res.data.maskedEmail || user?.email || 'your email');
+      setDeleteOtp('');
+      toast.success(res.data.message || 'Verification code sent to your email');
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Could not send verification code');
+    } finally {
+      setSendingDeleteOtp(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    if (!deleteChallengeToken || deleteOtp.replace(/\s+/g, '').length !== 6) {
+      toast.error('Enter the 6-digit verification code sent to your email');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      await api.delete('/auth/delete-account', {
+        data: {
+          otp: deleteOtp.replace(/\s+/g, ''),
+          challengeToken: deleteChallengeToken,
+        },
+      });
+      toast.success('Account deleted permanently');
+      setDeleteDialogOpen(false);
+      await logout();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Failed to delete account');
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -206,10 +386,10 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       <Card>
         <CardContent className="p-6">
           <div className="flex items-center space-x-4">
-            <Skeleton className="h-12 w-12 rounded-full" />
+            <Skeleton className="h-16 w-16 rounded-full" />
             <div className="space-y-2">
-              <Skeleton className="h-4 w-[250px]" />
-              <Skeleton className="h-4 w-[200px]" />
+              <Skeleton className="h-5 w-[220px]" />
+              <Skeleton className="h-4 w-[180px]" />
             </div>
           </div>
         </CardContent>
@@ -218,537 +398,870 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
   }
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto">
-      {/* Profile Header */}
-      <div className="flex flex-col items-start justify-between gap-6 rounded-panel border border-border bg-card p-5 shadow-panel sm:flex-row sm:items-center">
-        <div className="flex items-center gap-5">
-          <Avatar className="h-16 w-16 border border-border bg-primary-soft shadow-xs">
-            <AvatarFallback className="bg-primary-soft font-mono text-lg font-semibold text-primary-strong">{user.name?.charAt(0) || 'U'}</AvatarFallback>
-          </Avatar>
-          <div className="space-y-1">
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-semibold tracking-[-0.02em]">{user.name || 'User'}</h2>
-              <Dialog open={editNameOpen} onOpenChange={setEditNameOpen}>
-                <DialogTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-primary" onClick={() => setEditName(user.name || '')} aria-label="Edit display name">
-                    <User className="h-3.5 w-3.5" />
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Edit Profile</DialogTitle>
-                    <DialogDescription>Update your display name.</DialogDescription>
-                  </DialogHeader>
-                  <form onSubmit={handleUpdateProfile} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="name">Display Name</Label>
-                      <Input id="name" value={editName} onChange={e => setEditName(e.target.value)} required autoFocus />
-                    </div>
-                    <DialogFooter>
-                      <Button type="submit" disabled={updateProfileLoading}>
-                        {updateProfileLoading ? 'Saving...' : 'Save Changes'}
-                      </Button>
-                    </DialogFooter>
-                  </form>
-                </DialogContent>
-              </Dialog>
-            </div>
-            <div className="flex items-center text-muted-foreground">
-              <Mail className="mr-2 h-4 w-4" />
-              {user.email}
-            </div>
-            <div className="flex items-center gap-2 pt-1">
-              <Badge variant="outline" className="bg-success/10 text-success border-success/30 px-2 py-0.5">
-                Active Account
-              </Badge>
-              <span className="text-xs text-muted-foreground">Joined {new Date().toLocaleDateString()}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <PageGuide {...PAGE_HELP.profile} />
-
-      <section className="grid gap-4" aria-label="Appearance and habits">
-        <AppearanceSettings />
-
-        <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
-          <div className="mb-4 flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <h3 className="text-body font-semibold text-foreground">Where FinTrack opens</h3>
-              <p className="text-caption text-muted-foreground">The screen you land on after signing in.</p>
-            </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Start screen">
-            {[
-              { id: 'overview', label: 'Overview', hint: 'Net worth and this month' },
-              { id: 'transactions', label: 'Transactions', hint: 'The full ledger' },
-              { id: 'budgets', label: 'Budgets & goals', hint: 'What is left to spend' },
-              { id: 'reports', label: 'Reports', hint: 'P&L, balance sheet, cash flow' },
-            ].map((option) => {
-              const selected = landing === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => chooseLanding(option.id)}
-                  aria-pressed={selected}
-                  className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
-                    selected
-                      ? 'border-primary/40 bg-primary/5'
-                      : 'border-border bg-surface/60 hover:border-border-strong'
-                  }`}
-                >
-                  <span className="min-w-0">
-                    <span className="block text-small font-medium text-foreground">{option.label}</span>
-                    <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
-                  </span>
-                  {selected && <Sun className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
-          <div className="mb-4 flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <h3 className="text-body font-semibold text-foreground">Motion and the overview</h3>
-              <p className="text-caption text-muted-foreground">
-                Calmer movement, and cards arranged the way you read them.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Motion">
-            {[
-              { id: 'system' as const, label: 'Follow the device', hint: 'Use your system setting' },
-              { id: 'reduced' as const, label: 'Reduce motion', hint: 'No panel or chart animation' },
-            ].map((option) => {
-              const selected = motion === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => setMotion(option.id)}
-                  aria-pressed={selected}
-                  className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
-                    selected ? 'border-primary/40 bg-primary/5' : 'border-border bg-surface/60 hover:border-border-strong'
-                  }`}
-                >
-                  <span className="min-w-0">
-                    <span className="block text-small font-medium text-foreground">{option.label}</span>
-                    <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
-                  </span>
-                  {selected && <Sun className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              onClick={() => {
-                requestOverviewCustomise();
-                onOpenOverview?.();
-              }}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-              Customise overview cards
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                try {
-                  window.localStorage.removeItem(LAYOUT_STORAGE_KEY);
-                } catch {
-                  /* storage disabled: nothing stored to clear */
-                }
-                requestOverviewLayoutReset();
-                toast.success('Overview layout reset');
-              }}
-            >
-              Reset overview layout
-            </Button>
-          </div>
-          <p className="mt-3 text-caption text-muted-foreground">
-            Drag a card anywhere on the canvas and size it from its edges. Saved in this browser only.
-          </p>
-        </div>
-      </section>
-
-      <div className="grid gap-8 md:grid-cols-3">
-        {/* Main Settings Column */}
-        <div className="md:col-span-2 space-y-8">
-
-          {/* Sessions Section */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold flex items-center gap-2">
-                <Smartphone className="h-5 w-5 text-primary" />
-                Active Sessions
-              </h3>
-              {otherSessions.length > 0 && (
-                <Dialog open={revokePasswordOpen} onOpenChange={setRevokePasswordOpen}>
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Profile Hero Banner */}
+      <div className="relative overflow-hidden rounded-panel border border-border bg-card p-6 shadow-panel">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl"
+        />
+        <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-4 sm:items-center sm:gap-5">
+            <Avatar className="h-16 w-16 shrink-0 border-2 border-primary/30 bg-primary-soft shadow-xs">
+              <AvatarFallback className="bg-primary-soft font-mono text-lg font-semibold text-primary-strong">
+                {getInitials(user.name)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-xl font-semibold tracking-[-0.02em] text-foreground">
+                  {user.name || 'User'}
+                </h2>
+                <Dialog open={editNameOpen} onOpenChange={setEditNameOpen}>
                   <DialogTrigger asChild>
-                    <Button variant="outline" size="sm" onClick={handleRevokeOthersClick} className="text-destructive hover:text-destructive border-destructive/20 hover:bg-destructive/10">
-                      Revoke All Others
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-primary"
+                      onClick={() => setEditName(user.name || '')}
+                      aria-label="Edit display name"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
                     </Button>
                   </DialogTrigger>
                   <DialogContent>
                     <DialogHeader>
-                      <DialogTitle>Revoke All Other Sessions</DialogTitle>
-                      <DialogDescription>
-                        Please enter your password to confirm logging out all other devices.
-                      </DialogDescription>
+                      <DialogTitle>Edit display name</DialogTitle>
+                      <DialogDescription>This name appears on your dashboard and shared groups.</DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={confirmRevokeOthers} className="space-y-4">
+                    <form onSubmit={handleUpdateProfile} className="space-y-4">
                       <div className="space-y-2">
-                        <Label htmlFor="revoke-password">Password</Label>
+                        <Label htmlFor="name">Display Name</Label>
                         <Input
-                          id="revoke-password"
-                          type="password"
-                          value={revokePassword}
-                          onChange={(e) => setRevokePassword(e.target.value)}
+                          id="name"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          placeholder="e.g. Subin P S"
                           required
                           autoFocus
                         />
                       </div>
                       <DialogFooter>
-                        <Button type="submit" variant="destructive" disabled={revokeOthers.isPending}>
-                          {revokeOthers.isPending ? 'Revoking...' : 'Revoke All Others'}
+                        <Button type="button" variant="ghost" onClick={() => setEditNameOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={updateProfileLoading}>
+                          {updateProfileLoading ? 'Saving...' : 'Save changes'}
                         </Button>
                       </DialogFooter>
                     </form>
                   </DialogContent>
                 </Dialog>
-              )}
-            </div>
-
-            {sessionsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-20 w-full rounded-xl" />
-                <Skeleton className="h-20 w-full rounded-xl" />
               </div>
-            ) : (
-              <div className="space-y-6">
-                {/* Current Session */}
-                {currentSession && (
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider ml-1">Current Device</h4>
-                    <div className="flex items-center justify-between p-4 rounded-xl bg-primary/5 border border-primary/20 shadow-sm">
-                      <div className="flex items-center gap-4">
-                        <div className="p-3 bg-primary/10 rounded-full text-primary-strong">
-                          {currentSession.device?.toLowerCase().includes('mobile') ? (
-                            <Smartphone className="h-6 w-6" />
-                          ) : (
-                            <Laptop className="h-6 w-6" />
-                          )}
+
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Mail className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{user.email}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Badge variant="outline" className="border-success/30 bg-success/10 px-2.5 py-0.5 text-success">
+                  <CheckCircle2 className="mr-1 h-3 w-3" />
+                  Verified
+                </Badge>
+                {googleConnected && (
+                  <Badge variant="outline" className="border-primary/30 bg-primary/5 px-2.5 py-0.5 text-primary">
+                    Google Linked
+                  </Badge>
+                )}
+                {!hasPassword && (
+                  <Badge variant="outline" className="border-warning/30 bg-warning/10 px-2.5 py-0.5 text-warning">
+                    No password set
+                  </Badge>
+                )}
+                {joinedLabel && (
+                  <span className="text-xs text-muted-foreground">Member since {joinedLabel}</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Actions & Summary */}
+          <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={handleExport}
+                disabled={exporting}
+              >
+                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                Backup
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 text-muted-foreground hover:text-foreground"
+                onClick={() => void logout()}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Log out
+              </Button>
+            </div>
+            {sessions && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('account')}
+                className="text-xs text-muted-foreground transition-colors hover:text-primary"
+              >
+                {sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as 'account' | 'appearance' | 'data')}
+        className="space-y-6"
+      >
+        <TabsList className="grid w-full grid-cols-3 rounded-panel border border-border bg-surface p-1 h-auto">
+          <TabsTrigger value="account" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
+            <Shield className="h-4 w-4" />
+            <span>Account & Devices</span>
+          </TabsTrigger>
+          <TabsTrigger value="appearance" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
+            <Palette className="h-4 w-4" />
+            <span>Appearance</span>
+          </TabsTrigger>
+          <TabsTrigger value="data" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
+            <Database className="h-4 w-4" />
+            <span>Data & Danger</span>
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: ACCOUNT & DEVICES */}
+        <TabsContent value="account" className="space-y-6">
+          {/* Authentication Card */}
+          <Card className="border-border shadow-panel">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <KeyRound className="h-4 w-4 text-primary" />
+                Sign-in & Authentication
+              </CardTitle>
+              <CardDescription>Manage how you unlock your FinTrack books.</CardDescription>
+            </CardHeader>
+            <CardContent className="divide-y divide-border/70">
+              <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium text-foreground">Password</p>
+                  <p className="text-xs text-muted-foreground">
+                    {hasPassword
+                      ? 'Email & password sign-in is active on this account.'
+                      : 'Signed up with Google. Add a password to sign in with email too.'}
+                  </p>
+                </div>
+                <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
+                  <DialogTrigger asChild>
+                    <Button variant={hasPassword ? 'outline' : 'default'} size="sm">
+                      {hasPassword ? 'Change password' : 'Create password'}
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>{hasPassword ? 'Change Password' : 'Create Password'}</DialogTitle>
+                      <DialogDescription>
+                        {hasPassword
+                          ? 'Enter your current password and choose a new one (min 8 characters).'
+                          : 'Create a password so you can sign in with email and password as well as Google.'}
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleChangePassword} className="space-y-4">
+                      {hasPassword && (
+                        <div className="space-y-2">
+                          <Label htmlFor="current">Current Password</Label>
+                          <Input
+                            id="current"
+                            type="password"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            required
+                          />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="font-semibold text-foreground">{currentSession.device || 'Unknown Device'}</p>
-                            <Badge className="bg-primary-solid text-primary-foreground hover:bg-primary-solid">You</Badge>
+                      )}
+                      <div className="space-y-2">
+                        <Label htmlFor="new">{hasPassword ? 'New Password' : 'Password'}</Label>
+                        <Input
+                          id="new"
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          required
+                          minLength={8}
+                          maxLength={72}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="confirm">Confirm Password</Label>
+                        <Input
+                          id="confirm"
+                          type="password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          required
+                          minLength={8}
+                          maxLength={72}
+                        />
+                      </div>
+                      <DialogFooter>
+                        <Button type="button" variant="ghost" onClick={() => setPasswordOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button type="submit" disabled={passwordLoading}>
+                          {passwordLoading ? 'Saving...' : hasPassword ? 'Update password' : 'Create password'}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+              </div>
+
+              <div className="flex flex-col justify-between gap-3 pt-3 sm:flex-row sm:items-center">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium text-foreground">Google Sign-In</p>
+                  <p className="text-xs text-muted-foreground">
+                    {googleConnected
+                      ? 'Your Google account is linked to this profile.'
+                      : 'Sign in using the same email address with Google anytime to link automatically.'}
+                  </p>
+                </div>
+                <Badge
+                  variant="outline"
+                  className={
+                    googleConnected
+                      ? 'w-fit border-success/30 bg-success/10 text-success'
+                      : 'w-fit border-border bg-surface text-muted-foreground'
+                  }
+                >
+                  {googleConnected ? 'Connected' : 'Not linked'}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Active Sessions Card */}
+          <Card className="border-border shadow-panel">
+            <CardHeader className="pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                    <Smartphone className="h-4 w-4 text-primary" />
+                    Active Devices & Sessions
+                  </CardTitle>
+                  <CardDescription>
+                    Devices signed in to your account. Revoke anything you don&apos;t recognise.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => void refetchSessions()}
+                    disabled={sessionsFetching}
+                    aria-label="Refresh sessions"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${sessionsFetching ? 'animate-spin' : ''}`} />
+                  </Button>
+                  {otherSessions.length > 0 && (
+                    <Dialog open={revokePasswordOpen} onOpenChange={setRevokePasswordOpen}>
+                      <DialogTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setRevokePassword('');
+                            setRevokePasswordOpen(true);
+                          }}
+                          className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          Sign out others
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Sign out all other devices?</DialogTitle>
+                          <DialogDescription>
+                            {hasPassword
+                              ? 'Enter your password to revoke access on all other web and mobile sessions.'
+                              : 'This will immediately log out all other web and mobile devices while keeping this session active.'}
+                          </DialogDescription>
+                        </DialogHeader>
+                        <form onSubmit={confirmRevokeOthers} className="space-y-4">
+                          {hasPassword && (
+                            <div className="space-y-2">
+                              <Label htmlFor="revoke-password">Password</Label>
+                              <Input
+                                id="revoke-password"
+                                type="password"
+                                value={revokePassword}
+                                onChange={(e) => setRevokePassword(e.target.value)}
+                                required
+                                autoFocus
+                              />
+                            </div>
+                          )}
+                          <DialogFooter>
+                            <Button type="button" variant="ghost" onClick={() => setRevokePasswordOpen(false)}>
+                              Cancel
+                            </Button>
+                            <Button type="submit" variant="destructive" disabled={revokeOthers.isPending}>
+                              {revokeOthers.isPending ? 'Signing out...' : 'Sign out other devices'}
+                            </Button>
+                          </DialogFooter>
+                        </form>
+                      </DialogContent>
+                    </Dialog>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {sessionsLoading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-20 w-full rounded-xl" />
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                </div>
+              ) : !sessions || sessions.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">No active session records found.</p>
+              ) : (
+                <>
+                  {currentSession && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Current Device
+                      </p>
+                      <div className="flex items-center justify-between gap-4 rounded-xl border border-primary/25 bg-primary/5 p-4">
+                        <div className="flex min-w-0 items-center gap-3.5">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                            {isMobileDeviceLabel(currentSession.device) ? (
+                              <Smartphone className="h-5 w-5" />
+                            ) : (
+                              <Laptop className="h-5 w-5" />
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground mt-0.5">
-                            <Globe className="h-3 w-3" />
-                            <span>{currentSession.ip || 'Unknown IP'}</span>
-                            <span>•</span>
-                            <span className="text-success font-medium">Active Now</span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate font-semibold text-foreground">
+                                {currentSession.device || 'Web Browser'}
+                              </p>
+                              <Badge className="bg-primary-solid text-primary-foreground hover:bg-primary-solid">
+                                This device
+                              </Badge>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <Globe className="h-3 w-3 shrink-0" />
+                              <span className="font-mono">{formatCleanIp(currentSession.ip)}</span>
+                              <span>·</span>
+                              <span className="font-medium text-success">Active now</span>
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Desktop Sessions */}
-                {desktopSessions.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider ml-1">Desktop Devices</h4>
-                    <div className="space-y-3">
-                      {shownDesktop.map((session) => (
-                        <div key={session.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border/50 hover:border-border transition-all">
-                          <div className="flex items-center gap-4">
-                            <div className="p-3 bg-secondary rounded-full text-muted-foreground">
-                              <Laptop className="h-5 w-5" />
-                            </div>
-                            <div>
-                              <p className="font-medium text-foreground">{session.device || 'Unknown Device'}</p>
-                              <div className="flex items-center gap-2 text-sm text-muted-foreground mt-0.5">
-                                <Globe className="h-3 w-3" />
-                                <span>{session.ip || 'Unknown IP'}</span>
-                                <span>•</span>
-                                <span>{formatDistanceToNow(new Date(session.lastActive))} ago</span>
-                              </div>
-                            </div>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => revokeSession.mutate(session.id)}
-                            disabled={revokeSession.isPending}
-                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          >
-                            Revoke
-                          </Button>
-                        </div>
-                      ))}
+                  {desktopSessions.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Web & Desktop ({desktopSessions.length})
+                      </p>
+                      <div className="space-y-2">
+                        {shownDesktop.map((session) => (
+                          <SessionRow
+                            key={session.id}
+                            session={session}
+                            isMobile={false}
+                            isPending={revokeSession.isPending && revokeSession.variables === session.id}
+                            onRevoke={() => revokeSession.mutate(session.id)}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Mobile Sessions */}
-                {mobileSessions.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider ml-1">Mobile Devices</h4>
-                    <div className="space-y-3">
-                      {shownMobile.map((session) => (
-                        <div key={session.id} className="flex items-center justify-between p-4 rounded-xl bg-card border border-border/50 hover:border-border transition-all">
-                          <div className="flex items-center gap-4">
-                            <div className="p-3 bg-secondary rounded-full text-muted-foreground">
-                              <Smartphone className="h-5 w-5" />
-                            </div>
-                            <div>
-                              <p className="font-medium text-foreground">{session.device || 'Unknown Device'}</p>
-                              <div className="flex items-center gap-2 text-sm text-muted-foreground mt-0.5">
-                                <Globe className="h-3 w-3" />
-                                <span>{session.ip || 'Unknown IP'}</span>
-                                <span>•</span>
-                                <span>{formatDistanceToNow(new Date(session.lastActive))} ago</span>
-                              </div>
-                            </div>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => revokeSession.mutate(session.id)}
-                            disabled={revokeSession.isPending}
-                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                          >
-                            Revoke
-                          </Button>
-                        </div>
-                      ))}
+                  {mobileSessions.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Mobile Devices ({mobileSessions.length})
+                      </p>
+                      <div className="space-y-2">
+                        {shownMobile.map((session) => (
+                          <SessionRow
+                            key={session.id}
+                            session={session}
+                            isMobile
+                            isPending={revokeSession.isPending && revokeSession.variables === session.id}
+                            onRevoke={() => revokeSession.mutate(session.id)}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {otherSessions.length > SESSION_PREVIEW && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowAllSessions(v => !v)}
-                    aria-expanded={showAllSessions}
-                    className="w-full text-muted-foreground"
-                  >
-                    {showAllSessions
-                      ? 'Show fewer sessions'
-                      : `Show all ${otherSessions.length} other sessions`}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+                  {otherSessions.length > SESSION_PREVIEW && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowAllSessions((v) => !v)}
+                      aria-expanded={showAllSessions}
+                      className="w-full text-muted-foreground"
+                    >
+                      {showAllSessions
+                        ? 'Show fewer sessions'
+                        : `Show all ${otherSessions.length} other sessions`}
+                    </Button>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
-        {/* Sidebar Column */}
-        <div className="space-y-6">
-          {/* Security Card */}
-          <Card className="border-border/50 shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Shield className="h-5 w-5 text-primary" />
-                Security
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="p-4 rounded-xl bg-secondary/50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Password</span>
-                  <Dialog open={passwordOpen} onOpenChange={setPasswordOpen}>
-                    <DialogTrigger asChild>
-                      <Button variant="outline" size="sm" className="h-8">
-                        {hasPassword ? 'Change' : 'Create password'}
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>{hasPassword ? 'Change Password' : 'Create Password'}</DialogTitle>
-                        <DialogDescription>
-                          {hasPassword
-                            ? 'Enter your current password and a new password.'
-                            : 'Create a password (at least 8 characters) so you can also sign in with email and password.'}
-                        </DialogDescription>
-                      </DialogHeader>
-                      <form onSubmit={handleChangePassword} className="space-y-4">
-                        {hasPassword && (
-                          <div className="space-y-2">
-                            <Label htmlFor="current">Current Password</Label>
-                            <Input id="current" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required />
-                          </div>
-                        )}
-                        <div className="space-y-2">
-                          <Label htmlFor="new">{hasPassword ? 'New Password' : 'Password'}</Label>
-                          <Input id="new" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={8} maxLength={72} />
-                        </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="confirm">Confirm Password</Label>
-                          <Input id="confirm" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={8} maxLength={72} />
-                        </div>
-                        <DialogFooter>
-                          <Button type="submit" disabled={passwordLoading}>
-                            {passwordLoading ? 'Saving...' : hasPassword ? 'Update Password' : 'Create Password'}
-                          </Button>
-                        </DialogFooter>
-                      </form>
-                    </DialogContent>
-                  </Dialog>
+        {/* TAB 2: APPEARANCE & PREFERENCES */}
+        <TabsContent value="appearance" className="space-y-5">
+          <PageGuide {...PAGE_HELP.profile} />
+
+          <AppearanceSettings />
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
+              <div className="mb-4 flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className="text-body font-semibold text-foreground">Where FinTrack opens</h3>
+                  <p className="text-caption text-muted-foreground">Default landing screen after sign-in.</p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {hasPassword
-                    ? 'Email & password sign-in enabled'
-                    : 'Signed in via Google · No password set yet'}
+              </div>
+              <div className="grid gap-2" role="group" aria-label="Start screen">
+                {[
+                  { id: 'overview', label: 'Overview', hint: 'Net worth and this month' },
+                  { id: 'transactions', label: 'Transactions', hint: 'The full double-entry ledger' },
+                  { id: 'budgets', label: 'Budgets & goals', hint: 'What is left to spend' },
+                  { id: 'reports', label: 'Reports', hint: 'P&L, balance sheet, cash flow' },
+                ].map((option) => {
+                  const selected = landing === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => chooseLanding(option.id)}
+                      aria-pressed={selected}
+                      className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
+                        selected
+                          ? 'border-primary/40 bg-primary/5'
+                          : 'border-border bg-surface/60 hover:border-border-strong'
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-small font-medium text-foreground">{option.label}</span>
+                        <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
+                      </span>
+                      {selected && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-panel border border-border bg-card p-5 shadow-panel">
+              <div>
+                <div className="mb-4 flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="text-body font-semibold text-foreground">Motion & overview layout</h3>
+                    <p className="text-caption text-muted-foreground">Calmer animations and custom card arrangement.</p>
+                  </div>
+                </div>
+
+                <div className="grid gap-2" role="group" aria-label="Motion">
+                  {[
+                    { id: 'system' as const, label: 'Follow device setting', hint: 'Use your OS reduced-motion preference' },
+                    { id: 'reduced' as const, label: 'Reduce motion', hint: 'Disable panel and chart transitions' },
+                  ].map((option) => {
+                    const selected = motion === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setMotion(option.id)}
+                        aria-pressed={selected}
+                        className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
+                          selected ? 'border-primary/40 bg-primary/5' : 'border-border bg-surface/60 hover:border-border-strong'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-small font-medium text-foreground">{option.label}</span>
+                          <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
+                        </span>
+                        {selected && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-2 border-t border-border/70 pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => {
+                      requestOverviewCustomise();
+                      onOpenOverview?.();
+                    }}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                    Customise overview cards
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      try {
+                        window.localStorage.removeItem(LAYOUT_STORAGE_KEY);
+                      } catch {
+                        /* storage disabled */
+                      }
+                      requestOverviewLayoutReset();
+                      toast.success('Overview layout reset');
+                    }}
+                  >
+                    Reset layout
+                  </Button>
+                </div>
+                <p className="text-caption text-muted-foreground">
+                  Layout choices are stored locally in this browser.
                 </p>
               </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* TAB 3: DATA, BACKUP & DANGER ZONE */}
+        <TabsContent value="data" className="space-y-6">
+          {/* Backup & Restore */}
+          <Card className="border-border shadow-panel">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <Database className="h-4 w-4 text-primary" />
+                Backup & Restore
+              </CardTitle>
+              <CardDescription>
+                Download your accounts, categories, and transactions as portable JSON or restore from a backup file.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleExport}
+                disabled={exporting}
+                className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  {exporting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    {exporting ? 'Preparing backup...' : 'Export JSON backup'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Saves every account, category, and split transaction to your device.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                disabled={importing}
+                className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  {importing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    {importing ? 'Importing backup...' : 'Import JSON backup'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Adds accounts and transactions from a FinTrack JSON export.
+                  </p>
+                </div>
+              </button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) setPendingImportFile(file);
+                }}
+              />
             </CardContent>
           </Card>
 
-          {/* Danger Zone Card */}
-          <Card className="border-destructive/20 shadow-sm">
+          {/* Danger Zone */}
+          <Card className="border-destructive/30 shadow-panel">
             <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2 text-destructive">
-                <Trash2 className="h-5 w-5" />
+              <CardTitle className="flex items-center gap-2 text-base font-semibold text-destructive">
+                <AlertTriangle className="h-4 w-4" />
                 Danger Zone
               </CardTitle>
+              <CardDescription>
+                Permanent actions. Export a JSON backup above before resetting or deleting.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" className="w-full justify-start text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/20">
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Reset All Data
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Reset all data?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This will permanently delete all your transactions, accounts, and investments. Your user account will remain.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleResetData} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                      Yes, Reset Data
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive" className="w-full justify-start">
-                    <User className="mr-2 h-4 w-4" />
-                    Delete Account
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete your account?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This action is irreversible. It will permanently delete your account and ALL your data.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleDeleteAccount} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                      Yes, Delete Account
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </CardContent>
-          </Card>
-
-          {/* Data Management Card */}
-          <Card className="border-border/50 shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Globe className="h-5 w-5 text-primary" />
-                Data Management
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Button variant="outline" className="w-full justify-start" onClick={async () => {
-                try {
-                  const response = await api.get('/user/export', { responseType: 'blob' });
-                  const url = window.URL.createObjectURL(new Blob([response.data]));
-                  const link = document.createElement('a');
-                  link.href = url;
-                  link.setAttribute('download', `fintrack_backup_${new Date().toISOString().split('T')[0]}.json`);
-                  document.body.appendChild(link);
-                  link.click();
-                  link.remove();
-                  window.URL.revokeObjectURL(url);
-                  toast.success('Data exported successfully');
-                } catch (e) {
-                  toast.error('Failed to export data');
-                }
-              }}>
-                <Download className="mr-2 h-4 w-4" />
-                Export All Data
-              </Button>
-
-              <div className="relative">
-                <input
-                  type="file"
-                  accept=".json"
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-
-                    if (!confirm('Importing data will create NEW accounts and transactions. It does not check for duplicates. Are you sure you want to proceed?')) {
-                      e.target.value = '';
-                      return;
-                    }
-
-                    const formData = new FormData();
-                    formData.append('file', file);
-
-                    const toastId = toast.loading('Importing data...');
-                    try {
-                      await api.post('/user/import', formData, {
-                        headers: { 'Content-Type': 'multipart/form-data' }
-                      });
-                      toast.success('Data imported successfully', { id: toastId });
-                      window.location.reload();
-                    } catch (error) {
-                      toast.error('Failed to import data', { id: toastId });
-                    }
-                    e.target.value = '';
+            <CardContent className="space-y-3">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/[0.03] p-4 sm:flex-row sm:items-center">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground">Reset all financial data</p>
+                  <p className="text-xs text-muted-foreground">
+                    Wipes all accounts, transactions, budgets, goals, recurring rules, and shared groups. Your login stays active.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => {
+                    setResetConfirmText('');
+                    setResetDialogOpen(true);
                   }}
-                />
-                <Button variant="outline" className="w-full justify-start">
-                  <Upload className="mr-2 h-4 w-4" />
-                  Import Data
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Reset Data
+                </Button>
+              </div>
+
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/[0.06] p-4 sm:flex-row sm:items-center">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-foreground">Delete account permanently</p>
+                  <p className="text-xs text-muted-foreground">
+                    Deletes your user profile, login credentials, sessions, and all financial records forever.
+                  </p>
+                </div>
+                <Button
+                  variant="destructive"
+                  className="shrink-0"
+                  onClick={() => {
+                    setDeleteConfirmText('');
+                    setDeleteOtp('');
+                    setDeleteChallengeToken(null);
+                    setDeleteOtpSentTo(null);
+                    setDeleteDialogOpen(true);
+                  }}
+                >
+                  Delete Account
                 </Button>
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Import Confirmation Dialog */}
+      <AlertDialog open={Boolean(pendingImportFile)} onOpenChange={(open) => !open && setPendingImportFile(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Import FinTrack backup?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Importing <span className="font-medium text-foreground">{pendingImportFile?.name}</span> will create new
+              accounts and transactions without checking for duplicates.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={importing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); void confirmImport(); }} disabled={importing}>
+              {importing ? 'Importing...' : 'Import Backup'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Reset Data Confirmation Dialog */}
+      <AlertDialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Reset all financial data?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes all accounts, transactions, budgets, goals, recurring schedules, and shared split
+              groups. Your user account and login stay intact. Type <span className="font-mono font-semibold text-foreground">RESET</span> to confirm.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="py-1">
+            <Input
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder="Type RESET to confirm"
+              autoComplete="off"
+              className="font-mono"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={resetData.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void handleResetData();
+              }}
+              disabled={resetData.isPending || resetConfirmText.trim().toUpperCase() !== 'RESET'}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {resetData.isPending ? 'Resetting...' : 'Reset All Data'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Account Confirmation Dialog (with Email OTP validation) */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete your account permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This cannot be undone. Every record, session, and credential will be erased permanently. Verify by
+              sending a 6-digit OTP code to <span className="font-medium text-foreground">{user.email}</span> and typing{' '}
+              <span className="font-mono font-semibold text-foreground">DELETE</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 p-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-foreground">
+                  {deleteChallengeToken ? `Code sent to ${deleteOtpSentTo}` : 'Step 1 · Email verification'}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {deleteChallengeToken ? 'Expires in 10 minutes' : 'Send a 6-digit OTP to verify ownership'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSendDeleteOtp()}
+                disabled={sendingDeleteOtp || deletingAccount}
+              >
+                {sendingDeleteOtp ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Sending...
+                  </>
+                ) : deleteChallengeToken ? (
+                  'Resend OTP'
+                ) : (
+                  'Send Email OTP'
+                )}
+              </Button>
+            </div>
+
+            {deleteChallengeToken && (
+              <div className="space-y-1.5">
+                <Label htmlFor="delete-otp">6-digit email verification code</Label>
+                <Input
+                  id="delete-otp"
+                  value={deleteOtp}
+                  onChange={(e) => setDeleteOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  className="font-mono tracking-[0.25em]"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="delete-confirm">Confirm deletion</Label>
+              <Input
+                id="delete-confirm"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="Type DELETE to confirm"
+                autoComplete="off"
+                className="font-mono"
+              />
+            </div>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingAccount}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDeleteAccount();
+              }}
+              disabled={
+                deletingAccount ||
+                !deleteChallengeToken ||
+                deleteOtp.length !== 6 ||
+                deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+              }
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingAccount ? 'Deleting...' : 'Delete Forever'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function SessionRow({
+  session,
+  isMobile,
+  isPending,
+  onRevoke,
+}: {
+  session: Session;
+  isMobile: boolean;
+  isPending: boolean;
+  onRevoke: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-surface/40 p-3.5 transition-colors hover:border-border">
+      <div className="flex min-w-0 items-center gap-3.5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+          {isMobile ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-foreground">{session.device || 'Unknown Device'}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Globe className="h-3 w-3 shrink-0" />
+            <span className="font-mono">{formatCleanIp(session.ip)}</span>
+            <span>·</span>
+            <span>{formatDistanceToNow(new Date(session.lastActive))} ago</span>
+          </div>
         </div>
       </div>
-    </div >
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={onRevoke}
+        disabled={isPending}
+        className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+      >
+        {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Revoke'}
+      </Button>
+    </div>
   );
 }

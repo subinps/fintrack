@@ -39,7 +39,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
-import { useGetUser, useChangePassword, useResetData, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush, usePushStatus } from '../../src/hooks/useQueries';
+import { useGetUser, useGetSessions, useChangePassword, useResetData, useSendDeleteAccountOtp, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush, usePushStatus } from '../../src/hooks/useQueries';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
 import {
   DEFAULT_PUSH_PREFERENCES,
@@ -70,8 +70,12 @@ function SettingsScreenContent() {
   const router = useRouter();
   const { isLocalMode, signOut } = useAuth();
   const { data: user, refetch: refetchUser } = useGetUser();
+  const { data: sessions } = useGetSessions();
+  const hasPassword = user?.hasPassword !== false;
+  const googleConnected = Boolean(user?.googleConnected);
   const changePassword = useChangePassword();
   const resetData = useResetData();
+  const sendDeleteOtp = useSendDeleteAccountOtp();
   const deleteUser = useDeleteUser();
   const { showAlert } = useAlert();
   const {
@@ -134,6 +138,12 @@ function SettingsScreenContent() {
   const [editName, setEditName] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+
+  const [showDeleteSheet, setShowDeleteSheet] = useState(false);
+  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteChallengeToken, setDeleteChallengeToken] = useState<string | null>(null);
+  const [deleteMaskedEmail, setDeleteMaskedEmail] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [biometricsEnabled, setBiometricsEnabled] = useState(false);
@@ -400,18 +410,23 @@ function SettingsScreenContent() {
 
   const handleChangePassword = async () => {
     setPasswordError(null);
-    if (!currentPassword || !newPassword) {
-      setPasswordError('Both fields are needed to change the password.');
+    if (hasPassword && !currentPassword) {
+      setPasswordError('Enter your current password to continue.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
       return;
     }
     try {
-      await changePassword.mutateAsync({ currentPassword, newPassword });
+      await changePassword.mutateAsync(hasPassword ? { currentPassword, newPassword } : { newPassword });
+      await refetchUser();
       setShowPasswordSheet(false);
       setCurrentPassword('');
       setNewPassword('');
-      snackbar.show({ message: 'Password changed' });
+      snackbar.show({ message: hasPassword ? 'Password updated' : 'Password created' });
     } catch (error) {
-      setPasswordError('That did not go through. Check the current password and try again.');
+      setPasswordError('Could not save password. Check your details and try again.');
     }
   };
 
@@ -441,26 +456,47 @@ function SettingsScreenContent() {
   };
 
   const handleDeleteAccount = () => {
-    showAlert('Delete account', 'Deleting your account is permanent. Export a backup first if you may want the data.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteUser.mutateAsync();
-            // Wipe everything the session left behind, not just one key: the
-            // refresh token, the cached profile and the biometric preference.
-            await clearTokens();
-            await SecureStore.deleteItemAsync('user');
-            await SecureStore.deleteItemAsync('biometric_enabled');
-            router.replace('/auth/login');
-          } catch (error) {
-            snackbar.show({ message: 'Could not delete the account', tone: 'expense' });
-          }
-        },
-      },
-    ]);
+    setDeleteOtp('');
+    setDeleteChallengeToken(null);
+    setDeleteMaskedEmail(null);
+    setDeleteError(null);
+    setShowDeleteSheet(true);
+  };
+
+  const handleSendDeleteOtp = async () => {
+    setDeleteError(null);
+    try {
+      const res = await sendDeleteOtp.mutateAsync();
+      setDeleteChallengeToken(res.challengeToken);
+      setDeleteMaskedEmail(res.maskedEmail || user?.email || 'your email');
+      setDeleteOtp('');
+      snackbar.show({ message: res.message || 'Verification code sent to your email' });
+    } catch (error: any) {
+      setDeleteError(error?.response?.data?.error || 'Could not send verification code');
+    }
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    setDeleteError(null);
+    const cleanOtp = deleteOtp.replace(/\s+/g, '');
+    if (!deleteChallengeToken) {
+      setDeleteError('Tap "Send verification code" first.');
+      return;
+    }
+    if (cleanOtp.length !== 6) {
+      setDeleteError('Enter the 6-digit code from your email.');
+      return;
+    }
+    try {
+      await deleteUser.mutateAsync({ otp: cleanOtp, challengeToken: deleteChallengeToken });
+      await clearTokens();
+      await SecureStore.deleteItemAsync('user');
+      await SecureStore.deleteItemAsync('biometric_enabled');
+      setShowDeleteSheet(false);
+      router.replace('/auth/login');
+    } catch (error: any) {
+      setDeleteError(error?.response?.data?.error || 'Could not delete the account');
+    }
   };
 
   const handleEraseDevice = () => {
@@ -572,9 +608,14 @@ function SettingsScreenContent() {
     .join('')
     .toUpperCase();
 
+  const joinedLabel =
+    !isLocalMode && user?.createdAt
+      ? new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+      : null;
+
   return (
     <Screen
-      title="Hub & Settings"
+      title="Hub & Profile"
       eyebrow="Your FinTrack"
       right={
         <Button
@@ -592,12 +633,12 @@ function SettingsScreenContent() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View
             style={{
-              width: 52,
-              height: 52,
-              borderRadius: 26,
+              width: 56,
+              height: 56,
+              borderRadius: 28,
               backgroundColor: colors.primarySoft,
-              borderWidth: 1,
-              borderColor: alpha(colors.primary, 0.3),
+              borderWidth: 1.5,
+              borderColor: alpha(colors.primary, 0.38),
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -607,15 +648,57 @@ function SettingsScreenContent() {
             </Text>
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="title" numberOfLines={1}>
-              {user?.name ?? 'Your account'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {user?.name ?? 'Your account'}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setEditName(user?.name ?? '');
+                  setProfileError(null);
+                  setShowProfileSheet(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Edit display name"
+                hitSlop={8}
+                style={{
+                  padding: 4,
+                  borderRadius: radius.pill,
+                  backgroundColor: colors.surface,
+                }}
+              >
+                <Ionicons name="pencil-outline" size={14} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
             <Text variant="caption" tone="muted" numberOfLines={1}>
-              {user?.email ?? 'Signed in'}
+              {user?.email ?? 'Signed in on this device'}
             </Text>
+            {joinedLabel ? (
+              <Text variant="caption" tone="muted">
+                Member since {joinedLabel}
+              </Text>
+            ) : null}
           </View>
           <Chip label={isLocalMode ? 'Local mode' : 'Synced'} tone={isLocalMode ? colors.warning : colors.income} />
         </View>
+
+        {!isLocalMode ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            {googleConnected ? <Chip label="Google linked" compact tone={colors.primary} /> : null}
+            <Chip
+              label={hasPassword ? 'Password set' : 'No password set'}
+              compact
+              tone={hasPassword ? colors.income : colors.warning}
+            />
+            {sessions ? (
+              <Chip
+                label={`${sessions.length} active ${sessions.length === 1 ? 'session' : 'sessions'}`}
+                compact
+                onPress={() => router.push('/settings/sessions')}
+              />
+            ) : null}
+          </View>
+        ) : null}
       </Card>
 
       <SegmentedControl<SettingsTab>
@@ -625,8 +708,8 @@ function SettingsScreenContent() {
         options={[
           { value: 'TOOLS', label: 'Tools' },
           { value: 'STYLE', label: 'Customize' },
-          { value: 'SECURITY', label: 'Data' },
-          { value: 'ACCOUNT', label: 'Account' },
+          { value: 'SECURITY', label: 'Security' },
+          { value: 'ACCOUNT', label: 'Profile' },
         ]}
       />
 
@@ -1154,76 +1237,154 @@ function SettingsScreenContent() {
             />
           ) : null}
 
-          <Card padding={0}>
-            <ListItem
-              title="Edit profile"
-              subtitle={user?.name ?? 'Update display name'}
-              icon="person-outline"
-              iconTone={colors.primary}
-              chevron
-              divider
-              onPress={() => {
-                setEditName(user?.name ?? '');
-                setProfileError(null);
-                setShowProfileSheet(true);
-              }}
-            />
-            {isLocalMode ? (
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Profile & sign-in" hint="Identity and authentication methods" />
+            <Card padding={0}>
               <ListItem
-                title="Password"
-                subtitle="Server accounts only — this device has no password"
-                icon="key-outline"
-                iconTone={colors.mutedForeground}
-                divider
-              />
-            ) : (
-              <ListItem
-                title="Change password"
-                icon="key-outline"
-                iconTone={colors.mutedForeground}
+                title="Display name"
+                subtitle={user?.name ?? 'Set your display name'}
+                icon="person-outline"
+                iconTone={colors.primary}
                 chevron
                 divider
                 onPress={() => {
-                  setPasswordError(null);
-                  setShowPasswordSheet(true);
+                  setEditName(user?.name ?? '');
+                  setProfileError(null);
+                  setShowProfileSheet(true);
                 }}
               />
-            )}
-            <ListItem
-              title="Active sessions"
-              subtitle={isLocalMode ? 'This device only' : 'Devices signed in to this account'}
-              icon="shield-checkmark-outline"
-              iconTone={colors.income}
-              chevron
-              divider
-              onPress={() => router.push('/settings/sessions')}
-            />
-            <ListItem
-              title="Log out"
-              icon="log-out-outline"
-              iconTone={colors.mutedForeground}
-              chevron
-              onPress={handleLogout}
-            />
-          </Card>
+              {isLocalMode ? (
+                <ListItem
+                  title="Password"
+                  subtitle="Server accounts only — this device has no password"
+                  icon="key-outline"
+                  iconTone={colors.mutedForeground}
+                  divider
+                />
+              ) : (
+                <ListItem
+                  title={hasPassword ? 'Change password' : 'Create password'}
+                  subtitle={
+                    hasPassword
+                      ? 'Email & password sign-in enabled'
+                      : 'Google-only login — add a password for email sign-in'
+                  }
+                  icon="key-outline"
+                  iconTone={hasPassword ? colors.mutedForeground : colors.warning}
+                  chevron
+                  divider
+                  onPress={() => {
+                    setPasswordError(null);
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setShowPasswordSheet(true);
+                  }}
+                />
+              )}
+              {!isLocalMode ? (
+                <ListItem
+                  title="Google Sign-In"
+                  subtitle={
+                    googleConnected
+                      ? 'Connected to this FinTrack account'
+                      : 'Sign in with Google using the same email to link'
+                  }
+                  icon="logo-google"
+                  iconTone={googleConnected ? colors.income : colors.mutedForeground}
+                  trailing={
+                    <Chip
+                      label={googleConnected ? 'Linked' : 'Not linked'}
+                      compact
+                      tone={googleConnected ? colors.income : undefined}
+                    />
+                  }
+                  divider
+                />
+              ) : null}
+              <ListItem
+                title="Active devices & sessions"
+                subtitle={
+                  isLocalMode
+                    ? 'This device only'
+                    : sessions
+                      ? `${sessions.length} signed-in ${sessions.length === 1 ? 'device' : 'devices'}`
+                      : 'Review and revoke signed-in devices'
+                }
+                icon="shield-checkmark-outline"
+                iconTone={colors.income}
+                chevron
+                onPress={() => router.push('/settings/sessions')}
+              />
+            </Card>
+          </View>
 
-          {isLocalMode ? (
-            <Button
-              label="Erase this device's data"
-              variant="ghost"
-              icon="trash-outline"
-              accent={colors.expense}
-              onPress={handleEraseDevice}
-            />
-          ) : (
-            <Button
-              label="Delete account"
-              variant="ghost"
-              icon="trash-outline"
-              accent={colors.expense}
-              onPress={handleDeleteAccount}
-            />
-          )}
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Backups" hint="Portable JSON archive of your ledger" />
+            <Card padding={0}>
+              <ListItem
+                title="Export JSON backup"
+                subtitle="Share or save all accounts and transactions"
+                icon="download-outline"
+                iconTone={colors.income}
+                chevron
+                divider
+                onPress={() => void handleExport()}
+                trailing={busy === 'export' ? <Chip label="Working" /> : undefined}
+              />
+              <ListItem
+                title="Import JSON backup"
+                subtitle="Restore from a FinTrack backup file"
+                icon="cloud-upload-outline"
+                iconTone={colors.info}
+                chevron
+                onPress={() => void handleImport()}
+                trailing={busy === 'import' ? <Chip label="Working" /> : undefined}
+              />
+            </Card>
+          </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Session & danger zone" />
+            <Card padding={0}>
+              <ListItem
+                title="Log out"
+                subtitle={isLocalMode ? 'Leave offline mode and return to sign-in' : 'Sign out of this device'}
+                icon="log-out-outline"
+                iconTone={colors.mutedForeground}
+                chevron
+                divider
+                onPress={handleLogout}
+              />
+              <ListItem
+                title="Reset all financial data"
+                subtitle="Delete accounts, transactions, budgets & splits; keep login"
+                icon="refresh-outline"
+                iconTone={colors.warning}
+                chevron
+                divider
+                onPress={handleResetData}
+              />
+              {isLocalMode ? (
+                <ListItem
+                  title="Erase this device's data"
+                  subtitle="Permanently remove all local ledger data from this phone"
+                  icon="trash-outline"
+                  iconTone={colors.expense}
+                  chevron
+                  onPress={handleEraseDevice}
+                />
+              ) : (
+                <ListItem
+                  title="Delete account permanently"
+                  subtitle="Remove your profile, sessions, and all cloud records"
+                  icon="trash-outline"
+                  iconTone={colors.expense}
+                  chevron
+                  onPress={handleDeleteAccount}
+                />
+              )}
+            </Card>
+          </View>
 
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
             FinTrack mobile · every amount stored in paise, never rounded twice
@@ -1248,22 +1409,95 @@ function SettingsScreenContent() {
         </View>
       </Sheet>
 
-      <Sheet visible={showPasswordSheet} onClose={() => setShowPasswordSheet(false)} title="Change password" description="Pick something you do not reuse elsewhere.">
+      <Sheet
+        visible={showPasswordSheet}
+        onClose={() => setShowPasswordSheet(false)}
+        title={hasPassword ? 'Change password' : 'Create password'}
+        description={
+          hasPassword
+            ? 'Pick something you do not reuse elsewhere.'
+            : 'Add a password (8+ characters) so you can also sign in with email.'
+        }
+      >
         <View style={{ gap: space.md }}>
+          {hasPassword ? (
+            <TextField
+              label="Current password"
+              value={currentPassword}
+              onChangeText={setCurrentPassword}
+              secureTextEntry
+              error={passwordError ?? undefined}
+            />
+          ) : null}
           <TextField
-            label="Current password"
-            value={currentPassword}
-            onChangeText={setCurrentPassword}
+            label={hasPassword ? 'New password' : 'Password'}
+            value={newPassword}
+            onChangeText={setNewPassword}
             secureTextEntry
-            error={passwordError ?? undefined}
+            error={!hasPassword ? (passwordError ?? undefined) : undefined}
           />
-          <TextField label="New password" value={newPassword} onChangeText={setNewPassword} secureTextEntry />
           <Button
-            label="Change password"
+            label={hasPassword ? 'Change password' : 'Create password'}
             fullWidth
             loading={changePassword.isPending}
             onPress={() => void handleChangePassword()}
           />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={showDeleteSheet}
+        onClose={() => setShowDeleteSheet(false)}
+        title="Delete account permanently"
+        description={`Verify with an email OTP sent to ${user?.email ?? 'your email'}. Every record and session will be permanently erased.`}
+      >
+        <View style={{ gap: space.md, paddingBottom: space.xl }}>
+          {deleteChallengeToken ? (
+            <Text variant="caption" tone="muted">
+              Code sent to {deleteMaskedEmail}. Valid for 10 minutes.
+            </Text>
+          ) : null}
+          <Button
+            label={
+              sendDeleteOtp.isPending
+                ? 'Sending code…'
+                : deleteChallengeToken
+                  ? 'Resend verification code'
+                  : 'Send verification code to email'
+            }
+            variant="outline"
+            fullWidth
+            loading={sendDeleteOtp.isPending}
+            onPress={() => void handleSendDeleteOtp()}
+          />
+          {deleteChallengeToken ? (
+            <>
+              <TextField
+                label="6-digit verification code"
+                value={deleteOtp}
+                onChangeText={(text) => {
+                  setDeleteOtp(text.replace(/\D/g, '').slice(0, 6));
+                  setDeleteError(null);
+                }}
+                placeholder="123456"
+                keyboardType="number-pad"
+                maxLength={6}
+                error={deleteError ?? undefined}
+              />
+              <Button
+                label={deleteUser.isPending ? 'Deleting…' : 'Delete account permanently'}
+                variant="danger"
+                fullWidth
+                loading={deleteUser.isPending}
+                disabled={deleteOtp.length !== 6 || deleteUser.isPending}
+                onPress={() => void handleConfirmDeleteAccount()}
+              />
+            </>
+          ) : deleteError ? (
+            <Text variant="caption" color={colors.expense}>
+              {deleteError}
+            </Text>
+          ) : null}
         </View>
       </Sheet>
 

@@ -296,6 +296,20 @@ export async function addMember(groupId: string, body: Record<string, unknown>) 
     });
 }
 
+export async function updateMember(groupId: string, memberId: string, body: Record<string, unknown>) {
+    return mutate((data) => {
+        const member = data.splitMembers.find((row) => row.id === memberId && row.groupId === groupId);
+        if (!member) throw new ApiError(404, 'Member not found');
+        if (typeof body.name === 'string' && body.name.trim()) {
+            member.name = body.name.trim();
+        }
+        if (body.email !== undefined) {
+            member.email = body.email ? String(body.email).trim() : null;
+        }
+        return groupDetail(data, groupId);
+    });
+}
+
 export async function setMemberAccount(groupId: string, memberId: string, body: Record<string, unknown>) {
     return mutate((data) => {
         const member = data.splitMembers.find((row) => row.id === memberId && row.groupId === groupId);

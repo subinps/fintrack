@@ -444,7 +444,7 @@ export function useResetData() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const res = await api.post('/auth/reset');
+      const res = await api.post('/auth/reset-data');
       return res.data;
     },
     onSuccess: () => {

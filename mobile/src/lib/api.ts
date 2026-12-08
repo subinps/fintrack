@@ -1,5 +1,6 @@
 import axios, { InternalAxiosRequestConfig, AxiosError } from 'axios';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as SecureStore from './secureStore';
 import { mockApi } from '../services/mockApi';
 
@@ -69,6 +70,45 @@ const processQueue = (error: Error | null, token: string | null = null) => {
 export const getAccessToken = async () => SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
 export const getRefreshToken = async () => SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
 
+/** Build a human-friendly device label for native app session tracking. */
+export function getClientDeviceName(): string | null {
+    if (Platform.OS === 'web') return null;
+
+    const constants = (Platform.constants ?? {}) as Record<string, unknown>;
+    const rawBrand = typeof constants.Brand === 'string' ? constants.Brand.trim() : '';
+    const rawManufacturer = typeof constants.Manufacturer === 'string' ? constants.Manufacturer.trim() : '';
+    const rawModel = typeof constants.Model === 'string' ? constants.Model.trim() : '';
+    const expoName = typeof Constants?.deviceName === 'string' ? Constants.deviceName.trim() : '';
+
+    const osLabel =
+        Platform.OS === 'android'
+            ? typeof constants.Release === 'string' && constants.Release.trim()
+                ? `Android ${constants.Release.trim()}`
+                : 'Android'
+            : Platform.OS === 'ios'
+                ? Platform.Version
+                    ? `iOS ${String(Platform.Version).trim()}`
+                    : 'iOS'
+                : Platform.OS;
+
+    let hardware = expoName || rawModel;
+    if (!hardware && (rawManufacturer || rawBrand)) {
+        hardware = rawManufacturer || rawBrand;
+    } else if (
+        hardware &&
+        rawManufacturer &&
+        !hardware.toLowerCase().startsWith(rawManufacturer.toLowerCase()) &&
+        !/generic|sdk|emulator|simulator/i.test(rawManufacturer)
+    ) {
+        hardware = `${rawManufacturer} ${hardware}`;
+    }
+
+    if (hardware && !/sdk_gphone|generic|unknown/i.test(hardware)) {
+        return `${hardware} · ${osLabel} (FinTrack App)`.slice(0, 80);
+    }
+    return `${osLabel} (FinTrack App)`.slice(0, 80);
+}
+
 export const setTokens = async (accessToken: string, refreshToken: string) => {
     await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
@@ -108,6 +148,14 @@ api.interceptors.request.use(
         const token = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
+        }
+
+        const deviceName = getClientDeviceName();
+        if (deviceName) {
+            config.headers['X-Device-Name'] = deviceName;
+            config.headers['X-App-Platform'] = 'mobile';
+        } else if (Platform.OS === 'web') {
+            config.headers['X-App-Platform'] = 'web';
         }
 
         // --- MOCK API INTERCEPTION ---
@@ -176,11 +224,17 @@ api.interceptors.response.use(
 
             try {
                 const baseUrl = await getApiBaseUrl();
+                const deviceName = getClientDeviceName();
 
                 const response = await axios.post(
                     `${baseUrl}/auth/refresh`,
                     { refreshToken },
-                    { timeout: 15_000 }
+                    {
+                        timeout: 15_000,
+                        headers: deviceName
+                            ? { 'X-Device-Name': deviceName, 'X-App-Platform': 'mobile' }
+                            : undefined,
+                    }
                 );
 
                 const { accessToken, refreshToken: rotatedRefreshToken } = response.data;

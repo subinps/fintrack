@@ -1,8 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
-import { notifyError } from '../lib/notify';
+import { notify, notifyError } from '../lib/notify';
 
 export type SplitPostingMode = 'DRAFT' | 'AUTO' | 'APPROVE';
+
+export interface SplitInvite {
+  memberId: string;
+  groupId: string;
+  groupName: string;
+  emoji: string | null;
+  invitedByName: string;
+  invitedAt: string;
+}
 
 export interface SplitMemberBalance {
   id: string;
@@ -53,8 +62,9 @@ export interface SplitExpense {
   transactionId: number | null;
   myShareTransactionId?: number | null;
   mySharePaise?: string | null;
+  myShareSharedForBooks?: boolean;
   approvals?: { memberId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' }[];
-  shares: { memberId: string; amountPaise: string; transactionId?: number | null }[];
+  shares: { memberId: string; amountPaise: string; transactionId?: number | null; shareForBooks?: boolean }[];
 }
 
 export interface SplitGroupDetail {
@@ -66,6 +76,7 @@ export interface SplitGroupDetail {
   myMemberId?: string;
   myPostAccountId?: number | null;
   members: SplitMemberBalance[];
+  invited?: { id: string; name: string; email: string | null }[];
   transfers: SplitTransfer[];
   totalPaise: string;
   expenses: SplitExpense[];
@@ -206,6 +217,74 @@ export function useSetMemberAccount() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
     },
     onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not link that account'),
+  });
+}
+
+export function useSplitInvites() {
+  return useQuery<SplitInvite[]>({
+    queryKey: ['splits', 'invites'],
+    queryFn: async () => {
+      const res = await api.get('/splits/invites');
+      return res.data.data ?? [];
+    },
+  });
+}
+
+export function useRespondToInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ groupId, accept }: { groupId: string; accept: boolean }) => {
+      const res = await api.post(`/splits/invites/${groupId}/respond`, { accept });
+      return res.data.data as { joined: boolean };
+    },
+    onSuccess: (data) => {
+      invalidate(queryClient);
+      notify(data.joined ? 'Joined the group' : 'Invitation declined');
+    },
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not answer that invitation'),
+  });
+}
+
+export function useUpdateSplitGroup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      ...payload
+    }: { groupId: string; name?: string; emoji?: string | null; postingMode?: SplitPostingMode }) => {
+      const res = await api.patch(`/splits/groups/${groupId}`, payload);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not update group settings'),
+  });
+}
+
+export function useUpdateSplitMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      memberId,
+      name,
+      email,
+      shareExpenseIds,
+    }: {
+      groupId: string;
+      memberId: string;
+      name?: string;
+      email?: string | null;
+      shareExpenseIds?: string[];
+    }) => {
+      const res = await api.patch(`/splits/groups/${groupId}/members/${memberId}`, {
+        ...(name !== undefined ? { name } : {}),
+        ...(email !== undefined ? { email } : {}),
+        ...(shareExpenseIds !== undefined ? { shareExpenseIds } : {}),
+      });
+      return res.data.data as SplitGroupDetail & { linkedUserFound?: boolean; invitedEmail?: string | null };
+    },
+    onSuccess: () => invalidate(queryClient),
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not update that member'),
   });
 }
 

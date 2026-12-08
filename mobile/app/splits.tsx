@@ -28,7 +28,9 @@ import {
   type SplitPostingMode,
   useCreateSplitGroup,
   useDeleteSplitGroup,
+  useRespondToInvite,
   useSplitGroups,
+  useSplitInvites,
 } from '../src/hooks/useSplits';
 import { minor, Paise } from '../src/lib/money';
 import { errorMessage, notify } from '../src/lib/notify';
@@ -54,6 +56,8 @@ export default function SplitsScreen() {
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
   const groups = useSplitGroups();
+  const invites = useSplitInvites();
+  const respondInvite = useRespondToInvite();
   const accountsQuery = useGetAccounts();
   const addAccount = useAddAccount();
   const createGroup = useCreateSplitGroup();
@@ -149,8 +153,11 @@ export default function SplitsScreen() {
       title="Splits"
       eyebrow="Shared money, settled"
       right={<IconButton icon="add" label="New split group" variant="solid" onPress={() => setSheet(true)} />}
-      refreshing={groups.isRefetching}
-      onRefresh={() => void groups.refetch()}
+      refreshing={groups.isRefetching || invites.isRefetching}
+      onRefresh={() => {
+        void groups.refetch();
+        void invites.refetch();
+      }}
     >
       <Card padding={space.xl} style={{ gap: space.md }}>
         <View style={styles.heroRow}>
@@ -203,6 +210,50 @@ export default function SplitsScreen() {
           </View>
         ) : null}
       </Card>
+
+      {(invites.data?.length ?? 0) > 0 ? (
+        <View style={{ gap: space.sm }}>
+          <Text variant="eyebrow" tone="muted">
+            PENDING INVITATIONS ({invites.data!.length})
+          </Text>
+          {invites.data!.map((inv) => (
+            <Card key={inv.memberId} padding={space.md} style={{ gap: space.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <View style={[styles.emoji, { backgroundColor: colors.primarySoft }]}>
+                  <Text variant="title">{inv.emoji ?? inv.groupName.charAt(0).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="body">{inv.groupName}</Text>
+                  <Text variant="caption" tone="muted">
+                    Invited by {inv.invitedByName}
+                  </Text>
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Accept"
+                    size="sm"
+                    fullWidth
+                    loading={respondInvite.isPending}
+                    onPress={() => void respondInvite.mutateAsync({ groupId: inv.groupId, accept: true })}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Decline"
+                    variant="outline"
+                    size="sm"
+                    fullWidth
+                    loading={respondInvite.isPending}
+                    onPress={() => void respondInvite.mutateAsync({ groupId: inv.groupId, accept: false })}
+                  />
+                </View>
+              </View>
+            </Card>
+          ))}
+        </View>
+      ) : null}
 
       {groups.error ? (
         <ErrorState message="Your groups did not load." onRetry={() => void groups.refetch()} />

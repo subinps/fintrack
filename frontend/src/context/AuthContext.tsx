@@ -5,12 +5,16 @@ interface User {
     id: string;
     name: string;
     email: string;
+    createdAt?: string;
+    hasPassword?: boolean;
+    googleConnected?: boolean;
 }
 
 interface AuthContextType {
     user: User | null;
     login: (accessToken: string, refreshToken: string | undefined, user: User) => void;
     logout: () => Promise<void>;
+    refreshUser: () => Promise<void>;
     isLoading: boolean;
 }
 
@@ -19,6 +23,11 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+
+    const refreshUser = useCallback(async () => {
+        const me = await api.get('/auth/me');
+        setUser(me.data);
+    }, []);
 
     const logout = useCallback(async () => {
         try {
@@ -71,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, logout, isLoading }}>
+        <AuthContext.Provider value={{ user, login, logout, refreshUser, isLoading }}>
             {children}
         </AuthContext.Provider>
     );

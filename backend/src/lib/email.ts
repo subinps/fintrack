@@ -352,3 +352,97 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
 </body>
 </html>`;
 };
+
+export type InviteResultPageStatus = 'accepted' | 'already_accepted' | 'declined' | 'expired' | 'invalid';
+
+export interface InviteResultPageOptions {
+    status: InviteResultPageStatus;
+    groupName?: string;
+    webUrl: string;
+    mobileAppUrl?: string;
+}
+
+export const renderInviteResultPage = (options: InviteResultPageOptions): string => {
+    const safeWebUrl = safeHttpUrl(options.webUrl) || '/';
+    const safeMobileUrl = escapeHtml(options.mobileAppUrl || 'fintrack://splits');
+    const safeGroup = options.groupName ? escapeHtml(options.groupName) : 'this shared group';
+
+    const copy = {
+        accepted: {
+            badge: 'Invitation accepted',
+            badgeColor: '#34d399',
+            badgeBg: 'rgba(16,185,129,0.14)',
+            badgeBorder: 'rgba(16,185,129,0.35)',
+            title: `Joined ${safeGroup}`,
+            description: 'You are now an active member. Open FinTrack to review shared expenses and add your share to your books.',
+        },
+        already_accepted: {
+            badge: 'Already joined',
+            badgeColor: '#34d399',
+            badgeBg: 'rgba(16,185,129,0.14)',
+            badgeBorder: 'rgba(16,185,129,0.35)',
+            title: `Already in ${safeGroup}`,
+            description: 'You previously accepted this shared group invitation. Open FinTrack anytime to view balances.',
+        },
+        declined: {
+            badge: 'Invitation declined',
+            badgeColor: '#94a3b8',
+            badgeBg: 'rgba(148,163,184,0.14)',
+            badgeBorder: 'rgba(148,163,184,0.3)',
+            title: `Declined ${safeGroup}`,
+            description: 'You declined this shared group invitation. Nothing was added to your books.',
+        },
+        expired: {
+            badge: 'Link expired',
+            badgeColor: '#fbbf24',
+            badgeBg: 'rgba(245,158,11,0.14)',
+            badgeBorder: 'rgba(245,158,11,0.35)',
+            title: 'Invitation link expired',
+            description: 'Invitation links expire after 7 days. Sign in to FinTrack to view pending invitations directly or ask the owner to resend.',
+        },
+        invalid: {
+            badge: 'Invalid invitation',
+            badgeColor: '#f87171',
+            badgeBg: 'rgba(239,68,68,0.14)',
+            badgeBorder: 'rgba(239,68,68,0.35)',
+            title: 'Invitation unavailable',
+            description: 'This invitation link is invalid or was cancelled by the group owner.',
+        },
+    }[options.status];
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${copy.title} · FinTrack</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:radial-gradient(circle at 50% 0%, rgba(16,185,129,0.12), transparent 55%), #070a09; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+    .card { width:100%; max-width:440px; background:#0e1412; border:1px solid #1e2925; border-radius:18px; padding:34px 28px 28px; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
+    .brand { display:inline-flex; align-items:center; gap:8px; font-size:14px; font-weight:700; color:#e2e8f0; margin-bottom:24px; }
+    .dot { width:10px; height:10px; border-radius:3px; background:#10b981; }
+    .badge { display:inline-block; padding:4px 11px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:${copy.badgeColor}; background:${copy.badgeBg}; border:1px solid ${copy.badgeBorder}; margin-bottom:14px; }
+    h1 { margin:0 0 10px; font-size:22px; font-weight:700; color:#f8fafc; }
+    p { margin:0 0 24px; font-size:14px; line-height:1.6; color:#94a3b8; }
+    .actions { display:flex; flex-direction:column; gap:10px; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; height:44px; border-radius:10px; font-size:14px; font-weight:600; text-decoration:none; border:1px solid transparent; }
+    .btn-primary { background:#10b981; color:#052e16; }
+    .btn-secondary { background:#141d1a; color:#e2e8f0; border-color:#24332d; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><span class="dot"></span>FinTrack</div>
+    <div class="badge">${copy.badge}</div>
+    <h1>${copy.title}</h1>
+    <p>${copy.description}</p>
+    <div class="actions">
+      <a href="${safeWebUrl}" class="btn btn-primary">Open FinTrack Web</a>
+      <a href="${safeMobileUrl}" class="btn btn-secondary">Open FinTrack Mobile App</a>
+    </div>
+  </main>
+</body>
+</html>`;
+};
