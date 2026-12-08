@@ -8,6 +8,7 @@ import {
     addExpense,
     addMember,
     addSettlement,
+    attachReceiptsToExpense,
     createGroup,
     deleteExpense,
     deleteGroup,
@@ -18,6 +19,7 @@ import {
     postMyShare,
     postSettlementToBooks,
     personBalances,
+    removeReceiptFromExpense,
     respondToInviteByToken,
     setMemberAccount,
     removeMember,
@@ -125,7 +127,10 @@ const inviteResponseSchema = z.object({ accept: z.boolean() });
 
 const approvalSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']) });
 
+const entryTypeSchema = z.enum(['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME']);
+
 const expenseSchema = z.object({
+    entryType: entryTypeSchema.optional(),
     description: z.string().trim().min(1).max(120),
     amountPaise: paiseSchema,
     date: isoDateSchema.optional(),
@@ -139,6 +144,11 @@ const expenseSchema = z.object({
     accountId: z.coerce.number().int().positive().nullish(),
     categoryAccountId: z.coerce.number().int().positive().nullish(),
     postMine: z.boolean().optional(),
+    attachmentIds: z.array(z.string().uuid()).max(10).optional(),
+});
+
+const expenseReceiptsSchema = z.object({
+    attachmentIds: z.array(z.string().uuid()).min(1).max(10),
 });
 
 const settlementSchema = z.object({
@@ -278,6 +288,7 @@ router.post('/groups/:id/expenses', writeLimiter, async (req: AuthRequest, res) 
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         const expense = await addExpense(req.user!.id, req.params.id, {
+            entryType: parsed.data.entryType,
             description: parsed.data.description,
             amountPaise: BigInt(parsed.data.amountPaise),
             date: parsed.data.date ? new Date(parsed.data.date) : undefined,
@@ -291,9 +302,42 @@ router.post('/groups/:id/expenses', writeLimiter, async (req: AuthRequest, res) 
             accountId: parsed.data.accountId ?? null,
             categoryAccountId: parsed.data.categoryAccountId ?? null,
             postMine: parsed.data.postMine ?? false,
+            attachmentIds: parsed.data.attachmentIds,
         });
         const detail = await groupDetail(req.user!.id, req.params.id);
         res.status(201).json({ data: detail, expenseId: expense.id });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.post('/groups/:id/expenses/:expenseId/attachments', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(expenseReceiptsSchema, req.body);
+    if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
+    try {
+        res.status(201).json({
+            data: await attachReceiptsToExpense(
+                req.user!.id,
+                req.params.id,
+                req.params.expenseId,
+                parsed.data.attachmentIds,
+            ),
+        });
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.delete('/groups/:id/expenses/:expenseId/attachments/:attachmentId', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        res.json({
+            data: await removeReceiptFromExpense(
+                req.user!.id,
+                req.params.id,
+                req.params.expenseId,
+                req.params.attachmentId,
+            ),
+        });
     } catch (error) {
         handleError(res, error);
     }

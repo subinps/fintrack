@@ -7,10 +7,12 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import rateLimit from 'express-rate-limit';
 import { renderAuthEmail, renderVerificationResultPage } from '../lib/email';
 import { findOrCreateGoogleUser, findUserByEmail, normalizeEmail } from '../lib/auth-users';
-import { DeleteOtpError, generateDeleteAccountOtpChallenge, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
+import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
+import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
+import { claimPendingSplitInvitesForUser } from '../services/splits';
 import { prisma } from '../lib/prisma';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -436,6 +438,10 @@ router.get('/google/callback', async (req, res) => {
         }
 
         const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub);
+        await claimPendingSplitInvitesForUser(user.id, user.email, {
+            apiOrigin: apiOrigin(req),
+            webOrigin: webOrigin(req),
+        }).catch(() => undefined);
         const exchange = jwt.sign(
             { type: 'google_exchange', userId: user.id, email: user.email },
             JWT_SECRET,
@@ -509,6 +515,10 @@ router.post('/google', authLimiter, async (req, res) => {
             return res.status(401).json({ error: 'Google email is not verified' });
         }
         const user = await findOrCreateGoogleUser(info.email, info.name, info.sub);
+        await claimPendingSplitInvitesForUser(user.id, user.email, {
+            apiOrigin: apiOrigin(req),
+            webOrigin: webOrigin(req),
+        }).catch(() => undefined);
         return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
         console.error('Google token sign-in error:', error);
@@ -607,6 +617,11 @@ router.get('/verify', async (req, res) => {
                 verificationTokenExpiry: null,
             },
         });
+
+        await claimPendingSplitInvitesForUser(user.id, user.email, {
+            apiOrigin: apiOrigin(req),
+            webOrigin: webOrigin(req),
+        }).catch(() => undefined);
 
         return res.status(200).type('html').send(
             renderVerificationResultPage({ status: 'verified', loginUrl })
@@ -895,73 +910,151 @@ router.delete('/sessions/:id', authenticateToken, async (req: AuthRequest, res) 
     }
 });
 
+async function sendActionOtpEmail(
+    userId: string,
+    purpose: OtpChallengePurpose,
+    res: express.Response,
+) {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, name: true, email: true, hasPassword: true },
+    });
+    if (!user) {
+        return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { code, challengeToken, maskedEmail, expiresInSeconds } = generateDeleteAccountOtpChallenge(
+        user.id,
+        user.email,
+        JWT_SECRET,
+        purpose,
+    );
+
+    const isDelete = purpose === 'delete_account';
+    const emailHtml = renderAuthEmail({
+        badge: isDelete ? 'Account deletion' : 'Data reset',
+        preheader: isDelete
+            ? `Your FinTrack account deletion code is ${code}.`
+            : `Your FinTrack data reset code is ${code}.`,
+        title: isDelete ? 'Confirm account deletion' : 'Confirm data reset',
+        greeting: `Hi ${user.name},`,
+        paragraphs: [
+            isDelete
+                ? 'We received a request to permanently delete your FinTrack account and erase all financial data.'
+                : 'We received a request to reset all financial data in your FinTrack workspace.',
+            `Verification code: ${code}`,
+            isDelete
+                ? 'Enter this 6-digit code in FinTrack to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
+                : 'Enter this 6-digit code in FinTrack to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
+        ],
+        expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
+        securityNote:
+            'If you did not request this action, ignore this email and consider changing your password or revoking unrecognized sessions.',
+    });
+
+    const subject = isDelete ? `FinTrack deletion code: ${code}` : `FinTrack data reset code: ${code}`;
+    const delivery = await sendMailDetailed(user.email, subject, emailHtml);
+    if (!delivery.ok) {
+        const hint = user.hasPassword
+            ? ' You can verify with your password instead.'
+            : ' Configure SMTP on the server or create a password in Profile first.';
+        return res.status(503).json({
+            error: `Could not send verification email (${delivery.error || 'SMTP unavailable'}).${hint}`,
+            code: 'EMAIL_SEND_FAILED',
+        });
+    }
+
+    return res.json({
+        message: `Verification code sent to ${maskedEmail}`,
+        challengeToken,
+        maskedEmail,
+        expiresInSeconds,
+    });
+}
+
+async function verifyActionCredential(
+    userId: string,
+    req: AuthRequest,
+    purpose: OtpChallengePurpose,
+): Promise<{ ok: true } | { ok: false; statusCode: number; error: string; code?: string }> {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, password: true, hasPassword: true },
+    });
+    if (!user) {
+        return { ok: false, statusCode: 404, error: 'User not found' };
+    }
+
+    const body = (req.body ?? {}) as { password?: unknown; otp?: unknown; challengeToken?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    const otp = typeof body.otp === 'string' ? body.otp : String(req.query?.otp ?? '');
+    const challengeToken =
+        typeof body.challengeToken === 'string'
+            ? body.challengeToken
+            : typeof req.query?.challengeToken === 'string'
+              ? req.query.challengeToken
+              : '';
+
+    if (password.length > 0) {
+        if (!user.hasPassword) {
+            return {
+                ok: false,
+                statusCode: 400,
+                code: 'NO_PASSWORD_SET',
+                error: 'Your account uses Google sign-in and has no password yet. Verify with an email OTP or create a password first.',
+            };
+        }
+        const valid = await bcrypt.compare(password, user.password);
+        if (!valid) {
+            return {
+                ok: false,
+                statusCode: 400,
+                code: 'INVALID_PASSWORD',
+                error: 'Incorrect password. Please try again.',
+            };
+        }
+        return { ok: true };
+    }
+
+    if (otp.trim().length > 0 || challengeToken.length > 0) {
+        try {
+            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, JWT_SECRET, purpose);
+            return { ok: true };
+        } catch (err) {
+            if (err instanceof DeleteOtpError) {
+                return { ok: false, statusCode: err.statusCode, error: err.message, code: err.code };
+            }
+            throw err;
+        }
+    }
+
+    return {
+        ok: false,
+        statusCode: 400,
+        code: 'VERIFICATION_REQUIRED',
+        error: user.hasPassword
+            ? 'Enter your password or verify with an email OTP to continue.'
+            : 'Verify with an email OTP to continue.',
+    };
+}
+
 // Request Email OTP before permanently deleting account
 router.post('/delete-account/send-otp', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
     try {
-        const userId = req.user!.id;
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { id: true, name: true, email: true },
-        });
-        if (!user) {
-            return res.status(404).json({ error: 'User not found' });
-        }
-
-        const { code, challengeToken, maskedEmail, expiresInSeconds } = generateDeleteAccountOtpChallenge(
-            user.id,
-            user.email,
-            JWT_SECRET,
-        );
-
-        const emailHtml = renderAuthEmail({
-            badge: 'Account deletion',
-            preheader: `Your FinTrack account deletion code is ${code}.`,
-            title: 'Confirm account deletion',
-            greeting: `Hi ${user.name},`,
-            paragraphs: [
-                'We received a request to permanently delete your FinTrack account and erase all financial data.',
-                `Verification code: ${code}`,
-                'Enter this 6-digit code in FinTrack to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.',
-            ],
-            expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
-            securityNote:
-                'If you did not request to delete your account, ignore this email and consider changing your password or revoking unrecognized sessions.',
-        });
-
-        await queueEmail(user.email, `FinTrack deletion code: ${code}`, emailHtml);
-
-        res.json({
-            message: `Verification code sent to ${maskedEmail}`,
-            challengeToken,
-            maskedEmail,
-            expiresInSeconds,
-        });
+        return await sendActionOtpEmail(req.user!.id, 'delete_account', res);
     } catch (error) {
         console.error('Send delete OTP error:', error);
         res.status(500).json({ error: 'Failed to send verification code' });
     }
 });
 
-// Delete Account (requires email OTP validation)
+// Delete Account (requires password or email OTP validation)
 router.delete('/delete-account', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
-        const body = (req.body ?? {}) as { otp?: unknown; challengeToken?: unknown };
-        const otp = typeof body.otp === 'string' ? body.otp : String(req.query?.otp ?? '');
-        const challengeToken =
-            typeof body.challengeToken === 'string'
-                ? body.challengeToken
-                : typeof req.query?.challengeToken === 'string'
-                  ? req.query.challengeToken
-                  : '';
-
-        try {
-            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, JWT_SECRET);
-        } catch (err) {
-            if (err instanceof DeleteOtpError) {
-                return res.status(err.statusCode).json({ error: err.message, code: err.code });
-            }
-            throw err;
+        const verification = await verifyActionCredential(userId, req, 'delete_account');
+        if (!verification.ok) {
+            return res.status(verification.statusCode).json({ error: verification.error, code: verification.code });
         }
 
         await prisma.$transaction(async (tx) => {
@@ -978,9 +1071,24 @@ router.delete('/delete-account', authenticateToken, authLimiter, async (req: Aut
     }
 });
 
-// Reset User Data (/reset-data and legacy /reset alias)
+// Request Email OTP before resetting all financial data
+router.post('/reset-data/send-otp', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
+    try {
+        return await sendActionOtpEmail(req.user!.id, 'reset_data', res);
+    } catch (error) {
+        console.error('Send reset OTP error:', error);
+        res.status(500).json({ error: 'Failed to send verification code' });
+    }
+});
+
+// Reset User Data (/reset-data and legacy /reset alias; requires password or email OTP validation)
 const handleResetData: express.RequestHandler = async (req: AuthRequest, res) => {
     try {
+        const verification = await verifyActionCredential(req.user!.id, req, 'reset_data');
+        if (!verification.ok) {
+            return res.status(verification.statusCode).json({ error: verification.error, code: verification.code });
+        }
+
         await resetUserFinancialData(req.user!.id);
         res.json({ message: 'All data reset successfully' });
     } catch (error) {
@@ -989,8 +1097,8 @@ const handleResetData: express.RequestHandler = async (req: AuthRequest, res) =>
     }
 };
 
-router.post('/reset-data', authenticateToken, handleResetData);
-router.post('/reset', authenticateToken, handleResetData);
+router.post('/reset-data', authenticateToken, authLimiter, handleResetData);
+router.post('/reset', authenticateToken, authLimiter, handleResetData);
 
 // Request Password Setup (for Google-only accounts wanting to also sign in with email)
 router.post('/request-password-setup', authLimiter, async (req, res) => {

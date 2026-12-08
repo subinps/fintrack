@@ -21,8 +21,20 @@ function pruneChallengeStates(now = Date.now()) {
     }
 }
 
-function hashDeleteOtp(userId: string, code: string, secret: string): string {
-    return crypto.createHash('sha256').update(`${secret}:delete-otp:${userId}:${code}`).digest('hex');
+export type OtpChallengePurpose = 'delete_account' | 'reset_data';
+
+function getPurposeTokenType(purpose: OtpChallengePurpose): string {
+    return purpose === 'delete_account' ? 'delete_account_otp' : 'reset_data_otp';
+}
+
+function hashDeleteOtp(
+    userId: string,
+    code: string,
+    secret: string,
+    purpose: OtpChallengePurpose = 'delete_account',
+): string {
+    const tag = purpose === 'delete_account' ? 'delete-otp' : 'reset-otp';
+    return crypto.createHash('sha256').update(`${secret}:${tag}:${userId}:${code}`).digest('hex');
 }
 
 export function maskEmailAddress(email: string): string {
@@ -32,7 +44,12 @@ export function maskEmailAddress(email: string): string {
     return `${local.slice(0, 2)}${'*'.repeat(Math.min(Math.max(local.length - 2, 2), 6))}@${domain}`;
 }
 
-export function generateDeleteAccountOtpChallenge(userId: string, email: string, secret: string) {
+export function generateDeleteAccountOtpChallenge(
+    userId: string,
+    email: string,
+    secret: string,
+    purpose: OtpChallengePurpose = 'delete_account',
+) {
     const code = String(crypto.randomInt(100000, 1000000));
     const jti = crypto.randomUUID();
     const expiresAt = Date.now() + CHALLENGE_TTL_SECONDS * 1000;
@@ -41,10 +58,10 @@ export function generateDeleteAccountOtpChallenge(userId: string, email: string,
 
     const challengeToken = jwt.sign(
         {
-            type: 'delete_account_otp',
+            type: getPurposeTokenType(purpose),
             userId,
             email,
-            codeHash: hashDeleteOtp(userId, code, secret),
+            codeHash: hashDeleteOtp(userId, code, secret, purpose),
             jti,
         },
         secret,
@@ -74,6 +91,7 @@ export function verifyDeleteAccountOtpChallenge(
     otp: string,
     challengeToken: string,
     secret: string,
+    purpose: OtpChallengePurpose = 'delete_account',
 ): void {
     const cleanOtp = typeof otp === 'string' ? otp.replace(/\s+/g, '') : '';
     if (!/^\d{6}$/.test(cleanOtp)) {
@@ -90,7 +108,7 @@ export function verifyDeleteAccountOtpChallenge(
         throw new DeleteOtpError(400, 'OTP_EXPIRED', 'Verification code expired. Request a new code.');
     }
 
-    if (decoded.type !== 'delete_account_otp' || decoded.userId !== userId || !decoded.codeHash || !decoded.jti) {
+    if (decoded.type !== getPurposeTokenType(purpose) || decoded.userId !== userId || !decoded.codeHash || !decoded.jti) {
         throw new DeleteOtpError(400, 'OTP_INVALID', 'Invalid verification challenge. Request a new code.');
     }
 
@@ -105,7 +123,7 @@ export function verifyDeleteAccountOtpChallenge(
     }
 
     const expectedBuf = Buffer.from(decoded.codeHash, 'hex');
-    const actualBuf = Buffer.from(hashDeleteOtp(userId, cleanOtp, secret), 'hex');
+    const actualBuf = Buffer.from(hashDeleteOtp(userId, cleanOtp, secret, purpose), 'hex');
     const matches =
         expectedBuf.length === actualBuf.length &&
         expectedBuf.length > 0 &&

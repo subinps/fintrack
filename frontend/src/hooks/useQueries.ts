@@ -440,11 +440,17 @@ export function useImportTransactions() {
   });
 }
 
+export interface SensitiveActionAuthPayload {
+  password?: string;
+  otp?: string;
+  challengeToken?: string;
+}
+
 export function useResetData() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const res = await api.post('/auth/reset-data');
+    mutationFn: async (payload?: SensitiveActionAuthPayload) => {
+      const res = await api.post('/auth/reset-data', payload ?? {});
       return res.data;
     },
     onSuccess: () => {

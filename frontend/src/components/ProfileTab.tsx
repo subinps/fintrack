@@ -145,11 +145,22 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetAuthMethod, setResetAuthMethod] = useState<'password' | 'otp'>('password');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetChallengeToken, setResetChallengeToken] = useState<string | null>(null);
+  const [resetOtpSentTo, setResetOtpSentTo] = useState<string | null>(null);
+  const [resetOtpError, setResetOtpError] = useState<string | null>(null);
+  const [sendingResetOtp, setSendingResetOtp] = useState(false);
+
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteAuthMethod, setDeleteAuthMethod] = useState<'password' | 'otp'>('password');
+  const [deletePassword, setDeletePassword] = useState('');
   const [deleteOtp, setDeleteOtp] = useState('');
   const [deleteChallengeToken, setDeleteChallengeToken] = useState<string | null>(null);
   const [deleteOtpSentTo, setDeleteOtpSentTo] = useState<string | null>(null);
+  const [deleteOtpError, setDeleteOtpError] = useState<string | null>(null);
   const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
 
@@ -241,12 +252,49 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
     revokeOthers.mutate({ confirm: 'REVOKE' });
   };
 
+  const handleSendResetOtp = async () => {
+    setSendingResetOtp(true);
+    setResetOtpError(null);
+    try {
+      const res = await api.post('/auth/reset-data/send-otp');
+      setResetChallengeToken(res.data.challengeToken);
+      setResetOtpSentTo(res.data.maskedEmail || user?.email || 'your email');
+      setResetOtp('');
+      toast.success(res.data.message || 'Verification code sent to your email');
+    } catch (error: any) {
+      const msg = error?.response?.data?.error || 'Could not send verification code';
+      setResetOtpError(msg);
+      toast.error(msg);
+    } finally {
+      setSendingResetOtp(false);
+    }
+  };
+
   const handleResetData = async () => {
     if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
+    if (resetAuthMethod === 'password') {
+      if (!resetPassword.trim()) {
+        toast.error('Enter your current password to confirm');
+        return;
+      }
+    } else if (!resetChallengeToken || resetOtp.replace(/\s+/g, '').length !== 6) {
+      toast.error('Enter the 6-digit verification code sent to your email');
+      return;
+    }
+
     try {
-      await resetData.mutateAsync();
+      await resetData.mutateAsync(
+        resetAuthMethod === 'password'
+          ? { password: resetPassword }
+          : { otp: resetOtp.replace(/\s+/g, ''), challengeToken: resetChallengeToken! },
+      );
       toast.success('All financial data has been reset');
       setResetConfirmText('');
+      setResetPassword('');
+      setResetOtp('');
+      setResetChallengeToken(null);
+      setResetOtpSentTo(null);
+      setResetOtpError(null);
       setResetDialogOpen(false);
     } catch (error: any) {
       toast.error(error?.response?.data?.error || 'Failed to reset data');
@@ -344,6 +392,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
   const handleSendDeleteOtp = async () => {
     setSendingDeleteOtp(true);
+    setDeleteOtpError(null);
     try {
       const res = await api.post('/auth/delete-account/send-otp');
       setDeleteChallengeToken(res.data.challengeToken);
@@ -351,7 +400,9 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       setDeleteOtp('');
       toast.success(res.data.message || 'Verification code sent to your email');
     } catch (error: any) {
-      toast.error(error?.response?.data?.error || 'Could not send verification code');
+      const msg = error?.response?.data?.error || 'Could not send verification code';
+      setDeleteOtpError(msg);
+      toast.error(msg);
     } finally {
       setSendingDeleteOtp(false);
     }
@@ -359,17 +410,26 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
   const handleDeleteAccount = async () => {
     if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
-    if (!deleteChallengeToken || deleteOtp.replace(/\s+/g, '').length !== 6) {
+    if (deleteAuthMethod === 'password') {
+      if (!deletePassword.trim()) {
+        toast.error('Enter your current password to confirm');
+        return;
+      }
+    } else if (!deleteChallengeToken || deleteOtp.replace(/\s+/g, '').length !== 6) {
       toast.error('Enter the 6-digit verification code sent to your email');
       return;
     }
+
     setDeletingAccount(true);
     try {
       await api.delete('/auth/delete-account', {
-        data: {
-          otp: deleteOtp.replace(/\s+/g, ''),
-          challengeToken: deleteChallengeToken,
-        },
+        data:
+          deleteAuthMethod === 'password'
+            ? { password: deletePassword }
+            : {
+                otp: deleteOtp.replace(/\s+/g, ''),
+                challengeToken: deleteChallengeToken,
+              },
       });
       toast.success('Account deleted permanently');
       setDeleteDialogOpen(false);
@@ -1045,6 +1105,12 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                   className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => {
                     setResetConfirmText('');
+                    setResetPassword('');
+                    setResetOtp('');
+                    setResetChallengeToken(null);
+                    setResetOtpSentTo(null);
+                    setResetOtpError(null);
+                    setResetAuthMethod(hasPassword ? 'password' : 'otp');
                     setResetDialogOpen(true);
                   }}
                 >
@@ -1065,9 +1131,12 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                   className="shrink-0"
                   onClick={() => {
                     setDeleteConfirmText('');
+                    setDeletePassword('');
                     setDeleteOtp('');
                     setDeleteChallengeToken(null);
                     setDeleteOtpSentTo(null);
+                    setDeleteOtpError(null);
+                    setDeleteAuthMethod(hasPassword ? 'password' : 'otp');
                     setDeleteDialogOpen(true);
                   }}
                 >
@@ -1098,24 +1167,49 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Reset Data Confirmation Dialog */}
+      {/* Reset Data Confirmation Dialog (Password or Email OTP) */}
       <AlertDialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Reset all financial data?</AlertDialogTitle>
             <AlertDialogDescription>
               This permanently deletes all accounts, transactions, budgets, goals, recurring schedules, and shared split
-              groups. Your user account and login stay intact. Type <span className="font-mono font-semibold text-foreground">RESET</span> to confirm.
+              groups. Your user account and login stay intact.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="py-1">
-            <Input
-              value={resetConfirmText}
-              onChange={(e) => setResetConfirmText(e.target.value)}
-              placeholder="Type RESET to confirm"
-              autoComplete="off"
-              className="font-mono"
+          <div className="space-y-3 py-1">
+            <SensitiveVerificationBlock
+              idPrefix="reset"
+              email={user.email}
+              hasPassword={hasPassword}
+              method={resetAuthMethod}
+              onMethodChange={(next) => {
+                setResetAuthMethod(next);
+                setResetOtpError(null);
+              }}
+              password={resetPassword}
+              onPasswordChange={setResetPassword}
+              otp={resetOtp}
+              onOtpChange={setResetOtp}
+              challengeToken={resetChallengeToken}
+              otpSentTo={resetOtpSentTo}
+              otpError={resetOtpError}
+              sendingOtp={sendingResetOtp}
+              busy={resetData.isPending}
+              onSendOtp={() => void handleSendResetOtp()}
             />
+
+            <div className="space-y-1.5">
+              <Label htmlFor="reset-confirm">Confirm reset</Label>
+              <Input
+                id="reset-confirm"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="Type RESET to confirm"
+                autoComplete="off"
+                className="font-mono"
+              />
+            </div>
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={resetData.isPending}>Cancel</AlertDialogCancel>
@@ -1124,7 +1218,13 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                 e.preventDefault();
                 void handleResetData();
               }}
-              disabled={resetData.isPending || resetConfirmText.trim().toUpperCase() !== 'RESET'}
+              disabled={
+                resetData.isPending ||
+                resetConfirmText.trim().toUpperCase() !== 'RESET' ||
+                (resetAuthMethod === 'password'
+                  ? !resetPassword.trim()
+                  : !resetChallengeToken || resetOtp.length !== 6)
+              }
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {resetData.isPending ? 'Resetting...' : 'Reset All Data'}
@@ -1133,62 +1233,38 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Delete Account Confirmation Dialog (with Email OTP validation) */}
+      {/* Delete Account Confirmation Dialog (Password or Email OTP) */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete your account permanently?</AlertDialogTitle>
             <AlertDialogDescription>
-              This cannot be undone. Every record, session, and credential will be erased permanently. Verify by
-              sending a 6-digit OTP code to <span className="font-medium text-foreground">{user.email}</span> and typing{' '}
+              This cannot be undone. Every record, session, and credential will be erased permanently. Verify with{' '}
+              {hasPassword ? 'your password or an email OTP' : 'an email OTP'} and type{' '}
               <span className="font-mono font-semibold text-foreground">DELETE</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-3 py-1">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 p-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-foreground">
-                  {deleteChallengeToken ? `Code sent to ${deleteOtpSentTo}` : 'Step 1 · Email verification'}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {deleteChallengeToken ? 'Expires in 10 minutes' : 'Send a 6-digit OTP to verify ownership'}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleSendDeleteOtp()}
-                disabled={sendingDeleteOtp || deletingAccount}
-              >
-                {sendingDeleteOtp ? (
-                  <>
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    Sending...
-                  </>
-                ) : deleteChallengeToken ? (
-                  'Resend OTP'
-                ) : (
-                  'Send Email OTP'
-                )}
-              </Button>
-            </div>
-
-            {deleteChallengeToken && (
-              <div className="space-y-1.5">
-                <Label htmlFor="delete-otp">6-digit email verification code</Label>
-                <Input
-                  id="delete-otp"
-                  value={deleteOtp}
-                  onChange={(e) => setDeleteOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Enter 6-digit code"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoComplete="one-time-code"
-                  className="font-mono tracking-[0.25em]"
-                />
-              </div>
-            )}
+            <SensitiveVerificationBlock
+              idPrefix="delete"
+              email={user.email}
+              hasPassword={hasPassword}
+              method={deleteAuthMethod}
+              onMethodChange={(next) => {
+                setDeleteAuthMethod(next);
+                setDeleteOtpError(null);
+              }}
+              password={deletePassword}
+              onPasswordChange={setDeletePassword}
+              otp={deleteOtp}
+              onOtpChange={setDeleteOtp}
+              challengeToken={deleteChallengeToken}
+              otpSentTo={deleteOtpSentTo}
+              otpError={deleteOtpError}
+              sendingOtp={sendingDeleteOtp}
+              busy={deletingAccount}
+              onSendOtp={() => void handleSendDeleteOtp()}
+            />
 
             <div className="space-y-1.5">
               <Label htmlFor="delete-confirm">Confirm deletion</Label>
@@ -1211,9 +1287,10 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
               }}
               disabled={
                 deletingAccount ||
-                !deleteChallengeToken ||
-                deleteOtp.length !== 6 ||
-                deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                deleteConfirmText.trim().toUpperCase() !== 'DELETE' ||
+                (deleteAuthMethod === 'password'
+                  ? !deletePassword.trim()
+                  : !deleteChallengeToken || deleteOtp.length !== 6)
               }
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
@@ -1222,6 +1299,142 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function SensitiveVerificationBlock({
+  idPrefix,
+  email,
+  hasPassword,
+  method,
+  onMethodChange,
+  password,
+  onPasswordChange,
+  otp,
+  onOtpChange,
+  challengeToken,
+  otpSentTo,
+  otpError,
+  sendingOtp,
+  busy,
+  onSendOtp,
+}: {
+  idPrefix: string;
+  email: string;
+  hasPassword: boolean;
+  method: 'password' | 'otp';
+  onMethodChange: (next: 'password' | 'otp') => void;
+  password: string;
+  onPasswordChange: (value: string) => void;
+  otp: string;
+  onOtpChange: (value: string) => void;
+  challengeToken: string | null;
+  otpSentTo: string | null;
+  otpError: string | null;
+  sendingOtp: boolean;
+  busy: boolean;
+  onSendOtp: () => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {hasPassword ? (
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface/60 p-1">
+          <button
+            type="button"
+            onClick={() => onMethodChange('password')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              method === 'password'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Password
+          </button>
+          <button
+            type="button"
+            onClick={() => onMethodChange('otp')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              method === 'otp'
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Email OTP
+          </button>
+        </div>
+      ) : (
+        <p className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-xs text-muted-foreground">
+          Signed in via Google with no password set — verify via email OTP, or create a password in Account & Security.
+        </p>
+      )}
+
+      {method === 'password' && hasPassword ? (
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-password`}>Current password</Label>
+          <Input
+            id={`${idPrefix}-password`}
+            type="password"
+            value={password}
+            onChange={(e) => onPasswordChange(e.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+          />
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-foreground">
+                {challengeToken ? `Code sent to ${otpSentTo || email}` : 'Email verification'}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {challengeToken ? 'Expires in 10 minutes' : `Send a 6-digit OTP to ${email}`}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onSendOtp}
+              disabled={sendingOtp || busy}
+            >
+              {sendingOtp ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Sending...
+                </>
+              ) : challengeToken ? (
+                'Resend OTP'
+              ) : (
+                'Send Email OTP'
+              )}
+            </Button>
+          </div>
+
+          {otpError && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {otpError}
+            </p>
+          )}
+
+          {challengeToken && (
+            <div className="space-y-1.5">
+              <Label htmlFor={`${idPrefix}-otp`}>6-digit email verification code</Label>
+              <Input
+                id={`${idPrefix}-otp`}
+                value={otp}
+                onChange={(e) => onOtpChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="Enter 6-digit code"
+                inputMode="numeric"
+                maxLength={6}
+                autoComplete="one-time-code"
+                className="font-mono tracking-[0.25em]"
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

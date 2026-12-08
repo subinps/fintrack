@@ -171,6 +171,7 @@ export interface SplitMemberDoc {
 export interface SplitExpenseDoc {
     id: string;
     groupId: string;
+    entryType?: 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME';
     description: string;
     amountPaise: string;
     date: string;

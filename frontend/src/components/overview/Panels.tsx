@@ -297,7 +297,7 @@ export function AccountsCard({
     { label: 'Invested', value: summary.invested, color: 'hsl(var(--chart-2))' },
     { label: 'Owed', value: summary.liabilities, color: 'hsl(var(--chart-3))' },
   ];
-  const total = rows.reduce((sum, row) => sum + row.value, 0) || 1;
+  const barTotal = rows.reduce((sum, row) => sum + Math.max(0, row.value), 0) || 1;
 
   return (
     <section className="panel flex h-full flex-col p-5" aria-labelledby="accounts-heading">
@@ -318,7 +318,7 @@ export function AccountsCard({
       />
       <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         {rows.map((row) => (
-          <span key={row.label} className="h-full" style={{ width: `${(row.value / total) * 100}%`, background: row.color }} />
+          <span key={row.label} className="h-full" style={{ width: `${(Math.max(0, row.value) / barTotal) * 100}%`, background: row.color }} />
         ))}
       </div>
       <dl className="mt-3 grid grid-cols-3 gap-2">

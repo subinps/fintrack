@@ -39,7 +39,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
-import { useGetUser, useGetSessions, useChangePassword, useResetData, useSendDeleteAccountOtp, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush, usePushStatus } from '../../src/hooks/useQueries';
+import { useGetUser, useGetSessions, useChangePassword, useResetData, useSendResetDataOtp, useSendDeleteAccountOtp, useDeleteUser, usePushPreferences, useUpdatePushPreferences, useSendTestPush, usePushStatus } from '../../src/hooks/useQueries';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
 import {
   DEFAULT_PUSH_PREFERENCES,
@@ -75,6 +75,7 @@ function SettingsScreenContent() {
   const googleConnected = Boolean(user?.googleConnected);
   const changePassword = useChangePassword();
   const resetData = useResetData();
+  const sendResetOtp = useSendResetDataOtp();
   const sendDeleteOtp = useSendDeleteAccountOtp();
   const deleteUser = useDeleteUser();
   const { showAlert } = useAlert();
@@ -139,7 +140,17 @@ function SettingsScreenContent() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [showResetSheet, setShowResetSheet] = useState(false);
+  const [resetAuthMethod, setResetAuthMethod] = useState<'password' | 'otp'>('password');
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetChallengeToken, setResetChallengeToken] = useState<string | null>(null);
+  const [resetMaskedEmail, setResetMaskedEmail] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
+
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
+  const [deleteAuthMethod, setDeleteAuthMethod] = useState<'password' | 'otp'>('password');
+  const [deletePassword, setDeletePassword] = useState('');
   const [deleteOtp, setDeleteOtp] = useState('');
   const [deleteChallengeToken, setDeleteChallengeToken] = useState<string | null>(null);
   const [deleteMaskedEmail, setDeleteMaskedEmail] = useState<string | null>(null);
@@ -438,24 +449,87 @@ function SettingsScreenContent() {
   };
 
   const handleResetData = () => {
-    showAlert('Reset data', 'This deletes every transaction and account. It cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Reset',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await resetData.mutateAsync();
-            snackbar.show({ message: 'All data reset' });
-          } catch (error) {
-            snackbar.show({ message: 'Reset failed', tone: 'expense' });
-          }
+    if (isLocalMode) {
+      showAlert('Reset data', 'This deletes every transaction and account. It cannot be undone.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await resetData.mutateAsync(undefined);
+              snackbar.show({ message: 'All data reset' });
+            } catch (error) {
+              snackbar.show({ message: 'Reset failed', tone: 'expense' });
+            }
+          },
         },
-      },
-    ]);
+      ]);
+      return;
+    }
+    setResetAuthMethod(hasPassword ? 'password' : 'otp');
+    setResetPassword('');
+    setResetOtp('');
+    setResetChallengeToken(null);
+    setResetMaskedEmail(null);
+    setResetError(null);
+    setShowResetSheet(true);
+  };
+
+  const handleSendResetOtp = async () => {
+    setResetError(null);
+    try {
+      const res = await sendResetOtp.mutateAsync();
+      setResetChallengeToken(res.challengeToken);
+      setResetMaskedEmail(res.maskedEmail || user?.email || 'your email');
+      setResetOtp('');
+      snackbar.show({ message: res.message || 'Verification code sent to your email' });
+    } catch (error: any) {
+      setResetError(error?.response?.data?.error || 'Could not send verification code');
+    }
+  };
+
+  const handleConfirmResetData = async () => {
+    setResetError(null);
+    if (resetAuthMethod === 'password') {
+      if (!resetPassword.trim()) {
+        setResetError('Enter your password to reset all data.');
+        return;
+      }
+      try {
+        await resetData.mutateAsync({ password: resetPassword });
+        setShowResetSheet(false);
+        setResetPassword('');
+        snackbar.show({ message: 'All data reset' });
+      } catch (error: any) {
+        setResetError(error?.response?.data?.error || 'Reset failed');
+      }
+      return;
+    }
+
+    const cleanOtp = resetOtp.replace(/\s+/g, '');
+    if (!resetChallengeToken) {
+      setResetError('Tap "Send verification code" first.');
+      return;
+    }
+    if (cleanOtp.length !== 6) {
+      setResetError('Enter the 6-digit code from your email.');
+      return;
+    }
+    try {
+      await resetData.mutateAsync({ otp: cleanOtp, challengeToken: resetChallengeToken });
+      setShowResetSheet(false);
+      setResetOtp('');
+      setResetChallengeToken(null);
+      snackbar.show({ message: 'All data reset' });
+    } catch (error: any) {
+      setResetError(error?.response?.data?.error || 'Reset failed');
+    }
   };
 
   const handleDeleteAccount = () => {
+    setDeleteAuthMethod(hasPassword ? 'password' : 'otp');
+    setDeletePassword('');
     setDeleteOtp('');
     setDeleteChallengeToken(null);
     setDeleteMaskedEmail(null);
@@ -478,6 +552,24 @@ function SettingsScreenContent() {
 
   const handleConfirmDeleteAccount = async () => {
     setDeleteError(null);
+    if (deleteAuthMethod === 'password') {
+      if (!deletePassword.trim()) {
+        setDeleteError('Enter your password to delete your account.');
+        return;
+      }
+      try {
+        await deleteUser.mutateAsync({ password: deletePassword });
+        await clearTokens();
+        await SecureStore.deleteItemAsync('user');
+        await SecureStore.deleteItemAsync('biometric_enabled');
+        setShowDeleteSheet(false);
+        router.replace('/auth/login');
+      } catch (error: any) {
+        setDeleteError(error?.response?.data?.error || 'Could not delete the account');
+      }
+      return;
+    }
+
     const cleanOtp = deleteOtp.replace(/\s+/g, '');
     if (!deleteChallengeToken) {
       setDeleteError('Tap "Send verification code" first.');
@@ -510,7 +602,7 @@ function SettingsScreenContent() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await resetData.mutateAsync();
+              await resetData.mutateAsync(undefined);
               await SecureStore.deleteItemAsync('user');
               await SecureStore.deleteItemAsync('biometric_enabled');
               await signOut();
@@ -1446,58 +1538,84 @@ function SettingsScreenContent() {
       </Sheet>
 
       <Sheet
+        visible={showResetSheet}
+        onClose={() => setShowResetSheet(false)}
+        title="Reset all financial data"
+        description={`Deletes every account, transaction, budget, goal, and split group while keeping your login active. Verify with ${hasPassword ? 'your password or an email OTP' : 'an email OTP'}.`}
+      >
+        <View style={{ gap: space.md, paddingBottom: space.xl }}>
+          <SensitiveActionAuthFields
+            hasPassword={hasPassword}
+            email={user?.email}
+            method={resetAuthMethod}
+            onMethodChange={(next) => {
+              setResetAuthMethod(next);
+              setResetError(null);
+            }}
+            password={resetPassword}
+            onPasswordChange={(text) => {
+              setResetPassword(text);
+              setResetError(null);
+            }}
+            otp={resetOtp}
+            onOtpChange={(text) => {
+              setResetOtp(text);
+              setResetError(null);
+            }}
+            challengeToken={resetChallengeToken}
+            maskedEmail={resetMaskedEmail}
+            error={resetError}
+            sendingOtp={sendResetOtp.isPending}
+            onSendOtp={() => void handleSendResetOtp()}
+            submitLabel={resetData.isPending ? 'Resetting…' : 'Reset all financial data'}
+            submitLoading={resetData.isPending}
+            submitDisabled={
+              resetData.isPending ||
+              (resetAuthMethod === 'password' ? !resetPassword.trim() : !resetChallengeToken || resetOtp.length !== 6)
+            }
+            onSubmit={() => void handleConfirmResetData()}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
         visible={showDeleteSheet}
         onClose={() => setShowDeleteSheet(false)}
         title="Delete account permanently"
-        description={`Verify with an email OTP sent to ${user?.email ?? 'your email'}. Every record and session will be permanently erased.`}
+        description={`Verify with ${hasPassword ? 'your password or an email OTP' : `an email OTP sent to ${user?.email ?? 'your email'}`}. Every record and session will be permanently erased.`}
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
-          {deleteChallengeToken ? (
-            <Text variant="caption" tone="muted">
-              Code sent to {deleteMaskedEmail}. Valid for 10 minutes.
-            </Text>
-          ) : null}
-          <Button
-            label={
-              sendDeleteOtp.isPending
-                ? 'Sending code…'
-                : deleteChallengeToken
-                  ? 'Resend verification code'
-                  : 'Send verification code to email'
+          <SensitiveActionAuthFields
+            hasPassword={hasPassword}
+            email={user?.email}
+            method={deleteAuthMethod}
+            onMethodChange={(next) => {
+              setDeleteAuthMethod(next);
+              setDeleteError(null);
+            }}
+            password={deletePassword}
+            onPasswordChange={(text) => {
+              setDeletePassword(text);
+              setDeleteError(null);
+            }}
+            otp={deleteOtp}
+            onOtpChange={(text) => {
+              setDeleteOtp(text);
+              setDeleteError(null);
+            }}
+            challengeToken={deleteChallengeToken}
+            maskedEmail={deleteMaskedEmail}
+            error={deleteError}
+            sendingOtp={sendDeleteOtp.isPending}
+            onSendOtp={() => void handleSendDeleteOtp()}
+            submitLabel={deleteUser.isPending ? 'Deleting…' : 'Delete account permanently'}
+            submitLoading={deleteUser.isPending}
+            submitDisabled={
+              deleteUser.isPending ||
+              (deleteAuthMethod === 'password' ? !deletePassword.trim() : !deleteChallengeToken || deleteOtp.length !== 6)
             }
-            variant="outline"
-            fullWidth
-            loading={sendDeleteOtp.isPending}
-            onPress={() => void handleSendDeleteOtp()}
+            onSubmit={() => void handleConfirmDeleteAccount()}
           />
-          {deleteChallengeToken ? (
-            <>
-              <TextField
-                label="6-digit verification code"
-                value={deleteOtp}
-                onChangeText={(text) => {
-                  setDeleteOtp(text.replace(/\D/g, '').slice(0, 6));
-                  setDeleteError(null);
-                }}
-                placeholder="123456"
-                keyboardType="number-pad"
-                maxLength={6}
-                error={deleteError ?? undefined}
-              />
-              <Button
-                label={deleteUser.isPending ? 'Deleting…' : 'Delete account permanently'}
-                variant="danger"
-                fullWidth
-                loading={deleteUser.isPending}
-                disabled={deleteOtp.length !== 6 || deleteUser.isPending}
-                onPress={() => void handleConfirmDeleteAccount()}
-              />
-            </>
-          ) : deleteError ? (
-            <Text variant="caption" color={colors.expense}>
-              {deleteError}
-            </Text>
-          ) : null}
         </View>
       </Sheet>
 
@@ -1516,6 +1634,133 @@ export default function SettingsScreen() {
     <TabScene>
       <SettingsScreenContent />
     </TabScene>
+  );
+}
+
+function SensitiveActionAuthFields({
+  hasPassword,
+  email,
+  method,
+  onMethodChange,
+  password,
+  onPasswordChange,
+  otp,
+  onOtpChange,
+  challengeToken,
+  maskedEmail,
+  error,
+  sendingOtp,
+  onSendOtp,
+  submitLabel,
+  submitLoading,
+  submitDisabled,
+  onSubmit,
+}: {
+  hasPassword: boolean;
+  email?: string;
+  method: 'password' | 'otp';
+  onMethodChange: (next: 'password' | 'otp') => void;
+  password: string;
+  onPasswordChange: (value: string) => void;
+  otp: string;
+  onOtpChange: (value: string) => void;
+  challengeToken: string | null;
+  maskedEmail: string | null;
+  error: string | null;
+  sendingOtp: boolean;
+  onSendOtp: () => void;
+  submitLabel: string;
+  submitLoading: boolean;
+  submitDisabled: boolean;
+  onSubmit: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ gap: space.md }}>
+      {hasPassword ? (
+        <SegmentedControl
+          dense
+          accessibilityLabel="Verification method"
+          options={[
+            { value: 'password', label: 'Password' },
+            { value: 'otp', label: 'Email OTP' },
+          ]}
+          value={method}
+          onChange={onMethodChange}
+        />
+      ) : (
+        <Text variant="caption" tone="muted">
+          Signed in via Google with no password set — verify via email OTP, or create a password in Account & Security.
+        </Text>
+      )}
+
+      {method === 'password' && hasPassword ? (
+        <>
+          <TextField
+            label="Current password"
+            value={password}
+            onChangeText={onPasswordChange}
+            placeholder="Enter your password"
+            secureTextEntry
+            error={error ?? undefined}
+          />
+          <Button
+            label={submitLabel}
+            variant="danger"
+            fullWidth
+            loading={submitLoading}
+            disabled={submitDisabled}
+            onPress={onSubmit}
+          />
+        </>
+      ) : (
+        <>
+          {challengeToken ? (
+            <Text variant="caption" tone="muted">
+              Code sent to {maskedEmail || email || 'your email'}. Valid for 10 minutes.
+            </Text>
+          ) : null}
+          <Button
+            label={
+              sendingOtp
+                ? 'Sending code…'
+                : challengeToken
+                  ? 'Resend verification code'
+                  : 'Send verification code to email'
+            }
+            variant="outline"
+            fullWidth
+            loading={sendingOtp}
+            onPress={onSendOtp}
+          />
+          {challengeToken ? (
+            <>
+              <TextField
+                label="6-digit verification code"
+                value={otp}
+                onChangeText={(text) => onOtpChange(text.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                keyboardType="number-pad"
+                maxLength={6}
+                error={error ?? undefined}
+              />
+              <Button
+                label={submitLabel}
+                variant="danger"
+                fullWidth
+                loading={submitLoading}
+                disabled={submitDisabled}
+                onPress={onSubmit}
+              />
+            </>
+          ) : error ? (
+            <Text variant="caption" color={colors.expense}>
+              {error}
+            </Text>
+          ) : null}
+        </>
+      )}
+    </View>
   );
 }
 

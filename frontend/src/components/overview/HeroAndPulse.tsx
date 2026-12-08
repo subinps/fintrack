@@ -95,7 +95,8 @@ export function NetWorthHero({
   maxAsOf: string;
   onAsOfChange: (value: string) => void;
 }) {
-  const debtShare = assets + liabilities > 0 ? (liabilities / (assets + liabilities)) * 100 : 0;
+  const positiveAssets = Math.max(0, assets);
+  const debtShare = positiveAssets + liabilities > 0 ? (liabilities / (positiveAssets + liabilities)) * 100 : 0;
   return (
     <section className="glow-balance panel relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
       <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />

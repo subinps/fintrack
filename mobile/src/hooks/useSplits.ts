@@ -3,6 +3,7 @@ import api from '../lib/api';
 import { notify, notifyError } from '../lib/notify';
 
 export type SplitPostingMode = 'DRAFT' | 'AUTO' | 'APPROVE';
+export type SplitEntryType = 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME';
 
 export interface SplitInvite {
   memberId: string;
@@ -48,8 +49,19 @@ export interface SplitGroupSummary {
   updatedAt: string;
 }
 
+export interface SplitExpenseAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  url: string;
+  uploadedByMe: boolean;
+}
+
 export interface SplitExpense {
   id: string;
+  entryType?: SplitEntryType;
   description: string;
   amountPaise: string;
   date: string;
@@ -63,6 +75,7 @@ export interface SplitExpense {
   myShareTransactionId?: number | null;
   mySharePaise?: string | null;
   myShareSharedForBooks?: boolean;
+  attachments?: SplitExpenseAttachment[];
   approvals?: { memberId: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' }[];
   shares: { memberId: string; amountPaise: string; transactionId?: number | null; shareForBooks?: boolean }[];
 }
@@ -281,7 +294,11 @@ export function useUpdateSplitMember() {
         ...(email !== undefined ? { email } : {}),
         ...(shareExpenseIds !== undefined ? { shareExpenseIds } : {}),
       });
-      return res.data.data as SplitGroupDetail & { linkedUserFound?: boolean; invitedEmail?: string | null };
+      return res.data.data as SplitGroupDetail & {
+        linkedUserFound?: boolean;
+        joinInviteSent?: boolean;
+        invitedEmail?: string | null;
+      };
     },
     onSuccess: () => invalidate(queryClient),
     onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not update that member'),
@@ -309,6 +326,7 @@ export function useAddSplitExpense() {
       ...payload
     }: {
       groupId: string;
+      entryType?: SplitEntryType;
       description: string;
       amountPaise: string;
       paidById: string;
@@ -319,6 +337,7 @@ export function useAddSplitExpense() {
       accountId?: number | null;
       categoryAccountId?: number | null;
       postMine?: boolean;
+      attachmentIds?: string[];
     }) => {
       const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
       return res.data.data as SplitGroupDetail;
@@ -327,8 +346,57 @@ export function useAddSplitExpense() {
       invalidate(queryClient);
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
     },
     onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not add that expense'),
+  });
+}
+
+export function useAttachExpenseReceipts() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      expenseId,
+      attachmentIds,
+    }: {
+      groupId: string;
+      expenseId: string;
+      attachmentIds: string[];
+    }) => {
+      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/attachments`, {
+        attachmentIds,
+      });
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => {
+      invalidate(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+    },
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not attach receipt'),
+  });
+}
+
+export function useRemoveExpenseReceipt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      groupId,
+      expenseId,
+      attachmentId,
+    }: {
+      groupId: string;
+      expenseId: string;
+      attachmentId: string;
+    }) => {
+      const res = await api.delete(`/splits/groups/${groupId}/expenses/${expenseId}/attachments/${attachmentId}`);
+      return res.data.data as SplitGroupDetail;
+    },
+    onSuccess: () => {
+      invalidate(queryClient);
+      queryClient.invalidateQueries({ queryKey: ['attachments'] });
+    },
+    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not remove receipt'),
   });
 }
 

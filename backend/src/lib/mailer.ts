@@ -12,6 +12,9 @@ const getTransporter = (): Transporter | null => {
             host: process.env.SMTP_HOST,
             port: Number(process.env.SMTP_PORT) || 465,
             secure: Number(process.env.SMTP_PORT || 465) === 465,
+            connectionTimeout: 10_000,
+            greetingTimeout: 10_000,
+            socketTimeout: 15_000,
             auth: process.env.SMTP_USER
                 ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
                 : undefined,
@@ -24,11 +27,19 @@ const getTransporter = (): Transporter | null => {
  * Best-effort email. Notification delivery must never fail the job that produced it,
  * so every error is logged and swallowed.
  */
-export async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
+export interface SendMailResult {
+    ok: boolean;
+    error?: string;
+}
+
+export async function sendMailDetailed(to: string, subject: string, html: string): Promise<SendMailResult> {
     const mailer = getTransporter();
     if (!mailer) {
         logger.warn({ to, subject }, 'SMTP is not configured; skipped notification email');
-        return false;
+        return {
+            ok: false,
+            error: 'Email service (SMTP) is not configured on the server.',
+        };
     }
     try {
         await mailer.sendMail({
@@ -37,9 +48,17 @@ export async function sendMail(to: string, subject: string, html: string): Promi
             subject,
             html,
         });
-        return true;
-    } catch (error) {
+        return { ok: true };
+    } catch (error: any) {
+        const message = typeof error?.message === 'string' && error.message.trim()
+            ? error.message.trim()
+            : 'Failed to send email via SMTP server.';
         logger.error({ err: error, to, subject }, 'failed to send notification email');
-        return false;
+        return { ok: false, error: message };
     }
+}
+
+export async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
+    const result = await sendMailDetailed(to, subject, html);
+    return result.ok;
 }

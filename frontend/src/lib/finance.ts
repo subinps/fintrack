@@ -416,9 +416,9 @@ export function summarizeAccounts(accounts: Account[], cashflow: CashflowPoint[]
   for (const account of accounts) {
     const balance = num(account.balance);
     if (account.type === 'ASSET') {
-      assets += Math.max(0, balance);
-      if (isSubtype(account, LIQUID_SUBTYPES)) liquid += Math.max(0, balance);
-      if (isSubtype(account, INVESTED_SUBTYPES) || account.symbol) invested += Math.max(0, balance);
+      assets += balance;
+      if (isSubtype(account, LIQUID_SUBTYPES)) liquid += balance;
+      if (isSubtype(account, INVESTED_SUBTYPES) || account.symbol) invested += balance;
     } else if (account.type === 'LIABILITY') {
       liabilities += Math.abs(balance);
     }
@@ -468,7 +468,7 @@ export function healthScore(summary: AccountSummary, cashflow: CashflowPoint[]):
   const income = recent.reduce((sum, month) => sum + month.income, 0);
   const expense = recent.reduce((sum, month) => sum + month.expense, 0);
   const savingsRate = income ? (income - expense) / income : 0;
-  const debtRatio = summary.assets ? summary.liabilities / summary.assets : 0;
+  const debtRatio = summary.assets > 0 ? summary.liabilities / summary.assets : summary.liabilities > 0 ? 1 : 0;
   const buffer = summary.bufferMonths;
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
   const savingsPart = 40 * clamp(savingsRate / 0.3);

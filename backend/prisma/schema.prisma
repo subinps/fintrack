@@ -661,17 +661,20 @@ model Attachment {
   id            String   @id @default(uuid())
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactionId Int?
-  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  filename      String
-  mimeType      String
-  sizeBytes     Int
+  transactionId  Int?
+  transaction    Transaction?  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  splitExpenseId String?
+  splitExpense   SplitExpense? @relation("SplitExpenseAttachments", fields: [splitExpenseId], references: [id], onDelete: SetNull)
+  filename       String
+  mimeType       String
+  sizeBytes      Int
   /// Legacy rows keep their bytes here; new uploads are written to storageKey.
-  data          Bytes?
-  storageKey    String?
-  createdAt     DateTime @default(now())
+  data           Bytes?
+  storageKey     String?
+  createdAt      DateTime      @default(now())
 
   @@index([userId, transactionId])
+  @@index([splitExpenseId])
 }
 
 model TaxProfile {
@@ -761,6 +764,8 @@ model SplitExpense {
   id          String   @id @default(uuid())
   groupId     String
   group       SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  /// EXPENSE | ASSET | LIABILITY | INCOME
+  entryType   String   @default("EXPENSE")
   description String
   amountPaise BigInt
   date        DateTime @default(now())
@@ -779,8 +784,9 @@ model SplitExpense {
   status    String   @default("APPROVED")
   createdAt   DateTime @default(now())
 
-  shares    SplitShare[]
-  approvals SplitApproval[]
+  shares      SplitShare[]
+  approvals   SplitApproval[]
+  attachments Attachment[] @relation("SplitExpenseAttachments")
 
   @@index([groupId, date])
 }

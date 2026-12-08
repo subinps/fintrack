@@ -126,8 +126,21 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
 });
 
 router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
+    const userId = req.user!.id;
     const attachment = await prisma.attachment.findFirst({
-        where: { id: req.params.id, userId: req.user!.id },
+        where: {
+            id: req.params.id,
+            OR: [
+                { userId },
+                {
+                    splitExpense: {
+                        group: {
+                            OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }],
+                        },
+                    },
+                },
+            ],
+        },
         select: { data: true, storageKey: true, mimeType: true, filename: true },
     });
     if (!attachment) return res.status(404).json({ error: 'Attachment not found.' });
@@ -220,9 +233,12 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     });
     if (!existing) return res.status(404).json({ error: 'Attachment not found.' });
     const deleted = await prisma.attachment.deleteMany({ where: { id: existing.id, userId: req.user!.id } });
-    if (existing.storageKey) {
-        // The row is the source of truth; a leftover file is only wasted bytes.
-        await removeAttachmentFile(existing.storageKey).catch(() => undefined);
+    if (deleted.count && existing.storageKey) {
+        const stillReferenced = await prisma.attachment.count({ where: { storageKey: existing.storageKey } });
+        if (stillReferenced === 0) {
+            // Only remove underlying bytes once no personal or shared transaction copies point to them.
+            await removeAttachmentFile(existing.storageKey).catch(() => undefined);
+        }
     }
     res.json({ deleted: deleted.count });
 });

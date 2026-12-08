@@ -526,6 +526,64 @@ describe('local API: split groups', () => {
             email: 'asha@example.com',
         });
     });
+
+    it('supports shared ASSET purchase and shared INCOME in local split groups', async () => {
+        const { bank, salary } = await bootstrap();
+        const sharedMac = ok<{ id: number }>(
+            await call('post', '/accounts', { name: 'Shared Laptop', type: 'ASSET', subType: 'Equipment' }),
+        );
+        const group = ok<{ data: { id: string; members: { id: string; isMe: boolean }[] } }>(
+            await call('post', '/splits/groups', {
+                name: 'Co-ownership',
+                postingMode: 'AUTO',
+                members: [{ name: 'Ravi', createAccount: true }],
+            }),
+        ).data;
+        const me = group.members.find((m) => m.isMe)!;
+        const ravi = group.members.find((m) => !m.isMe)!;
+
+        // Shared ASSET: I paid 1000 from bank for Laptop (500 my asset, 500 Ravi owes me)
+        const afterAsset = ok<{
+            data: {
+                members: { id: string; netPaise: string }[];
+                expenses: { entryType: string; transactionId: number | null }[];
+            };
+        }>(
+            await call('post', `/splits/groups/${group.id}/expenses`, {
+                entryType: 'ASSET',
+                description: 'Desk monitor',
+                amountPaise: '100000',
+                paidById: me.id,
+                memberIds: [me.id, ravi.id],
+                accountId: bank.id,
+                categoryAccountId: sharedMac.id,
+            }),
+        ).data;
+        expect(afterAsset.expenses[0].entryType).toBe('ASSET');
+        expect(afterAsset.expenses[0].transactionId).toBeTruthy();
+        expect(afterAsset.members.find((m) => m.id === me.id)?.netPaise).toBe('50000');
+
+        // Shared INCOME: I received 1000 into bank -> reverses net back to 0 (I owe Ravi 500)
+        const afterIncome = ok<{
+            data: {
+                members: { id: string; netPaise: string }[];
+                expenses: { entryType: string; transactionId: number | null }[];
+            };
+        }>(
+            await call('post', `/splits/groups/${group.id}/expenses`, {
+                entryType: 'INCOME',
+                description: 'Project cashback',
+                amountPaise: '100000',
+                paidById: me.id,
+                memberIds: [me.id, ravi.id],
+                accountId: bank.id,
+                categoryAccountId: salary.id,
+            }),
+        ).data;
+        const incExp = afterIncome.expenses.find((e) => e.entryType === 'INCOME')!;
+        expect(incExp.transactionId).toBeTruthy();
+        expect(afterIncome.members.find((m) => m.id === me.id)?.netPaise).toBe('0');
+    });
 });
 
 describe('local API: import and backup', () => {

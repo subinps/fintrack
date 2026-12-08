@@ -555,15 +555,35 @@ export const useChangePassword = () => {
   });
 };
 
+export interface SensitiveActionAuthInput {
+  password?: string;
+  otp?: string;
+  challengeToken?: string;
+}
+
 export const useResetData = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const { data } = await api.post('/auth/reset-data');
+    mutationFn: async (input: SensitiveActionAuthInput | void) => {
+      const { data } = await api.post('/auth/reset-data', input ?? {});
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries();
+    },
+  });
+};
+
+export const useSendResetDataOtp = () => {
+  return useMutation({
+    mutationFn: async () => {
+      const { data } = await api.post<{
+        message: string;
+        challengeToken: string;
+        maskedEmail: string;
+        expiresInSeconds: number;
+      }>('/auth/reset-data/send-otp');
+      return data;
     },
   });
 };
@@ -584,7 +604,7 @@ export const useSendDeleteAccountOtp = () => {
 
 export const useDeleteUser = () => {
   return useMutation({
-    mutationFn: async (input?: { otp: string; challengeToken: string }) => {
+    mutationFn: async (input?: SensitiveActionAuthInput) => {
       const { data } = await api.delete('/auth/delete-account', input ? { data: input } : undefined);
       return data;
     },

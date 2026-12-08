@@ -5,6 +5,7 @@ import {
     generateDeleteAccountOtpChallenge,
     verifyDeleteAccountOtpChallenge,
 } from '../src/lib/delete-otp';
+import { sendMailDetailed } from '../src/lib/mailer';
 import { signSplitInviteToken, verifySplitInviteToken } from '../src/lib/split-invite-token';
 import { renderInviteResultPage } from '../src/lib/email';
 import { prisma } from '../src/lib/prisma';
@@ -41,6 +42,31 @@ describe('delete account email OTP', () => {
             () => verifyDeleteAccountOtpChallenge('user-2', challenge.code, challenge.challengeToken, secret),
             (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_TOO_MANY_ATTEMPTS',
         );
+    });
+
+    it('isolates reset_data OTP challenges from delete_account challenges', () => {
+        const resetChallenge = generateDeleteAccountOtpChallenge('user-3', 'reset@example.com', secret, 'reset_data');
+
+        assert.throws(
+            () => verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'delete_account'),
+            (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_INVALID',
+        );
+
+        verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'reset_data');
+    });
+
+    it('reports detailed SMTP configuration failure from sendMailDetailed', async () => {
+        const origHost = process.env.SMTP_HOST;
+        delete process.env.SMTP_HOST;
+        try {
+            const result = await sendMailDetailed('user@example.com', 'Test', '<p>Hi</p>');
+            assert.equal(result.ok, false);
+            assert.match(result.error || '', /SMTP/i);
+        } finally {
+            if (origHost !== undefined) {
+                process.env.SMTP_HOST = origHost;
+            }
+        }
     });
 });
 

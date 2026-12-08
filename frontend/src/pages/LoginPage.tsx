@@ -29,8 +29,15 @@ function GoogleMark() {
 }
 
 export function LoginPage() {
-    const [isLogin, setIsLogin] = useState(true);
-    const [email, setEmail] = useState('');
+    const [isLogin, setIsLogin] = useState(() => {
+        if (typeof window === 'undefined') return true;
+        const params = new URLSearchParams(window.location.search);
+        return params.get('mode') !== 'register';
+    });
+    const [email, setEmail] = useState(() => {
+        if (typeof window === 'undefined') return '';
+        return new URLSearchParams(window.location.search).get('email') ?? '';
+    });
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
     const [loading, setLoading] = useState(false);

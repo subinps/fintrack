@@ -29,16 +29,28 @@ export function splitEvenly(total: number, count: number): number[] {
 
 function balances(data: Db, groupId: string) {
     const members = membersOf(data, groupId);
+    const groupExpenses = expensesOf(data, groupId);
     const rows = members.map((member) => {
-        const paid = expensesOf(data, groupId)
-            .filter((expense) => expense.paidByMemberId === member.id)
+        const paidOut = groupExpenses
+            .filter((expense) => expense.entryType !== 'INCOME' && expense.paidByMemberId === member.id)
             .reduce((sum, expense) => sum + money(expense.amountPaise), 0);
-        const owed = data.splitExpenses
-            .filter((expense) => expense.groupId === groupId)
+        const earnedIn = groupExpenses
+            .filter((expense) => expense.entryType === 'INCOME')
             .reduce((sum, expense) => {
                 const share = sharesOf(data, expense.id).find((row) => row.memberId === member.id);
                 return sum + money(share?.amountPaise ?? 0);
             }, 0);
+        const owedOut = groupExpenses
+            .filter((expense) => expense.entryType !== 'INCOME')
+            .reduce((sum, expense) => {
+                const share = sharesOf(data, expense.id).find((row) => row.memberId === member.id);
+                return sum + money(share?.amountPaise ?? 0);
+            }, 0);
+        const collectedIn = groupExpenses
+            .filter((expense) => expense.entryType === 'INCOME' && expense.paidByMemberId === member.id)
+            .reduce((sum, expense) => sum + money(expense.amountPaise), 0);
+        const paid = paidOut + earnedIn;
+        const owed = owedOut + collectedIn;
         const settledOut = data.splitSettlements
             .filter((row) => row.groupId === groupId && row.fromMemberId === member.id)
             .reduce((sum, row) => sum + money(row.amountPaise), 0);
@@ -145,6 +157,7 @@ function groupDetail(data: Db, groupId: string) {
         totalPaise: paise(expenses.reduce((sum, expense) => sum + money(expense.amountPaise), 0)),
         expenses: expenses.map((expense) => ({
             id: expense.id,
+            entryType: expense.entryType ?? 'EXPENSE',
             description: expense.description,
             amountPaise: expense.amountPaise,
             date: expense.date,
@@ -356,37 +369,58 @@ function postOwnerEntryInDb(
     if (iAmPayer && (!sourceId || !data.accounts.some((row) => row.id === sourceId))) {
         throw new ApiError(400, 'Pick an account to post from');
     }
+    const entryType = expense.entryType ?? 'EXPENSE';
+    const isIncome = entryType === 'INCOME';
     const members = membersOf(data, groupId);
     const desiredCatId = options.categoryAccountId ?? expense.categoryAccountId;
-    const expenseAccount =
-        (desiredCatId && data.accounts.find((row) => row.id === desiredCatId && row.type === 'EXPENSE')) ||
-        (expense.category && data.accounts.find((row) => row.type === 'EXPENSE' && row.name.toLowerCase() === expense.category!.toLowerCase())) ||
+    const allowedTypes = new Set(['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME']);
+    const targetAccount =
+        (desiredCatId && data.accounts.find((row) => row.id === desiredCatId && allowedTypes.has(row.type))) ||
+        (expense.category && data.accounts.find((row) => row.type === entryType && row.name.toLowerCase() === expense.category!.toLowerCase())) ||
+        data.accounts.find((row) => row.type === entryType) ||
         data.accounts.find((row) => row.type === 'EXPENSE');
-    if (!expenseAccount) throw new ApiError(400, 'Add an expense account before posting');
+    if (!targetAccount) throw new ApiError(400, 'Add an account before posting');
 
     const lines: { accountId: number; amount: number }[] = [];
-    if (myAmount > 0) lines.push({ accountId: expenseAccount.id, amount: myAmount });
     if (iAmPayer) {
-        for (const share of shares) {
-            if (share.memberId === me.id) continue;
-            const amt = money(share.amountPaise);
-            if (amt <= 0) continue;
-            const member = members.find((row) => row.id === share.memberId);
-            if (!member) continue;
-            lines.push({ accountId: ensurePersonAccountInDb(data, member), amount: amt });
+        if (isIncome) {
+            lines.push({ accountId: sourceId!, amount: money(expense.amountPaise) });
+            if (myAmount > 0) lines.push({ accountId: targetAccount.id, amount: -myAmount });
+            for (const share of shares) {
+                if (share.memberId === me.id) continue;
+                const amt = money(share.amountPaise);
+                if (amt <= 0) continue;
+                const member = members.find((row) => row.id === share.memberId);
+                if (!member) continue;
+                lines.push({ accountId: ensurePersonAccountInDb(data, member), amount: -amt });
+            }
+        } else {
+            if (myAmount > 0) lines.push({ accountId: targetAccount.id, amount: myAmount });
+            for (const share of shares) {
+                if (share.memberId === me.id) continue;
+                const amt = money(share.amountPaise);
+                if (amt <= 0) continue;
+                const member = members.find((row) => row.id === share.memberId);
+                if (!member) continue;
+                lines.push({ accountId: ensurePersonAccountInDb(data, member), amount: amt });
+            }
+            lines.push({ accountId: sourceId!, amount: -money(expense.amountPaise) });
         }
-        lines.push({ accountId: sourceId!, amount: -money(expense.amountPaise) });
     } else {
         const payer = members.find((row) => row.id === expense.paidByMemberId);
         const explicitCounter = options.counterAccountId
             ? data.accounts.find((row) => row.id === options.counterAccountId && (row.type === 'ASSET' || row.type === 'LIABILITY'))
             : undefined;
-        if (explicitCounter) {
-            lines.push({ accountId: explicitCounter.id, amount: -myAmount });
-        } else if (payer) {
-            lines.push({ accountId: ensurePersonAccountInDb(data, payer), amount: -myAmount });
-        } else if (sourceId) {
-            lines.push({ accountId: sourceId, amount: -myAmount });
+        const counterAccountId =
+            explicitCounter?.id ??
+            (payer ? ensurePersonAccountInDb(data, payer) : sourceId ?? undefined);
+        if (!counterAccountId) throw new ApiError(400, 'Counterparty account required');
+        if (isIncome) {
+            lines.push({ accountId: counterAccountId, amount: myAmount });
+            lines.push({ accountId: targetAccount.id, amount: -myAmount });
+        } else {
+            lines.push({ accountId: targetAccount.id, amount: myAmount });
+            lines.push({ accountId: counterAccountId, amount: -myAmount });
         }
     }
 
@@ -403,7 +437,7 @@ function postOwnerEntryInDb(
     );
     expense.transactionId = transaction.id;
     if (iAmPayer && sourceId) expense.accountId = sourceId;
-    expense.categoryAccountId = expenseAccount.id;
+    expense.categoryAccountId = targetAccount.id;
     return { transactionId: transaction.id, amountPaise: paise(myAmount) };
 }
 
@@ -447,9 +481,21 @@ export async function addExpense(groupId: string, body: Record<string, unknown>)
             shareRows = memberIds.map((memberId, index) => ({ memberId, amountPaise: amounts[index] }));
         }
 
+        let resolvedEntryType: 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME' =
+            body.entryType === 'ASSET' || body.entryType === 'LIABILITY' || body.entryType === 'INCOME'
+                ? body.entryType
+                : 'EXPENSE';
+        if (!body.entryType && categoryAccountId) {
+            const cat = data.accounts.find((row) => row.id === categoryAccountId);
+            if (cat && (cat.type === 'ASSET' || cat.type === 'LIABILITY' || cat.type === 'INCOME' || cat.type === 'EXPENSE')) {
+                resolvedEntryType = cat.type;
+            }
+        }
+
         const expense = {
             id: nextKey('se'),
             groupId,
+            entryType: resolvedEntryType,
             description,
             amountPaise: paise(amount),
             date: body.date ? String(body.date) : new Date().toISOString(),

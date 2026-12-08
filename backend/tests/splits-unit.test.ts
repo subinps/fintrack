@@ -1,34 +1,63 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/lib/prisma';
-import { addExpense, postMyShare } from '../src/services/splits';
+import {
+    addExpense,
+    balancesFor,
+    claimPendingSplitInvitesForUser,
+    inviteByEmail,
+    postMyShare,
+    settlePlan,
+} from '../src/services/splits';
 
 describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalGroupFindFirst = prisma.splitGroup.findFirst;
+    const originalGroupFindUnique = prisma.splitGroup.findUnique;
     const originalGroupUpdate = prisma.splitGroup.update;
     const originalMemberFindFirst = prisma.splitMember.findFirst;
     const originalMemberFindMany = prisma.splitMember.findMany;
     const originalMemberFindUnique = prisma.splitMember.findUnique;
+    const originalMemberCreate = prisma.splitMember.create;
     const originalMemberUpdate = prisma.splitMember.update;
     const originalExpenseCreate = prisma.splitExpense.create;
     const originalExpenseFindFirst = prisma.splitExpense.findFirst;
+    const originalShareCount = prisma.splitShare.count;
+    const originalSettlementFindMany = prisma.splitSettlement.findMany;
+    const originalUserFindFirst = prisma.user.findFirst;
+    const originalUserFindUnique = prisma.user.findUnique;
+    const originalNotificationCreate = prisma.notification.create;
+    const originalPushTokenFindMany = prisma.pushToken.findMany;
+    const originalAttachmentFindMany = prisma.attachment.findMany;
     const originalAccountFindFirst = prisma.account.findFirst;
+    const originalCounterFindMany = prisma.splitCounterAccount.findMany;
     const originalCounterFindUnique = prisma.splitCounterAccount.findUnique;
     const originalCounterUpsert = prisma.splitCounterAccount.upsert;
+    const originalQueryRaw = prisma.$queryRaw;
     const originalTransaction = prisma.$transaction;
 
     afterEach(() => {
         prisma.splitGroup.findFirst = originalGroupFindFirst;
+        prisma.splitGroup.findUnique = originalGroupFindUnique;
         prisma.splitGroup.update = originalGroupUpdate;
         prisma.splitMember.findFirst = originalMemberFindFirst;
         prisma.splitMember.findMany = originalMemberFindMany;
         prisma.splitMember.findUnique = originalMemberFindUnique;
+        prisma.splitMember.create = originalMemberCreate;
         prisma.splitMember.update = originalMemberUpdate;
         prisma.splitExpense.create = originalExpenseCreate;
         prisma.splitExpense.findFirst = originalExpenseFindFirst;
+        prisma.splitShare.count = originalShareCount;
+        prisma.splitSettlement.findMany = originalSettlementFindMany;
+        prisma.user.findFirst = originalUserFindFirst;
+        prisma.user.findUnique = originalUserFindUnique;
+        prisma.notification.create = originalNotificationCreate;
+        prisma.pushToken.findMany = originalPushTokenFindMany;
+        prisma.attachment.findMany = originalAttachmentFindMany;
         prisma.account.findFirst = originalAccountFindFirst;
+        prisma.splitCounterAccount.findMany = originalCounterFindMany;
         prisma.splitCounterAccount.findUnique = originalCounterFindUnique;
         prisma.splitCounterAccount.upsert = originalCounterUpsert;
+        prisma.$queryRaw = originalQueryRaw;
         prisma.$transaction = originalTransaction;
     });
 
@@ -82,8 +111,10 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             })),
         })) as any;
         prisma.account.findFirst = (async (args: any) => {
-            if (args.where.type === 'EXPENSE') return { id: 20 };
-            return { id: 10 };
+            if (args?.where?.id === 20) return { id: 20, type: 'EXPENSE' };
+            if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
+            if (args?.where?.type === 'EXPENSE') return { id: 20, type: 'EXPENSE' };
+            return { id: 10, type: 'ASSET' };
         }) as any;
         prisma.splitCounterAccount.findUnique = (async (args: any) => {
             const mid = args.where.userId_groupId_memberId.memberId;
@@ -111,6 +142,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                 },
                 splitShare: { updateMany: async () => ({ count: 1 }) },
                 splitExpense: { updateMany: async () => ({ count: 1 }) },
+                attachment: { findMany: async () => [], update: async () => ({}), create: async () => ({}) },
             };
             return fn(tx);
         }) as any;
@@ -135,8 +167,9 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         ]);
     });
 
-    it('lets B choose expense category & description on postMyShare and posts Expense Dr to A Cr', async () => {
+    it('lets B choose expense category & description on postMyShare and posts Expense Dr to A Cr with linked receipt', async () => {
         const postedTxArgs: any[] = [];
+        const createdAttachments: any[] = [];
         let upsertedCounter: any = null;
 
         prisma.splitGroup.findFirst = (async () => ({
@@ -172,11 +205,11 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             ],
         })) as any;
         prisma.account.findFirst = (async (args: any) => {
-            if (args.where.id === 250 && args.where.userId === 'user-b' && args.where.type === 'EXPENSE') {
-                return { id: 250 };
+            if (args?.where?.id === 250 && args?.where?.userId === 'user-b') {
+                return { id: 250, type: 'EXPENSE' };
             }
-            if (args.where.id === 350 && args.where.userId === 'user-b') {
-                return { id: 350 };
+            if (args?.where?.id === 350 && args?.where?.userId === 'user-b') {
+                return { id: 350, type: 'ASSET' };
             }
             return null;
         }) as any;
@@ -202,6 +235,30 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     ],
                 },
                 splitShare: { updateMany: async () => ({ count: 1 }) },
+                attachment: {
+                    findMany: async (args: any) => {
+                        if (args?.where?.splitExpenseId === 'exp-1') {
+                            return [
+                                {
+                                    id: 'att-1',
+                                    userId: 'user-a',
+                                    transactionId: 901,
+                                    filename: 'wifi-bill.pdf',
+                                    mimeType: 'application/pdf',
+                                    sizeBytes: 1234,
+                                    storageKey: 'user-a/att-1',
+                                    data: null,
+                                },
+                            ];
+                        }
+                        return [];
+                    },
+                    update: async () => ({}),
+                    create: async (args: any) => {
+                        createdAttachments.push(args.data);
+                        return args.data;
+                    },
+                },
             };
             return fn(tx);
         }) as any;
@@ -226,5 +283,307 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             memberId: 'mem-a',
             accountId: 350,
         });
+        assert.equal(createdAttachments.length, 1);
+        assert.deepEqual(createdAttachments[0], {
+            userId: 'user-b',
+            transactionId: 902,
+            filename: 'wifi-bill.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1234,
+            storageKey: 'user-a/att-1',
+            data: null,
+        });
+    });
+
+    it('supports shared ASSET purchase: A records Asset + B Dr to Bank Cr, B records Asset Dr to A Cr', async () => {
+        const postedTxArgs: any[] = [];
+
+        prisma.splitGroup.findFirst = (async () => ({
+            id: 'grp-1',
+            userId: 'user-a',
+            name: 'Flat',
+            postingMode: 'DRAFT',
+        })) as any;
+        prisma.splitGroup.update = (async () => ({})) as any;
+        prisma.splitMember.findFirst = (async () => ({
+            id: 'mem-a',
+            groupId: 'grp-1',
+            userId: 'user-a',
+            name: 'Alice',
+            isMe: true,
+            status: 'ACTIVE',
+            postAccountId: null,
+        })) as any;
+        prisma.splitMember.findMany = (async (args: any) => {
+            if (args?.where?.id?.in) return [{ id: 'mem-b', name: 'Bob' }];
+            return [
+                { id: 'mem-a', name: 'Alice', userId: 'user-a', isMe: true, status: 'ACTIVE' },
+                { id: 'mem-b', name: 'Bob', userId: 'user-b', isMe: false, status: 'ACTIVE' },
+            ];
+        }) as any;
+        prisma.splitExpense.create = (async (args: any) => ({
+            id: 'exp-asset',
+            groupId: 'grp-1',
+            entryType: args.data.entryType,
+            description: args.data.description,
+            amountPaise: 200000n,
+            date: new Date('2026-12-08T00:00:00Z'),
+            category: null,
+            accountId: 10,
+            categoryAccountId: 60,
+            paidById: 'mem-a',
+            transactionId: null,
+            status: 'APPROVED',
+            shares: args.data.shares.create.map((s: any) => ({ ...s, transactionId: null })),
+        })) as any;
+        prisma.account.findFirst = (async (args: any) => {
+            if (args?.where?.id === 60) return { id: 60, type: 'ASSET' };
+            if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
+            return null;
+        }) as any;
+        prisma.splitCounterAccount.findUnique = (async () => ({ accountId: 31 })) as any;
+        prisma.$transaction = (async (fn: any) => {
+            const tx = {
+                transaction: {
+                    create: async (args: any) => {
+                        postedTxArgs.push(args.data);
+                        return { id: 910, userId: 'user-a', splits: args.data.splits.create };
+                    },
+                },
+                transactionHistory: { create: async () => ({}) },
+                account: {
+                    count: async () => 3,
+                    findMany: async () => [
+                        { id: 10, type: 'ASSET' },
+                        { id: 60, type: 'ASSET' },
+                        { id: 31, type: 'ASSET' },
+                    ],
+                },
+                splitShare: { updateMany: async () => ({ count: 1 }) },
+                splitExpense: { updateMany: async () => ({ count: 1 }) },
+                attachment: { findMany: async () => [], update: async () => ({}), create: async () => ({}) },
+            };
+            return fn(tx);
+        }) as any;
+
+        await addExpense('user-a', 'grp-1', {
+            entryType: 'ASSET',
+            description: 'Shared Laptop',
+            amountPaise: 200000n,
+            paidById: 'mem-a',
+            memberIds: ['mem-a', 'mem-b'],
+            accountId: 10,
+            categoryAccountId: 60,
+            postMine: true,
+        });
+
+        assert.deepEqual(postedTxArgs[0].splits.create, [
+            { accountId: 60, amount: 100000n, units: null },
+            { accountId: 31, amount: 100000n, units: null },
+            { accountId: 10, amount: -200000n, units: null },
+        ]);
+    });
+
+    it('supports shared INCOME received by A: Bank Dr to Income & B Cr, and balances show A owes B', async () => {
+        const postedTxArgs: any[] = [];
+
+        // Check group balance direction & settlePlan first
+        const balances = balancesFor(
+            [
+                { id: 'mem-a', name: 'Alice', email: null, isMe: true },
+                { id: 'mem-b', name: 'Bob', email: null, isMe: false },
+            ],
+            [
+                {
+                    paidById: 'mem-a',
+                    amountPaise: 200000n,
+                    entryType: 'INCOME',
+                    shares: [
+                        { memberId: 'mem-a', amountPaise: 100000n },
+                        { memberId: 'mem-b', amountPaise: 100000n },
+                    ],
+                },
+            ],
+            [],
+        );
+        assert.equal(balances.find((m) => m.id === 'mem-a')?.netPaise, '-100000');
+        assert.equal(balances.find((m) => m.id === 'mem-b')?.netPaise, '100000');
+        assert.deepEqual(
+            settlePlan(balances.map((m) => ({ id: m.id, name: m.name, netPaise: BigInt(m.netPaise) }))),
+            [{ fromId: 'mem-a', fromName: 'Alice', toId: 'mem-b', toName: 'Bob', amountPaise: '100000' }],
+        );
+
+        // Verify A's ledger on INCOME postMine=true: Bank Dr 200000 / Income Cr 100000 / B Cr 100000
+        prisma.splitGroup.findFirst = (async () => ({
+            id: 'grp-1',
+            userId: 'user-a',
+            name: 'Flat',
+            postingMode: 'DRAFT',
+        })) as any;
+        prisma.splitGroup.update = (async () => ({})) as any;
+        prisma.splitMember.findFirst = (async () => ({
+            id: 'mem-a',
+            groupId: 'grp-1',
+            userId: 'user-a',
+            name: 'Alice',
+            isMe: true,
+            status: 'ACTIVE',
+            postAccountId: null,
+        })) as any;
+        prisma.splitMember.findMany = (async (args: any) => {
+            if (args?.where?.id?.in) return [{ id: 'mem-b', name: 'Bob' }];
+            return [
+                { id: 'mem-a', name: 'Alice', userId: 'user-a', isMe: true, status: 'ACTIVE' },
+                { id: 'mem-b', name: 'Bob', userId: 'user-b', isMe: false, status: 'ACTIVE' },
+            ];
+        }) as any;
+        prisma.splitExpense.create = (async (args: any) => ({
+            id: 'exp-inc',
+            groupId: 'grp-1',
+            entryType: 'INCOME',
+            description: args.data.description,
+            amountPaise: 200000n,
+            date: new Date('2026-12-08T00:00:00Z'),
+            category: null,
+            accountId: 10,
+            categoryAccountId: 70,
+            paidById: 'mem-a',
+            transactionId: null,
+            status: 'APPROVED',
+            shares: args.data.shares.create.map((s: any) => ({ ...s, transactionId: null })),
+        })) as any;
+        prisma.account.findFirst = (async (args: any) => {
+            if (args?.where?.id === 70) return { id: 70, type: 'INCOME' };
+            if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
+            return null;
+        }) as any;
+        prisma.splitCounterAccount.findUnique = (async () => ({ accountId: 31 })) as any;
+        prisma.$transaction = (async (fn: any) => {
+            const tx = {
+                transaction: {
+                    create: async (args: any) => {
+                        postedTxArgs.push(args.data);
+                        return { id: 920, userId: 'user-a', splits: args.data.splits.create };
+                    },
+                },
+                transactionHistory: { create: async () => ({}) },
+                account: {
+                    count: async () => 3,
+                    findMany: async () => [
+                        { id: 10, type: 'ASSET' },
+                        { id: 70, type: 'INCOME' },
+                        { id: 31, type: 'ASSET' },
+                    ],
+                },
+                splitShare: { updateMany: async () => ({ count: 1 }) },
+                splitExpense: { updateMany: async () => ({ count: 1 }) },
+                attachment: { findMany: async () => [], update: async () => ({}), create: async () => ({}) },
+            };
+            return fn(tx);
+        }) as any;
+
+        await addExpense('user-a', 'grp-1', {
+            entryType: 'INCOME',
+            description: 'Freelance Gig',
+            amountPaise: 200000n,
+            paidById: 'mem-a',
+            memberIds: ['mem-a', 'mem-b'],
+            accountId: 10,
+            categoryAccountId: 70,
+            postMine: true,
+        });
+
+        assert.deepEqual(postedTxArgs[0].splits.create, [
+            { accountId: 10, amount: 200000n, units: null },
+            { accountId: 70, amount: -100000n, units: null },
+            { accountId: 31, amount: -100000n, units: null },
+        ]);
+    });
+
+    it('invites unregistered emails to join FinTrack first, then promotes to group INVITED upon account claim', async () => {
+        const createdMembers: any[] = [];
+        const updatedMembers: any[] = [];
+        const notifications: any[] = [];
+
+        prisma.splitGroup.findFirst = (async (args: any) => {
+            if (args?.include) {
+                return {
+                    id: 'grp-trip',
+                    userId: 'user-a',
+                    name: 'Goa Trip',
+                    emoji: null,
+                    postingMode: 'DRAFT',
+                    updatedAt: new Date(),
+                    user: { name: 'Alice' },
+                    members: createdMembers.length
+                        ? [
+                              {
+                                  id: 'mem-new',
+                                  name: 'newfriend',
+                                  email: 'new.friend@gmail.com',
+                                  isMe: false,
+                                  userId: null,
+                                  status: 'ACTIVE',
+                                  postAccountId: null,
+                                  accountId: null,
+                              },
+                          ]
+                        : [],
+                    expenses: [],
+                    settlements: [],
+                };
+            }
+            return { id: 'grp-trip', userId: 'user-a', name: 'Goa Trip' };
+        }) as any;
+        prisma.splitGroup.findUnique = (async () => ({ id: 'grp-trip', name: 'Goa Trip' })) as any;
+        prisma.user.findUnique = (async (args: any) => {
+            if (args?.where?.id === 'user-a') return { name: 'Alice', email: 'alice@example.com' };
+            if (args?.where?.id === 'user-new') return { email: 'newfriend@gmail.com', name: 'New Friend' };
+            return null;
+        }) as any;
+        prisma.user.findFirst = (async () => null) as any;
+        prisma.$queryRaw = (async () => []) as any;
+        prisma.splitMember.findFirst = (async () => null) as any;
+        prisma.splitMember.create = (async (args: any) => {
+            const row = { id: 'mem-new', ...args.data };
+            createdMembers.push(row);
+            return row;
+        }) as any;
+        prisma.splitCounterAccount.findMany = (async () => []) as any;
+        prisma.attachment.findMany = (async () => []) as any;
+
+        const inviteRes = await inviteByEmail('user-a', 'grp-trip', 'new.friend@gmail.com');
+        assert.equal(inviteRes.inviteStatus, 'fintrack_invite_sent');
+        assert.equal(createdMembers.length, 1);
+        assert.equal(createdMembers[0].email, 'new.friend@gmail.com');
+        assert.equal(createdMembers[0].userId, undefined);
+
+        prisma.splitMember.findMany = (async () => [
+            {
+                id: 'mem-new',
+                groupId: 'grp-trip',
+                email: 'new.friend@gmail.com',
+                userId: null,
+                group: { id: 'grp-trip', name: 'Goa Trip', user: { name: 'Alice' } },
+            },
+        ]) as any;
+        prisma.splitMember.findFirst = (async () => null) as any;
+        prisma.splitMember.update = (async (args: any) => {
+            updatedMembers.push(args.data);
+            return args.data;
+        }) as any;
+        prisma.splitShare.count = (async () => 2) as any;
+        prisma.notification.create = (async (args: any) => {
+            notifications.push(args.data);
+            return { id: 1, ...args.data };
+        }) as any;
+        prisma.pushToken.findMany = (async () => []) as any;
+
+        const claimed = await claimPendingSplitInvitesForUser('user-new', 'newfriend@gmail.com');
+        assert.equal(claimed, 1);
+        assert.equal(updatedMembers[0].userId, 'user-new');
+        assert.equal(updatedMembers[0].status, 'INVITED');
+        assert.equal(notifications[0].type, 'split_invite');
+        assert.match(notifications[0].body, /2 existing shared expenses/);
     });
 });

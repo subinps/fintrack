@@ -44,6 +44,26 @@ describe('summarizeAccounts', () => {
     expect(summary.monthlyBurn).toBe(3_000_000);
     expect(summary.bufferMonths).toBeCloseTo(2, 5);
   });
+
+  it('includes negative asset balances in assets and netWorth instead of clamping to zero', () => {
+    const summary = summarizeAccounts([account('-50000')], []);
+    expect(summary.assets).toBe(-50_000);
+    expect(summary.liabilities).toBe(0);
+    expect(summary.netWorth).toBe(-50_000);
+    expect(summary.liquid).toBe(-50_000);
+  });
+
+  it('subtracts negative asset balances when combined with positive assets and liabilities', () => {
+    const accounts: Account[] = [
+      { id: 1, name: 'Bank', type: 'ASSET', subType: 'bank', balance: '100000' },
+      { id: 2, name: 'Shared Friend', type: 'ASSET', subType: 'bank', balance: '-40000' },
+      { id: 3, name: 'Card', type: 'LIABILITY', subType: 'credit-card', balance: '-10000' },
+    ];
+    const summary = summarizeAccounts(accounts, []);
+    expect(summary.assets).toBe(60_000);
+    expect(summary.liabilities).toBe(10_000);
+    expect(summary.netWorth).toBe(50_000);
+  });
 });
 
 describe('balanceSheetAccounts', () => {

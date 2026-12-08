@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -26,18 +26,27 @@ import {
 } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
-import { useAddAccount, useGetAccounts } from '../../src/hooks/useQueries';
 import {
+  useAddAccount,
+  useGetAccounts,
+  useUploadAttachment,
+  type MobilePickedFile,
+} from '../../src/hooks/useQueries';
+import {
+  type SplitEntryType,
   type SplitExpense,
+  type SplitExpenseAttachment,
   type SplitGroupDetail,
   type SplitPostingMode,
   useAddSplitExpense,
   useAddSplitMember,
   useAddSplitSettlement,
+  useAttachExpenseReceipts,
   useDeleteSplitExpense,
   useDeleteSplitGroup,
   usePostSplitSettlement,
   usePostSplitShare,
+  useRemoveExpenseReceipt,
   useRemoveSplitMember,
   useRespondToExpense,
   useSetMemberAccount,
@@ -45,6 +54,13 @@ import {
   useUpdateSplitGroup,
   useUpdateSplitMember,
 } from '../../src/hooks/useSplits';
+import {
+  downloadAttachmentToCache,
+  formatFileBytes,
+  isImageAttachment,
+  pickReceiptFiles,
+  shareOrOpenAttachment,
+} from '../../src/lib/attachments';
 import { currencySymbol, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
 
@@ -83,6 +99,9 @@ export default function SplitGroupScreen() {
   const updateMember = useUpdateSplitMember();
   const addExpense = useAddSplitExpense();
   const deleteExpense = useDeleteSplitExpense();
+  const uploadAttachment = useUploadAttachment();
+  const attachReceipts = useAttachExpenseReceipts();
+  const removeReceipt = useRemoveExpenseReceipt();
   const postShare = usePostSplitShare();
   const postSettlement = usePostSplitSettlement();
   const respondToExpense = useRespondToExpense();
@@ -105,6 +124,7 @@ export default function SplitGroupScreen() {
   const [postShareCounterId, setPostShareCounterId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [entryType, setEntryType] = useState<SplitEntryType>('EXPENSE');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(() => toLocalIsoDate(new Date()));
@@ -115,6 +135,10 @@ export default function SplitGroupScreen() {
   const [accountId, setAccountId] = useState<number | null>(null);
   const [categoryAccountId, setCategoryAccountId] = useState<number | null>(null);
   const [postToMyBooks, setPostToMyBooks] = useState(true);
+  const [pendingReceipts, setPendingReceipts] = useState<MobilePickedFile[]>([]);
+  const [receiptsSheetExpenseId, setReceiptsSheetExpenseId] = useState<string | null>(null);
+  const [previewReceiptImage, setPreviewReceiptImage] = useState<{ uri: string; title: string; attachment: SplitExpenseAttachment } | null>(null);
+  const [openingReceiptId, setOpeningReceiptId] = useState<string | null>(null);
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
@@ -146,6 +170,15 @@ export default function SplitGroupScreen() {
   }, [accounts]);
   const expenseAccounts = useMemo(
     () => accounts.filter((account) => account.type === 'EXPENSE'),
+    [accounts],
+  );
+  const accountsByType = useMemo(
+    () => ({
+      EXPENSE: accounts.filter((a) => a.type === 'EXPENSE'),
+      ASSET: accounts.filter((a) => a.type === 'ASSET'),
+      LIABILITY: accounts.filter((a) => a.type === 'LIABILITY'),
+      INCOME: accounts.filter((a) => a.type === 'INCOME'),
+    }),
     [accounts],
   );
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -182,7 +215,8 @@ export default function SplitGroupScreen() {
   );
   const customLeftover = totalPaise - customAllocated;
 
-  function resetExpenseForm() {
+  function resetExpenseForm(nextType: SplitEntryType = 'EXPENSE') {
+    setEntryType(nextType);
     setDescription('');
     setAmount('');
     setDate(toLocalIsoDate(new Date()));
@@ -191,17 +225,21 @@ export default function SplitGroupScreen() {
     setIncluded(activeMembers.map((member) => member.id));
     setCustomShares({});
     setAccountId(paymentAccounts[0]?.id ?? null);
-    setCategoryAccountId(expenseAccounts[0]?.id ?? null);
+    setCategoryAccountId(accountsByType[nextType][0]?.id ?? null);
     setPostToMyBooks(true);
+    setPendingReceipts([]);
   }
 
   function openPostShareSheet(exp: SplitExpense) {
     const iAmPayer = exp.paidById === me?.id;
+    const expType: SplitEntryType = exp.entryType ?? 'EXPENSE';
+    const matchingList = accountsByType[expType] ?? expenseAccounts;
     const payerMember = (group.data?.members ?? []).find((m) => m.id === exp.paidById);
     const matchingCat =
-      (exp.categoryAccountId && expenseAccounts.find((a) => a.id === exp.categoryAccountId)?.id) ||
+      (exp.categoryAccountId && accounts.find((a) => a.id === exp.categoryAccountId)?.id) ||
       (exp.category &&
-        expenseAccounts.find((a) => a.name.trim().toLowerCase() === exp.category!.trim().toLowerCase())?.id) ||
+        matchingList.find((a) => a.name.trim().toLowerCase() === exp.category!.trim().toLowerCase())?.id) ||
+      matchingList[0]?.id ||
       expenseAccounts[0]?.id ||
       null;
     const matchingBank =
@@ -231,7 +269,7 @@ export default function SplitGroupScreen() {
     const postingMode = group.data.postingMode ?? 'DRAFT';
     const willPostMine = postingMode === 'DRAFT' && payerId === me?.id && postToMyBooks;
     if (payerId === me?.id && (postingMode === 'AUTO' || willPostMine) && !accountId) {
-      notify('Pick the account you paid from');
+      notify(entryType === 'INCOME' ? 'Pick the account that received the income' : 'Pick the account you paid from');
       return;
     }
 
@@ -243,14 +281,23 @@ export default function SplitGroupScreen() {
       .map((m) => ({ memberId: m.id, amountPaise: majorToMinor(customShares[m.id] || '0', currency).toString() }))
       .filter((s) => Number(s.amountPaise) > 0);
     if (splitMode === 'CUSTOM' && (shareList.length === 0 || customLeftover !== 0)) {
-      notify(customLeftover > 0 ? 'Assign the full bill amount across shares' : 'Custom shares exceed the bill total');
+      notify(customLeftover > 0 ? 'Assign the full amount across shares' : 'Custom shares exceed the total');
       return;
     }
 
     setBusy(true);
     try {
+      let attachmentIds: string[] | undefined;
+      if (pendingReceipts.length > 0) {
+        attachmentIds = [];
+        for (const file of pendingReceipts) {
+          const uploaded = await uploadAttachment.mutateAsync({ file });
+          attachmentIds.push(uploaded.id);
+        }
+      }
       await addExpense.mutateAsync({
         groupId: group.data.id,
+        entryType,
         description: trimmed,
         amountPaise: String(totalPaise),
         paidById: payerId,
@@ -258,8 +305,10 @@ export default function SplitGroupScreen() {
         accountId: payerId === me?.id ? accountId : null,
         categoryAccountId,
         ...(postingMode === 'DRAFT' && payerId === me?.id ? { postMine: willPostMine } : {}),
+        ...(attachmentIds?.length ? { attachmentIds } : {}),
         ...(splitMode === 'EQUAL' ? { memberIds: equalMemberIds } : { shares: shareList }),
       });
+      setPendingReceipts([]);
       setExpenseSheet(false);
       snackbar.show({
         message: willPostMine ? `${trimmed} added and recorded in your books` : `${trimmed} added`,
@@ -362,6 +411,56 @@ export default function SplitGroupScreen() {
     setEditMemberEmail(member.email ?? '');
     setSelectedShareExpenseIds(initial);
     setShareExisting(initial.length > 0);
+  }
+
+  async function handlePickExpenseReceipts(targetExpenseId?: string) {
+    try {
+      const { files, rejectedReason } = await pickReceiptFiles(true);
+      if (rejectedReason) notify(rejectedReason);
+      if (files.length === 0) return;
+
+      if (targetExpenseId && group.data) {
+        setBusy(true);
+        try {
+          const uploadedIds: string[] = [];
+          for (const file of files.slice(0, 10)) {
+            const uploaded = await uploadAttachment.mutateAsync({ file });
+            uploadedIds.push(uploaded.id);
+          }
+          if (uploadedIds.length > 0) {
+            await attachReceipts.mutateAsync({
+              groupId: group.data.id,
+              expenseId: targetExpenseId,
+              attachmentIds: uploadedIds,
+            });
+            snackbar.show({ message: 'Receipt attached to shared expense', tone: 'income' });
+          }
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      setPendingReceipts((prev) => [...prev, ...files].slice(0, 10));
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not pick receipt'));
+    }
+  }
+
+  async function handleOpenSplitReceipt(att: SplitExpenseAttachment) {
+    setOpeningReceiptId(att.id);
+    try {
+      if (isImageAttachment(att.mimeType, att.filename)) {
+        const uri = await downloadAttachmentToCache(att);
+        setPreviewReceiptImage({ uri, title: att.filename, attachment: att });
+      } else {
+        await shareOrOpenAttachment(att);
+      }
+    } catch (cause) {
+      notify(errorMessage(cause, 'Could not open receipt'));
+    } finally {
+      setOpeningReceiptId(null);
+    }
   }
 
   function openSettle(transfer: SettleTarget) {
@@ -651,16 +750,27 @@ export default function SplitGroupScreen() {
                   !inMyBooks &&
                   expense.myShareSharedForBooks !== false &&
                   (iAmPayer || myShareAmt > 0);
+                const isIncome = expense.entryType === 'INCOME';
+                const typeTag =
+                  expense.entryType && expense.entryType !== 'EXPENSE'
+                    ? ` · ${expense.entryType.charAt(0) + expense.entryType.slice(1).toLowerCase()}`
+                    : '';
                 return (
                   <ListItem
                     key={expense.id}
                     title={expense.description}
-                    subtitle={`${iAmPayer ? 'You' : expense.paidByName} paid · ${new Date(expense.date).toLocaleDateString(locale, {
+                    subtitle={`${iAmPayer ? 'You' : expense.paidByName} ${isIncome ? 'received' : 'paid'} · ${new Date(expense.date).toLocaleDateString(locale, {
                       day: 'numeric',
                       month: 'short',
-                    })}${expense.category ? ` · ${expense.category}` : ''}${
+                    })}${typeTag}${expense.category ? ` · ${expense.category}` : ''}${
+                      (expense.attachments?.length ?? 0) > 0
+                        ? ` · 📎 ${expense.attachments!.length} receipt${expense.attachments!.length === 1 ? '' : 's'}`
+                        : ''
+                    }${
                       !iAmPayer && myShareAmt > 0
-                        ? ` · You owe ${expense.paidByName} ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
+                        ? isIncome
+                          ? ` · ${expense.paidByName} owes you ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
+                          : ` · You owe ${expense.paidByName} ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
                         : ''
                     }${
                       expense.status === 'PENDING'
@@ -696,11 +806,23 @@ export default function SplitGroupScreen() {
       <Sheet
         visible={expenseSheet}
         onClose={() => setExpenseSheet(false)}
-        title="Add shared expense"
-        description="Choose who paid, how it splits, and optionally which accounts in your books it touches."
+        title={
+          entryType === 'ASSET'
+            ? 'Add shared asset'
+            : entryType === 'LIABILITY'
+              ? 'Add liability payment'
+              : entryType === 'INCOME'
+                ? 'Add shared income'
+                : 'Add shared expense'
+        }
+        description={
+          entryType === 'INCOME'
+            ? 'Choose who received it, how it splits, and which income & bank accounts it touches.'
+            : 'Choose who paid, how it splits, and which Expense, Asset, or Liability account it touches.'
+        }
         footer={
           <Button
-            label={busy ? 'Adding…' : 'Add expense'}
+            label={busy ? 'Adding…' : `Add ${entryType.toLowerCase()}`}
             onPress={submitExpense}
             loading={busy}
             disabled={busy}
@@ -709,9 +831,36 @@ export default function SplitGroupScreen() {
         }
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
+          <View style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
+              ENTRY TYPE
+            </Text>
+            <SegmentedControl<SplitEntryType>
+              value={entryType}
+              onChange={(next) => {
+                setEntryType(next);
+                setCategoryAccountId(accountsByType[next][0]?.id ?? null);
+              }}
+              dense
+              options={[
+                { value: 'EXPENSE', label: 'Expense' },
+                { value: 'ASSET', label: 'Asset' },
+                { value: 'LIABILITY', label: 'Liability' },
+                { value: 'INCOME', label: 'Income' },
+              ]}
+            />
+          </View>
           <TextField
             label="What was it"
-            placeholder="Dinner"
+            placeholder={
+              entryType === 'ASSET'
+                ? 'Shared sofa, laptop, gold…'
+                : entryType === 'LIABILITY'
+                  ? 'Loan EMI, credit card bill…'
+                  : entryType === 'INCOME'
+                    ? 'Freelance, rental income, refund…'
+                    : 'Dinner'
+            }
             value={description}
             onChangeText={setDescription}
             autoFocus
@@ -738,7 +887,13 @@ export default function SplitGroupScreen() {
             />
             {payerId === me?.id ? (
               <Chip
-                label={accountId ? `From: ${accountById.get(accountId)?.name ?? 'Account'}` : 'Paid from account'}
+                label={
+                  accountId
+                    ? `${entryType === 'INCOME' ? 'In' : 'From'}: ${accountById.get(accountId)?.name ?? 'Account'}`
+                    : entryType === 'INCOME'
+                      ? 'Received in account'
+                      : 'Paid from account'
+                }
                 icon="wallet-outline"
                 compact
                 selected={accountId !== null}
@@ -751,8 +906,8 @@ export default function SplitGroupScreen() {
             <Chip
               label={
                 categoryAccountId
-                  ? `Category: ${accountById.get(categoryAccountId)?.name ?? 'Expense'}`
-                  : 'Expense category'
+                  ? `${entryType.charAt(0) + entryType.slice(1).toLowerCase()}: ${accountById.get(categoryAccountId)?.name ?? entryType}`
+                  : `${entryType.charAt(0) + entryType.slice(1).toLowerCase()} account`
               }
               icon="pricetags-outline"
               compact
@@ -765,13 +920,14 @@ export default function SplitGroupScreen() {
           </View>
           {payerId === me?.id ? null : (
             <Text variant="caption" color={colors.mutedForeground}>
-              {activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid — your share is debited to
-              the expense account and they are credited what they fronted.
+              {entryType === 'INCOME'
+                ? `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} received it — they owe you your share.`
+                : `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid — your share is booked to your chosen account and they are credited what they fronted.`}
             </Text>
           )}
           <View style={{ gap: space.sm }}>
             <Text variant="label" tone="muted">
-              Paid by
+              {entryType === 'INCOME' ? 'Received by' : 'Paid by'}
             </Text>
             <View style={styles.chips}>
               {activeMembers.map((member) => (
@@ -860,6 +1016,33 @@ export default function SplitGroupScreen() {
               ))}
             </View>
           )}
+          <View style={{ gap: space.sm }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text variant="label" tone="muted">
+                Receipts (shared with group &amp; books)
+              </Text>
+              <Chip
+                label="Attach photo / PDF"
+                icon="attach-outline"
+                compact
+                onPress={() => void handlePickExpenseReceipts()}
+              />
+            </View>
+            {pendingReceipts.length > 0 ? (
+              <View style={styles.chips}>
+                {pendingReceipts.map((file, idx) => (
+                  <Chip
+                    key={`${file.name}-${idx}`}
+                    label={`${file.name}${file.size ? ` (${formatFileBytes(file.size)})` : ''}`}
+                    icon="close-circle-outline"
+                    compact
+                    selected
+                    onPress={() => setPendingReceipts((prev) => prev.filter((_, i) => i !== idx))}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
           {(group.data?.postingMode ?? 'DRAFT') === 'DRAFT' && payerId === me?.id ? (
             <View style={{ gap: space.xs }}>
               <Chip
@@ -882,7 +1065,7 @@ export default function SplitGroupScreen() {
         visible={memberSheet}
         onClose={() => setMemberSheet(false)}
         title="Add a person"
-        description="Link an account in your books to track what they owe or are owed."
+        description="FinTrack users get a group invite right away; new emails receive a FinTrack signup invite first, then receive the group invite."
         footer={
           <Button
             label={busy ? 'Adding…' : 'Add person'}
@@ -1076,15 +1259,33 @@ export default function SplitGroupScreen() {
       <Sheet
         visible={postShareTarget !== null}
         onClose={() => setPostShareTarget(null)}
-        title="Add shared expense to your books"
+        title={
+          postShareTarget?.entryType === 'ASSET'
+            ? 'Add shared asset to your books'
+            : postShareTarget?.entryType === 'LIABILITY'
+              ? 'Add liability payment to your books'
+              : postShareTarget?.entryType === 'INCOME'
+                ? 'Add shared income to your books'
+                : 'Add shared expense to your books'
+        }
         description={
           postShareTarget
-            ? postShareTarget.paidById === me?.id
-              ? `You paid ${symbol}${minorToDecimal(BigInt(postShareTarget.amountPaise), currency)} for ${postShareTarget.description}.`
-              : `${postShareTarget.paidByName} paid · You owe ${postShareTarget.paidByName} ${symbol}${minorToDecimal(
+            ? (() => {
+                const isInc = postShareTarget.entryType === 'INCOME';
+                const totalStr = `${symbol}${minorToDecimal(BigInt(postShareTarget.amountPaise), currency)}`;
+                const shareStr = `${symbol}${minorToDecimal(
                   BigInt(postShareTarget.shares.find((s) => s.memberId === me?.id)?.amountPaise ?? '0'),
                   currency,
-                )}.`
+                )}`;
+                if (postShareTarget.paidById === me?.id) {
+                  return isInc
+                    ? `You received ${totalStr} for ${postShareTarget.description}.`
+                    : `You paid ${totalStr} for ${postShareTarget.description}.`;
+                }
+                return isInc
+                  ? `${postShareTarget.paidByName} received ${totalStr} · ${postShareTarget.paidByName} owes you ${shareStr}.`
+                  : `${postShareTarget.paidByName} paid · You owe ${postShareTarget.paidByName} ${shareStr}.`;
+              })()
             : undefined
         }
         footer={
@@ -1170,7 +1371,7 @@ export default function SplitGroupScreen() {
                   }}
                 />
                 <Chip
-                  label={`Category: ${catName}`}
+                  label={`Account: ${catName}`}
                   icon="pricetags-outline"
                   compact
                   selected={postShareCategoryId !== null}
@@ -1181,7 +1382,7 @@ export default function SplitGroupScreen() {
                 />
                 {iAmPayer ? (
                   <Chip
-                    label={`Paid from: ${bankName}`}
+                    label={`${postShareTarget.entryType === 'INCOME' ? 'Received in' : 'Paid from'}: ${bankName}`}
                     icon="wallet-outline"
                     compact
                     selected={postShareAccountId !== null}
@@ -1212,24 +1413,58 @@ export default function SplitGroupScreen() {
                   WHAT HITS YOUR BOOKS
                 </Text>
                 {iAmPayer ? (
-                  <>
-                    {Number(myShareAmt) > 0 ? (
+                  postShareTarget.entryType === 'INCOME' ? (
+                    <>
                       <Text variant="caption">
-                        • {catName} Dr {symbol}
-                        {minorToDecimal(BigInt(myShareAmt), currency)}
+                        • {bankName} Dr {symbol}
+                        {minorToDecimal(BigInt(postShareTarget.amountPaise), currency)}
                       </Text>
-                    ) : null}
-                    {postShareTarget.shares
-                      .filter((s) => s.memberId !== me?.id && Number(s.amountPaise) > 0)
-                      .map((s) => (
-                        <Text key={s.memberId} variant="caption">
-                          • {memberNameById(s.memberId)} Dr {symbol}
-                          {minorToDecimal(BigInt(s.amountPaise), currency)}
+                      {Number(myShareAmt) > 0 ? (
+                        <Text variant="caption" color={colors.mutedForeground}>
+                          • To {catName} Cr {symbol}
+                          {minorToDecimal(BigInt(myShareAmt), currency)}
                         </Text>
-                      ))}
+                      ) : null}
+                      {postShareTarget.shares
+                        .filter((s) => s.memberId !== me?.id && Number(s.amountPaise) > 0)
+                        .map((s) => (
+                          <Text key={s.memberId} variant="caption" color={colors.mutedForeground}>
+                            • To {memberNameById(s.memberId)} Cr {symbol}
+                            {minorToDecimal(BigInt(s.amountPaise), currency)}
+                          </Text>
+                        ))}
+                    </>
+                  ) : (
+                    <>
+                      {Number(myShareAmt) > 0 ? (
+                        <Text variant="caption">
+                          • {catName} Dr {symbol}
+                          {minorToDecimal(BigInt(myShareAmt), currency)}
+                        </Text>
+                      ) : null}
+                      {postShareTarget.shares
+                        .filter((s) => s.memberId !== me?.id && Number(s.amountPaise) > 0)
+                        .map((s) => (
+                          <Text key={s.memberId} variant="caption">
+                            • {memberNameById(s.memberId)} Dr {symbol}
+                            {minorToDecimal(BigInt(s.amountPaise), currency)}
+                          </Text>
+                        ))}
+                      <Text variant="caption" color={colors.mutedForeground}>
+                        • To {bankName} Cr {symbol}
+                        {minorToDecimal(BigInt(postShareTarget.amountPaise), currency)}
+                      </Text>
+                    </>
+                  )
+                ) : postShareTarget.entryType === 'INCOME' ? (
+                  <>
+                    <Text variant="caption">
+                      • {counterName} Dr {symbol}
+                      {minorToDecimal(BigInt(myShareAmt), currency)}
+                    </Text>
                     <Text variant="caption" color={colors.mutedForeground}>
-                      • To {bankName} Cr {symbol}
-                      {minorToDecimal(BigInt(postShareTarget.amountPaise), currency)}
+                      • To {catName} Cr {symbol}
+                      {minorToDecimal(BigInt(myShareAmt), currency)}
                     </Text>
                   </>
                 ) : (
@@ -1243,6 +1478,45 @@ export default function SplitGroupScreen() {
                       {minorToDecimal(BigInt(myShareAmt), currency)}
                     </Text>
                   </>
+                )}
+              </Card>
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text variant="eyebrow" tone="muted">
+                    RECEIPTS ({postShareTarget.attachments?.length ?? 0})
+                  </Text>
+                  <Chip
+                    label="Attach receipt"
+                    icon="attach-outline"
+                    compact
+                    onPress={() => {
+                      const expId = postShareTarget.id;
+                      setPostShareTarget(null);
+                      setReceiptsSheetExpenseId(expId);
+                    }}
+                  />
+                </View>
+                {postShareTarget.attachments && postShareTarget.attachments.length > 0 ? (
+                  <>
+                    <View style={styles.chips}>
+                      {postShareTarget.attachments.map((att) => (
+                        <Chip
+                          key={att.id}
+                          label={openingReceiptId === att.id ? 'Opening…' : att.filename}
+                          icon="document-attach-outline"
+                          compact
+                          onPress={() => void handleOpenSplitReceipt(att)}
+                        />
+                      ))}
+                    </View>
+                    <Text variant="caption" tone="muted">
+                      Automatically linked to this transaction in your books once added.
+                    </Text>
+                  </>
+                ) : (
+                  <Text variant="caption" tone="muted">
+                    No receipt attached yet. Any receipt attached here is shared with the group and your books.
+                  </Text>
                 )}
               </Card>
             </View>
@@ -1492,18 +1766,24 @@ export default function SplitGroupScreen() {
         visible={picker !== null}
         accounts={accounts}
         title={
-          picker?.kind === 'categoryAccount' || picker?.kind === 'postShareCategory'
-            ? 'Expense category account'
-            : picker?.kind === 'memberAccount'
-              ? `Account for ${picker.memberName}`
-              : picker?.kind === 'postShareCounter'
-                ? 'Counterparty person account'
-                : 'Choose account'
+          picker?.kind === 'categoryAccount'
+            ? `${entryType.charAt(0) + entryType.slice(1).toLowerCase()} account`
+            : picker?.kind === 'postShareCategory'
+              ? 'Target account in your books'
+              : picker?.kind === 'memberAccount'
+                ? `Account for ${picker.memberName}`
+                : picker?.kind === 'postShareCounter'
+                  ? 'Counterparty person account'
+                  : 'Choose account'
         }
         types={
-          picker?.kind === 'categoryAccount' || picker?.kind === 'postShareCategory'
-            ? ['EXPENSE']
-            : ['ASSET', 'LIABILITY']
+          picker?.kind === 'categoryAccount'
+            ? [entryType]
+            : picker?.kind === 'postShareCategory'
+              ? postShareTarget?.entryType === 'INCOME'
+                ? ['INCOME']
+                : ['EXPENSE', 'ASSET', 'LIABILITY']
+              : ['ASSET', 'LIABILITY']
         }
         selectedId={
           picker?.kind === 'expenseAccount'
@@ -1616,6 +1896,21 @@ export default function SplitGroupScreen() {
                 },
               ]
             : []),
+          ...(selectedExpense
+            ? [
+                {
+                  label:
+                    (selectedExpense.attachments?.length ?? 0) > 0
+                      ? `Receipts (${selectedExpense.attachments!.length})`
+                      : 'Attach receipt',
+                  onPress: () => {
+                    const exp = selectedExpense;
+                    setSelectedExpense(null);
+                    if (exp) setReceiptsSheetExpenseId(exp.id);
+                  },
+                },
+              ]
+            : []),
           {
             label: 'Remove',
             variant: 'danger' as const,
@@ -1656,6 +1951,102 @@ export default function SplitGroupScreen() {
           },
         ]}
       />
+
+      {(() => {
+        const sheetExpense = group.data?.expenses.find((e) => e.id === receiptsSheetExpenseId) ?? null;
+        return (
+          <Sheet
+            visible={sheetExpense !== null}
+            onClose={() => setReceiptsSheetExpenseId(null)}
+            title={sheetExpense ? `Receipts · ${sheetExpense.description}` : 'Receipts'}
+            description="Visible to everyone in the group and automatically linked to members' posted transactions."
+            footer={
+              sheetExpense && (sheetExpense.attachments?.length ?? 0) < 10 ? (
+                <Button
+                  label={busy || uploadAttachment.isPending || attachReceipts.isPending ? 'Uploading…' : 'Attach receipt (Photo / PDF)'}
+                  icon="attach-outline"
+                  loading={busy || uploadAttachment.isPending || attachReceipts.isPending}
+                  onPress={() => void handlePickExpenseReceipts(sheetExpense.id)}
+                  size="lg"
+                />
+              ) : undefined
+            }
+          >
+            <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+              {sheetExpense?.attachments && sheetExpense.attachments.length > 0 ? (
+                sheetExpense.attachments.map((att) => (
+                  <Card key={att.id} padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                      <Pressable
+                        onPress={() => void handleOpenSplitReceipt(att)}
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+                      >
+                        {openingReceiptId === att.id ? (
+                          <ActivityIndicator size="small" color={colors.primary} />
+                        ) : (
+                          <Ionicons name="document-attach-outline" size={20} color={colors.primary} />
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text variant="body" numberOfLines={1}>
+                            {att.filename}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {formatFileBytes(att.sizeBytes)} · Tap to preview
+                          </Text>
+                        </View>
+                      </Pressable>
+                      {(att.uploadedByMe || isOwner) && group.data ? (
+                        <IconButton
+                          icon="trash-outline"
+                          label={`Remove ${att.filename}`}
+                          onPress={() =>
+                            void removeReceipt.mutateAsync({
+                              groupId: group.data!.id,
+                              expenseId: sheetExpense.id,
+                              attachmentId: att.id,
+                            })
+                          }
+                        />
+                      ) : null}
+                    </View>
+                  </Card>
+                ))
+              ) : (
+                <Text variant="body" tone="muted">
+                  No receipts attached yet.
+                </Text>
+              )}
+            </View>
+          </Sheet>
+        );
+      })()}
+
+      <Modal
+        visible={previewReceiptImage !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewReceiptImage(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center', padding: space.lg }}>
+          <View style={{ position: 'absolute', top: 48, right: 20, flexDirection: 'row', gap: space.sm, zIndex: 10 }}>
+            {previewReceiptImage ? (
+              <IconButton
+                icon="share-outline"
+                label="Share receipt"
+                onPress={() => void shareOrOpenAttachment(previewReceiptImage.attachment)}
+              />
+            ) : null}
+            <IconButton icon="close" label="Close preview" onPress={() => setPreviewReceiptImage(null)} />
+          </View>
+          {previewReceiptImage ? (
+            <Image
+              source={{ uri: previewReceiptImage.uri }}
+              resizeMode="contain"
+              style={{ width: '100%', height: '80%' }}
+            />
+          ) : null}
+        </View>
+      </Modal>
     </Screen>
   );
 }
