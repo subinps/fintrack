@@ -668,8 +668,6 @@ model Attachment {
   filename       String
   mimeType       String
   sizeBytes      Int
-  /// Legacy rows keep their bytes here; new uploads are written to storageKey.
-  data           Bytes?
   storageKey     String?
   createdAt      DateTime      @default(now())
 

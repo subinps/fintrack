@@ -247,7 +247,6 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                                     mimeType: 'application/pdf',
                                     sizeBytes: 1234,
                                     storageKey: 'user-a/att-1',
-                                    data: null,
                                 },
                             ];
                         }
@@ -291,7 +290,6 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             mimeType: 'application/pdf',
             sizeBytes: 1234,
             storageKey: 'user-a/att-1',
-            data: null,
         });
     });
 

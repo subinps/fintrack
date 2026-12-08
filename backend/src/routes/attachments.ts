@@ -141,19 +141,16 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
                 },
             ],
         },
-        select: { data: true, storageKey: true, mimeType: true, filename: true },
+        select: { storageKey: true, mimeType: true, filename: true },
     });
     if (!attachment) return res.status(404).json({ error: 'Attachment not found.' });
-    // New rows read from disk; rows written before the move still carry bytes.
+    if (!attachment.storageKey) return res.status(404).json({ error: 'Attachment file is missing.' });
     let body: Buffer | null = null;
-    if (attachment.storageKey) {
-        try {
-            body = await readAttachmentFile(attachment.storageKey);
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
+    try {
+        body = await readAttachmentFile(attachment.storageKey);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    if (!body && attachment.data) body = Buffer.from(attachment.data);
     if (!body) return res.status(404).json({ error: 'Attachment file is missing.' });
     const inline = INLINE_TYPES.has(attachment.mimeType);
     const isPdf = attachment.mimeType === 'application/pdf';

@@ -361,9 +361,8 @@ describe('attachment storage', () => {
 
         const row = await prisma.attachment.findUnique({
             where: { id: uploaded.body.id },
-            select: { data: true, storageKey: true, sizeBytes: true },
+            select: { storageKey: true, sizeBytes: true },
         });
-        assert.equal(row?.data, null);
         assert.ok(row?.storageKey, 'expected a storage key');
         assert.equal(row?.sizeBytes, png.length);
 
@@ -392,22 +391,21 @@ describe('attachment storage', () => {
         await assert.rejects(fs.access(file));
     });
 
-    it('still serves rows written before the move to disk', async () => {
-        const existing = await prisma.attachment.create({
+    it('requires external storageKey and returns 404 when storageKey is missing', async () => {
+        const missing = await prisma.attachment.create({
             data: {
                 userId: user.id,
-                filename: 'legacy.png',
+                filename: 'missing.png',
                 mimeType: 'image/png',
                 sizeBytes: png.length,
-                data: png,
+                storageKey: null,
             },
             select: { id: true },
         });
-        const served = await fetch(`${BASE_URL}/api/attachments/${existing.id}/file`, {
+        const served = await fetch(`${BASE_URL}/api/attachments/${missing.id}/file`, {
             headers: { Authorization: `Bearer ${user.token}` },
         });
-        assert.equal(served.status, 200);
-        assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
-        await prisma.attachment.delete({ where: { id: existing.id } });
+        assert.equal(served.status, 404);
+        await prisma.attachment.delete({ where: { id: missing.id } });
     });
 });

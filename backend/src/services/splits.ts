@@ -1181,7 +1181,6 @@ async function syncExpenseAttachmentsToUserTransaction(
             mimeType: true,
             sizeBytes: true,
             storageKey: true,
-            data: true,
         },
     });
     if (sharedAttachments.length === 0) return;
@@ -1218,7 +1217,6 @@ async function syncExpenseAttachmentsToUserTransaction(
                 mimeType: att.mimeType,
                 sizeBytes: att.sizeBytes,
                 storageKey: att.storageKey,
-                data: att.storageKey ? null : att.data,
             },
         });
         if (att.storageKey) seenKeys.add(att.storageKey);

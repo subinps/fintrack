@@ -14,6 +14,7 @@
     "db:dev": "prisma migrate dev",
     "db:dedupe": "ts-node scripts/dedupe-accounts.ts",
     "db:backfill-networth": "ts-node scripts/backfill-networth.ts",
+    "db:offload-attachments": "ts-node scripts/offload-attachments.ts",
     "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts"
   },
   "keywords": [],

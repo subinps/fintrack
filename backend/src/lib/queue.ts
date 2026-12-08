@@ -15,6 +15,33 @@ export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 export const RETRY_LIMIT = 3;
 
+const envPositiveInt = (name: string, fallback: number, min = 1): number => {
+    const parsed = Number.parseInt(process.env[name] ?? '', 10);
+    return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
+};
+
+/**
+ * Low-storage queue defaults so high-frequency cron sweeps (1m automations, 5m recurring)
+ * purge completed job rows quickly instead of letting the `pgboss` schema bloat.
+ */
+export function queuePolicyFor(name: QueueName) {
+    const deleteAfterSeconds = envPositiveInt(
+        'PGBOSS_DELETE_AFTER_SECONDS',
+        name === QUEUES.email ? 86_400 : 1800,
+        60
+    );
+    const retentionSeconds = envPositiveInt('PGBOSS_RETENTION_SECONDS', 259_200, 300);
+
+    return {
+        retryLimit: RETRY_LIMIT,
+        retryDelay: 30,
+        retryBackoff: true,
+        expireInSeconds: 15 * 60,
+        deleteAfterSeconds,
+        retentionSeconds,
+    };
+}
+
 let boss: PgBoss | null = null;
 
 export async function startQueue(): Promise<PgBoss> {
@@ -25,14 +52,17 @@ export async function startQueue(): Promise<PgBoss> {
         throw new Error('DATABASE_URL is required to start the job queue');
     }
 
-    const poolMax = Number.parseInt(process.env.PGBOSS_POOL_MAX ?? '2', 10);
-    const superviseIntervalSeconds = Number.parseInt(process.env.PGBOSS_SUPERVISE_INTERVAL_SECONDS ?? '300', 10);
+    const poolMax = envPositiveInt('PGBOSS_POOL_MAX', 2);
+    const superviseIntervalSeconds = envPositiveInt('PGBOSS_SUPERVISE_INTERVAL_SECONDS', 300, 30);
+    const maintenanceIntervalSeconds = envPositiveInt('PGBOSS_MAINTENANCE_INTERVAL_SECONDS', 3600, 60);
 
     const instance = new PgBoss({
         connectionString,
         schema: 'pgboss',
-        max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 2,
-        superviseIntervalSeconds: Number.isFinite(superviseIntervalSeconds) && superviseIntervalSeconds >= 30 ? superviseIntervalSeconds : 300,
+        max: poolMax,
+        superviseIntervalSeconds,
+        maintenanceIntervalSeconds,
+        warningRetentionDays: 1,
     });
 
     instance.on('error', (error) => {
@@ -42,12 +72,9 @@ export async function startQueue(): Promise<PgBoss> {
     await instance.start();
 
     for (const name of Object.values(QUEUES)) {
-        await instance.createQueue(name, {
-            retryLimit: RETRY_LIMIT,
-            retryDelay: 30,
-            retryBackoff: true,
-            expireInSeconds: 15 * 60,
-        });
+        const policy = queuePolicyFor(name);
+        await instance.createQueue(name, policy);
+        await instance.updateQueue(name, policy).catch(() => undefined);
     }
 
     boss = instance;
