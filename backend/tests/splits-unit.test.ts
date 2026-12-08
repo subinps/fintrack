@@ -7,6 +7,7 @@ import {
     balancesFor,
     claimPendingSplitInvitesForUser,
     computeCrossNetPlan,
+    deleteGroup,
     inviteByEmail,
     postMyShare,
     settlePlan,
@@ -16,6 +17,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalGroupFindFirst = prisma.splitGroup.findFirst;
     const originalGroupFindUnique = prisma.splitGroup.findUnique;
     const originalGroupUpdate = prisma.splitGroup.update;
+    const originalGroupDelete = prisma.splitGroup.delete;
     const originalMemberFindFirst = prisma.splitMember.findFirst;
     const originalMemberFindMany = prisma.splitMember.findMany;
     const originalMemberFindUnique = prisma.splitMember.findUnique;
@@ -30,6 +32,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalNotificationCreate = prisma.notification.create;
     const originalPushTokenFindMany = prisma.pushToken.findMany;
     const originalAttachmentFindMany = prisma.attachment.findMany;
+    const originalAttachmentDeleteMany = prisma.attachment.deleteMany;
+    const originalAttachmentCount = prisma.attachment.count;
     const originalAccountFindFirst = prisma.account.findFirst;
     const originalCounterFindMany = prisma.splitCounterAccount.findMany;
     const originalCounterFindUnique = prisma.splitCounterAccount.findUnique;
@@ -45,6 +49,10 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.splitGroup.findFirst = originalGroupFindFirst;
         prisma.splitGroup.findUnique = originalGroupFindUnique;
         prisma.splitGroup.update = originalGroupUpdate;
+        prisma.splitGroup.delete = originalGroupDelete;
+        prisma.attachment.findMany = originalAttachmentFindMany;
+        prisma.attachment.deleteMany = originalAttachmentDeleteMany;
+        prisma.attachment.count = originalAttachmentCount;
         prisma.splitMember.findFirst = originalMemberFindFirst;
         prisma.splitMember.findMany = originalMemberFindMany;
         prisma.splitMember.findUnique = originalMemberFindUnique;
@@ -885,5 +893,54 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-c', toName: 'Charlie', amountPaise: '10000' },
         ]);
         assert.equal(detail.crossNet?.appliedAdjustments[0].myTransactionId, 990);
+    });
+
+    it('deleteGroup allows deleting by owner even with posted transactions and allows non-owner member to remove group from their list', async () => {
+        let deletedGroupId: string | null = null;
+        let deletedAttachmentIds: string[] = [];
+
+        prisma.splitGroup.findFirst = (async () => ({ id: 'grp-posted', userId: 'user-a' })) as any;
+        prisma.attachment.findMany = (async () => [{ id: 'att-unposted', storageKey: null }]) as any;
+        prisma.splitGroup.delete = (async (args: any) => {
+            deletedGroupId = args.where.id;
+            return { id: deletedGroupId };
+        }) as any;
+        prisma.attachment.deleteMany = (async (args: any) => {
+            deletedAttachmentIds = args.where.id.in;
+            return { count: deletedAttachmentIds.length };
+        }) as any;
+        prisma.attachment.count = (async () => 0) as any;
+
+        await deleteGroup('user-a', 'grp-posted');
+        assert.equal(deletedGroupId, 'grp-posted');
+        assert.deepEqual(deletedAttachmentIds, ['att-unposted']);
+
+        // Joined non-owner member leaving does not fail or delete owner's group; unlinks self cleanly.
+        let unlinkedWhere: any = null;
+        let clearedCounterWhere: any = null;
+        prisma.splitGroup.findFirst = (async () => ({ id: 'grp-posted', userId: 'user-a' })) as any;
+        prisma.$transaction = (async (fn: any) => {
+            const tx = {
+                splitCounterAccount: {
+                    deleteMany: async (args: any) => {
+                        clearedCounterWhere = args.where;
+                        return { count: 1 };
+                    },
+                },
+                splitMember: {
+                    updateMany: async (args: any) => {
+                        unlinkedWhere = { where: args.where, data: args.data };
+                        return { count: 1 };
+                    },
+                },
+            };
+            return fn(tx);
+        }) as any;
+
+        await deleteGroup('user-b', 'grp-posted');
+        assert.deepEqual(clearedCounterWhere, { userId: 'user-b', groupId: 'grp-posted' });
+        assert.deepEqual(unlinkedWhere.where, { groupId: 'grp-posted', userId: 'user-b' });
+        assert.equal(unlinkedWhere.data.userId, null);
+        assert.equal(unlinkedWhere.data.status, 'DECLINED');
     });
 });

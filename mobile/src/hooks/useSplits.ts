@@ -42,6 +42,7 @@ export interface SplitGroupSummary {
   name: string;
   emoji: string | null;
   postingMode?: SplitPostingMode;
+  isOwner?: boolean;
   memberCount: number;
   expenseCount: number;
   totalPaise: string;

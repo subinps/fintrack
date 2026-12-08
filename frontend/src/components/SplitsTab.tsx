@@ -229,8 +229,10 @@ function InviteInbox() {
 
 export function SplitsTab() {
   const { data: groups, isLoading, isError, refetch } = useSplitGroups();
+  const removeGroup = useDeleteSplitGroup();
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string; isOwner: boolean } | null>(null);
 
   if (openGroupId) {
     return <GroupDetailView groupId={openGroupId} onBack={() => setOpenGroupId(null)} />;
@@ -285,10 +287,18 @@ export function SplitsTab() {
           {groups.map((group) => {
             const net = Number(group.myNetPaise);
             return (
-              <button
+              <div
                 key={group.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => setOpenGroupId(group.id)}
-                className="panel group flex min-h-[9rem] flex-col justify-between gap-4 p-5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setOpenGroupId(group.id);
+                  }
+                }}
+                className="panel group flex min-h-[9rem] cursor-pointer flex-col justify-between gap-4 p-5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -308,7 +318,22 @@ export function SplitsTab() {
                       {!group.isOwner ? ' · shared with you' : ''}
                     </p>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      aria-label={group.isOwner ? `Delete ${group.name}` : `Leave ${group.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDelete({ id: group.id, name: group.name, isOwner: group.isOwner });
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                  </div>
                 </div>
                 <div className="flex items-end justify-between gap-3">
                   <div>
@@ -327,11 +352,42 @@ export function SplitsTab() {
                     </p>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
       )}
+
+      <Dialog open={Boolean(confirmDelete)} onOpenChange={(open) => !open && setConfirmDelete(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {confirmDelete?.isOwner ? `Delete ${confirmDelete.name}?` : `Remove ${confirmDelete?.name ?? 'group'}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmDelete?.isOwner
+                ? 'Every expense, share and settlement record inside this group is removed. All transactions already posted to your ledger stay untouched in your books.'
+                : 'Removes this shared group from your list. All transactions already posted to your ledger stay untouched in your books.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirmDelete(null)}>
+              Keep it
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={removeGroup.isPending}
+              onClick={async () => {
+                if (!confirmDelete) return;
+                await removeGroup.mutateAsync(confirmDelete.id);
+                setConfirmDelete(null);
+              }}
+            >
+              {confirmDelete?.isOwner ? 'Delete group' : 'Remove group'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CreateGroupDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={setOpenGroupId} />
     </div>
@@ -1968,27 +2024,25 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             Add shared entry
           </Button>
           {group.isOwner ? (
-            <>
-              <Button
-                variant="outline"
-                className="min-h-11"
-                onClick={() => {
-                  setEditGroupName(group.name);
-                  setEditGroupEmoji(group.emoji ?? '');
-                  setEditGroupMode(group.postingMode);
-                  setEditGroupCrossNet(Boolean(group.crossNetEnabled));
-                  setEditGroupOpen(true);
-                }}
-              >
-                <Settings2 className="mr-2 h-4 w-4" />
-                Settings
-              </Button>
-              <Button variant="outline" className="min-h-11 text-destructive" onClick={() => setDeleteOpen(true)}>
-                <Trash2 className="mr-2 h-4 w-4" />
-                Delete
-              </Button>
-            </>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => {
+                setEditGroupName(group.name);
+                setEditGroupEmoji(group.emoji ?? '');
+                setEditGroupMode(group.postingMode);
+                setEditGroupCrossNet(Boolean(group.crossNetEnabled));
+                setEditGroupOpen(true);
+              }}
+            >
+              <Settings2 className="mr-2 h-4 w-4" />
+              Settings
+            </Button>
           ) : null}
+          <Button variant="outline" className="min-h-11 text-destructive" onClick={() => setDeleteOpen(true)}>
+            <Trash2 className="mr-2 h-4 w-4" />
+            {group.isOwner ? 'Delete' : 'Remove'}
+          </Button>
         </div>
       </div>
 
@@ -3245,9 +3299,11 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete {group.name}?</DialogTitle>
+            <DialogTitle>{group.isOwner ? `Delete ${group.name}?` : `Remove ${group.name}?`}</DialogTitle>
             <DialogDescription>
-              Every expense, share and settlement in this group is removed. Posted transactions stay in your ledger.
+              {group.isOwner
+                ? 'Every expense, share and settlement record inside this group is removed. All transactions already posted to your ledger stay untouched in your books.'
+                : 'Removes this group from your Shared view. All transactions already posted to your ledger stay untouched in your books.'}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -3262,7 +3318,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 onBack();
               }}
             >
-              Delete group
+              {group.isOwner ? 'Delete group' : 'Remove group'}
             </Button>
           </DialogFooter>
         </DialogContent>

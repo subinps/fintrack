@@ -307,12 +307,19 @@ export default function SplitsScreen() {
                     <Text variant="caption" color={tone}>
                       {myNet > 0n ? 'owed to you' : myNet < 0n ? 'you owe' : 'settled'}
                     </Text>
-                    <Chip
-                      label="+ Expense"
-                      compact
-                      selected
-                      onPress={() => router.push(`/splits/${group.id}?add=1`)}
-                    />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                      <Chip
+                        label="+ Expense"
+                        compact
+                        selected
+                        onPress={() => router.push(`/splits/${group.id}?add=1`)}
+                      />
+                      <Chip
+                        label={group.isOwner ? 'Delete' : 'Remove'}
+                        compact
+                        onPress={() => setToDelete(group)}
+                      />
+                    </View>
                   </View>
                 </Card>
               </Pressable>
@@ -479,12 +486,20 @@ export default function SplitsScreen() {
       <Dialog
         visible={toDelete !== null}
         onClose={() => setToDelete(null)}
-        title={`Delete ${toDelete?.name ?? 'this group'}?`}
-        message="Expenses recorded in this group are removed with it. This cannot be undone."
+        title={
+          toDelete?.isOwner === false
+            ? `Remove ${toDelete?.name ?? 'this group'}?`
+            : `Delete ${toDelete?.name ?? 'this group'}?`
+        }
+        message={
+          toDelete?.isOwner === false
+            ? 'Removes this group from your list. Any transactions already posted to your ledger stay untouched in your books.'
+            : 'Expenses, shares and settlements in this group are removed. Any transactions already posted to your ledger stay untouched in your books.'
+        }
         actions={[
           { label: 'Keep', onPress: () => setToDelete(null) },
           {
-            label: 'Delete',
+            label: toDelete?.isOwner === false ? 'Remove' : 'Delete',
             variant: 'danger',
             onPress: async () => {
               if (!toDelete) return;

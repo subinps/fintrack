@@ -1213,7 +1213,26 @@ export default function SplitGroupScreen() {
                     </View>
                     <Button label="Configure" icon="settings-outline" variant="outline" size="sm" onPress={openGroupSettings} />
                   </Card>
-                ) : null}
+                ) : (
+                  <Card padding={space.lg} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="label">Leave group</Text>
+                      <Text variant="caption" tone="muted">
+                        Removes this group from your list; posted transactions stay in your ledger.
+                      </Text>
+                    </View>
+                    <Button
+                      label="Remove"
+                      variant="outline"
+                      size="sm"
+                      accent={colors.expense}
+                      onPress={() => {
+                        if (!group.data) return;
+                        void deleteGroup.mutateAsync(group.data.id).then(() => router.back());
+                      }}
+                    />
+                  </Card>
+                )}
               </View>
             ) : null}
           </>

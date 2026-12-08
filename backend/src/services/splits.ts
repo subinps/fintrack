@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { canonicalGmailLocal, findUserByEmail, normalizeEmail } from '../lib/auth-users';
+import { removeAttachmentFile } from '../lib/attachment-store';
 import { renderAuthEmail } from '../lib/email';
 import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
 import { signSplitInviteToken, verifySplitInviteToken } from '../lib/split-invite-token';
@@ -1236,8 +1237,45 @@ export async function updateGroup(
 }
 
 export async function deleteGroup(userId: string, groupId: string) {
-    await ownedGroup(userId, groupId);
-    await prisma.splitGroup.delete({ where: { id: groupId } });
+    const group = await accessibleGroup(userId, groupId);
+    if (group.userId === userId) {
+        // Groups are only a medium to record shared transactions: deleting the group keeps
+        // every posted Transaction and its receipts in members' ledgers while cleaning up
+        // unposted group-only attachments.
+        const unpostedAttachments = await prisma.attachment
+            .findMany({
+                where: { splitExpense: { groupId }, transactionId: null },
+                select: { id: true, storageKey: true },
+            })
+            .catch(() => [] as { id: string; storageKey: string | null }[]);
+
+        await prisma.splitGroup.delete({ where: { id: groupId } });
+
+        if (unpostedAttachments.length > 0) {
+            const unpostedIds = unpostedAttachments.map((a) => a.id);
+            await prisma.attachment.deleteMany({ where: { id: { in: unpostedIds } } }).catch(() => undefined);
+            const candidateKeys = [
+                ...new Set(unpostedAttachments.map((a) => a.storageKey).filter((k): k is string => Boolean(k))),
+            ];
+            for (const key of candidateKeys) {
+                const refs = await prisma.attachment.count({ where: { storageKey: key } }).catch(() => 1);
+                if (refs === 0) {
+                    await removeAttachmentFile(key).catch(() => undefined);
+                }
+            }
+        }
+        return;
+    }
+
+    // Joined non-owner members can also remove/leave the group from their view without
+    // losing any transactions already posted to their ledger.
+    await prisma.$transaction(async (tx) => {
+        await tx.splitCounterAccount.deleteMany({ where: { userId, groupId } });
+        await tx.splitMember.updateMany({
+            where: { groupId, userId },
+            data: { userId: null, status: 'DECLINED', respondedAt: new Date() },
+        });
+    });
 }
 
 export async function addMember(userId: string, groupId: string, input: MemberEntry, origins?: InviteOriginOptions) {
