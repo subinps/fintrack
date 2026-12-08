@@ -792,7 +792,8 @@ async function expenseAccountFor(userId: string, chosenId: number | null, catego
 /**
  * Every person the user books shared spending against, read from the ledger so the
  * Debts screen and the group screen cannot disagree: works for both group owners
- * and joined members whose books hold receivable person accounts.
+ * and joined members whose books hold receivable person accounts. Each row is that
+ * group's balance for that person — one account can serve several groups.
  */
 export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const ownedMembers = await prisma.splitMember.findMany({
@@ -819,6 +820,7 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
 
     const resolved: {
         accountId: number;
+        boundAccountId: number | null;
         memberId: string;
         name: string;
         email: string | null;
@@ -826,6 +828,7 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
         groupName: string;
     }[] = ownedMembers.map((member) => ({
         accountId: member.accountId!,
+        boundAccountId: member.accountId!,
         memberId: member.id,
         name: member.name,
         email: member.email,
@@ -838,6 +841,7 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
         if (!accountId) continue;
         resolved.push({
             accountId,
+            boundAccountId: null,
             memberId: member.id,
             name: member.name,
             email: member.email,
@@ -849,29 +853,62 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
     if (resolved.length === 0) return [];
 
     const accountIds = [...new Set(resolved.map((entry) => entry.accountId))];
-    const [rows, counts] = await Promise.all([
-        prisma.transactionSplit.groupBy({
-            by: ['accountId'],
-            where: {
-                accountId: { in: accountIds },
-                transaction: { status: 'COMPLETED', deletedAt: null },
-            },
-            _sum: { amount: true },
-        }),
-        prisma.transactionSplit.groupBy({
-            by: ['accountId'],
-            where: {
-                accountId: { in: accountIds },
-                transaction: { status: 'COMPLETED', deletedAt: null },
-            },
-            _count: { _all: true },
-        }),
-    ]);
-    const balances = new Map(rows.map((row) => [row.accountId, row._sum.amount ?? 0n]));
-    const countMap = new Map(counts.map((row) => [row.accountId, row._count._all]));
+    // One person account can serve several groups — a joined member resolves it by name,
+    // and an owner may link the same account to two members — so a raw account total would
+    // be stamped on every row. Each posting carries the split behind it in `sourceId`,
+    // which is what attributes it to a group.
+    const splits = await prisma.transactionSplit.findMany({
+        where: {
+            accountId: { in: accountIds },
+            transaction: { status: 'COMPLETED', deletedAt: null },
+        },
+        select: { accountId: true, amount: true, transaction: { select: { sourceId: true } } },
+    });
+
+    const sourceIds = [
+        ...new Set(splits.map((split) => split.transaction.sourceId).filter((id): id is string => Boolean(id))),
+    ];
+    const [expenses, settlements] = sourceIds.length
+        ? await Promise.all([
+              prisma.splitExpense.findMany({ where: { id: { in: sourceIds } }, select: { id: true, groupId: true } }),
+              prisma.splitSettlement.findMany({ where: { id: { in: sourceIds } }, select: { id: true, groupId: true } }),
+          ])
+        : [[], []];
+    const groupOfSource = new Map<string, string>();
+    for (const expense of expenses) groupOfSource.set(expense.id, expense.groupId);
+    for (const settlement of settlements) groupOfSource.set(settlement.id, settlement.groupId);
+
+    const groupsOfAccount = new Map<number, Set<string>>();
+    const boundGroups = new Map<number, Set<string>>();
+    for (const entry of resolved) {
+        groupsOfAccount.set(entry.accountId, (groupsOfAccount.get(entry.accountId) ?? new Set()).add(entry.groupId));
+        if (entry.boundAccountId === null) continue;
+        boundGroups.set(entry.boundAccountId, (boundGroups.get(entry.boundAccountId) ?? new Set()).add(entry.groupId));
+    }
+
+    const totals = new Map<string, { sum: bigint; count: number }>();
+    const addTo = (groupId: string, accountId: number, amount: bigint) => {
+        const key = `${groupId}:${accountId}`;
+        const total = totals.get(key);
+        totals.set(key, { sum: (total?.sum ?? 0n) + amount, count: (total?.count ?? 0) + 1 });
+    };
+    for (const split of splits) {
+        const groupId = split.transaction.sourceId ? groupOfSource.get(split.transaction.sourceId) : undefined;
+        if (groupId) {
+            if (groupsOfAccount.get(split.accountId)?.has(groupId)) addTo(groupId, split.accountId, split.amount);
+            continue;
+        }
+        // No split behind it (a manual entry): it belongs to the group that names the
+        // account, and otherwise to the only group using it.
+        const bound = boundGroups.get(split.accountId);
+        const groups = groupsOfAccount.get(split.accountId);
+        const only = bound?.size === 1 ? [...bound][0] : groups?.size === 1 ? [...groups][0] : undefined;
+        if (only) addTo(only, split.accountId, split.amount);
+    }
 
     return resolved.map((entry) => {
-        const balance = balances.get(entry.accountId) ?? 0n;
+        const total = totals.get(`${entry.groupId}:${entry.accountId}`);
+        const balance = total?.sum ?? 0n;
         return {
             accountId: entry.accountId,
             memberId: entry.memberId,
@@ -881,7 +918,7 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
             groupName: entry.groupName,
             balancePaise: balance.toString(),
             nature: balance > 0n ? 'RECEIVABLE' : balance < 0n ? 'PAYABLE' : 'SETTLED',
-            transactionCount: countMap.get(entry.accountId) ?? 0,
+            transactionCount: total?.count ?? 0,
         };
     });
 }

@@ -1,5 +1,24 @@
 # Changelog — FinTrack
 
+## Unreleased — people balances are per group
+
+### Fixed
+
+- **A person's balance is now that group's balance, not the whole account's.** A joined member's
+  mirrored receivable account is resolved by name, so every group that person belongs to posted into
+  one account and `/api/splits/people` stamped the same total on every group's row — the People tab
+  then summed it once per group and a group's own screen disagreed with the ledger
+  (`tests/split-groups.test.ts:454` showed ₹1,700 payable where ₹200 was due). `personBalances` reads
+  each posting's `sourceId` to find the split behind it and reports that group's sum only; a posting
+  with no split behind it belongs to the group that names the account, or to the only group using it.
+
+### Removed
+
+- **Dead code and dependencies.** Nine unrendered frontend components, six unimported mobile modules,
+  a committed scratch test (`tests/tmp-settle.test.ts`) and the duplicate `apk-build.yml` workflow
+  (identical to `android-build.yml`) are gone, along with 24 frontend and 6 backend packages nothing
+  imported. `mobile/src/services/headlessTask.ts` stays: `App.tsx` registers its handler.
+
 ## Unreleased — shared expenses post from the saved account
 
 ### Fixed

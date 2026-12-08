@@ -150,7 +150,7 @@ export async function startWorker(): Promise<void> {
         }
     );
 
-    // Nightly at 23:59 UTC, matching the schedule the old node-cron jobs used.
+    // Nightly at 23:59 UTC.
     await boss.schedule(QUEUES.prices, '59 23 * * *', {}, { tz: 'UTC' });
     await boss.schedule(QUEUES.networth, '59 23 * * *', {}, { tz: 'UTC' });
 
