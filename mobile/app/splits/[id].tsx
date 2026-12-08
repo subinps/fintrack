@@ -84,6 +84,9 @@ interface SettleTarget {
   amountPaise: string;
 }
 
+type GroupViewTab = 'ENTRIES' | 'SETTLE' | 'BALANCES' | 'PEOPLE';
+type EntryFilterTab = 'ALL' | 'ACTION' | 'POSTED';
+
 export default function SplitGroupScreen() {
   const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
   const router = useRouter();
@@ -112,6 +115,8 @@ export default function SplitGroupScreen() {
 
   const [expenseSheet, setExpenseSheet] = useState(false);
   const autoOpenedRef = useRef(false);
+  const [groupTab, setGroupTab] = useState<GroupViewTab>('ENTRIES');
+  const [entryFilter, setEntryFilter] = useState<EntryFilterTab>('ALL');
   const [memberSheet, setMemberSheet] = useState(false);
   const [dateTarget, setDateTarget] = useState<null | 'expense' | 'postShare'>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
@@ -495,313 +500,597 @@ export default function SplitGroupScreen() {
         <ErrorState message="That group did not load." onRetry={() => void group.refetch()} />
       ) : group.isLoading || !group.data ? (
         <SkeletonList rows={4} />
-      ) : (
-        <>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                label="Add shared expense"
-                icon="add-circle-outline"
-                size="lg"
-                fullWidth
+      ) : (() => {
+        const myNet = me ? minor(me.netPaise) : 0n;
+        const myTransfers = me
+          ? group.data.transfers.filter((transfer) => transfer.fromId === me.id || transfer.toId === me.id)
+          : group.data.transfers;
+        const payableTransfers = me ? myTransfers.filter((t) => t.fromId === me.id) : [];
+        const receivableTransfers = me ? myTransfers.filter((t) => t.toId === me.id) : myTransfers;
+        const mySettlements = me
+          ? group.data.settlements.filter((settlement) => settlement.fromId === me.id || settlement.toId === me.id)
+          : group.data.settlements;
+
+        const classifyEntry = (expense: SplitExpense) => {
+          const inMyBooks = Boolean(expense.myShareTransactionId);
+          const iAmPayer = expense.paidById === me?.id;
+          const myShare = expense.shares.find((s) => s.memberId === me?.id);
+          const myShareAmt = myShare ? Number(myShare.amountPaise) : 0;
+          const needsApproval = expense.status === 'PENDING';
+          const isRejected = expense.status === 'REJECTED';
+          const canAddToBooks =
+            !needsApproval &&
+            !isRejected &&
+            !inMyBooks &&
+            expense.myShareSharedForBooks !== false &&
+            (iAmPayer || myShareAmt > 0);
+          return { inMyBooks, iAmPayer, myShareAmt, needsApproval, isRejected, canAddToBooks };
+        };
+
+        const actionEntries = group.data.expenses.filter((e) => {
+          const c = classifyEntry(e);
+          return c.needsApproval || c.canAddToBooks;
+        });
+        const postedEntries = group.data.expenses.filter((e) => classifyEntry(e).inMyBooks);
+        const visibleEntries =
+          entryFilter === 'ACTION'
+            ? actionEntries
+            : entryFilter === 'POSTED'
+              ? postedEntries
+              : group.data.expenses;
+
+        const myTone = myNet > 0n ? colors.income : myNet < 0n ? colors.expense : colors.mutedForeground;
+
+        return (
+          <>
+            {/* At-a-glance Summary Strip */}
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Card
+                padding={space.md}
+                style={{ flex: 1, gap: 2, borderColor: myNet !== 0n ? myTone : colors.border }}
+              >
+                <Text variant="eyebrow" tone="muted">
+                  YOUR POSITION
+                </Text>
+                <Money value={myNet < 0n ? -myNet : myNet} size="title" color={myTone} />
+                <Text variant="caption" color={myTone}>
+                  {myNet > 0n ? 'Owed to you' : myNet < 0n ? 'You owe' : 'All settled'}
+                </Text>
+              </Card>
+
+              <Pressable
+                onPress={() => setGroupTab('SETTLE')}
+                style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.8 : 1 }]}
+              >
+                <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
+                  <Text variant="eyebrow" tone="muted">
+                    SETTLE UP
+                  </Text>
+                  <Text variant="title">{myTransfers.length}</Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {myTransfers.length === 0
+                      ? 'Nothing pending'
+                      : `${payableTransfers.length} pay · ${receivableTransfers.length} collect`}
+                  </Text>
+                </Card>
+              </Pressable>
+
+              <Pressable
                 onPress={() => {
-                  resetExpenseForm();
-                  setExpenseSheet(true);
+                  setGroupTab('ENTRIES');
+                  setEntryFilter(actionEntries.length > 0 ? 'ACTION' : 'ALL');
                 }}
+                style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.8 : 1 }]}
+              >
+                <Card
+                  padding={space.md}
+                  style={{
+                    flex: 1,
+                    gap: 2,
+                    borderColor: actionEntries.length > 0 ? colors.primary : colors.border,
+                  }}
+                >
+                  <Text variant="eyebrow" tone="muted">
+                    BOOKS SYNC
+                  </Text>
+                  <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
+                    {actionEntries.length}
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {actionEntries.length === 0 ? 'Up to date' : 'Need action'}
+                  </Text>
+                </Card>
+              </Pressable>
+            </View>
+
+            {/* Primary Actions */}
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="Add shared entry"
+                  icon="add-circle-outline"
+                  size="lg"
+                  fullWidth
+                  onPress={() => {
+                    resetExpenseForm();
+                    setExpenseSheet(true);
+                  }}
+                />
+              </View>
+              <Button
+                label="Add person"
+                icon="person-add-outline"
+                variant="outline"
+                size="lg"
+                onPress={() => setMemberSheet(true)}
               />
             </View>
-            <Button
-              label="Add person"
-              icon="person-add-outline"
-              variant="outline"
-              size="lg"
-              onPress={() => setMemberSheet(true)}
-            />
-          </View>
 
-          <SectionHeader title="Balances" hint="Paid, owed, net and linked book account" />
-          <Card padding={space.lg} style={{ gap: space.md }}>
-            {group.data.members.map((member) => {
-              const net = minor(member.netPaise);
-              const isSelfMember = member.id === me?.id;
-              const tone = net > 0n ? colors.income : net < 0n ? colors.expense : colors.mutedForeground;
-              const resolvedCounterId =
-                member.myCounterAccountId ?? (isOwner ? member.accountId : null);
-              const linkedAccount = resolvedCounterId ? accountById.get(resolvedCounterId) : undefined;
-              return (
-                <View key={member.id} style={{ gap: space.xs }}>
-                  <View style={styles.memberRow}>
-                    <View style={[styles.avatar, { backgroundColor: isSelfMember ? colors.primarySoft : colors.surfaceStrong }]}>
-                      <Text variant="label" color={isSelfMember ? colors.primaryStrong : colors.foreground}>
-                        {member.name.charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="body">
-                        {member.name}
-                        {isSelfMember ? ' (you)' : ''}
-                      </Text>
-                      {member.email && !isSelfMember ? (
-                        <Text variant="caption" tone="muted" numberOfLines={1}>
-                          {member.email}
-                        </Text>
-                      ) : null}
-                      <Text variant="caption" tone="muted">
-                        paid{' '}
-                        {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
-                          Number(minor(member.paidPaise)) / 100,
-                        )}{' '}
-                        · share{' '}
-                        {new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
-                          Number(minor(member.owedPaise)) / 100,
-                        )}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                      <Money value={net < 0n ? -net : net} size="title" color={tone} />
-                      <Text variant="caption" color={tone}>
-                        {net > 0n ? 'gets back' : net < 0n ? 'owes' : 'even'}
-                      </Text>
-                    </View>
-                    {isOwner && !isSelfMember ? (
-                      <Pressable
-                        onPress={() => openEditMember({ id: member.id, name: member.name, email: member.email })}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Edit ${member.name}`}
-                        style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
-                      >
-                        <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
-                      </Pressable>
-                    ) : null}
-                    {isOwner && !isSelfMember ? (
-                      <Pressable
-                        onPress={() => setToRemove({ id: member.id, name: member.name })}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${member.name} from the group`}
-                        style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
-                        android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-                      >
-                        <Text variant="caption" tone="muted">
-                          ×
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  {!isSelfMember ? (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingLeft: 48 }}>
-                      <Chip
-                        label={linkedAccount ? `Books: ${linkedAccount.name}` : 'Link book account'}
-                        icon="link-outline"
-                        compact
-                        selected={Boolean(linkedAccount)}
-                        onPress={() =>
-                          setPicker({ kind: 'memberAccount', memberId: member.id, memberName: member.name })
-                        }
-                      />
-                      {!linkedAccount ? (
-                        <Chip
-                          label="Create person account"
-                          icon="person-add-outline"
-                          compact
-                          onPress={() => {
-                            if (!group.data) return;
-                            void setMemberAccount
-                              .mutateAsync({ groupId: group.data.id, memberId: member.id, accountId: null })
-                              .then(() => snackbar.show({ message: `Created account for ${member.name}`, tone: 'income' }))
-                              .catch((cause) => notify(errorMessage(cause, 'Could not create account')));
-                          }}
-                        />
-                      ) : (
-                        <Chip
-                          label="View ledger"
-                          icon="open-outline"
-                          compact
-                          onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: linkedAccount.id } })}
-                        />
-                      )}
-                    </View>
-                  ) : null}
+            {/* Grouped Navigation */}
+            <SegmentedControl<GroupViewTab>
+              value={groupTab}
+              onChange={setGroupTab}
+              dense
+              accessibilityLabel="Group sections"
+              options={[
+                { value: 'ENTRIES', label: `Entries (${group.data.expenses.length})` },
+                { value: 'SETTLE', label: `Settle (${myTransfers.length})` },
+                { value: 'BALANCES', label: 'Balances' },
+                { value: 'PEOPLE', label: `People (${group.data.members.length})` },
+              ]}
+            />
+
+            {/* TAB 1: ENTRIES */}
+            {groupTab === 'ENTRIES' ? (
+              <View style={{ gap: space.md }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  <Chip
+                    label={`All (${group.data.expenses.length})`}
+                    compact
+                    selected={entryFilter === 'ALL'}
+                    onPress={() => setEntryFilter('ALL')}
+                  />
+                  <Chip
+                    label={`Needs action (${actionEntries.length})`}
+                    compact
+                    selected={entryFilter === 'ACTION'}
+                    onPress={() => setEntryFilter('ACTION')}
+                  />
+                  <Chip
+                    label={`In books (${postedEntries.length})`}
+                    compact
+                    selected={entryFilter === 'POSTED'}
+                    onPress={() => setEntryFilter('POSTED')}
+                  />
                 </View>
-              );
-            })}
-            {(group.data.invited?.length ?? 0) > 0 ? (
-              <View style={{ gap: space.xs, paddingTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
-                <Text variant="eyebrow" tone="muted">
-                  INVITED · WAITING
-                </Text>
-                {group.data.invited!.map((entry) => (
-                  <View key={entry.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
-                    <View style={{ flex: 1 }}>
-                      <Text variant="body" numberOfLines={1}>{entry.name}</Text>
-                      {entry.email ? (
-                        <Text variant="caption" tone="muted" numberOfLines={1}>{entry.email}</Text>
-                      ) : null}
-                    </View>
-                    {isOwner ? (
-                      <Chip
-                        label="Edit"
-                        icon="create-outline"
-                        compact
-                        onPress={() => openEditMember(entry)}
-                      />
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </Card>
 
-          <SectionHeader title="Settle up" hint="Fewest payments to make everyone even" />
-          {group.data.transfers.length === 0 ? (
-            <Card padding={space.lg}>
-              <Text variant="body" color={colors.income}>
-                All square. Nothing to transfer.
-              </Text>
-            </Card>
-          ) : (
-            <View style={{ gap: space.sm }}>
-              {group.data.transfers.map((transfer) => {
-                const mine = transfer.fromId === me?.id || transfer.toId === me?.id;
-                return (
-                  <Card key={`${transfer.fromId}-${transfer.toId}`} padding={space.lg} style={styles.transfer}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="body">
-                        {transfer.fromId === me?.id ? 'You' : transfer.fromName} →{' '}
-                        {transfer.toId === me?.id ? 'you' : transfer.toName}
-                      </Text>
-                      <Money value={minor(transfer.amountPaise)} size="title" />
-                      {mine ? (
-                        <Text variant="caption" color={colors.mutedForeground}>
-                          {transfer.toId === me?.id ? 'coming to you' : 'you owe this'}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Button
-                      label="Settle"
-                      variant={mine ? 'filled' : 'tonal'}
-                      size="sm"
-                      onPress={() => openSettle(transfer)}
-                    />
-                  </Card>
-                );
-              })}
-            </View>
-          )}
-
-          {group.data.settlements.length > 0 ? (
-            <>
-              <SectionHeader title="Payments" hint="recorded settle-ups" />
-              <Card padding={0}>
-                {group.data.settlements.map((settlement) => {
-                  const postedMine = Boolean(settlement.myTransactionId);
-                  const canPostMine = Boolean(settlement.canPostToBooks && !postedMine);
-                  return (
-                    <ListItem
-                      key={settlement.id}
-                      icon={postedMine || settlement.transactionId ? 'checkmark-circle-outline' : 'ellipse-outline'}
-                      iconTone={postedMine ? colors.income : colors.mutedForeground}
-                      title={`${settlement.fromId === me?.id ? 'You' : memberNameById(settlement.fromId)} → ${
-                        settlement.toId === me?.id ? 'you' : memberNameById(settlement.toId)
-                      }`}
-                      subtitle={`${new Date(settlement.date).toLocaleDateString(locale, {
-                        day: 'numeric',
-                        month: 'short',
-                      })} · ${postedMine ? 'in your books' : canPostMine ? 'tap to add to books' : settlement.transactionId ? 'in ledger' : 'group only'}`}
-                      trailing={<Money value={minor(settlement.amountPaise)} size="body" />}
-                      onPress={canPostMine ? () => setPicker({ kind: 'postSettlement', settlement }) : undefined}
-                    />
-                  );
-                })}
-              </Card>
-            </>
-          ) : null}
-
-          <SectionHeader
-            title="Expenses"
-            hint={`${group.data.expenses.length} recorded · ${new Intl.NumberFormat(locale, {
-              style: 'currency',
-              currency,
-              maximumFractionDigits: 0,
-            }).format(Number(minor(group.data.totalPaise)) / 100)} total`}
-          />
-          {group.data.expenses.length === 0 ? (
-            <EmptyState
-              icon="receipt-outline"
-              title="No expenses yet"
-              body="Add what was paid, choose who shared it, and the balances update."
-              actionLabel="Add the first expense"
-              onAction={() => {
-                resetExpenseForm();
-                setExpenseSheet(true);
-              }}
-            />
-          ) : (
-            <Card padding={0}>
-              {group.data.expenses.map((expense, index) => {
-                const inMyBooks = Boolean(expense.myShareTransactionId);
-                const iAmPayer = expense.paidById === me?.id;
-                const myShare = expense.shares.find((s) => s.memberId === me?.id);
-                const myShareAmt = myShare ? Number(myShare.amountPaise) : 0;
-                const canAddToBooks =
-                  expense.status !== 'PENDING' &&
-                  expense.status !== 'REJECTED' &&
-                  !inMyBooks &&
-                  expense.myShareSharedForBooks !== false &&
-                  (iAmPayer || myShareAmt > 0);
-                const isIncome = expense.entryType === 'INCOME';
-                const typeTag =
-                  expense.entryType && expense.entryType !== 'EXPENSE'
-                    ? ` · ${expense.entryType.charAt(0) + expense.entryType.slice(1).toLowerCase()}`
-                    : '';
-                return (
-                  <ListItem
-                    key={expense.id}
-                    title={expense.description}
-                    subtitle={`${iAmPayer ? 'You' : expense.paidByName} ${isIncome ? 'received' : 'paid'} · ${new Date(expense.date).toLocaleDateString(locale, {
-                      day: 'numeric',
-                      month: 'short',
-                    })}${typeTag}${expense.category ? ` · ${expense.category}` : ''}${
-                      (expense.attachments?.length ?? 0) > 0
-                        ? ` · 📎 ${expense.attachments!.length} receipt${expense.attachments!.length === 1 ? '' : 's'}`
-                        : ''
-                    }${
-                      !iAmPayer && myShareAmt > 0
-                        ? isIncome
-                          ? ` · ${expense.paidByName} owes you ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
-                          : ` · You owe ${expense.paidByName} ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
-                        : ''
-                    }${
-                      expense.status === 'PENDING'
-                        ? ' · Pending approval'
-                        : expense.status === 'REJECTED'
+                {visibleEntries.length === 0 ? (
+                  <EmptyState
+                    icon="receipt-outline"
+                    title={
+                      entryFilter === 'ACTION'
+                        ? 'Nothing needs your action'
+                        : entryFilter === 'POSTED'
+                          ? 'No entries in your books yet'
+                          : 'No shared entries yet'
+                    }
+                    body={
+                      entryFilter === 'ALL'
+                        ? 'Add a shared expense, asset, liability payment, or income and the balances update.'
+                        : 'Switch filter above to view all shared entries.'
+                    }
+                    actionLabel={entryFilter === 'ALL' ? 'Add the first entry' : 'Show all entries'}
+                    onAction={() => {
+                      if (entryFilter === 'ALL') {
+                        resetExpenseForm();
+                        setExpenseSheet(true);
+                      } else {
+                        setEntryFilter('ALL');
+                      }
+                    }}
+                  />
+                ) : (
+                  <Card padding={0}>
+                    {visibleEntries.map((expense, index) => {
+                      const { inMyBooks, iAmPayer, myShareAmt, needsApproval, isRejected, canAddToBooks } =
+                        classifyEntry(expense);
+                      const isIncome = expense.entryType === 'INCOME';
+                      const typeTag =
+                        expense.entryType && expense.entryType !== 'EXPENSE'
+                          ? ` · ${expense.entryType.charAt(0) + expense.entryType.slice(1).toLowerCase()}`
+                          : '';
+                      const statusTag = needsApproval
+                        ? ' · Approval needed'
+                        : isRejected
                           ? ' · Rejected'
                           : inMyBooks
                             ? ' · In your books'
                             : canAddToBooks
                               ? ' · Tap to add to books'
+                              : '';
+                      return (
+                        <ListItem
+                          key={expense.id}
+                          icon={
+                            needsApproval
+                              ? 'time-outline'
+                              : inMyBooks
+                                ? 'checkmark-circle-outline'
+                                : canAddToBooks
+                                  ? 'book-outline'
+                                  : 'receipt-outline'
+                          }
+                          iconTone={
+                            inMyBooks
+                              ? colors.income
+                              : needsApproval || canAddToBooks
+                                ? colors.primary
+                                : colors.mutedForeground
+                          }
+                          title={expense.description}
+                          subtitle={`${iAmPayer ? 'You' : expense.paidByName} ${isIncome ? 'received' : 'paid'} · ${new Date(
+                            expense.date,
+                          ).toLocaleDateString(locale, {
+                            day: 'numeric',
+                            month: 'short',
+                          })}${typeTag}${expense.category ? ` · ${expense.category}` : ''}${
+                            (expense.attachments?.length ?? 0) > 0
+                              ? ` · 📎 ${expense.attachments!.length}`
                               : ''
-                    }`}
-                    divider={index < group.data!.expenses.length - 1}
-                    trailing={<Money value={minor(expense.amountPaise)} size="title" />}
-                    onPress={() => {
-                      if (canAddToBooks) {
-                        openPostShareSheet(expense);
-                      } else {
-                        setSelectedExpense(expense);
-                      }
-                    }}
-                  />
-                );
-              })}
-            </Card>
-          )}
-          <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
-            Tap an expense to post your share to the ledger or remove it.
-          </Text>
-        </>
-      )}
+                          }${
+                            !iAmPayer && myShareAmt > 0
+                              ? isIncome
+                                ? ` · Gets back ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
+                                : ` · Your share ${symbol}${minorToDecimal(BigInt(myShareAmt), currency)}`
+                              : ''
+                          }${statusTag}`}
+                          divider={index < visibleEntries.length - 1}
+                          trailing={<Money value={minor(expense.amountPaise)} size="title" />}
+                          onPress={() => {
+                            if (canAddToBooks) {
+                              openPostShareSheet(expense);
+                            } else {
+                              setSelectedExpense(expense);
+                            }
+                          }}
+                        />
+                      );
+                    })}
+                  </Card>
+                )}
+                <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
+                  Tap any entry to add your share to your books, view receipts, approve, or remove it.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* TAB 2: SETTLE & PAYMENTS */}
+            {groupTab === 'SETTLE' ? (
+              <View style={{ gap: space.md }}>
+                <SectionHeader
+                  title="Payable · You owe"
+                  hint={
+                    payableTransfers.length === 0
+                      ? 'Nothing you need to pay right now'
+                      : `${payableTransfers.length} payment${payableTransfers.length === 1 ? '' : 's'} due`
+                  }
+                />
+                {payableTransfers.length === 0 ? (
+                  <Card padding={space.md}>
+                    <Text variant="body" tone="muted">
+                      You have no pending payables in this group.
+                    </Text>
+                  </Card>
+                ) : (
+                  <View style={{ gap: space.sm }}>
+                    {payableTransfers.map((transfer) => (
+                      <Card
+                        key={`pay-${transfer.fromId}-${transfer.toId}`}
+                        padding={space.lg}
+                        style={[styles.transfer, { borderColor: colors.expense }]}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text variant="eyebrow" color={colors.expense}>
+                            YOU OWE
+                          </Text>
+                          <Text variant="body">Pay {transfer.toName}</Text>
+                          <Money value={minor(transfer.amountPaise)} size="title" color={colors.expense} />
+                        </View>
+                        <Button label="Pay & settle" size="sm" onPress={() => openSettle(transfer)} />
+                      </Card>
+                    ))}
+                  </View>
+                )}
+
+                <SectionHeader
+                  title="Receivable · Owed to you"
+                  hint={
+                    receivableTransfers.length === 0
+                      ? 'No one owes you right now'
+                      : `${receivableTransfers.length} pending collection${receivableTransfers.length === 1 ? '' : 's'}`
+                  }
+                />
+                {receivableTransfers.length === 0 ? (
+                  <Card padding={space.md}>
+                    <Text variant="body" tone="muted">
+                      No pending receivables from members right now.
+                    </Text>
+                  </Card>
+                ) : (
+                  <View style={{ gap: space.sm }}>
+                    {receivableTransfers.map((transfer) => (
+                      <Card
+                        key={`recv-${transfer.fromId}-${transfer.toId}`}
+                        padding={space.lg}
+                        style={[styles.transfer, { borderColor: colors.income }]}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text variant="eyebrow" color={colors.income}>
+                            OWED TO YOU
+                          </Text>
+                          <Text variant="body">From {transfer.fromName}</Text>
+                          <Money value={minor(transfer.amountPaise)} size="title" color={colors.income} />
+                        </View>
+                        <Button
+                          label="Record received"
+                          variant="tonal"
+                          size="sm"
+                          onPress={() => openSettle(transfer)}
+                        />
+                      </Card>
+                    ))}
+                  </View>
+                )}
+
+                <SectionHeader title="Your payment history" hint="Recorded settle-ups involving you" />
+                {mySettlements.length === 0 ? (
+                  <Card padding={space.md}>
+                    <Text variant="body" tone="muted">
+                      No settle-up payments recorded for you yet.
+                    </Text>
+                  </Card>
+                ) : (
+                  <Card padding={0}>
+                    {mySettlements.map((settlement, index) => {
+                      const postedMine = Boolean(settlement.myTransactionId);
+                      const canPostMine = Boolean(settlement.canPostToBooks && !postedMine);
+                      const paidByMe = settlement.fromId === me?.id;
+                      return (
+                        <ListItem
+                          key={settlement.id}
+                          icon={postedMine || settlement.transactionId ? 'checkmark-circle-outline' : 'ellipse-outline'}
+                          iconTone={postedMine ? colors.income : canPostMine ? colors.primary : colors.mutedForeground}
+                          title={`${paidByMe ? 'You paid' : memberNameById(settlement.fromId) + ' paid'} → ${
+                            settlement.toId === me?.id ? 'you' : memberNameById(settlement.toId)
+                          }`}
+                          subtitle={`${new Date(settlement.date).toLocaleDateString(locale, {
+                            day: 'numeric',
+                            month: 'short',
+                          })} · ${postedMine ? 'In your books' : canPostMine ? 'Tap to add to books' : settlement.transactionId ? 'In ledger' : 'Group only'}`}
+                          divider={index < mySettlements.length - 1}
+                          trailing={<Money value={minor(settlement.amountPaise)} size="body" />}
+                          onPress={canPostMine ? () => setPicker({ kind: 'postSettlement', settlement }) : undefined}
+                        />
+                      );
+                    })}
+                  </Card>
+                )}
+              </View>
+            ) : null}
+
+            {/* TAB 3: BALANCES */}
+            {groupTab === 'BALANCES' ? (
+              <View style={{ gap: space.md }}>
+                <SectionHeader title="Member balances" hint="Total paid vs total share across group entries" />
+                <Card padding={space.lg} style={{ gap: space.md }}>
+                  {group.data.members.map((member) => {
+                    const net = minor(member.netPaise);
+                    const isSelfMember = member.id === me?.id;
+                    const tone = net > 0n ? colors.income : net < 0n ? colors.expense : colors.mutedForeground;
+                    return (
+                      <View key={member.id} style={styles.memberRow}>
+                        <View
+                          style={[
+                            styles.avatar,
+                            { backgroundColor: isSelfMember ? colors.primarySoft : colors.surfaceStrong },
+                          ]}
+                        >
+                          <Text variant="label" color={isSelfMember ? colors.primaryStrong : colors.foreground}>
+                            {member.name.charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text variant="body">
+                            {member.name}
+                            {isSelfMember ? ' (you)' : ''}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            paid{' '}
+                            {new Intl.NumberFormat(locale, {
+                              style: 'currency',
+                              currency,
+                              maximumFractionDigits: 0,
+                            }).format(Number(minor(member.paidPaise)) / 100)}{' '}
+                            · share{' '}
+                            {new Intl.NumberFormat(locale, {
+                              style: 'currency',
+                              currency,
+                              maximumFractionDigits: 0,
+                            }).format(Number(minor(member.owedPaise)) / 100)}
+                          </Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                          <Money value={net < 0n ? -net : net} size="title" color={tone} />
+                          <Text variant="caption" color={tone}>
+                            {net > 0n ? 'gets back' : net < 0n ? 'owes' : 'even'}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </Card>
+              </View>
+            ) : null}
+
+            {/* TAB 4: PEOPLE & SETTINGS */}
+            {groupTab === 'PEOPLE' ? (
+              <View style={{ gap: space.md }}>
+                <SectionHeader
+                  title="Members & book accounts"
+                  hint="Link each member to an account in your personal ledger"
+                />
+                <Card padding={space.lg} style={{ gap: space.md }}>
+                  {group.data.members.map((member) => {
+                    const isSelfMember = member.id === me?.id;
+                    const resolvedCounterId = member.myCounterAccountId ?? (isOwner ? member.accountId : null);
+                    const linkedAccount = resolvedCounterId ? accountById.get(resolvedCounterId) : undefined;
+                    return (
+                      <View key={member.id} style={{ gap: space.xs }}>
+                        <View style={styles.memberRow}>
+                          <View
+                            style={[
+                              styles.avatar,
+                              { backgroundColor: isSelfMember ? colors.primarySoft : colors.surfaceStrong },
+                            ]}
+                          >
+                            <Text variant="label" color={isSelfMember ? colors.primaryStrong : colors.foreground}>
+                              {member.name.charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text variant="body">
+                              {member.name}
+                              {isSelfMember ? ' (you)' : ''}
+                            </Text>
+                            {member.email && !isSelfMember ? (
+                              <Text variant="caption" tone="muted" numberOfLines={1}>
+                                {member.email}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {isOwner && !isSelfMember ? (
+                            <Pressable
+                              onPress={() => openEditMember({ id: member.id, name: member.name, email: member.email })}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Edit ${member.name}`}
+                              style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
+                            >
+                              <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
+                            </Pressable>
+                          ) : null}
+                          {isOwner && !isSelfMember ? (
+                            <Pressable
+                              onPress={() => setToRemove({ id: member.id, name: member.name })}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove ${member.name} from the group`}
+                              style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
+                              android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+                            >
+                              <Text variant="caption" tone="muted">
+                                ×
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                        {!isSelfMember ? (
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingLeft: 48 }}>
+                            <Chip
+                              label={linkedAccount ? `Books: ${linkedAccount.name}` : 'Link book account'}
+                              icon="link-outline"
+                              compact
+                              selected={Boolean(linkedAccount)}
+                              onPress={() =>
+                                setPicker({ kind: 'memberAccount', memberId: member.id, memberName: member.name })
+                              }
+                            />
+                            {!linkedAccount ? (
+                              <Chip
+                                label="Create person account"
+                                icon="person-add-outline"
+                                compact
+                                onPress={() => {
+                                  if (!group.data) return;
+                                  void setMemberAccount
+                                    .mutateAsync({ groupId: group.data.id, memberId: member.id, accountId: null })
+                                    .then(() =>
+                                      snackbar.show({ message: `Created account for ${member.name}`, tone: 'income' }),
+                                    )
+                                    .catch((cause) => notify(errorMessage(cause, 'Could not create account')));
+                                }}
+                              />
+                            ) : (
+                              <Chip
+                                label="View ledger"
+                                icon="open-outline"
+                                compact
+                                onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: linkedAccount.id } })}
+                              />
+                            )}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+
+                  {(group.data.invited?.length ?? 0) > 0 ? (
+                    <View
+                      style={{
+                        gap: space.xs,
+                        paddingTop: space.xs,
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.border,
+                      }}
+                    >
+                      <Text variant="eyebrow" tone="muted">
+                        INVITED · WAITING
+                      </Text>
+                      {group.data.invited!.map((entry) => (
+                        <View
+                          key={entry.id}
+                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text variant="body" numberOfLines={1}>
+                              {entry.name}
+                            </Text>
+                            {entry.email ? (
+                              <Text variant="caption" tone="muted" numberOfLines={1}>
+                                {entry.email}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {isOwner ? (
+                            <Chip
+                              label="Edit"
+                              icon="create-outline"
+                              compact
+                              onPress={() => openEditMember(entry)}
+                            />
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </Card>
+
+                {isOwner ? (
+                  <Card padding={space.lg} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="label">Group settings & posting</Text>
+                      <Text variant="caption" tone="muted">
+                        {group.data.postingMode === 'AUTO' ? 'Auto-post enabled' : 'Manual approval mode'} · Rename or delete group
+                      </Text>
+                    </View>
+                    <Button label="Configure" icon="settings-outline" variant="outline" size="sm" onPress={openGroupSettings} />
+                  </Card>
+                ) : null}
+              </View>
+            ) : null}
+          </>
+        );
+      })()}
 
       <Sheet
         visible={expenseSheet}

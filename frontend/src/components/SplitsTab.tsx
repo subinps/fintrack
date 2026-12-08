@@ -1741,6 +1741,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [attachTargetExpenseId, setAttachTargetExpenseId] = useState<string | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<SplitExpenseAttachment | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'entries' | 'settle' | 'balances' | 'people'>('entries');
+  const [entryFilter, setEntryFilter] = useState<'all' | 'action' | 'posted'>('all');
+
   const [newMember, setNewMember] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1801,6 +1804,40 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
 
   const memberName = (memberId: string) =>
     members.find((member) => member.id === memberId)?.name ?? 'Someone';
+  const myTransfers = me
+    ? group.transfers.filter((transfer) => transfer.fromId === me.id || transfer.toId === me.id)
+    : group.transfers;
+  const mySettlements = me
+    ? group.settlements.filter((settlement) => settlement.fromId === me.id || settlement.toId === me.id)
+    : group.settlements;
+  const iOweTransfers = myTransfers.filter((transfer) => transfer.fromId === me?.id);
+  const owedToMeTransfers = myTransfers.filter((transfer) => transfer.toId === me?.id);
+  const myNet = Number(me?.netPaise ?? 0);
+
+  const classifyExpense = (expense: SplitExpense) => {
+    const myShare = expense.shares.find((share) => share.memberId === me?.id);
+    const myApproval = expense.approvals.find((approval) => approval.memberId === me?.id);
+    const waitingOnMe = expense.status === 'PENDING' && myApproval?.status === 'PENDING';
+    const iAmPayer = expense.paidById === me?.id;
+    const canAddToBooks =
+      expense.status === 'APPROVED' &&
+      !expense.myShareTransactionId &&
+      expense.myShareSharedForBooks !== false &&
+      Boolean(iAmPayer || (myShare && Number(myShare.amountPaise) > 0));
+    const inMyBooks = Boolean(expense.myShareTransactionId);
+    const needsAction = waitingOnMe || canAddToBooks;
+    return { myShare, waitingOnMe, iAmPayer, canAddToBooks, inMyBooks, needsAction };
+  };
+
+  const actionExpenses = group.expenses.filter((exp) => classifyExpense(exp).needsAction);
+  const inBooksExpenses = group.expenses.filter((exp) => classifyExpense(exp).inMyBooks);
+  const filteredExpenses =
+    entryFilter === 'action'
+      ? actionExpenses
+      : entryFilter === 'posted'
+        ? inBooksExpenses
+        : group.expenses;
+
   const openSettle = (transfer: { fromId: string; toId: string; amountPaise: string }) =>
     setSettleTarget({
       ...transfer,
@@ -1857,7 +1894,11 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button className="min-h-11" onClick={() => setExpenseOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add shared entry
+          </Button>
           {group.isOwner ? (
             <>
               <Button
@@ -1871,112 +1912,458 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 }}
               >
                 <Settings2 className="mr-2 h-4 w-4" />
-                Group settings
+                Settings
               </Button>
               <Button variant="outline" className="min-h-11 text-destructive" onClick={() => setDeleteOpen(true)}>
                 <Trash2 className="mr-2 h-4 w-4" />
-                Delete group
+                Delete
               </Button>
             </>
           ) : null}
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-4">
-          <section className="panel p-5" aria-labelledby="balances-heading">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 id="balances-heading" className="text-sm font-semibold text-foreground">
-                Balances
+      {/* Group Summary Strip */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="panel p-4">
+          <p className="eyebrow">Your position</p>
+          <p
+            className={cn(
+              'mt-1 font-mono text-2xl font-semibold tabular-nums',
+              myNet > 0 ? 'text-success' : myNet < 0 ? 'text-destructive' : 'text-foreground'
+            )}
+          >
+            {myNet === 0 ? '₹0' : `${myNet > 0 ? '+' : '−'}${money(String(Math.abs(myNet)))}`}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {myNet > 0 ? 'Owed to you overall' : myNet < 0 ? 'You owe overall' : 'All settled in this group'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('settle')}
+          className="panel p-4 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <p className="eyebrow">Pending settlements</p>
+          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {myTransfers.length}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {myTransfers.length === 0
+              ? 'Nothing pending for you'
+              : `${iOweTransfers.length} to pay · ${owedToMeTransfers.length} to collect`}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('entries');
+            setEntryFilter(actionExpenses.length > 0 ? 'action' : 'all');
+          }}
+          className="panel p-4 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <p className="eyebrow">Your books sync</p>
+          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {actionExpenses.length}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {actionExpenses.length === 0
+              ? `${inBooksExpenses.length} recorded in your books`
+              : `${actionExpenses.length} waiting for your books or approval`}
+          </p>
+        </button>
+      </div>
+
+      {/* Grouped Navigation Tabs */}
+      <div
+        role="tablist"
+        aria-label="Group sections"
+        className="flex flex-wrap gap-1.5 rounded-panel border border-border bg-surface p-1.5"
+      >
+        {(
+          [
+            { id: 'entries', label: 'Entries', count: group.expenses.length, badge: actionExpenses.length },
+            { id: 'settle', label: 'Settle & Payments', count: mySettlements.length, badge: myTransfers.length },
+            { id: 'balances', label: 'Balances', count: group.members.length, badge: 0 },
+            { id: 'people', label: 'People & Settings', count: group.members.length + group.invited.length, badge: 0 },
+          ] as const
+        ).map((tab) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                'inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-control px-3 py-1.5 text-xs font-medium transition-colors',
+                selected
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <span>{tab.label}</span>
+              {tab.badge > 0 ? (
+                <span className="mono rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  {tab.badge}
+                </span>
+              ) : (
+                <span className="mono text-[10px] text-muted-foreground">{tab.count}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: ENTRIES */}
+      {activeTab === 'entries' ? (
+        <section className="panel p-5" aria-labelledby="history-heading">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="history-heading" className="text-sm font-semibold text-foreground">
+                Shared entries
               </h2>
-              <span className="eyebrow">{group.transfers.length} moves to settle</span>
+              <p className="text-xs text-muted-foreground">
+                Expenses, assets, liabilities &amp; shared income — add eligible shares to your own books.
+              </p>
             </div>
-            <ul className="mt-3 divide-y divide-border">
-              {group.members.map((member) => {
-                const net = Number(member.netPaise);
+            <div className="flex flex-wrap gap-1 rounded-full border border-border bg-surface p-0.5">
+              {(
+                [
+                  { id: 'all', label: `All (${group.expenses.length})` },
+                  { id: 'action', label: `Needs action (${actionExpenses.length})` },
+                  { id: 'posted', label: `In your books (${inBooksExpenses.length})` },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setEntryFilter(pill.id)}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-[11px] font-medium transition-colors',
+                    entryFilter === pill.id
+                      ? 'bg-primary-solid text-white'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredExpenses.length === 0 ? (
+            <div className="py-10 text-center">
+              <p className="text-sm text-muted-foreground">
+                {group.expenses.length === 0
+                  ? 'Nothing shared yet. Add your first expense, asset, liability, or income.'
+                  : 'No entries match this filter.'}
+              </p>
+              {group.expenses.length === 0 ? (
+                <Button className="mt-3" size="sm" onClick={() => setExpenseOpen(true)}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Add first entry
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <ul className="mt-4 divide-y divide-border">
+              {filteredExpenses.map((expense) => {
+                const { myShare, waitingOnMe, iAmPayer, canAddToBooks, inMyBooks } = classifyExpense(expense);
+                const iOweAmount =
+                  !iAmPayer && myShare && Number(myShare.amountPaise) > 0 ? myShare.amountPaise : null;
                 return (
-                  <li key={member.id} className="flex items-center gap-3 py-2.5">
-                    <Avatar name={member.name} me={isMine(member.id)} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-foreground">{isMine(member.id) ? 'You' : member.name}</p>
-                      <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                        paid {money(member.paidPaise)} · owes {money(member.owedPaise)}
-                      </p>
+                  <li
+                    key={expense.id}
+                    className={cn(
+                      'py-3.5',
+                      canAddToBooks && 'cursor-pointer rounded-panel px-2 transition-colors hover:bg-surface/70'
+                    )}
+                    onClick={canAddToBooks ? () => setPostExpenseTarget(expense) : undefined}
+                  >
+                    <div className="flex flex-wrap items-start gap-3">
+                      <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-sm font-medium text-foreground">{expense.description}</p>
+                          {expense.entryType && expense.entryType !== 'EXPENSE' ? (
+                            <span className="mono shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
+                              {entryTypeMeta(expense.entryType).label}
+                            </span>
+                          ) : null}
+                          {waitingOnMe ? (
+                            <span className="mono rounded-full bg-warning/15 px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-warning">
+                              Approval needed
+                            </span>
+                          ) : canAddToBooks ? (
+                            <span className="mono rounded-full bg-primary/15 px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary">
+                              Ready for books
+                            </span>
+                          ) : inMyBooks ? (
+                            <span className="mono rounded-full bg-success/15 px-2 py-0.5 text-[9px] uppercase tracking-[0.08em] text-success">
+                              In your books
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                          {expense.entryType === 'INCOME'
+                            ? iAmPayer
+                              ? 'You received'
+                              : `${expense.paidByName} received`
+                            : iAmPayer
+                              ? 'You paid'
+                              : `${expense.paidByName} paid`}{' '}
+                          · {day(expense.date)}
+                          <span className="hidden sm:inline"> · split {expense.shares.length} ways</span>
+                          {iOweAmount
+                            ? expense.entryType === 'INCOME'
+                              ? ` · ${expense.paidByName} owes you ${money(iOweAmount)}`
+                              : ` · You owe ${expense.paidByName} ${money(iOweAmount)}`
+                            : expense.mySharePaise
+                              ? ` · your share ${money(expense.mySharePaise)}`
+                              : ''}
+                        </p>
+                        {expense.status !== 'APPROVED' ? (
+                          <p
+                            className={cn(
+                              'mono mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
+                              expense.status === 'REJECTED'
+                                ? 'bg-destructive/10 text-destructive'
+                                : 'bg-warning/10 text-warning'
+                            )}
+                          >
+                            {expense.status === 'REJECTED' ? <X className="h-2.5 w-2.5" /> : <Clock3 className="h-2.5 w-2.5" />}
+                            {expense.status === 'REJECTED' ? 'rejected · not posted' : 'waiting for approval'}
+                          </p>
+                        ) : null}
+                        <div
+                          className="mt-2 flex flex-wrap items-center gap-1.5"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {(expense.attachments ?? []).map((att) => (
+                            <span
+                              key={att.id}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-foreground"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAttachment(att)}
+                                className="inline-flex items-center gap-1 hover:text-primary"
+                              >
+                                <Paperclip className="h-3 w-3 text-muted-foreground" />
+                                <span className="max-w-[140px] truncate">{att.filename}</span>
+                              </button>
+                              {att.uploadedByMe || group.isOwner ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    removeReceipt.mutate({
+                                      groupId,
+                                      expenseId: expense.id,
+                                      attachmentId: att.id,
+                                    })
+                                  }
+                                  aria-label={`Remove receipt ${att.filename}`}
+                                  className="ml-0.5 text-muted-foreground hover:text-destructive"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              ) : null}
+                            </span>
+                          ))}
+                          {(expense.attachments?.length ?? 0) < 10 ? (
+                            <button
+                              type="button"
+                              disabled={uploadAttachment.isPending || attachReceipts.isPending}
+                              onClick={() => {
+                                setAttachTargetExpenseId(expense.id);
+                                attachInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                            >
+                              <Paperclip className="h-3 w-3" />
+                              Attach receipt
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div
+                        className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="font-mono text-sm font-medium tabular-nums text-foreground">
+                          {money(expense.amountPaise)}
+                        </span>
+                        <div className="flex shrink-0 flex-wrap gap-1">
+                          {waitingOnMe ? (
+                            <>
+                              <Button
+                                size="sm"
+                                className="min-h-10"
+                                disabled={respondToExpense.isPending}
+                                onClick={() =>
+                                  respondToExpense.mutate({ groupId, expenseId: expense.id, decision: 'APPROVE' })
+                                }
+                              >
+                                <Check className="mr-1.5 h-3.5 w-3.5" />
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="min-h-10"
+                                disabled={respondToExpense.isPending}
+                                onClick={() =>
+                                  respondToExpense.mutate({ groupId, expenseId: expense.id, decision: 'REJECT' })
+                                }
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          ) : canAddToBooks ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-10 border-primary/40 text-primary hover:bg-primary/10"
+                              onClick={() => setPostExpenseTarget(expense)}
+                              disabled={postShare.isPending}
+                            >
+                              Add to books
+                            </Button>
+                          ) : !iAmPayer && myShare && expense.myShareSharedForBooks === false ? (
+                            <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                              history only
+                            </span>
+                          ) : null}
+                          {expense.status !== 'PENDING' ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-10 w-10"
+                              aria-label={`Delete ${expense.description}`}
+                              onClick={() => deleteExpense.mutate({ groupId, expenseId: expense.id })}
+                            >
+                              <Trash2 className="h-4 w-4 text-muted-foreground" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
-                    <span
-                      className={cn(
-                        'font-mono text-sm font-medium tabular-nums',
-                        net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
-                      )}
-                    >
-                      {net === 0 ? 'settled' : `${net > 0 ? '+' : '−'}${money(member.netPaise)}`}
-                    </span>
                   </li>
                 );
               })}
             </ul>
-          </section>
+          )}
+        </section>
+      ) : null}
 
-          {group.transfers.length > 0 ? (
-            <section className="panel p-5" aria-labelledby="settle-heading">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 id="settle-heading" className="text-sm font-semibold text-foreground">
-                  Settle up
-                </h2>
-                <p className="text-[11px] text-muted-foreground">
-                  {group.transfers.length} payment{group.transfers.length === 1 ? '' : 's'} closes the gap
+      {/* TAB 2: SETTLE & PAYMENTS */}
+      {activeTab === 'settle' ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="panel space-y-4 p-5" aria-labelledby="settle-heading">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 id="settle-heading" className="text-sm font-semibold text-foreground">
+                Due with you
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {myTransfers.length === 0 ? 'All square' : `${myTransfers.length} pending`}
+              </span>
+            </div>
+
+            {myTransfers.length === 0 ? (
+              <div className="rounded-panel border border-dashed border-border px-4 py-8 text-center">
+                <p className="text-sm font-medium text-success">You&apos;re all settled up</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No pending payables or receivables involving you in this group.
                 </p>
               </div>
-              <ul className="mt-3 space-y-2">
-                {group.transfers.map((transfer) => {
-                  const mine = transfer.fromId === me?.id || transfer.toId === me?.id;
-                  return (
-                    <li
-                      key={`${transfer.fromId}-${transfer.toId}`}
-                      className={cn(
-                        'flex flex-wrap items-center gap-3 rounded-panel border px-3 py-2.5',
-                        mine ? 'border-primary/30 bg-primary/5' : 'border-border bg-surface'
-                      )}
-                    >
-                      <Avatar name={transfer.fromName} />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm text-foreground">
-                          {transfer.fromId === me?.id ? 'You' : transfer.fromName}
-                          <ArrowRight className="mx-1 inline h-3 w-3 text-muted-foreground" aria-label="pays" />
-                          {transfer.toId === me?.id ? 'you' : transfer.toName}
-                        </p>
-                        {mine ? (
-                          <p className="text-[11px] text-muted-foreground">
-                            {transfer.toId === me?.id ? 'coming to you' : 'you owe this'}
-                          </p>
-                        ) : null}
-                      </div>
-                      <span className="ml-auto font-mono text-sm tabular-nums text-foreground">
-                        {money(transfer.amountPaise)}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant={mine ? 'default' : 'outline'}
-                        className="min-h-11"
-                        onClick={() => openSettle(transfer)}
-                      >
-                        <Check className="mr-1.5 h-3.5 w-3.5" />
-                        Settle
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
+            ) : (
+              <div className="space-y-4">
+                {iOweTransfers.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="mono text-[10px] font-semibold uppercase tracking-[0.12em] text-destructive">
+                      Payable · You owe
+                    </p>
+                    <ul className="space-y-2">
+                      {iOweTransfers.map((transfer) => (
+                        <li
+                          key={`${transfer.fromId}-${transfer.toId}`}
+                          className="flex flex-wrap items-center gap-3 rounded-panel border border-destructive/25 bg-destructive/[0.04] px-3 py-2.5"
+                        >
+                          <Avatar name={transfer.toName} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">Pay {transfer.toName}</p>
+                            <p className="text-[11px] text-muted-foreground">Select bank/cash account when settling</p>
+                          </div>
+                          <span className="font-mono text-sm font-semibold tabular-nums text-destructive">
+                            {money(transfer.amountPaise)}
+                          </span>
+                          <Button size="sm" className="min-h-10" onClick={() => openSettle(transfer)}>
+                            <Check className="mr-1.5 h-3.5 w-3.5" />
+                            Pay &amp; settle
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
 
-          {group.settlements.length > 0 ? (
-            <section className="panel p-5" aria-labelledby="payments-heading">
+                {owedToMeTransfers.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="mono text-[10px] font-semibold uppercase tracking-[0.12em] text-success">
+                      Receivable · Owed to you
+                    </p>
+                    <ul className="space-y-2">
+                      {owedToMeTransfers.map((transfer) => (
+                        <li
+                          key={`${transfer.fromId}-${transfer.toId}`}
+                          className="flex flex-wrap items-center gap-3 rounded-panel border border-success/25 bg-success/[0.04] px-3 py-2.5"
+                        >
+                          <Avatar name={transfer.fromName} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              Collect from {transfer.fromName}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">Record payment once received</p>
+                          </div>
+                          <span className="font-mono text-sm font-semibold tabular-nums text-success">
+                            +{money(transfer.amountPaise)}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-10 border-success/40 text-success hover:bg-success/10"
+                            onClick={() => openSettle(transfer)}
+                          >
+                            <Check className="mr-1.5 h-3.5 w-3.5" />
+                            Record received
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+
+          <section className="panel space-y-3 p-5" aria-labelledby="payments-heading">
+            <div className="flex items-baseline justify-between gap-2">
               <h2 id="payments-heading" className="text-sm font-semibold text-foreground">
-                Payments
+                Your payment history
               </h2>
-              <ul className="mt-3 divide-y divide-border">
-                {group.settlements.map((settlement) => {
+              <span className="text-xs text-muted-foreground">{mySettlements.length} recorded</span>
+            </div>
+            {mySettlements.length === 0 ? (
+              <div className="rounded-panel border border-dashed border-border px-4 py-8 text-center">
+                <p className="text-sm text-muted-foreground">No settle-up payments recorded for you yet.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-border">
+                {mySettlements.map((settlement) => {
                   const inMyBooks = Boolean(settlement.myTransactionId ?? settlement.transactionId);
                   const canPostMine = Boolean(settlement.canPostToBooks && !settlement.myTransactionId);
                   return (
@@ -1993,8 +2380,8 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       {canPostMine ? (
                         <Button
                           size="sm"
-                          variant="ghost"
-                          className="h-8 px-2.5 text-xs"
+                          variant="outline"
+                          className="h-8 border-primary/40 px-2.5 text-xs text-primary hover:bg-primary/10"
                           disabled={postSettlement.isPending}
                           onClick={() => {
                             const fallback =
@@ -2010,7 +2397,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       ) : (
                         <span
                           className={cn(
-                            'mono rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
+                            'mono rounded-full px-2 py-0.5 text-[9px] uppercase tracking-[0.08em]',
                             inMyBooks ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'
                           )}
                         >
@@ -2025,228 +2412,78 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   );
                 })}
               </ul>
-            </section>
-          ) : null}
-
-          <section className="panel p-5" aria-labelledby="history-heading">
-            <h2 id="history-heading" className="text-sm font-semibold text-foreground">
-              Expenses
-            </h2>
-            {group.expenses.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">Nothing shared yet. Add the first expense on the right.</p>
-            ) : (
-              <ul className="mt-3 divide-y divide-border">
-                {group.expenses.map((expense) => {
-                  const myShare = expense.shares.find((share) => share.memberId === me?.id);
-                  const myApproval = expense.approvals.find((approval) => approval.memberId === me?.id);
-                  const waitingOnMe = expense.status === 'PENDING' && myApproval?.status === 'PENDING';
-                  const iAmPayer = expense.paidById === me?.id;
-                  const canAddToBooks =
-                    expense.status === 'APPROVED' &&
-                    !expense.myShareTransactionId &&
-                    expense.myShareSharedForBooks !== false &&
-                    Boolean(iAmPayer || (myShare && Number(myShare.amountPaise) > 0));
-                  const iOweAmount =
-                    !iAmPayer && myShare && Number(myShare.amountPaise) > 0 ? myShare.amountPaise : null;
-                  return (
-                    <li
-                      key={expense.id}
-                      className={cn(
-                        'py-3',
-                        canAddToBooks && 'cursor-pointer rounded-panel px-2 transition-colors hover:bg-surface/70'
-                      )}
-                      onClick={canAddToBooks ? () => setPostExpenseTarget(expense) : undefined}
-                    >
-                      <div className="flex flex-wrap items-start gap-3">
-                        <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm text-foreground">{expense.description}</p>
-                            {expense.entryType && expense.entryType !== 'EXPENSE' ? (
-                              <span className="mono shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
-                                {entryTypeMeta(expense.entryType).label}
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {expense.entryType === 'INCOME'
-                              ? iAmPayer
-                                ? 'You received'
-                                : `${expense.paidByName} received`
-                              : iAmPayer
-                                ? 'You paid'
-                                : `${expense.paidByName} paid`}{' '}
-                            · {day(expense.date)}
-                            <span className="hidden sm:inline"> · split {expense.shares.length} ways</span>
-                            {iOweAmount
-                              ? expense.entryType === 'INCOME'
-                                ? ` · ${expense.paidByName} owes you ${money(iOweAmount)}`
-                                : ` · You owe ${expense.paidByName} ${money(iOweAmount)}`
-                              : expense.mySharePaise
-                                ? ` · your share ${money(expense.mySharePaise)}`
-                                : ''}
-                          </p>
-                          {expense.status !== 'APPROVED' ? (
-                            <p
-                              className={cn(
-                                'mono mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em]',
-                                expense.status === 'REJECTED'
-                                  ? 'bg-destructive/10 text-destructive'
-                                  : 'bg-warning/10 text-warning'
-                              )}
-                            >
-                              {expense.status === 'REJECTED' ? <X className="h-2.5 w-2.5" /> : <Clock3 className="h-2.5 w-2.5" />}
-                              {expense.status === 'REJECTED' ? 'rejected · not posted' : 'waiting for approval'}
-                            </p>
-                          ) : null}
-                          <div
-                            className="mt-2 flex flex-wrap items-center gap-1.5"
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            {(expense.attachments ?? []).map((att) => (
-                              <span
-                                key={att.id}
-                                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-foreground"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewAttachment(att)}
-                                  className="inline-flex items-center gap-1 hover:text-primary"
-                                >
-                                  <Paperclip className="h-3 w-3 text-muted-foreground" />
-                                  <span className="max-w-[140px] truncate">{att.filename}</span>
-                                </button>
-                                {att.uploadedByMe || group.isOwner ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      removeReceipt.mutate({
-                                        groupId,
-                                        expenseId: expense.id,
-                                        attachmentId: att.id,
-                                      })
-                                    }
-                                    aria-label={`Remove receipt ${att.filename}`}
-                                    className="ml-0.5 text-muted-foreground hover:text-destructive"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                ) : null}
-                              </span>
-                            ))}
-                            {(expense.attachments?.length ?? 0) < 10 ? (
-                              <button
-                                type="button"
-                                disabled={uploadAttachment.isPending || attachReceipts.isPending}
-                                onClick={() => {
-                                  setAttachTargetExpenseId(expense.id);
-                                  attachInputRef.current?.click();
-                                }}
-                                className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                              >
-                                <Paperclip className="h-3 w-3" />
-                                Attach receipt
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div
-                          className="flex w-full items-center justify-between gap-2 sm:w-auto sm:shrink-0 sm:justify-end"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <span className="font-mono text-sm tabular-nums text-foreground">{money(expense.amountPaise)}</span>
-                          <div className="flex shrink-0 flex-wrap gap-1">
-                          {waitingOnMe ? (
-                            <>
-                              <Button
-                                size="sm"
-                                className="min-h-11"
-                                disabled={respondToExpense.isPending}
-                                onClick={() =>
-                                  respondToExpense.mutate({ groupId, expenseId: expense.id, decision: 'APPROVE' })
-                                }
-                              >
-                                <Check className="mr-1.5 h-3.5 w-3.5" />
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="min-h-11"
-                                disabled={respondToExpense.isPending}
-                                onClick={() =>
-                                  respondToExpense.mutate({ groupId, expenseId: expense.id, decision: 'REJECT' })
-                                }
-                              >
-                                Reject
-                              </Button>
-                            </>
-                          ) : canAddToBooks ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="min-h-11 border-primary/40 text-primary hover:bg-primary/10"
-                              onClick={() => setPostExpenseTarget(expense)}
-                              disabled={postShare.isPending}
-                            >
-                              Add to books
-                            </Button>
-                          ) : expense.myShareTransactionId ? (
-                            <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-success">
-                              in your books
-                            </span>
-                          ) : !iAmPayer && myShare && expense.myShareSharedForBooks === false ? (
-                            <span className="self-center font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                              history only
-                            </span>
-                          ) : null}
-                          {expense.status !== 'PENDING' ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-11 w-11"
-                              aria-label={`Delete ${expense.description}`}
-                              onClick={() => deleteExpense.mutate({ groupId, expenseId: expense.id })}
-                            >
-                              <Trash2 className="h-4 w-4 text-muted-foreground" />
-                            </Button>
-                          ) : null}
-                        </div>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
             )}
           </section>
         </div>
+      ) : null}
 
-        <aside className="space-y-4">
-          <section className="panel space-y-3 p-5" aria-labelledby="add-expense-heading">
-            <h2 id="add-expense-heading" className="text-sm font-semibold text-foreground">
-              Add an expense
-            </h2>
-            <p className="text-[12px] leading-relaxed text-muted-foreground">
-              Same entry as your transaction screen — what, how much, who paid — then how the bill divides.
-            </p>
-            <Button className="min-h-11 w-full" onClick={() => setExpenseOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Shared expense
-            </Button>
-          </section>
+      {/* TAB 3: BALANCES */}
+      {activeTab === 'balances' ? (
+        <section className="panel p-5" aria-labelledby="balances-heading">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <h2 id="balances-heading" className="text-sm font-semibold text-foreground">
+                Group member balances
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Total shared {money(group.totalPaise)} across {group.members.length} active{' '}
+                {group.members.length === 1 ? 'member' : 'members'}.
+              </p>
+            </div>
+          </div>
+          <ul className="mt-4 divide-y divide-border">
+            {group.members.map((member) => {
+              const net = Number(member.netPaise);
+              return (
+                <li key={member.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <Avatar name={member.name} me={isMine(member.id)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {isMine(member.id) ? 'You' : member.name}
+                    </p>
+                    <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      paid {money(member.paidPaise)} · share {money(member.owedPaise)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={cn(
+                        'font-mono text-sm font-semibold tabular-nums',
+                        net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
+                      )}
+                    >
+                      {net === 0 ? 'Even' : `${net > 0 ? '+' : '−'}${money(String(Math.abs(net)))}`}
+                    </span>
+                    <p className="text-[10px] text-muted-foreground">
+                      {net > 0 ? 'gets back' : net < 0 ? 'owes' : 'settled'}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
-          <section className="panel space-y-3 p-5" aria-labelledby="people-heading">
-            <h2 id="people-heading" className="text-sm font-semibold text-foreground">
-              People
-            </h2>
-            <ul className="space-y-1.5">
+      {/* TAB 4: PEOPLE & SETTINGS */}
+      {activeTab === 'people' ? (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+          <section className="panel space-y-4 p-5" aria-labelledby="people-heading">
+            <div>
+              <h2 id="people-heading" className="text-sm font-semibold text-foreground">
+                Members &amp; book accounts
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Choose which asset/liability account in your books tracks receivables &amp; payables for each person.
+              </p>
+            </div>
+            <ul className="space-y-3">
               {group.members.map((member) => (
-                <li key={member.id} className="space-y-1 py-1">
+                <li key={member.id} className="space-y-2 rounded-panel border border-border/70 bg-surface/40 p-3">
                   <div className="flex items-center gap-2 text-sm text-foreground">
                     <Avatar name={member.name} me={isMine(member.id)} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate">
+                      <p className="truncate font-medium">
                         {isMine(member.id) ? 'You' : member.name}
                         {member.userId && !isMine(member.id) ? (
                           <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-primary">linked</span>
@@ -2291,7 +2528,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                         })
                       }
                     >
-                      <SelectTrigger className="h-11" aria-label={`Account in your books for ${member.name}`}>
+                      <SelectTrigger className="h-10" aria-label={`Account in your books for ${member.name}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -2310,9 +2547,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
               ))}
             </ul>
             {group.invited.length > 0 ? (
-              <div className="rounded-panel border border-dashed border-border px-2.5 py-2">
+              <div className="rounded-panel border border-dashed border-border px-3 py-2.5">
                 <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-warning">Invited · waiting</p>
-                <ul className="mt-1 space-y-1">
+                <ul className="mt-1.5 space-y-1">
                   {group.invited.map((entry) => (
                     <li key={entry.id} className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                       <span className="min-w-0 truncate">{entry.email ?? entry.name}</span>
@@ -2338,8 +2575,14 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 </ul>
               </div>
             ) : null}
+          </section>
+
+          <div className="space-y-4">
             {group.isOwner ? (
-              <>
+              <section className="panel space-y-3 p-5" aria-labelledby="invite-add-heading">
+                <h2 id="invite-add-heading" className="text-sm font-semibold text-foreground">
+                  Add or invite people
+                </h2>
                 <div className="flex gap-2">
                   <Input
                     type="email"
@@ -2353,7 +2596,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   />
                   <Button
                     variant="outline"
-                    className="min-h-11 shrink-0"
+                    className="min-h-10 shrink-0"
                     onClick={handleInvite}
                     disabled={invite.isPending}
                   >
@@ -2367,80 +2610,84 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     onKeyDown={(event) => {
                       if (event.key === 'Enter') handleAddMember();
                     }}
-                    placeholder="Add a name or email"
+                    placeholder="Add offline person by name"
                     aria-label="New person name or email"
                   />
-                  <Button variant="outline" className="min-h-11 shrink-0" onClick={handleAddMember} disabled={addMember.isPending}>
+                  <Button
+                    variant="outline"
+                    className="min-h-10 shrink-0"
+                    onClick={handleAddMember}
+                    disabled={addMember.isPending}
+                  >
                     Add
                   </Button>
                 </div>
-              </>
+                <p className="text-[11px] text-muted-foreground">
+                  FinTrack users get a group invite immediately. New emails get invited to join FinTrack first, then receive the group invite once they sign up.
+                </p>
+              </section>
             ) : null}
-            <p className="text-[11px] text-muted-foreground">
-              FinTrack users get an in-app and email group invite right away. If an email has no FinTrack account yet,
-              we invite them to join FinTrack first — once they sign up, the group invite appears automatically.
-            </p>
-          </section>
 
-          {group.isOwner ? (
-            <section className="panel space-y-2 p-5" aria-labelledby="posting-heading">
-              <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
-                Posting
+            {group.isOwner ? (
+              <section className="panel space-y-2 p-5" aria-labelledby="posting-heading">
+                <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
+                  Posting mode
+                </h2>
+                <Select
+                  value={group.postingMode}
+                  onValueChange={(value) =>
+                    updateGroup.mutate({ groupId, postingMode: value as SplitPostingMode })
+                  }
+                >
+                  <SelectTrigger aria-label="Posting mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {POSTING_MODES.map((entry) => (
+                      <SelectItem key={entry.value} value={entry.value}>
+                        {entry.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  {POSTING_MODES.find((entry) => entry.value === group.postingMode)?.hint}
+                </p>
+              </section>
+            ) : null}
+
+            <section className="panel space-y-2 p-5" aria-labelledby="my-account-heading">
+              <h2 id="my-account-heading" className="text-sm font-semibold text-foreground">
+                My posting account
               </h2>
-              <Select
-                value={group.postingMode}
-                onValueChange={(value) =>
-                  updateGroup.mutate({ groupId, postingMode: value as SplitPostingMode })
-                }
-              >
-                <SelectTrigger aria-label="Posting mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {POSTING_MODES.map((entry) => (
-                    <SelectItem key={entry.value} value={entry.value}>
-                      {entry.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {accounts && accounts.length > 0 ? (
+                <Select
+                  value={group.myPostAccountId ? String(group.myPostAccountId) : ''}
+                  onValueChange={(value) => setPostAccount.mutate({ groupId, accountId: Number(value) })}
+                >
+                  <SelectTrigger aria-label="Account my share posts to">
+                    <SelectValue placeholder="Choose an account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {accounts.map((account: any) => (
+                      <SelectItem key={account.id} value={String(account.id)}>
+                        {account.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="rounded-panel border border-dashed border-border px-2.5 py-2 text-[12px] text-muted-foreground">
+                  Add a bank or cash account to post your share into your own books.
+                </p>
+              )}
               <p className="text-[11px] text-muted-foreground">
-                {POSTING_MODES.find((entry) => entry.value === group.postingMode)?.hint}
+                Default account used when recording your share or auto-posting.
               </p>
             </section>
-          ) : null}
-
-          <section className="panel space-y-2 p-5" aria-labelledby="my-account-heading">
-            <h2 id="my-account-heading" className="text-sm font-semibold text-foreground">
-              My posting account
-            </h2>
-            {accounts && accounts.length > 0 ? (
-              <Select
-                value={group.myPostAccountId ? String(group.myPostAccountId) : ''}
-                onValueChange={(value) => setPostAccount.mutate({ groupId, accountId: Number(value) })}
-              >
-                <SelectTrigger aria-label="Account my share posts to">
-                  <SelectValue placeholder="Choose an account" />
-                </SelectTrigger>
-                <SelectContent>
-                  {accounts.map((account: any) => (
-                    <SelectItem key={account.id} value={String(account.id)}>
-                      {account.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <p className="rounded-panel border border-dashed border-border px-2.5 py-2 text-[12px] text-muted-foreground">
-                Add a bank or cash account to post your share into your own books.
-              </p>
-            )}
-            <p className="text-[11px] text-muted-foreground">
-              Your share posts to this account. Auto post needs one from every linked member.
-            </p>
-          </section>
-        </aside>
-      </div>
+          </div>
+        </div>
+      ) : null}
 
       <GroupExpenseDialog open={expenseOpen} onOpenChange={setExpenseOpen} group={group} onSaved={() => refetch()} />
 
