@@ -170,7 +170,7 @@ export default function SplitGroupScreen() {
   const [toRemove, setToRemove] = useState<{ id: string; name: string } | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null);
   const [settleAmount, setSettleAmount] = useState('');
-  const [settleMode, setSettleMode] = useState<'LEDGER' | 'MARK'>('LEDGER');
+  const [settleMode, setSettleMode] = useState<'LEDGER' | 'MARK'>('MARK');
   const [settleAccountId, setSettleAccountId] = useState<number | null>(null);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
@@ -475,7 +475,7 @@ export default function SplitGroupScreen() {
   function openSettle(transfer: SettleTarget) {
     setSettleTarget(transfer);
     setSettleAmount(minorToDecimal(BigInt(transfer.amountPaise)));
-    setSettleMode('LEDGER');
+    setSettleMode('MARK');
     setSettleAccountId((current) => current ?? paymentAccounts[0]?.id ?? null);
   }
 
@@ -1586,12 +1586,12 @@ export default function SplitGroupScreen() {
         }
         description={
           settleTarget
-            ? `${settleTarget.fromName} pays ${settleTarget.toId === me?.id ? 'you' : settleTarget.toName}. Say how much moved and where it landed.`
+            ? `${settleTarget.fromName} pays ${settleTarget.toId === me?.id ? 'you' : settleTarget.toName}. Settles at group level by default, with optional ledger posting.`
             : undefined
         }
         footer={
           <Button
-            label={settleMode === 'LEDGER' ? 'Record payment' : 'Mark settled'}
+            label={settleMode === 'LEDGER' ? 'Settle & post' : 'Settle in group'}
             onPress={() => settleTarget && recordSettlement(settleTarget)}
             loading={settle.isPending}
             disabled={settle.isPending}
@@ -1628,16 +1628,16 @@ export default function SplitGroupScreen() {
             onChange={setSettleMode}
             accessibilityLabel="How to record the payment"
             options={[
-              { value: 'LEDGER', label: 'Add to books' },
-              { value: 'MARK', label: 'Mark only' },
+              { value: 'MARK', label: 'Group only' },
+              { value: 'LEDGER', label: 'Post to books' },
             ]}
           />
           <Text variant="caption" color={colors.mutedForeground}>
             {settleMode === 'LEDGER'
               ? settleTarget?.fromId === me?.id
-                ? 'Lowers the account you paid from and clears what you owe.'
-                : 'Raises the account you received it in and clears what they owe you.'
-              : 'Updates the group balances only. No transaction is created.'}
+                ? 'Updates group balance AND lowers your chosen bank/cash account.'
+                : 'Updates group balance AND raises your chosen bank/cash account.'
+              : 'Updates this group’s balances only. You can post it to your ledger anytime from Payment history.'}
           </Text>
 
           {settleMode === 'LEDGER' ? (

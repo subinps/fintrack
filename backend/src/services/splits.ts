@@ -2003,15 +2003,17 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const sourceIds = [
         ...new Set(splits.map((split) => split.transaction.sourceId).filter((id): id is string => Boolean(id))),
     ];
-    const [expenses, settlements] = sourceIds.length
+    const [expenses, settlements, adjustments] = sourceIds.length
         ? await Promise.all([
               prisma.splitExpense.findMany({ where: { id: { in: sourceIds } }, select: { id: true, groupId: true } }),
               prisma.splitSettlement.findMany({ where: { id: { in: sourceIds } }, select: { id: true, groupId: true } }),
+              prisma.splitAdjustment.findMany({ where: { id: { in: sourceIds } }, select: { id: true, groupId: true } }).catch(() => [] as { id: string; groupId: string }[]),
           ])
-        : [[], []];
+        : [[], [], []];
     const groupOfSource = new Map<string, string>();
     for (const expense of expenses) groupOfSource.set(expense.id, expense.groupId);
     for (const settlement of settlements) groupOfSource.set(settlement.id, settlement.groupId);
+    for (const adj of adjustments) groupOfSource.set(adj.id, adj.groupId);
 
     const groupsOfAccount = new Map<number, Set<string>>();
     const boundGroups = new Map<number, Set<string>>();

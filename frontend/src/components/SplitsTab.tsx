@@ -1581,9 +1581,8 @@ export function SettleUpDialog({
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
   }, [accounts]);
   const [amount, setAmount] = useState(() => String(owed / 100));
-  const [mode, setMode] = useState<'ledger' | 'mark'>(() =>
-    involved && paymentAccounts.length > 0 ? 'ledger' : 'mark'
-  );
+  // Settlements operate at the group level by default; posting to your personal ledger is optional.
+  const [mode, setMode] = useState<'ledger' | 'mark'>('mark');
   const defaultAccountId = useMemo(() => {
     const posting = paymentAccounts.find((account) => account.id === myPostAccountId && account.type === 'ASSET');
     return posting?.id ?? paymentAccounts[0]?.id ?? null;
@@ -1633,7 +1632,7 @@ export function SettleUpDialog({
               : iAmPayer
                 ? `you → ${target.toName}`
                 : `${target.fromName} → ${target.toName}`}
-            . Say how much moved and whether it should reach your books.
+            . Settles at the group level right away, with an option to also post to your books.
           </DialogDescription>
         </DialogHeader>
 
@@ -1688,6 +1687,23 @@ export function SettleUpDialog({
           <div className="space-y-2">
             <button
               type="button"
+              onClick={() => setMode('mark')}
+              aria-pressed={mode === 'mark'}
+              className={cn(
+                'flex min-h-11 w-full items-start gap-3 rounded-panel border p-3 text-left transition',
+                mode === 'mark' ? 'border-primary/60 bg-primary/5' : 'border-border bg-surface hover:border-border-strong'
+              )}
+            >
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">Settle at group level</span>
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                  Updates this group&apos;s balances only. You can add it to your ledger anytime from Payment history.
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => involved && setMode('ledger')}
               disabled={!involved}
               aria-pressed={mode === 'ledger'}
@@ -1697,32 +1713,15 @@ export function SettleUpDialog({
                 !involved && 'cursor-not-allowed opacity-50'
               )}
             >
-              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0">
-                <span className="block text-sm font-medium text-foreground">Add to my books</span>
+                <span className="block text-sm font-medium text-foreground">Settle &amp; post to my books</span>
                 <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
                   {!involved
                     ? 'Only the two people in this payment can put it in their own ledger.'
                     : iAmReceiver
                       ? `Raises ${chosen?.name ?? 'the chosen account'} and clears what ${target.fromName} owes you.`
                       : `Lowers ${chosen?.name ?? 'the chosen account'} and clears what you owe ${target.toName}.`}
-                </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('mark')}
-              aria-pressed={mode === 'mark'}
-              className={cn(
-                'flex min-h-11 w-full items-start gap-3 rounded-panel border p-3 text-left transition',
-                mode === 'mark' ? 'border-primary/60 bg-primary/5' : 'border-border bg-surface hover:border-border-strong'
-              )}
-            >
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium text-foreground">Just mark as settled</span>
-                <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
-                  Updates the group's balances only. No transaction is created.
                 </span>
               </span>
             </button>
@@ -1784,7 +1783,7 @@ export function SettleUpDialog({
           </Button>
           <Button className="min-h-11" onClick={submit} disabled={!canSubmit}>
             {addSettlement.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {mode === 'ledger' ? 'Record payment' : 'Mark settled'}
+            {mode === 'ledger' ? 'Settle & post' : 'Settle in group'}
           </Button>
         </DialogFooter>
       </DialogContent>
