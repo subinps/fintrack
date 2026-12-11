@@ -10,7 +10,7 @@ export const TRANSACTION_SOURCES = {
   MCP: { label: 'MCP / API', detail: 'Submitted through an MCP token or external API' },
   SPLIT: { label: 'Shared expense', detail: 'Your share of a split expense' },
   GOAL: { label: 'Goal', detail: 'Contribution toward a savings goal' },
-  TRANSFER: { label: 'Transfer', detail: 'Moved between two of your accounts' },
+  TRANSFER: { label: 'Account move', detail: 'Moved between two of your accounts (card payment, cash withdrawal, or savings)' },
   OPENING: { label: 'Opening balance', detail: 'Starting balance when an account was added' },
 } as const;
 

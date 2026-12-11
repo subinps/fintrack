@@ -56,6 +56,16 @@ export const FEATURE_HELP = {
       'Every transaction debits one account and credits another so books stay balanced. Pull down to refresh anytime; drafts from rules, notifications, or AI appear at the top for review.',
     tip: 'Use Tags (like "travel", "80C", or "medical") to group Tax deductions and trips without cluttering Expense categories.',
   },
+  entryKinds: {
+    title: 'Expense, Income & Move money',
+    summary: 'Choose how the entry affects your net worth and accounts:',
+    bullets: [
+      'Expense: Money leaving your accounts for food, rent, shopping, or bills.',
+      'Income: Money entering your accounts from salary, freelance, interest, or refunds.',
+      'Move money: Moving balances between your own accounts — e.g. paying a credit card bill, withdrawing cash from bank, repaying a loan, or funding savings.',
+    ],
+    example: 'Paying ₹5,000 from HDFC Bank toward your Credit Card is "Move money", so it lowers both cash and card debt without double-counting an expense.',
+  },
   wealthAndAccounts: {
     title: 'Accounts, Wealth & Debts',
     summary:

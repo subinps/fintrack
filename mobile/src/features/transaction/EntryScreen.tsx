@@ -23,6 +23,7 @@ import {
   Dialog,
   ErrorState,
   IconButton,
+  InfoButton,
   KeyboardScrollProvider,
   ListItem,
   Money,
@@ -829,7 +830,7 @@ export function EntryScreen({
       return {
         eyebrow: 'FROM ACCOUNT',
         placeholder: 'Pick source account',
-        pickerTitle: 'Transfer from',
+        pickerTitle: 'Move from account',
         defaultFilter: 'ASSET',
         quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
       };
@@ -857,7 +858,7 @@ export function EntryScreen({
       return {
         eyebrow: 'TO ACCOUNT',
         placeholder: 'Pick destination account',
-        pickerTitle: 'Transfer to',
+        pickerTitle: 'Move to account',
         defaultFilter: 'ASSET',
         quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
       };
@@ -947,7 +948,7 @@ export function EntryScreen({
             <View style={{ gap: space.xs }}>
               <SegmentedControl
                 options={[
-                  { value: 'simple', label: 'Simple transfer', icon: 'swap-horizontal-outline' },
+                  { value: 'simple', label: 'Quick entry', icon: 'swap-horizontal-outline' },
                   { value: 'advanced', label: 'Advanced (splits)', icon: 'git-compare-outline' },
                 ]}
                 value={tab}
@@ -970,17 +971,22 @@ export function EntryScreen({
             {tab === 'simple' ? (
               <Animated.View key="simple-panel" entering={reduceMotion ? undefined : FadeInDown.duration(180)}>
                 <Card padding={space.lg} style={styles.sectionCard}>
-                  <SegmentedControl<EntryIntent>
-                    dense
-                    options={[
-                      { value: 'EXPENSE', label: 'Expense' },
-                      { value: 'INCOME', label: 'Income' },
-                      { value: 'TRANSFER', label: 'Transfer' },
-                    ]}
-                    value={intent}
-                    onChange={switchIntent}
-                    accessibilityLabel="Transaction type"
-                  />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                    <View style={{ flex: 1 }}>
+                      <SegmentedControl<EntryIntent>
+                        dense
+                        options={[
+                          { value: 'EXPENSE', label: 'Expense' },
+                          { value: 'INCOME', label: 'Income' },
+                          { value: 'TRANSFER', label: 'Move money' },
+                        ]}
+                        value={intent}
+                        onChange={switchIntent}
+                        accessibilityLabel="Transaction type"
+                      />
+                    </View>
+                    <InfoButton topic="entryKinds" size="xs" />
+                  </View>
 
                   <TextField
                     ref={amountInputRef}

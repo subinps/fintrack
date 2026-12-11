@@ -65,7 +65,7 @@ const KIND_OPTIONS: { value: Kind; label: string }[] = [
   { value: 'ALL', label: 'All' },
   { value: 'EXPENSE', label: 'Expense' },
   { value: 'INCOME', label: 'Income' },
-  { value: 'TRANSFER', label: 'Transfer' },
+  { value: 'TRANSFER', label: 'Move money' },
 ];
 
 const PERIOD_OPTIONS: { value: Period; label: string }[] = [
