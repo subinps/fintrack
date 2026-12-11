@@ -23,6 +23,13 @@ on:
         type: string
         description: "Optional EXPO_PUBLIC_API_URL baked into the APK"
         default: "https://fintrack.subinps.in/api"
+      otaChannel:
+        type: choice
+        description: "EAS Update channel embedded in the APK"
+        default: "production"
+        options:
+          - production
+          - preview
 
 permissions:
   contents: read
@@ -86,6 +93,8 @@ jobs:
           fi
 
       - name: Expo Prebuild
+        env:
+          EXPO_UPDATE_CHANNEL: ${{ inputs.otaChannel || 'production' }}
         run: npx expo prebuild --platform android --no-install
 
       - name: Decode Keystore
