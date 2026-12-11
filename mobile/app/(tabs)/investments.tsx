@@ -53,7 +53,13 @@ function typeLabel(subType?: string) {
 
 function InvestmentsScreenContent() {
   const router = useRouter();
-  const { colors, locale } = useTheme();
+  const { colors, locale, screenWidth, enabledModules } = useTheme();
+  const compact = screenWidth < 360;
+  const wealthOptions = [
+    { value: 'ACCOUNTS', label: 'Accounts' },
+    ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
+    ...(enabledModules.debts ? [{ value: 'DEBTS', label: 'Debts' }] : []),
+  ];
   const { data: investments, isLoading, isRefetching, error, refetch } = useGetInvestments();
   const portfolioAnalytics = usePortfolioAnalytics();
   const refreshAllPrices = useRefreshAllPrices();
@@ -146,7 +152,7 @@ function InvestmentsScreenContent() {
         title={typeLabel(selectedType)}
         eyebrow="Holdings"
         right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
-        refreshing={busy}
+        refreshing={busy || isRefetching}
         onRefresh={onRefresh}
         onSwipeRight={() => setSelectedType(null)}
         headerExtra={
@@ -175,26 +181,24 @@ function InvestmentsScreenContent() {
     <Screen
       title="Portfolio"
       eyebrow="Investments"
-      refreshing={busy}
+      refreshing={busy || isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={() => router.navigate('/(tabs)/debts')}
       onSwipeRight={() => router.navigate('/(tabs)/accounts')}
       right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
       headerExtra={
         <View style={{ gap: space.md }}>
-          <SegmentedControl
-            value="INVESTMENTS"
-            onChange={(next) => {
-              if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
-              else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
-            }}
-            accessibilityLabel="Wealth sections"
-            options={[
-              { value: 'ACCOUNTS', label: 'Accounts' },
-              { value: 'INVESTMENTS', label: 'Investments' },
-              { value: 'DEBTS', label: 'Debts' },
-            ]}
-          />
+          {wealthOptions.length > 1 ? (
+            <SegmentedControl
+              value="INVESTMENTS"
+              onChange={(next) => {
+                if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
+                else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
+              }}
+              accessibilityLabel="Wealth sections"
+              options={wealthOptions}
+            />
+          ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }}>
             <Text variant="eyebrow" tone="muted">
               PORTFOLIO VALUE
@@ -253,10 +257,10 @@ function InvestmentsScreenContent() {
         />
       ) : (
         <View style={{ gap: space.md }}>
-          <Card padding={space.xl} style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+          <Card padding={space.xl} style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? space.md : space.lg }}>
             <ChartDonut
-              size={128}
-              thickness={14}
+              size={compact ? 104 : 124}
+              thickness={compact ? 12 : 14}
               segments={groups.slice(0, 5).map((group, index) => ({
                 label: typeLabel(group.key),
                 value: Number(group.value),
@@ -265,7 +269,7 @@ function InvestmentsScreenContent() {
               centerLabel="Mix"
               centerValue={`${groups.length}`}
             />
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <ChartLegend
                 items={groups.slice(0, 5).map((group, index) => ({
                   label: typeLabel(group.key),
@@ -289,8 +293,8 @@ function InvestmentsScreenContent() {
                 onPress={() => setSelectedType(group.key)}
                 style={{ gap: space.sm }}
               >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text variant="title">{typeLabel(group.key)}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
+                  <Text variant="title" style={{ flexShrink: 1 }}>{typeLabel(group.key)}</Text>
                   <Money value={group.value} size="title" />
                 </View>
                 <ProgressBar value={Math.max(0.02, Math.min(1, share / 100))} tone={catColor} height={7} />

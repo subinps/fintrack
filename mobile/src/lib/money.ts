@@ -106,8 +106,8 @@ export function minorToString(value: Paise): string {
   return value.toString();
 }
 
-export function paiseToMajor(value: Paise): number {
-  return Number(value) / 100;
+export function paiseToMajor(value: Paise, currency = 'INR'): number {
+  return Number(value) / Math.pow(10, minorDigits(currency));
 }
 
 export function addPaise(...values: Paise[]): Paise {
@@ -221,16 +221,17 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
     privacy = false,
   } = options;
   const resolvedSystem = numberSystem ?? activeNumberSystem ?? numberSystemForLocale(locale);
-  const digits = options.decimals ?? minorDigits(currency);
+  const scaleDigits = minorDigits(currency);
+  const displayDigits = Math.max(0, options.decimals ?? scaleDigits);
   if (privacy) return PRIVATE_AMOUNT;
 
   const negative = value < 0n;
   const abs = negative ? -value : value;
-  const sign = negative ? '-' : signed && value > 0n ? '+' : '';
 
   if (compact) {
-    const divisor = Math.pow(10, minorDigits(currency));
+    const divisor = Math.pow(10, scaleDigits);
     const major = Number(abs) / divisor;
+    const sign = negative ? '-' : signed && value > 0n ? '+' : '';
     const symbol = bare ? '' : resolveSymbolLayout(currency, locale).symbol;
     const trim = (val: number) => {
       const rounded = Math.round(val * 10) / 10;
@@ -248,11 +249,28 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
     return `${sign}${symbol}${Math.round(major)}`;
   }
 
-  const factor = 10n ** BigInt(digits);
-  const whole = abs / factor;
-  const fraction = abs % factor;
+  const scaleFactor = 10n ** BigInt(scaleDigits);
+  let whole: bigint;
+  let fraction: bigint;
+  if (displayDigits === scaleDigits) {
+    whole = abs / scaleFactor;
+    fraction = abs % scaleFactor;
+  } else if (displayDigits < scaleDigits) {
+    const dropFactor = 10n ** BigInt(scaleDigits - displayDigits);
+    const rounded = (abs + dropFactor / 2n) / dropFactor;
+    const displayFactor = 10n ** BigInt(displayDigits);
+    whole = rounded / displayFactor;
+    fraction = rounded % displayFactor;
+  } else {
+    const padFactor = 10n ** BigInt(displayDigits - scaleDigits);
+    whole = abs / scaleFactor;
+    fraction = (abs % scaleFactor) * padFactor;
+  }
+
+  const nonZero = whole > 0n || fraction > 0n;
+  const sign = negative && nonZero ? '-' : signed && value > 0n && nonZero ? '+' : '';
   const wholeText = groupInteger(whole.toString(), resolvedSystem);
-  const fractionText = digits > 0 ? `.${fraction.toString().padStart(digits, '0')}` : '';
+  const fractionText = displayDigits > 0 ? `.${fraction.toString().padStart(displayDigits, '0')}` : '';
   const body = `${wholeText}${fractionText}`;
   if (bare) return `${sign}${body}`;
 

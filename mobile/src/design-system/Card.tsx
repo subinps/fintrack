@@ -69,9 +69,16 @@ export const Card = React.memo(function Card({
   accessibilityLabel,
   entering,
 }: CardProps) {
-  const { colors, shadow, density } = useTheme();
+  const { colors, shadow, density, screenWidth } = useTheme();
+  const isNarrow = screenWidth < 360;
   const effectivePadding =
-    density === 'compact' && padding > 0 ? Math.max(space.sm, padding - space.xs) : padding;
+    padding === 0
+      ? 0
+      : isNarrow
+        ? Math.max(space.md, padding - space.xs - 2)
+        : density === 'compact'
+          ? Math.max(space.sm, padding - space.xs)
+          : padding;
   const background = {
     solid: colors.card,
     tonal: colors.surfaceStrong,

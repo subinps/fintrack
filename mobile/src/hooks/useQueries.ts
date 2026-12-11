@@ -449,12 +449,7 @@ export function useAddTransaction() {
       const res = await api.post('/transactions', transactionPayload(data));
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['netWorthHistory'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
-    },
+    onSuccess: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -465,12 +460,7 @@ export function useEditTransaction() {
       const res = await api.put(`/transactions/${data.id}`, transactionPayload(data));
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['transaction'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
-    },
+    onSuccess: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -481,11 +471,7 @@ export function useDeleteTransaction() {
       const res = await api.delete(`/transactions/${id}`);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['transaction'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-    },
+    onSuccess: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -496,11 +482,7 @@ export function useApproveTransaction() {
       const res = await api.put(`/transactions/${id}/approve`);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['transaction'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-    },
+    onSuccess: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -529,10 +511,7 @@ export function useImportTransactions() {
       }
       return preview.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-    },
+    onSuccess: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -773,11 +752,20 @@ export function useGetNetWorthBreakdown(date?: string) {
 // ── Trash, restore and bulk actions ──
 
 function invalidateLedgerViews(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['trash'] });
-  queryClient.invalidateQueries({ queryKey: ['transaction'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  void queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['transaction'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['trash'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['accounts'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['netWorthHistory'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['netWorthTimeline'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['netWorthBreakdown'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['budgets'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['budget-plans'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['safe-to-spend'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['reports'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['digest'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['insights'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['notifications'], refetchType: 'all' });
 }
 
 export function useGetTrash() {

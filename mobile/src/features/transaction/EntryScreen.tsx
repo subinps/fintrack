@@ -1345,7 +1345,7 @@ export function EntryScreen({
                     size="sm"
                     icon="add-circle-outline"
                     onPress={() => commitRowsNow([...liveRowsRef.current, newRow()])}
-                    style={styles.flex}
+                    style={{ flex: 1, minWidth: 130 }}
                   />
                   {balanceRemainderInfo ? (
                     <Button
@@ -1702,7 +1702,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
         <View style={styles.flex}>
           <Text
             variant="title"
-            numberOfLines={1}
+            numberOfLines={2}
             color={account ? colors.foreground : colors.mutedForeground}
           >
             {account ? account.name : placeholder}
@@ -1757,7 +1757,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  linesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  linesHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.xs },
   balancePill: {
     paddingHorizontal: space.sm,
     paddingVertical: 3,
@@ -1778,7 +1778,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cells: { flexDirection: 'row', gap: space.sm },
-  splitActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  splitActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
   dateBlock: { gap: 6 },
   tagSection: { gap: space.sm },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

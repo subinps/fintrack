@@ -127,8 +127,9 @@ export function ScreenBar({
   const { colors, screenWidth, fonts, textScale } = useTheme();
   const insideTab = useIsInsideTab();
   const titleScale = screenFontScale(screenWidth, 18) * textScale;
+  const barHeight = screenWidth < 360 ? 54 : BAR;
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, { height: barHeight }]}>
       <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
         {insideTab ? null : <ScreenBackButton />}
         <Animated.Text
@@ -248,9 +249,10 @@ export function Screen({
   });
 
   const maxWidth = wide ? 880 : undefined;
-  const compactScreen = screenWidth < 360 || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.lg : space.xl);
-  const sectionGap = density === 'compact' ? space.md : space.lg;
+  const isNarrow = screenWidth < 360;
+  const compactScreen = isNarrow || density === 'compact';
+  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : compactScreen ? space.lg : space.xl - 2);
+  const sectionGap = compactScreen ? space.md : space.lg;
 
   const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 
@@ -357,7 +359,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 },
-  largeHeader: { paddingTop: space.sm, paddingBottom: space.md, overflow: 'hidden' },
+  largeHeader: { paddingTop: space.xs + 2, paddingBottom: space.sm + 2, overflow: 'hidden' },
   eyebrow: { textTransform: 'uppercase', letterSpacing: 1.2 },
   largeTitle: {
     fontFamily: fontFamily.bold,

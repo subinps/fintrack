@@ -50,7 +50,7 @@ const cleanDecimal = (paiseStr: string, currency: string) => {
   const val = minor(paiseStr);
   if (val === 0n) return '';
   const text = minorToDecimal(val, currency);
-  return text.endsWith('.00') ? text.slice(0, -3) : text;
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
 };
 
 let draftSeq = 0;
@@ -340,7 +340,7 @@ export function PlanLinesSheet({
     }
     Keyboard.dismiss();
     try {
-      const payload = toPlanLinesPayload(drafts, plan.mode);
+      const payload = toPlanLinesPayload(drafts, plan.mode, currency);
       await saveLines.mutateAsync({ version: plan.version, lines: payload });
       snackbar.show({ message: 'Plan lines saved', tone: 'income' });
       onClose();
@@ -801,11 +801,11 @@ export function BudgetFormSheet({
       }}
       height={step === 'pickAccount' ? '80%' : undefined}
       scroll={step === 'form'}
-      title={step === 'pickAccount' ? 'Expense category to track' : 'New envelope budget'}
+      title={step === 'pickAccount' ? 'Expense category to track' : 'New category envelope'}
       description={
         step === 'pickAccount'
           ? 'Expenses posted to this category count toward the budget limit.'
-          : 'Track spending against a category or tag, or start from a template.'
+          : 'Set a spending cap for a category or #tag with optional rollover of unused balance, or start from a template.'
       }
       footer={
         step === 'form' && mode === 'custom' ? (
@@ -965,9 +965,9 @@ export function BudgetFormSheet({
 
               <View style={styles.switchRow}>
                 <View style={styles.flex}>
-                  <Text variant="label">Envelope rollover</Text>
+                  <Text variant="label">Roll over unspent balance (Envelope)</Text>
                   <Text variant="caption" tone="muted">
-                    Carry unused balance into the next period.
+                    Like a cash envelope: any unspent budget carries into the next period instead of resetting to zero.
                   </Text>
                 </View>
                 <Switch

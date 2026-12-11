@@ -43,6 +43,13 @@ import {
   type HubLayout,
   type TabLayout,
 } from '../lib/navigationLayout';
+import {
+  applyModulesToLayouts,
+  defaultEnabledModules,
+  parseEnabledModules,
+  type EnabledModules,
+  type ModuleId,
+} from '../lib/modulesLayout';
 
 export type ThemeMode = 'system' | ThemeName;
 export type DensityMode = 'comfortable' | 'compact';
@@ -79,6 +86,8 @@ const OVERVIEW_RANGE_KEY = 'overview_range';
 const OVERVIEW_LAYOUT_KEY = 'overview_layout';
 const TAB_LAYOUT_KEY = 'tab_layout';
 const HUB_LAYOUT_KEY = 'hub_layout';
+const ENABLED_MODULES_KEY = 'enabled_modules';
+const MODULES_ONBOARDED_KEY = 'modules_onboarded';
 
 export const CURRENCIES = [
   { code: 'INR', locale: 'en-IN', label: 'Indian rupee' },
@@ -135,6 +144,10 @@ interface ThemeValue {
   hubLayout: HubLayout;
   setHubLayout: (next: HubLayout | ((prev: HubLayout) => HubLayout)) => void;
   resetHubLayout: () => void;
+  enabledModules: EnabledModules;
+  modulesOnboarded: boolean;
+  setModuleEnabled: (id: ModuleId, enabled: boolean) => void;
+  applyModulesSelection: (next: EnabledModules, markOnboarded?: boolean) => void;
   shadow: (level: 1 | 2) => ReturnType<typeof elevation>;
 }
 
@@ -190,6 +203,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [overviewCustomiseOpen, setOverviewCustomiseOpen] = useState(false);
   const [tabLayout, setTabLayoutState] = useState<TabLayout>(() => defaultTabLayout());
   const [hubLayout, setHubLayoutState] = useState<HubLayout>(() => defaultHubLayout());
+  const [enabledModules, setEnabledModulesState] = useState<EnabledModules>(() => defaultEnabledModules());
+  const [modulesOnboarded, setModulesOnboardedState] = useState<boolean>(false);
 
   useEffect(() => {
     setDefaultNumberSystem(numberSystem);
@@ -219,6 +234,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storedOverviewLayout,
         storedTabLayout,
         storedHubLayout,
+        storedModules,
+        storedModulesOnboarded,
       ] = await Promise.all([
         storage.getItemAsync(MODE_KEY),
         storage.getItemAsync(ACCENT_KEY),
@@ -236,6 +253,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storage.getItemAsync(OVERVIEW_LAYOUT_KEY),
         storage.getItemAsync(TAB_LAYOUT_KEY),
         storage.getItemAsync(HUB_LAYOUT_KEY),
+        storage.getItemAsync(ENABLED_MODULES_KEY),
+        storage.getItemAsync(MODULES_ONBOARDED_KEY),
       ]);
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
@@ -268,6 +287,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (storedOverviewLayout) setOverviewLayoutState(parseOverviewLayout(storedOverviewLayout));
       if (storedTabLayout) setTabLayoutState(parseTabLayout(storedTabLayout));
       if (storedHubLayout) setHubLayoutState(parseHubLayout(storedHubLayout));
+      if (storedModules) setEnabledModulesState(parseEnabledModules(storedModules));
+      if (storedModulesOnboarded === '1') setModulesOnboardedState(true);
     })();
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => alive && setSystemReduceMotion(enabled))
@@ -397,6 +418,49 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(fresh));
   }, []);
 
+  const applyModulesSelection = useCallback(
+    (next: EnabledModules, markOnboarded = false) => {
+      setEnabledModulesState(next);
+      void storage.setItemAsync(ENABLED_MODULES_KEY, JSON.stringify(next));
+      if (markOnboarded) {
+        setModulesOnboardedState(true);
+        void storage.setItemAsync(MODULES_ONBOARDED_KEY, '1');
+      }
+      if (!next.budgets && startTab === 'plan') {
+        setStartTabState('index');
+        void storage.setItemAsync(START_TAB_KEY, 'index');
+      }
+      const synced = applyModulesToLayouts(next, tabLayout, hubLayout, overviewLayout);
+      setTabLayoutState(synced.tabs);
+      setHubLayoutState(synced.hub);
+      setOverviewLayoutState(synced.overview);
+      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
+      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
+      void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
+    },
+    [tabLayout, hubLayout, overviewLayout, startTab],
+  );
+
+  const setModuleEnabled = useCallback(
+    (id: ModuleId, enabled: boolean) => {
+      const next = { ...enabledModules, [id]: enabled };
+      setEnabledModulesState(next);
+      void storage.setItemAsync(ENABLED_MODULES_KEY, JSON.stringify(next));
+      if (id === 'budgets' && !enabled && startTab === 'plan') {
+        setStartTabState('index');
+        void storage.setItemAsync(START_TAB_KEY, 'index');
+      }
+      const synced = applyModulesToLayouts(next, tabLayout, hubLayout, overviewLayout, id);
+      setTabLayoutState(synced.tabs);
+      setHubLayoutState(synced.hub);
+      setOverviewLayoutState(synced.overview);
+      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
+      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
+      void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
+    },
+    [enabledModules, tabLayout, hubLayout, overviewLayout, startTab],
+  );
+
   const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
   const fonts = useMemo(() => resolveFontSet(fontPreset), [fontPreset]);
   const textScale = useMemo(
@@ -450,6 +514,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       hubLayout,
       setHubLayout,
       resetHubLayout,
+      enabledModules,
+      modulesOnboarded,
+      setModuleEnabled,
+      applyModulesSelection,
       shadow: (level: 1 | 2) => elevation(theme, level),
     }),
     [
@@ -495,6 +563,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       hubLayout,
       setHubLayout,
       resetHubLayout,
+      enabledModules,
+      modulesOnboarded,
+      setModuleEnabled,
+      applyModulesSelection,
     ],
   );
 

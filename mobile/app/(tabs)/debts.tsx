@@ -33,7 +33,12 @@ const DEBT_MODES: readonly Mode[] = ['DEBT', 'RECEIVABLE', 'PEOPLE'];
 
 function DebtsScreenContent() {
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, enabledModules } = useTheme();
+  const wealthOptions = [
+    { value: 'ACCOUNTS', label: 'Accounts' },
+    ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
+    ...(enabledModules.debts ? [{ value: 'DEBTS', label: 'Debts' }] : []),
+  ];
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
   const [mode, setMode] = useState<Mode>('DEBT');
@@ -144,19 +149,17 @@ function DebtsScreenContent() {
       onSwipeRight={swipePrevMode}
       headerExtra={
         <View style={{ gap: space.md }}>
-          <SegmentedControl
-            value="DEBTS"
-            onChange={(next) => {
-              if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
-              else if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
-            }}
-            accessibilityLabel="Wealth sections"
-            options={[
-              { value: 'ACCOUNTS', label: 'Accounts' },
-              { value: 'INVESTMENTS', label: 'Investments' },
-              { value: 'DEBTS', label: 'Debts' },
-            ]}
-          />
+          {wealthOptions.length > 1 ? (
+            <SegmentedControl
+              value="DEBTS"
+              onChange={(next) => {
+                if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
+                else if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
+              }}
+              accessibilityLabel="Wealth sections"
+              options={wealthOptions}
+            />
+          ) : null}
           <SegmentedControl<Mode>
             value={mode}
             onChange={selectMode}
@@ -231,18 +234,20 @@ function DebtsScreenContent() {
                       icon="person-outline"
                       iconTone={personTone}
                       trailing={
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                          <Money
-                            value={balance}
-                            size="body"
-                            tone={
-                              person.nature === 'RECEIVABLE'
-                                ? 'income'
-                                : person.nature === 'PAYABLE'
-                                  ? 'expense'
-                                  : 'muted'
-                            }
-                          />
+                        <Money
+                          value={balance}
+                          size="body"
+                          tone={
+                            person.nature === 'RECEIVABLE'
+                              ? 'income'
+                              : person.nature === 'PAYABLE'
+                                ? 'expense'
+                                : 'muted'
+                          }
+                        />
+                      }
+                      footer={
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
                           <Button
                             label="Ledger"
                             size="sm"

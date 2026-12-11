@@ -82,7 +82,8 @@ function shortDate(value: string, locale: string) {
 
 function PlanScreenContent() {
   const router = useRouter();
-  const { colors, currency, locale, privacy, reduceMotion } = useTheme();
+  const { colors, currency, locale, privacy, reduceMotion, screenWidth } = useTheme();
+  const compact = screenWidth < 360;
   const snackbar = useSnackbar();
 
   const [tab, setTab] = useState<Tab>('BUDGETS');
@@ -278,10 +279,10 @@ function PlanScreenContent() {
                         key={warning.id}
                         padding={space.md}
                         variant="tonal"
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, borderColor: colors.warning }}
+                        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm, borderColor: colors.warning }}
                       >
                         <Ionicons name="warning-outline" size={18} color={colors.warning} />
-                        <Text variant="caption" style={{ flex: 1 }}>
+                        <Text variant="caption" style={{ flex: 1, minWidth: 140 }}>
                           {warning.lineLabel ?? activePlan.name}{' '}
                           {warning.level === 'HARD'
                             ? 'is over budget.'
@@ -298,16 +299,16 @@ function PlanScreenContent() {
                     ))}
 
                   <Card padding={space.xl} style={{ gap: space.md }}>
-                    <View style={styles.cardHead}>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={[styles.cardHead, { flexWrap: 'wrap' }]}>
+                      <View style={{ flex: 1, minWidth: 150, gap: 2 }}>
                         <Text variant="eyebrow" tone="muted">
                           {activePlan.monthKey} · {activePlan.mode} PLAN
                         </Text>
-                        <Text variant="h3" numberOfLines={1}>
+                        <Text variant="h3" numberOfLines={2}>
                           {activePlan.name}
                         </Text>
                       </View>
-                      <View style={{ flexDirection: 'row', gap: space.xs }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                         <Chip
                           label="Edit lines"
                           icon="create-outline"
@@ -593,7 +594,7 @@ function PlanScreenContent() {
           />
           <ListItem
             title="Envelope / category budget"
-            subtitle="Track an expense category, #tag, or template (50/30/20)"
+            subtitle="Cap spending on a category or #tag; unused money rolls into the next period"
             icon="wallet-outline"
             iconTone={colors.income}
             chevron
@@ -971,7 +972,7 @@ const styles = StyleSheet.create({
   heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   statStrip: {
     flexDirection: 'row',
-    gap: space.md,
+    gap: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: space.md,
   },

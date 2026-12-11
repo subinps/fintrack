@@ -82,6 +82,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       router.replace('/auth/welcome');
     } else if (user && inAuthGroup) {
       void (async () => {
+        const onboarded = await SecureStore.getItemAsync('modules_onboarded');
+        if (onboarded !== '1') {
+          router.replace('/setup-modules');
+          return;
+        }
         const storedStart = await SecureStore.getItemAsync('start_tab');
         const routeMap: Record<string, '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts'> = {
           index: '/(tabs)',

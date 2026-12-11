@@ -27,6 +27,12 @@ export interface ListItemProps {
   dimmed?: boolean;
   /** Standard horizontal row padding (16dp). Set false when inside a padded container or ScreenList. */
   padded?: boolean;
+  /** Max lines for title/subtitle/meta; defaults to 2 so narrow phones never lose text. */
+  titleNumberOfLines?: number;
+  subtitleNumberOfLines?: number;
+  metaNumberOfLines?: number;
+  /** Optional footer row placed cleanly below the main row (great for action chips/buttons). */
+  footer?: React.ReactNode;
 }
 
 export const ListItem = React.memo(function ListItem({
@@ -46,62 +52,80 @@ export const ListItem = React.memo(function ListItem({
   accessibilityLabel,
   dimmed,
   padded = true,
+  titleNumberOfLines = 2,
+  subtitleNumberOfLines = 2,
+  metaNumberOfLines = 2,
+  footer,
 }: ListItemProps) {
-  const { colors } = useTheme();
+  const { colors, screenWidth, density } = useTheme();
+  const compact = screenWidth < 360 || density === 'compact';
 
   const content = (
     <View
       style={[
-        styles.row,
-        padded ? styles.padded : null,
+        styles.outer,
+        {
+          paddingVertical: compact ? space.sm + 2 : space.md + 2,
+          minHeight: compact ? 52 : 60,
+        },
+        padded ? { paddingHorizontal: compact ? space.md : space.lg + 2 } : null,
         divider ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,
         style,
       ]}
     >
-      {leading ??
-        (icon ? (
-          <View
-            style={[
-              styles.icon,
-              iconTone
-                ? { backgroundColor: `${iconTone}22` }
-                : { backgroundColor: colors.surfaceStrong, borderWidth: 1, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name={icon} size={18} color={iconTone ?? colors.primaryStrong} />
-          </View>
-        ) : null)}
-      <View style={styles.middle}>
-        <View style={styles.titleRow}>
-          <Text variant="title" numberOfLines={1} style={styles.title} color={dimmed ? colors.mutedForeground : undefined}>
-            {title}
-          </Text>
-          {badge ? (
+      <View style={[styles.row, { gap: compact ? space.sm + 2 : space.md + 2 }]}>
+        {leading ??
+          (icon ? (
             <View
               style={[
-                styles.badge,
-                { backgroundColor: badgeTone ? `${badgeTone}22` : colors.surfaceStrong },
+                styles.icon,
+                { width: compact ? 36 : 40, height: compact ? 36 : 40 },
+                iconTone
+                  ? { backgroundColor: `${iconTone}22` }
+                  : { backgroundColor: colors.surfaceStrong, borderWidth: 1, borderColor: colors.border },
               ]}
             >
-              <Text variant="caption" color={badgeTone ?? colors.mutedForeground} style={{ fontSize: 10, lineHeight: 13 }}>
-                {badge}
-              </Text>
+              <Ionicons name={icon} size={compact ? 17 : 18} color={iconTone ?? colors.primaryStrong} />
             </View>
+          ) : null)}
+        <View style={styles.middle}>
+          <View style={styles.titleRow}>
+            <Text
+              variant="title"
+              numberOfLines={titleNumberOfLines}
+              style={styles.title}
+              color={dimmed ? colors.mutedForeground : undefined}
+            >
+              {title}
+            </Text>
+            {badge ? (
+              <View
+                style={[
+                  styles.badge,
+                  { backgroundColor: badgeTone ? `${badgeTone}22` : colors.surfaceStrong },
+                ]}
+              >
+                <Text variant="caption" color={badgeTone ?? colors.mutedForeground} style={{ fontSize: 10, lineHeight: 13 }}>
+                  {badge}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {subtitle ? (
+            <Text variant="caption" tone="muted" numberOfLines={subtitleNumberOfLines}>
+              {subtitle}
+            </Text>
+          ) : null}
+          {meta ? (
+            <Text variant="caption" tone="muted" numberOfLines={metaNumberOfLines}>
+              {meta}
+            </Text>
           ) : null}
         </View>
-        {subtitle ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {subtitle}
-          </Text>
-        ) : null}
-        {meta ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {meta}
-          </Text>
-        ) : null}
+        {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
+        {chevron ? <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} /> : null}
       </View>
-      {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
-      {chevron ? <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} /> : null}
+      {footer ? <View style={[styles.footer, { paddingLeft: leading || icon ? (compact ? 46 : 54) : 0 }]}>{footer}</View> : null}
     </View>
   );
 
@@ -123,15 +147,20 @@ export const ListItem = React.memo(function ListItem({
 });
 
 const styles = StyleSheet.create({
+  outer: {
+    justifyContent: 'center',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md + 2,
-    paddingVertical: space.md + 2,
-    minHeight: 60,
   },
-  padded: {
-    paddingHorizontal: space.lg + 2,
+  footer: {
+    marginTop: space.sm,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.sm,
   },
   icon: {
     width: 40,
@@ -140,10 +169,11 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  middle: { flex: 1, gap: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { flexShrink: 1 },
-  trailing: { alignItems: 'flex-end' },
+  middle: { flex: 1, minWidth: 0, gap: 2 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs + 2 },
+  title: { flexShrink: 1, minWidth: 0 },
+  trailing: { alignItems: 'flex-end', flexShrink: 0 },
   badge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill },
 });

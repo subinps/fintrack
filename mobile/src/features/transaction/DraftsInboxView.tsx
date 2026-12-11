@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { ImpactFeedbackStyle, impactHaptic } from '../../lib/haptics';
 import {
   Button,
   Card,
@@ -33,11 +34,24 @@ import { SourceBadge } from '../../components/SourceBadge';
  */
 export function DraftsInboxView() {
   const router = useRouter();
-  const { locale } = useTheme();
+  const { colors, locale } = useTheme();
   const snackbar = useSnackbar();
   const drafts = useTransactionDrafts();
   const bulk = useBulkTransactionAction();
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+
+  const draftRefreshControl = (
+    <RefreshControl
+      refreshing={drafts.isRefetching}
+      onRefresh={() => {
+        void impactHaptic(ImpactFeedbackStyle.Light);
+        void drafts.refetch();
+      }}
+      tintColor={colors.primary}
+      colors={[colors.primary]}
+      progressBackgroundColor={colors.card}
+    />
+  );
 
   const rows = drafts.data?.data ?? [];
   const bySource = drafts.data?.bySource ?? [];
@@ -90,23 +104,29 @@ export function DraftsInboxView() {
   }
 
   if (drafts.error) {
-    return <ErrorState message="Could not load pending drafts." onRetry={() => void drafts.refetch()} />;
+    return (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }} refreshControl={draftRefreshControl}>
+        <ErrorState message="Could not load pending drafts." onRetry={() => void drafts.refetch()} />
+      </ScrollView>
+    );
   }
 
   if (rows.length === 0) {
     return (
-      <Card>
-        <EmptyState
-          icon="checkmark-done-outline"
-          title="No drafts waiting"
-          body="Pending notification captures, recurring prompts, and agent drafts appear here before hitting your ledger."
-        />
-      </Card>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }} refreshControl={draftRefreshControl}>
+        <Card>
+          <EmptyState
+            icon="checkmark-done-outline"
+            title="No drafts waiting"
+            body="Pending notification captures, recurring prompts, and agent drafts appear here before hitting your ledger."
+          />
+        </Card>
+      </ScrollView>
     );
   }
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
+    <ScrollView showsVerticalScrollIndicator={false} refreshControl={draftRefreshControl} contentContainerStyle={styles.listContent}>
       {bySource.length > 1 ? (
         <ScrollView
           horizontal

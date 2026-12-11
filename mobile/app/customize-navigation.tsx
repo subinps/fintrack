@@ -15,6 +15,13 @@ import {
   useTheme,
 } from '../src/design-system';
 import { radius, space } from '../src/design-system/tokens';
+import { useRouter } from 'expo-router';
+import {
+  countEnabledModules,
+  MODULE_PRESETS,
+  MODULES_META,
+  type ModuleId,
+} from '../src/lib/modulesLayout';
 import {
   HUB_GROUP_META,
   HUB_SCREENS,
@@ -31,9 +38,10 @@ import {
 import { OVERVIEW_CARD_META, moveOverviewCard, toggleOverviewCardVisibility } from '../src/lib/overviewLayout';
 import { selectionHaptic } from '../src/lib/haptics';
 
-type Scope = 'TABS' | 'HUB' | 'OVERVIEW';
+type Scope = 'MODULES' | 'TABS' | 'HUB' | 'OVERVIEW';
 
 export default function CustomizeNavigationScreen() {
+  const router = useRouter();
   const {
     colors,
     tabLayout,
@@ -45,9 +53,12 @@ export default function CustomizeNavigationScreen() {
     overviewLayout,
     setOverviewLayout,
     resetOverviewLayout,
+    enabledModules,
+    setModuleEnabled,
+    applyModulesSelection,
   } = useTheme();
   const snackbar = useSnackbar();
-  const [scope, setScope] = useState<Scope>('TABS');
+  const [scope, setScope] = useState<Scope>('MODULES');
 
   const visibleTabs = visibleTabIds(tabLayout);
 
@@ -56,15 +67,85 @@ export default function CustomizeNavigationScreen() {
       <SegmentedControl<Scope>
         value={scope}
         onChange={setScope}
+        dense
         accessibilityLabel="Customize navigation area"
         options={[
-          { value: 'TABS', label: 'Bottom tabs' },
-          { value: 'HUB', label: 'Hub groups' },
-          { value: 'OVERVIEW', label: 'Home cards' },
+          { value: 'MODULES', label: 'Modules' },
+          { value: 'TABS', label: 'Tabs' },
+          { value: 'HUB', label: 'Hub' },
+          { value: 'OVERVIEW', label: 'Home' },
         ]}
       />
 
-      {scope === 'TABS' ? (
+      {scope === 'MODULES' ? (
+        <View style={{ gap: space.md }}>
+          <Card variant="tonal" padding={space.md} style={{ gap: space.xs }}>
+            <Text variant="title">Simplify what you see</Text>
+            <Text variant="caption" tone="muted">
+              Disable modules you do not use right now to remove clutter from Home, bottom tabs and Hub tools. Your existing data stays safe.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
+              {MODULE_PRESETS.map((preset) => (
+                <Chip
+                  key={preset.id}
+                  label={preset.label}
+                  compact
+                  onPress={() => {
+                    void selectionHaptic();
+                    applyModulesSelection({ ...preset.modules }, true);
+                    snackbar.show({ message: `Applied "${preset.label}" workspace` });
+                  }}
+                />
+              ))}
+            </View>
+          </Card>
+
+          <SectionHeader
+            title="Feature modules"
+            hint={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active`}
+            action={
+              <Button
+                label="Setup view"
+                size="sm"
+                variant="ghost"
+                onPress={() => router.push('/setup-modules?fromSettings=1')}
+              />
+            }
+          />
+          <Card padding={0}>
+            {MODULES_META.map((mod, idx) => {
+              const on = enabledModules[mod.id];
+              return (
+                <ListItem
+                  key={mod.id}
+                  title={mod.title}
+                  subtitle={mod.subtitle}
+                  meta={mod.includes}
+                  icon={mod.icon}
+                  iconTone={on ? colors[mod.toneKey] : colors.mutedForeground}
+                  dimmed={!on}
+                  divider={idx < MODULES_META.length - 1}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setModuleEnabled(mod.id as ModuleId, !on);
+                  }}
+                  trailing={
+                    <Switch
+                      value={on}
+                      onValueChange={(next) => {
+                        void selectionHaptic();
+                        setModuleEnabled(mod.id as ModuleId, next);
+                      }}
+                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                      thumbColor={colors.onPrimary}
+                    />
+                  }
+                />
+              );
+            })}
+          </Card>
+        </View>
+      ) : scope === 'TABS' ? (
         <View style={{ gap: space.md }}>
           <Card padding={space.md} style={{ gap: space.sm }}>
             <Text variant="eyebrow" tone="muted">

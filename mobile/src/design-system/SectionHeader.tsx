@@ -20,7 +20,7 @@ export function SectionHeader({
   const { colors } = useTheme();
   return (
     <View style={[styles.row, style]}>
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         {eyebrow ? (
           <Text variant="eyebrow" tone="muted" style={{ textTransform: 'uppercase' }}>
             {eyebrow}
@@ -33,7 +33,7 @@ export function SectionHeader({
           </Text>
         ) : null}
       </View>
-      {action}
+      {action ? <View style={styles.actionWrap}>{action}</View> : null}
       <View style={{ width: 0, backgroundColor: colors.border }} />
     </View>
   );
@@ -56,10 +56,10 @@ export function DetailRow({
 }) {
   return (
     <View style={styles.detailRow}>
-      <Text variant="label" tone="muted">
+      <Text variant="label" tone="muted" style={{ flexShrink: 1, minWidth: 0 }}>
         {label}
       </Text>
-      <Text variant="label" tabular color={valueColor} numberOfLines={1} style={{ flexShrink: 1 }}>
+      <Text variant="label" tabular color={valueColor} numberOfLines={2} style={{ flexShrink: 1, minWidth: 0, textAlign: 'right' }}>
         {value}
       </Text>
     </View>
@@ -67,6 +67,7 @@ export function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xs + 2, marginBottom: 2 },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.xs + 2, marginBottom: 2 },
+  actionWrap: { flexShrink: 0, maxWidth: '100%' },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
 });

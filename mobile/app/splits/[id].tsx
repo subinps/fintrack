@@ -63,7 +63,7 @@ import {
   pickReceiptFiles,
   shareOrOpenAttachment,
 } from '../../src/lib/attachments';
-import { currencySymbol, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
+import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
 
 type PickerTarget =
@@ -92,7 +92,8 @@ type EntryFilterTab = 'ALL' | 'ACTION' | 'POSTED';
 export default function SplitGroupScreen() {
   const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
   const router = useRouter();
-  const { colors, locale, currency } = useTheme();
+  const { colors, locale, currency, screenWidth } = useTheme();
+  const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
@@ -548,72 +549,143 @@ export default function SplitGroupScreen() {
         return (
           <>
             {/* At-a-glance Summary Strip */}
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <Card
-                padding={space.md}
-                style={{ flex: 1, gap: 2, borderColor: myNet !== 0n ? myTone : colors.border }}
-              >
-                <Text variant="eyebrow" tone="muted">
-                  YOUR POSITION
-                </Text>
-                <Money value={myNet < 0n ? -myNet : myNet} size="title" color={myTone} />
-                <Text variant="caption" color={myTone}>
-                  {myNet > 0n ? 'Owed to you' : myNet < 0n ? 'You owe' : 'All settled'}
-                </Text>
-              </Card>
-
-              <Pressable
-                onPress={() => setGroupTab('SETTLE')}
-                style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.8 : 1 }]}
-              >
-                <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
-                  <Text variant="eyebrow" tone="muted">
-                    SETTLE UP
-                  </Text>
-                  <Text variant="title">{myTransfers.length}</Text>
-                  <Text variant="caption" tone="muted" numberOfLines={1}>
-                    {myTransfers.length === 0
-                      ? 'Nothing pending'
-                      : `${payableTransfers.length} pay · ${receivableTransfers.length} collect`}
-                  </Text>
-                </Card>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setGroupTab('ENTRIES');
-                  setEntryFilter(actionEntries.length > 0 ? 'ACTION' : 'ALL');
-                }}
-                style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.8 : 1 }]}
-              >
+            {compact ? (
+              <View style={{ gap: space.sm }}>
                 <Card
                   padding={space.md}
                   style={{
-                    flex: 1,
-                    gap: 2,
-                    borderColor: actionEntries.length > 0 ? colors.primary : colors.border,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: space.sm,
+                    borderColor: myNet !== 0n ? myTone : colors.border,
                   }}
                 >
+                  <View style={{ gap: 2 }}>
+                    <Text variant="eyebrow" tone="muted">
+                      YOUR POSITION
+                    </Text>
+                    <Text variant="caption" color={myTone}>
+                      {myNet > 0n ? 'Owed to you' : myNet < 0n ? 'You owe' : 'All settled'}
+                    </Text>
+                  </View>
+                  <Money value={myNet < 0n ? -myNet : myNet} size="h2" color={myTone} />
+                </Card>
+
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  <Pressable
+                    onPress={() => setGroupTab('SETTLE')}
+                    style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+                  >
+                    <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
+                      <Text variant="eyebrow" tone="muted">
+                        SETTLE UP
+                      </Text>
+                      <Text variant="title">{myTransfers.length}</Text>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {myTransfers.length === 0
+                          ? 'Nothing pending'
+                          : `${payableTransfers.length} pay · ${receivableTransfers.length} collect`}
+                      </Text>
+                    </Card>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      setGroupTab('ENTRIES');
+                      setEntryFilter(actionEntries.length > 0 ? 'ACTION' : 'ALL');
+                    }}
+                    style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+                  >
+                    <Card
+                      padding={space.md}
+                      style={{
+                        flex: 1,
+                        gap: 2,
+                        borderColor: actionEntries.length > 0 ? colors.primary : colors.border,
+                      }}
+                    >
+                      <Text variant="eyebrow" tone="muted">
+                        BOOKS SYNC
+                      </Text>
+                      <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
+                        {actionEntries.length}
+                      </Text>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {actionEntries.length === 0 ? 'Up to date' : 'Need action'}
+                      </Text>
+                    </Card>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Card
+                  padding={space.md}
+                  style={{ flex: 1, minWidth: 0, gap: 2, borderColor: myNet !== 0n ? myTone : colors.border }}
+                >
                   <Text variant="eyebrow" tone="muted">
-                    BOOKS SYNC
+                    YOUR POSITION
                   </Text>
-                  <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
-                    {actionEntries.length}
-                  </Text>
-                  <Text variant="caption" tone="muted" numberOfLines={1}>
-                    {actionEntries.length === 0 ? 'Up to date' : 'Need action'}
+                  <Money value={myNet < 0n ? -myNet : myNet} size="title" color={myTone} />
+                  <Text variant="caption" color={myTone} numberOfLines={2}>
+                    {myNet > 0n ? 'Owed to you' : myNet < 0n ? 'You owe' : 'All settled'}
                   </Text>
                 </Card>
-              </Pressable>
-            </View>
+
+                <Pressable
+                  onPress={() => setGroupTab('SETTLE')}
+                  style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+                >
+                  <Card padding={space.md} style={{ flex: 1, gap: 2 }}>
+                    <Text variant="eyebrow" tone="muted">
+                      SETTLE UP
+                    </Text>
+                    <Text variant="title">{myTransfers.length}</Text>
+                    <Text variant="caption" tone="muted" numberOfLines={2}>
+                      {myTransfers.length === 0
+                        ? 'Nothing pending'
+                        : `${payableTransfers.length} pay · ${receivableTransfers.length} collect`}
+                    </Text>
+                  </Card>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setGroupTab('ENTRIES');
+                    setEntryFilter(actionEntries.length > 0 ? 'ACTION' : 'ALL');
+                  }}
+                  style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.8 : 1 }]}
+                >
+                  <Card
+                    padding={space.md}
+                    style={{
+                      flex: 1,
+                      gap: 2,
+                      borderColor: actionEntries.length > 0 ? colors.primary : colors.border,
+                    }}
+                  >
+                    <Text variant="eyebrow" tone="muted">
+                      BOOKS SYNC
+                    </Text>
+                    <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
+                      {actionEntries.length}
+                    </Text>
+                    <Text variant="caption" tone="muted" numberOfLines={2}>
+                      {actionEntries.length === 0 ? 'Up to date' : 'Need action'}
+                    </Text>
+                  </Card>
+                </Pressable>
+              </View>
+            )}
 
             {/* Primary Actions */}
             <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Button
                   label="Add shared entry"
                   icon="add-circle-outline"
-                  size="lg"
+                  size={compact ? 'sm' : 'md'}
                   fullWidth
                   onPress={() => {
                     resetExpenseForm();
@@ -625,7 +697,7 @@ export default function SplitGroupScreen() {
                 label="Add person"
                 icon="person-add-outline"
                 variant="outline"
-                size="lg"
+                size={compact ? 'sm' : 'md'}
                 onPress={() => setMemberSheet(true)}
               />
             </View>
@@ -637,10 +709,10 @@ export default function SplitGroupScreen() {
               dense
               accessibilityLabel="Group sections"
               options={[
-                { value: 'ENTRIES', label: `Entries (${group.data.expenses.length})` },
-                { value: 'SETTLE', label: `Settle (${myTransfers.length})` },
+                { value: 'ENTRIES', label: 'Entries', count: group.data.expenses.length },
+                { value: 'SETTLE', label: 'Settle', count: myTransfers.length },
                 { value: 'BALANCES', label: 'Balances' },
-                { value: 'PEOPLE', label: `People (${group.data.members.length})` },
+                { value: 'PEOPLE', label: 'People', count: group.data.members.length },
               ]}
             />
 
@@ -787,7 +859,7 @@ export default function SplitGroupScreen() {
                         padding={space.lg}
                         style={[styles.transfer, { borderColor: colors.expense }]}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 150, gap: 2 }}>
                           <Text variant="eyebrow" color={colors.expense}>
                             YOU OWE
                           </Text>
@@ -822,7 +894,7 @@ export default function SplitGroupScreen() {
                         padding={space.lg}
                         style={[styles.transfer, { borderColor: colors.income }]}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flex: 1, minWidth: 150, gap: 2 }}>
                           <Text variant="eyebrow" color={colors.income}>
                             OWED TO YOU
                           </Text>
@@ -1029,17 +1101,9 @@ export default function SplitGroupScreen() {
                           </Text>
                           <Text variant="caption" tone="muted">
                             paid{' '}
-                            {new Intl.NumberFormat(locale, {
-                              style: 'currency',
-                              currency,
-                              maximumFractionDigits: 0,
-                            }).format(Number(minor(member.paidPaise)) / 100)}{' '}
+                            {formatPaise(minor(member.paidPaise), { currency, locale, decimals: 0 })}{' '}
                             · share{' '}
-                            {new Intl.NumberFormat(locale, {
-                              style: 'currency',
-                              currency,
-                              maximumFractionDigits: 0,
-                            }).format(Number(minor(member.owedPaise)) / 100)}
+                            {formatPaise(minor(member.owedPaise), { currency, locale, decimals: 0 })}
                           </Text>
                         </View>
                         <View style={{ alignItems: 'flex-end', gap: 2 }}>
@@ -1080,13 +1144,13 @@ export default function SplitGroupScreen() {
                               {member.name.charAt(0).toUpperCase()}
                             </Text>
                           </View>
-                          <View style={{ flex: 1, gap: 2 }}>
+                          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                             <Text variant="body">
                               {member.name}
                               {isSelfMember ? ' (you)' : ''}
                             </Text>
                             {member.email && !isSelfMember ? (
-                              <Text variant="caption" tone="muted" numberOfLines={1}>
+                              <Text variant="caption" tone="muted" numberOfLines={2}>
                                 {member.email}
                               </Text>
                             ) : null}
@@ -2668,7 +2732,7 @@ const styles = StyleSheet.create({
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   remove: { paddingHorizontal: space.xs, paddingVertical: 4 },
-  transfer: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  transfer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   pickerRow: {
     flexDirection: 'row',

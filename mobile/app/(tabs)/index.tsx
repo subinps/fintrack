@@ -54,6 +54,7 @@ import {
   type OverviewCardId,
   type OverviewRange,
 } from '../../src/lib/overviewLayout';
+import { isOverviewCardAllowedByModules } from '../../src/lib/modulesLayout';
 
 const RANGES = [
   { value: '1M', label: '1M' },
@@ -76,6 +77,7 @@ function HomeScreenContent() {
     currency,
     locale,
     reduceMotion,
+    screenWidth,
     overviewRange: range,
     setOverviewRange: setRange,
     overviewLayout,
@@ -83,6 +85,7 @@ function HomeScreenContent() {
     resetOverviewLayout,
     overviewCustomiseOpen,
     setOverviewCustomiseOpen,
+    enabledModules,
   } = useTheme();
 
   const accounts = useGetAccounts();
@@ -144,16 +147,27 @@ function HomeScreenContent() {
   const heroLoading = accounts.isLoading || (timeline.isLoading && points.isLoading);
   const hasAccounts = accountsList.length > 0;
   const error = accounts.error || transactions.error;
+  const compact = screenWidth < 360;
   const hiddenSet = useMemo(() => new Set(overviewLayout.hidden), [overviewLayout.hidden]);
   const visibleOrder = useMemo(
-    () => overviewLayout.order.filter((id) => !hiddenSet.has(id)),
-    [overviewLayout.order, hiddenSet],
+    () => overviewLayout.order.filter((id) => !hiddenSet.has(id) && isOverviewCardAllowedByModules(id, enabledModules)),
+    [overviewLayout.order, hiddenSet, enabledModules],
   );
   const netWorthCard = heroLoading ? (
     <SkeletonCard height={230} />
   ) : (
     <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(280)}>
-      <View style={[styles.hero, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View
+        style={[
+          styles.hero,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            padding: compact ? space.lg : space.xl,
+            gap: compact ? space.md : space.lg,
+          },
+        ]}
+      >
         <View style={styles.heroTop}>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text variant="eyebrow" tone="muted" style={styles.caps}>
@@ -172,7 +186,7 @@ function HomeScreenContent() {
           />
         </View>
 
-        <View style={styles.splitRow}>
+        <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
           <View style={styles.splitCell}>
             <Text variant="caption" tone="muted">
               Assets
@@ -219,22 +233,24 @@ function HomeScreenContent() {
   const actionAndOnboarding = (
     <>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Button
             label="Add transaction"
             icon="add-circle-outline"
-            size="lg"
+            size={compact ? 'sm' : 'md'}
             fullWidth
             onPress={() => router.push('/add-transaction')}
           />
         </View>
-        <Button
-          label="Split"
-          icon="people-outline"
-          variant="outline"
-          size="lg"
-          onPress={() => router.push('/splits?quickAdd=1')}
-        />
+        {enabledModules.splits ? (
+          <Button
+            label="Split"
+            icon="people-outline"
+            variant="outline"
+            size={compact ? 'sm' : 'md'}
+            onPress={() => router.push('/splits?quickAdd=1')}
+          />
+        ) : null}
       </View>
 
       {!hasAccounts && !accounts.isLoading ? (
@@ -272,25 +288,27 @@ function HomeScreenContent() {
         }
       />
       <Card style={{ gap: space.md }}>
-        <View style={styles.flowLine}>
-          <Text variant="caption" tone="muted">
-            In
-          </Text>
-          <Money value={flow.income} size="body" tone="income" compact />
-          <Text variant="caption" tone="muted">
-            ·
-          </Text>
-          <Text variant="caption" tone="muted">
-            Out
-          </Text>
-          <Money value={flow.expense} size="body" tone="expense" compact />
-          <Text variant="caption" tone="muted">
-            ·
-          </Text>
-          <Text variant="caption" tone="muted">
-            Saved
-          </Text>
-          <Money value={flow.net} size="body" tone={flow.net >= 0n ? 'income' : 'expense'} compact signed />
+        <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
+          <View style={styles.splitCell}>
+            <Text variant="caption" tone="muted">
+              In
+            </Text>
+            <Money value={flow.income} size="title" tone="income" compact />
+          </View>
+          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          <View style={styles.splitCell}>
+            <Text variant="caption" tone="muted">
+              Out
+            </Text>
+            <Money value={flow.expense} size="title" tone="expense" compact />
+          </View>
+          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          <View style={styles.splitCell}>
+            <Text variant="caption" tone="muted">
+              Saved
+            </Text>
+            <Money value={flow.net} size="title" tone={flow.net >= 0n ? 'income' : 'expense'} compact signed />
+          </View>
         </View>
         <ChartBars
           data={months.map((bucket) => ({
@@ -353,7 +371,7 @@ function HomeScreenContent() {
           <Card onPress={() => router.push('/(tabs)/plan')} style={{ gap: space.lg }}>
             <View style={styles.safeRow}>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+                <Text variant="eyebrow" tone="muted" numberOfLines={2}>
                   {activePlan.name} · {activePlan.daysLeft}d left
                 </Text>
                 <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
@@ -362,7 +380,7 @@ function HomeScreenContent() {
                     /day
                   </Text>
                 </View>
-                <Text variant="caption" tone="muted" numberOfLines={1}>
+                <Text variant="caption" tone="muted" numberOfLines={2}>
                   {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
                   {formatPaise(totalTarget, { currency, locale, compact: true })} ·{' '}
                   <Text
@@ -430,7 +448,7 @@ function HomeScreenContent() {
           <Card onPress={() => router.push(`/budget/${firstBudget.id}`)} style={{ gap: space.lg }}>
             <View style={styles.safeRow}>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Text variant="eyebrow" tone="muted" numberOfLines={1}>
+                <Text variant="eyebrow" tone="muted" numberOfLines={2}>
                   {firstBudget.name} · {firstBudget.daysLeft}d left
                 </Text>
                 <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
@@ -439,7 +457,7 @@ function HomeScreenContent() {
                     /day
                   </Text>
                 </View>
-                <Text variant="caption" tone="muted" numberOfLines={1}>
+                <Text variant="caption" tone="muted" numberOfLines={2}>
                   {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
                   {formatPaise(totalLimit, { currency, locale, compact: true })} ·{' '}
                   <Text
@@ -518,11 +536,11 @@ function HomeScreenContent() {
         {goalList.length === 1 ? (
           <View style={styles.safeRow}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text variant="title" numberOfLines={1}>
+              <Text variant="title" numberOfLines={2}>
                 {goalList[0].name}
               </Text>
               <Money value={minor(goalList[0].remainingPaise)} size="h2" color={colors.savings} />
-              <Text variant="caption" tone="muted" numberOfLines={1}>
+              <Text variant="caption" tone="muted" numberOfLines={2}>
                 {goalList[0].requiredMonthlyPaise
                   ? `${formatPaise(minor(goalList[0].requiredMonthlyPaise), { currency, locale, compact: true })}/mo to land on time`
                   : `${formatPercent(goalList[0].percentComplete)} saved`}
@@ -556,8 +574,10 @@ function HomeScreenContent() {
     <View style={{ gap: space.md }}>
       <SectionHeader title="Where it sits" eyebrow="Allocation" />
       <Card>
-        <View style={styles.donutRow}>
+        <View style={[styles.donutRow, compact ? { gap: space.md } : null]}>
           <ChartDonut
+            size={compact ? 104 : 128}
+            thickness={compact ? 12 : 14}
             segments={allocation.slice(0, 5).map((slice, index) => ({
               label: slice.label,
               value: Number(slice.value),
@@ -566,7 +586,7 @@ function HomeScreenContent() {
             centerLabel="Assets"
             centerValue={formatPaise(totals.assets, { currency, locale, compact: true })}
           />
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <ChartLegend
               items={allocation.slice(0, 5).map((slice, index) => ({
                 label: slice.label,
@@ -716,21 +736,28 @@ function HomeScreenContent() {
       refreshing={accounts.isRefetching || transactions.isRefetching || timeline.isRefetching}
       onSwipeLeft={() => router.navigate('/(tabs)/transactions')}
       onRefresh={() => {
-        void accounts.refetch();
-        void transactions.refetch();
-        void timeline.refetch();
-        void points.refetch();
-        void budgets.refetch();
-        void budgetPlans.refetch();
-        void safeToSpend.refetch();
+        void Promise.all([
+          accounts.refetch(),
+          transactions.refetch(),
+          timeline.refetch(),
+          points.refetch(),
+          budgets.refetch(),
+          budgetPlans.refetch(),
+          safeToSpend.refetch(),
+          goals.refetch(),
+          insights.refetch(),
+          digest.refetch(),
+        ]);
       }}
       right={
         <>
-          <AppBarAction
-            icon="people-outline"
-            label="Shared groups"
-            onPress={() => router.push('/splits')}
-          />
+          {enabledModules.splits ? (
+            <AppBarAction
+              icon="people-outline"
+              label="Shared groups"
+              onPress={() => router.push('/splits')}
+            />
+          ) : null}
           <AppBarAction
             icon={privacy ? 'eye-off' : 'eye'}
             label={privacy ? 'Show balances' : 'Hide balances'}

@@ -497,7 +497,7 @@ export async function netWorthHistory() {
     for (const account of data.accounts) {
         if (account.type !== 'ASSET' || account.isArchived) continue;
         if (account.units && account.lastMarketPrice) {
-            marketAdjustment += Math.round(account.units * account.lastMarketPrice) - accountBalance(data, account.id);
+            marketAdjustment += Math.round(account.units * account.lastMarketPrice * 100) - accountBalance(data, account.id);
         }
     }
 

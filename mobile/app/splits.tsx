@@ -161,13 +161,13 @@ export default function SplitsScreen() {
     >
       <Card padding={space.xl} style={{ gap: space.md }}>
         <View style={styles.heroRow}>
-          <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
             <Text variant="eyebrow" tone="muted">
               NET ACROSS GROUPS
             </Text>
             <Money value={net} size="display" color={net < 0n ? colors.expense : colors.income} animate />
           </View>
-          <View style={{ gap: space.xs, alignItems: 'flex-end' }}>
+          <View style={{ gap: space.xs, alignItems: 'flex-end', flexShrink: 0 }}>
             <Text variant="caption" tone="muted">
               You are owed
             </Text>
@@ -187,7 +187,7 @@ export default function SplitsScreen() {
         </Text>
         {(groups.data?.length ?? 0) > 0 ? (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Button
                 label="Add shared expense"
                 icon="add-circle-outline"
@@ -283,43 +283,45 @@ export default function SplitsScreen() {
                 }`}
                 style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
               >
-                <Card padding={space.lg} style={styles.groupRow}>
-                  <View style={[styles.emoji, { backgroundColor: colors.surfaceStrong }]}>
-                    <Text variant="title">{group.emoji ?? group.name.charAt(0).toUpperCase()}</Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text variant="title" numberOfLines={1}>
-                      {group.name}
-                    </Text>
-                    <Text variant="caption" tone="muted">
-                      {group.memberCount} {group.memberCount === 1 ? 'person' : 'people'} ·{' '}
-                      {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'} ·{' '}
-                      {new Intl.NumberFormat(locale, {
-                        style: 'currency',
-                        currency,
-                        maximumFractionDigits: 0,
-                      }).format(Number(minor(group.totalPaise)) / 100)}{' '}
-                      total
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                    <Money value={myNet < 0n ? -myNet : myNet} size="title" color={tone} />
-                    <Text variant="caption" color={tone}>
-                      {myNet > 0n ? 'owed to you' : myNet < 0n ? 'you owe' : 'settled'}
-                    </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                      <Chip
-                        label="+ Expense"
-                        compact
-                        selected
-                        onPress={() => router.push(`/splits/${group.id}?add=1`)}
-                      />
-                      <Chip
-                        label={group.isOwner ? 'Delete' : 'Remove'}
-                        compact
-                        onPress={() => setToDelete(group)}
-                      />
+                <Card padding={space.lg} style={{ gap: space.md }}>
+                  <View style={styles.groupRow}>
+                    <View style={[styles.emoji, { backgroundColor: colors.surfaceStrong }]}>
+                      <Text variant="title">{group.emoji ?? group.name.charAt(0).toUpperCase()}</Text>
                     </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text variant="title" numberOfLines={2}>
+                        {group.name}
+                      </Text>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {group.memberCount} {group.memberCount === 1 ? 'person' : 'people'} ·{' '}
+                        {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'} ·{' '}
+                        {new Intl.NumberFormat(locale, {
+                          style: 'currency',
+                          currency,
+                          maximumFractionDigits: 0,
+                        }).format(Number(minor(group.totalPaise)) / 100)}{' '}
+                        total
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
+                      <Money value={myNet < 0n ? -myNet : myNet} size="title" color={tone} />
+                      <Text variant="caption" color={tone}>
+                        {myNet > 0n ? 'owed to you' : myNet < 0n ? 'you owe' : 'settled'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.groupActions}>
+                    <Chip
+                      label="+ Expense"
+                      compact
+                      selected
+                      onPress={() => router.push(`/splits/${group.id}?add=1`)}
+                    />
+                    <Chip
+                      label={group.isOwner ? 'Delete' : 'Remove'}
+                      compact
+                      onPress={() => setToDelete(group)}
+                    />
                   </View>
                 </Card>
               </Pressable>
@@ -520,7 +522,8 @@ export default function SplitsScreen() {
 }
 
 const styles = StyleSheet.create({
-  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', gap: space.md },
   groupRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  emoji: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  groupActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs, paddingLeft: 56 },
+  emoji: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 });

@@ -33,8 +33,9 @@ export interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> 
   haptic?: boolean;
 }
 
-const heights: Record<ButtonSize, number> = { sm: 40, md: 48, lg: 56 };
-const labelVariant = { sm: 'label', md: 'label', lg: 'title' } as const;
+const heights: Record<ButtonSize, number> = { sm: 38, md: 46, lg: 56 };
+const compactHeights: Record<ButtonSize, number> = { sm: 34, md: 40, lg: 50 };
+const labelVariant = { sm: 'caption', md: 'label', lg: 'title' } as const;
 
 /**
  * Material button: 12dp corners, 40/48/56dp heights, ripple on Android and a flat press state on
@@ -55,8 +56,14 @@ export function Button({
   style,
   ...rest
 }: ButtonProps) {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, screenWidth, density } = useTheme();
   const isDisabled = disabled || loading;
+  const isCompactScreen = screenWidth < 360 || density === 'compact';
+  const minHeight = isCompactScreen ? compactHeights[size] : heights[size];
+  const padX =
+    size === 'sm'
+      ? isCompactScreen ? space.md : space.lg - 2
+      : isCompactScreen ? space.lg - 2 : space.xl - 2;
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -76,7 +83,7 @@ export function Button({
   }[variant];
 
   return (
-    <Animated.View style={[{ alignSelf: fullWidth ? 'stretch' : 'flex-start' }, style, animStyle]}>
+    <Animated.View style={[{ alignSelf: fullWidth ? 'stretch' : 'flex-start', minWidth: 0, maxWidth: '100%' }, style, animStyle]}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: !!isDisabled, busy: loading }}
@@ -97,14 +104,15 @@ export function Button({
         style={({ pressed }) => [
           styles.base,
           {
-            minHeight: Math.max(hit.min, heights[size]),
-            paddingVertical: space.sm,
+            minHeight,
+            paddingVertical: size === 'sm' ? space.xs + 2 : space.sm,
             backgroundColor: palette.bg,
             borderColor: palette.border,
             borderWidth: variant === 'outline' || variant === 'tonal' ? 1 : 0,
-            paddingHorizontal: size === 'sm' ? space.lg : space.xl,
+            paddingHorizontal: padX,
             opacity: isDisabled ? 0.45 : pressed ? 0.92 : 1,
             alignSelf: fullWidth ? 'stretch' : 'flex-start',
+            maxWidth: '100%',
           },
           style ? { width: '100%' } : null,
         ]}
@@ -114,12 +122,20 @@ export function Button({
           <ActivityIndicator size="small" color={palette.fg} />
         ) : (
           <View style={styles.row}>
-            {icon ? <Ionicons name={icon} size={size === 'sm' ? 18 : 20} color={palette.fg} /> : null}
-            <Text variant={labelVariant[size]} color={palette.fg} numberOfLines={1} style={styles.labelText}>
+            {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={palette.fg} /> : null}
+            <Text
+              variant={labelVariant[size]}
+              weight="600"
+              color={palette.fg}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.76}
+              style={styles.labelText}
+            >
               {label}
             </Text>
             {iconRight ? (
-              <Ionicons name={iconRight} size={size === 'sm' ? 18 : 20} color={palette.fg} />
+              <Ionicons name={iconRight} size={size === 'sm' ? 16 : 18} color={palette.fg} />
             ) : null}
           </View>
         )}
@@ -198,8 +214,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, maxWidth: '100%' },
-  labelText: { flexShrink: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs + 2, maxWidth: '100%', minWidth: 0 },
+  labelText: { flexShrink: 1, minWidth: 0 },
   iconButton: { alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',

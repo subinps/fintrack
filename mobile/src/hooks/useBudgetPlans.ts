@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { majorToMinor } from '../lib/money';
 
 export type PlanPeriod = 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
 export type PlanMode = 'PERCENT' | 'FIXED' | 'HYBRID';
@@ -111,9 +112,9 @@ export interface EditableBudgetLine {
   cap: string;
 }
 
-const toPaiseString = (value: string) => {
-  const parsed = Number.parseFloat(value.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
+const toPaiseString = (value: string, currency = 'INR') => {
+  const minorUnits = majorToMinor(value.replace(/,/g, ''), currency);
+  return minorUnits.toString();
 };
 
 export function rootPercentTotal(lines: EditableBudgetLine[]): number {
@@ -122,7 +123,11 @@ export function rootPercentTotal(lines: EditableBudgetLine[]): number {
     .reduce((sum, line) => sum + (Number.parseFloat(line.percent) || 0), 0);
 }
 
-export function toPlanLinesPayload(lines: EditableBudgetLine[], mode: PlanMode): PlanLinePayload[] {
+export function toPlanLinesPayload(
+  lines: EditableBudgetLine[],
+  mode: PlanMode,
+  currency = 'INR',
+): PlanLinePayload[] {
   return lines
     .filter((line) => line.accountIds.length > 0 || line.label.trim())
     .map((line, index) => ({
@@ -131,9 +136,9 @@ export function toPlanLinesPayload(lines: EditableBudgetLine[], mode: PlanMode):
       accountIds: line.accountIds,
       label: line.label.trim() || null,
       percent: mode !== 'FIXED' && line.percent ? Number(line.percent) : null,
-      targetPaise: line.target ? toPaiseString(line.target) : '0',
+      targetPaise: line.target ? toPaiseString(line.target, currency) : '0',
       rollover: line.rollover,
-      rolloverCapPaise: line.cap ? toPaiseString(line.cap) : null,
+      rolloverCapPaise: line.cap ? toPaiseString(line.cap, currency) : null,
       order: index,
     }));
 }

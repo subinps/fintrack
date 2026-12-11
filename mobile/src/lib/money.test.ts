@@ -6,6 +6,7 @@ import {
   majorToMinor,
   minor,
   minorToDecimal,
+  paiseToMajor,
   percentChange,
   sanitizeAmountInput,
   splitEvenly,
@@ -86,6 +87,17 @@ describe('formatPaise', () => {
     expect(formatPaise(302024440n, { numberSystem: 'millions' })).toBe('₹3,020,244.40');
     expect(formatPaise(125000000n, { numberSystem: 'indian', compact: true })).toBe('₹12.5L');
     expect(formatPaise(125000000n, { numberSystem: 'millions', compact: true })).toBe('₹1.3M');
+  });
+  it('keeps currency scale intact when decimals override is passed', () => {
+    expect(formatPaise(13000n, { decimals: 0 })).toBe('₹130');
+    expect(formatPaise(13050n, { decimals: 0 })).toBe('₹131');
+    expect(formatPaise(13049n, { decimals: 0 })).toBe('₹130');
+    expect(formatPaise(-49n, { decimals: 0 })).toBe('₹0');
+    expect(formatPaise(130n, { currency: 'JPY', decimals: 0 })).toBe('¥130');
+    expect(formatPaise(130000n, { currency: 'KWD', bare: true, decimals: 0 })).toBe('130');
+    expect(formatPaise(13050n, { bare: true, decimals: 1 })).toBe('130.5');
+    expect(paiseToMajor(13000n, 'INR')).toBe(130);
+    expect(paiseToMajor(130n, 'JPY')).toBe(130);
   });
 });
 

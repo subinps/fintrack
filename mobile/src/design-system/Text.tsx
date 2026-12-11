@@ -83,8 +83,9 @@ export function screenFontScale(width = Dimensions.get('window').width, baseSize
     return baseSize >= 24 ? 1 + tabletBump : 1 + tabletBump * 0.7;
   }
   if (safeWidth >= 385) return 1;
-  if (baseSize >= 24) return Math.max(0.84, safeWidth / 402);
-  return Math.max(0.9, safeWidth / 385);
+  if (baseSize >= 28) return Math.max(0.76, safeWidth / 405);
+  if (baseSize >= 20) return Math.max(0.82, safeWidth / 395);
+  return Math.max(0.88, safeWidth / 385);
 }
 
 /**

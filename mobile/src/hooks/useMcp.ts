@@ -175,10 +175,12 @@ export function useBulkTransactionAction() {
     mutationFn: async ({ ids, action }: { ids: number[]; action: 'approve' | 'void' }) =>
       (await api.post('/transactions/bulk', { ids, action })).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['mcp', 'drafts'] });
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      void queryClient.invalidateQueries({ queryKey: ['mcp', 'drafts'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['accounts'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['budgets'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['budget-plans'], refetchType: 'all' });
+      void queryClient.invalidateQueries({ queryKey: ['safe-to-spend'], refetchType: 'all' });
     },
   });
 }

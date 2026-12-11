@@ -15,7 +15,7 @@ import {
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useGetAccountBalanceHistory, useGetAccounts } from '../../src/hooks/useQueries';
-import { minor } from '../../src/lib/money';
+import { formatPaise, minor } from '../../src/lib/money';
 import { formatDate } from '../../src/lib/format';
 
 type Period = 'day' | 'month';
@@ -47,7 +47,7 @@ export default function AccountHistoryScreen() {
         <Money value={minor(account?.balance ?? 0)} size="display" animate />
         <Text variant="caption" tone={change >= 0 ? 'income' : 'expense'}>
           {change >= 0 ? 'Up ' : 'Down '}
-          <Money value={change >= 0 ? change : -change} size="caption" tone={change >= 0 ? 'income' : 'expense'} /> over{' '}
+          <Money value={minor(Math.round(change >= 0 ? change : -change))} size="caption" tone={change >= 0 ? 'income' : 'expense'} /> over{' '}
           {period === 'day' ? 'the last days' : 'the last months'}
         </Text>
       </Card>
@@ -79,11 +79,7 @@ export default function AccountHistoryScreen() {
               variant="nodes"
               height={200}
               color={colors.primary}
-              formatValue={(value) =>
-                new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
-                  value / 100,
-                )
-              }
+              formatValue={(value) => formatPaise(minor(Math.round(value)), { currency, locale, decimals: 0 })}
             />
           </Card>
         </View>

@@ -57,6 +57,7 @@ import api, { clearTokens } from '../../src/lib/api';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { CURRENCIES, type ThemeMode } from '../../src/design-system/ThemeProvider';
 import { selectionHaptic } from '../../src/lib/haptics';
+import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import { HUB_GROUP_META, HUB_SCREENS } from '../../src/lib/navigationLayout';
 
 type SettingsTab = 'STYLE' | 'TOOLS' | 'SECURITY' | 'ACCOUNT';
@@ -69,8 +70,8 @@ const formatTime = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit'
 function SettingsScreenContent() {
   const router = useRouter();
   const { isLocalMode, signOut } = useAuth();
-  const { data: user, refetch: refetchUser } = useGetUser();
-  const { data: sessions } = useGetSessions();
+  const { data: user, refetch: refetchUser, isRefetching: userRefreshing } = useGetUser();
+  const { data: sessions, refetch: refetchSessions, isRefetching: sessionsRefreshing } = useGetSessions();
   const hasPassword = user?.hasPassword !== false;
   const googleConnected = Boolean(user?.googleConnected);
   const changePassword = useChangePassword();
@@ -99,6 +100,7 @@ function SettingsScreenContent() {
     resetOverviewLayout,
     setOverviewCustomiseOpen,
     hubLayout,
+    enabledModules,
     privacy,
     togglePrivacy,
     reduceMotion,
@@ -169,7 +171,7 @@ function SettingsScreenContent() {
   const pushPrefs = pushPrefsData ?? DEFAULT_PUSH_PREFERENCES;
   const updatePushPrefs = useUpdatePushPreferences();
   const sendTestPush = useSendTestPush();
-  const { data: pushStatus, refetch: refetchPushStatus } = usePushStatus(!isLocalMode && pushPrefs.enabled);
+  const { data: pushStatus, refetch: refetchPushStatus, isRefetching: pushRefreshing } = usePushStatus(!isLocalMode && pushPrefs.enabled);
   const { data: recurringData } = useRecurringRules();
 
   const checkNotificationStatus = useCallback(async () => {
@@ -709,6 +711,12 @@ function SettingsScreenContent() {
     <Screen
       title="Hub & Profile"
       eyebrow="Your FinTrack"
+      refreshing={userRefreshing || sessionsRefreshing || pushRefreshing}
+      onRefresh={() => {
+        if (!isLocalMode) {
+          void Promise.all([refetchUser(), refetchSessions(), refetchPushStatus()]);
+        }
+      }}
       right={
         <Button
           label="Customize"
@@ -739,9 +747,9 @@ function SettingsScreenContent() {
               {initials}
             </Text>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-              <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+              <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
                 {user?.name ?? 'Your account'}
               </Text>
               <Pressable
@@ -762,7 +770,7 @@ function SettingsScreenContent() {
                 <Ionicons name="pencil-outline" size={14} color={colors.mutedForeground} />
               </Pressable>
             </View>
-            <Text variant="caption" tone="muted" numberOfLines={1}>
+            <Text variant="caption" tone="muted" numberOfLines={2}>
               {user?.email ?? 'Signed in on this device'}
             </Text>
             {joinedLabel ? (
@@ -771,26 +779,32 @@ function SettingsScreenContent() {
               </Text>
             ) : null}
           </View>
-          <Chip label={isLocalMode ? 'Local mode' : 'Synced'} tone={isLocalMode ? colors.warning : colors.income} />
         </View>
 
-        {!isLocalMode ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {googleConnected ? <Chip label="Google linked" compact tone={colors.primary} /> : null}
-            <Chip
-              label={hasPassword ? 'Password set' : 'No password set'}
-              compact
-              tone={hasPassword ? colors.income : colors.warning}
-            />
-            {sessions ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+          <Chip
+            label={isLocalMode ? 'Local mode' : 'Synced'}
+            compact
+            tone={isLocalMode ? colors.warning : colors.income}
+          />
+          {!isLocalMode ? (
+            <>
+              {googleConnected ? <Chip label="Google linked" compact tone={colors.primary} /> : null}
               <Chip
-                label={`${sessions.length} active ${sessions.length === 1 ? 'session' : 'sessions'}`}
+                label={hasPassword ? 'Password set' : 'No password set'}
                 compact
-                onPress={() => router.push('/settings/sessions')}
+                tone={hasPassword ? colors.income : colors.warning}
               />
-            ) : null}
-          </View>
-        ) : null}
+              {sessions ? (
+                <Chip
+                  label={`${sessions.length} active ${sessions.length === 1 ? 'session' : 'sessions'}`}
+                  compact
+                  onPress={() => router.push('/settings/sessions')}
+                />
+              ) : null}
+            </>
+          ) : null}
+        </View>
       </Card>
 
       <SegmentedControl<SettingsTab>
@@ -988,6 +1002,15 @@ function SettingsScreenContent() {
                 divider
               />
               <ListItem
+                title="Feature modules"
+                subtitle={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active — disable unwanted tools`}
+                icon="apps-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/setup-modules?fromSettings=1')}
+              />
+              <ListItem
                 title="Rearrange tabs & screens"
                 subtitle="Reorder bottom bar, promote Invest/Debts, or reorder Hub groups"
                 icon="layers-outline"
@@ -1032,8 +1055,8 @@ function SettingsScreenContent() {
                   value={numberSystem}
                   onChange={setNumberSystem}
                   options={[
-                    { value: 'indian', label: 'Indian (12,34,567)' },
-                    { value: 'millions', label: 'Millions (1,234,567)' },
+                    { value: 'indian', label: 'Indian (Lakhs)' },
+                    { value: 'millions', label: 'Western (Millions)' },
                   ]}
                 />
                 <Text variant="caption" tone="muted">
@@ -1063,20 +1086,29 @@ function SettingsScreenContent() {
       ) : activeTab === 'TOOLS' ? (
         <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.md }}>
           <Card padding={space.md}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="label">Organized by workflow</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm }}>
+              <View style={{ flex: 1, minWidth: 160, gap: 2 }}>
+                <Text variant="label">Feature modules ({countEnabledModules(enabledModules)}/{MODULES_META.length})</Text>
                 <Text variant="caption" tone="muted">
-                  Reorder tabs or rearrange these groups anytime.
+                  Enable or disable modules to keep FinTrack clean and focused.
                 </Text>
               </View>
-              <Button
-                label="Arrange"
-                variant="outline"
-                size="sm"
-                icon="options-outline"
-                onPress={() => router.push('/customize-navigation')}
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                <Button
+                  label="Modules"
+                  variant="tonal"
+                  size="sm"
+                  icon="apps-outline"
+                  onPress={() => router.push('/setup-modules?fromSettings=1')}
+                />
+                <Button
+                  label="Arrange"
+                  variant="outline"
+                  size="sm"
+                  icon="options-outline"
+                  onPress={() => router.push('/customize-navigation')}
+                />
+              </View>
             </View>
           </Card>
 

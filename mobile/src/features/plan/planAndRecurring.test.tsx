@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SnackbarProvider, ThemeProvider } from '../../design-system';
 import api from '../../lib/api';
 import { ContributeGoalSheet, GoalFormSheet, NewPlanSheet, PlanLinesSheet } from './PlanSheets';
+import { toPlanLinesPayload } from '../../hooks/useBudgetPlans';
 import { AppErrorBoundary } from '../../components/AppErrorBoundary';
 import { RuleEditorSheet } from '../recurring/RuleEditorSheet';
 import type { PlanStatus } from '../../hooks/useBudgetPlans';
@@ -368,5 +369,21 @@ describe('Budgets, Plans, Goals & Recurring sheets', () => {
 
     await waitFor(() => expect(utils.getByText('Recovered cleanly')).toBeTruthy());
     consoleSpy.mockRestore();
+  });
+
+  it('converts plan targets with currency minor digits in toPlanLinesPayload', () => {
+    const line = {
+      key: 'l1',
+      parentId: null,
+      accountIds: [3],
+      label: 'Groceries',
+      percent: '',
+      target: '130',
+      rollover: false,
+      cap: '',
+    };
+    expect(toPlanLinesPayload([line], 'FIXED', 'INR')[0]?.targetPaise).toBe('13000');
+    expect(toPlanLinesPayload([line], 'FIXED', 'JPY')[0]?.targetPaise).toBe('130');
+    expect(toPlanLinesPayload([line], 'FIXED', 'KWD')[0]?.targetPaise).toBe('130000');
   });
 });

@@ -23,7 +23,7 @@ import { decimalToMinor, minor } from '../src/lib/money';
 import { formatDate } from '../src/lib/format';
 
 export default function ReconcileScreen() {
-  const { colors, locale } = useTheme();
+  const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
   const { data: accounts } = useGetAccounts();
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -84,9 +84,9 @@ export default function ReconcileScreen() {
   const rows = lines.data ?? [];
   const difference = useMemo(() => {
     if (!summary.data || !statement) return null;
-    const statementMinor = decimalToMinor(statement.replace(/,/g, '') || '0');
+    const statementMinor = decimalToMinor(statement.replace(/,/g, '') || '0', currency);
     return statementMinor - minor(summary.data.ledgerBalance);
-  }, [summary.data, statement]);
+  }, [summary.data, statement, currency]);
 
   return (
     <Screen

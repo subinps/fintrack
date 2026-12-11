@@ -111,7 +111,7 @@ export default function BudgetDetailScreen() {
     setName(item.name);
     const val = minor(item.amountPaise);
     const dec = val > 0n ? minorToDecimal(val, currency) : '';
-    setLimit(dec.endsWith('.00') ? dec.slice(0, -3) : dec);
+    setLimit(dec.includes('.') ? dec.replace(/\.?0+$/, '') : dec);
     setPercent(item.percent != null ? String(item.percent) : '');
     setAccountId(item.accountId ?? null);
     setTag(item.tag ?? '');

@@ -315,7 +315,7 @@ function googleCallbackUri(req: express.Request): string {
 }
 
 function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): boolean {
-    if (!target || target.length > 512) return false;
+    if (!target || target.length > 2048) return false;
     if (target.startsWith('fintrack://') || target.startsWith('exp://') || target.startsWith('exps://')) {
         return true;
     }

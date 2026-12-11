@@ -89,7 +89,7 @@ export async function balanceSheet(asOf: string) {
             .filter((account) => account.type === type && !account.isArchived)
             .map((account) => {
                 let raw = signedAccountTotal(data, account.id, range);
-                if (type === 'ASSET' && account.units && account.lastMarketPrice) raw = Math.round(account.units * account.lastMarketPrice);
+                if (type === 'ASSET' && account.units && account.lastMarketPrice) raw = Math.round(account.units * account.lastMarketPrice * 100);
                 return { accountId: account.id, name: account.name, type, amount: decimal(type === 'ASSET' ? raw : -raw) };
             })
             .filter((line) => Number(line.amount) !== 0);

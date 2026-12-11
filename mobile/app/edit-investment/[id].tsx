@@ -31,7 +31,7 @@ export default function EditInvestmentScreen() {
   const investmentId = Number(id);
   const snackbar = useSnackbar();
 
-  const { colors } = useTheme();
+  const { colors, currency } = useTheme();
   const editInvestment = useEditInvestment();
   const deleteInvestment = useDeleteInvestment();
   const lookupSymbol = useLookupSymbol();
@@ -62,9 +62,9 @@ export default function EditInvestmentScreen() {
     setSearch(investment.symbol ?? '');
     setSearchTerm(investment.symbol ?? '');
     setUnits(investment.units != null ? String(investment.units) : '');
-    setBalance(minorToDecimal(minor(investment.balance)));
+    setBalance(minorToDecimal(minor(investment.balance), currency));
     setSubType(investment.subType || 'stock');
-  }, [investment]);
+  }, [investment, currency]);
 
   const runLookup = async (raw?: string) => {
     const cleaned = (raw ?? symbol).trim().toUpperCase();
@@ -119,7 +119,7 @@ export default function EditInvestmentScreen() {
         subType,
         symbol: symbol ? symbol.toUpperCase() : undefined,
         units: unitCount,
-        balance: decimalToMinor(balance || '0').toString(),
+        balance: decimalToMinor(balance || '0', currency).toString(),
       });
       router.back();
     } catch (submitError) {
@@ -163,7 +163,7 @@ export default function EditInvestmentScreen() {
         <Text variant="eyebrow" tone="muted">
           INVESTED AMOUNT
         </Text>
-        <Money value={minor(balance || '0')} size="display" animate />
+        <Money value={decimalToMinor(balance || '0', currency)} size="display" animate />
         <Text variant="caption" tone="muted">
           This is your cost basis, not the live market value.
         </Text>

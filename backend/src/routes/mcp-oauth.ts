@@ -25,6 +25,8 @@ const ACCESS_TOKEN_TTL_SECONDS = 30 * 86_400; // 30 days
 const REFRESH_TOKEN_TTL_SECONDS = 90 * 86_400; // 90 days
 const AUTH_CODE_TTL_MS = 10 * 60_000; // 10 minutes
 const DUMMY_PASSWORD_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8u1qP9X2sN6g8g6x7J5N8X5O8p4y1y';
+// Allow redirecting form POSTs across third-party OAuth callbacks (Claude/ChatGPT/localhost/custom schemes/Google).
+const OAUTH_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; form-action *";
 
 type PendingAuthPayload = {
     type: 'mcp_oauth_req';
@@ -36,6 +38,64 @@ type PendingAuthPayload = {
     scopes: string[];
     resource: string | null;
 };
+
+type GoogleMcpContextPayload = {
+    type: 'mcp_google_ctx';
+    requestToken: string;
+    accessScope: 'read' | 'write:transactions';
+    writeMode: 'DRAFT' | 'DIRECT';
+};
+
+function isGoogleSignInConfigured(): boolean {
+    return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+}
+
+function redirectHostOf(redirectUri: string): string {
+    try {
+        return new URL(redirectUri).host || redirectUri;
+    } catch {
+        return redirectUri;
+    }
+}
+
+function verifyPendingAuthToken(rawToken: string): PendingAuthPayload {
+    const decoded = jwt.verify(rawToken, process.env.JWT_SECRET!, {
+        algorithms: ['HS256'],
+    }) as PendingAuthPayload;
+    if (decoded.type !== 'mcp_oauth_req') throw new Error('Invalid token type');
+    return decoded;
+}
+
+async function issueCodeAndRedirect(
+    res: Response,
+    params: {
+        pending: PendingAuthPayload;
+        userId: string;
+        accessScope: 'read' | 'write:transactions';
+        writeMode: 'DRAFT' | 'DIRECT';
+    }
+): Promise<void> {
+    const scopes = params.accessScope === 'write:transactions' ? ['read', 'write:transactions'] : ['read'];
+    const code = crypto.randomBytes(32).toString('base64url');
+    await prisma.mcpOAuthCode.create({
+        data: {
+            code,
+            clientId: params.pending.clientId,
+            userId: params.userId,
+            redirectUri: params.pending.redirectUri,
+            codeChallenge: params.pending.codeChallenge,
+            scopes,
+            writeMode: params.writeMode,
+            resource: params.pending.resource,
+            expiresAt: new Date(Date.now() + AUTH_CODE_TTL_MS),
+        },
+    });
+
+    const redirectUrl = new URL(params.pending.redirectUri);
+    redirectUrl.searchParams.set('code', code);
+    if (params.pending.state) redirectUrl.searchParams.set('state', params.pending.state);
+    res.redirect(302, redirectUrl.href);
+}
 
 function escapeHtml(value: string): string {
     return value
@@ -58,14 +118,33 @@ function renderConsentPage(opts: {
     clientName: string;
     redirectHost: string;
     defaultScope: 'read' | 'write:transactions';
+    defaultWriteMode?: 'DRAFT' | 'DIRECT';
     error?: string;
     email?: string;
+    actionBase?: string;
+    googleEnabled?: boolean;
 }): string {
     const readChecked = opts.defaultScope === 'read' ? 'checked' : '';
     const writeChecked = opts.defaultScope === 'write:transactions' ? 'checked' : '';
+    const draftChecked = opts.defaultWriteMode !== 'DIRECT' ? 'checked' : '';
+    const directChecked = opts.defaultWriteMode === 'DIRECT' ? 'checked' : '';
+    const actionBase = opts.actionBase ?? '';
+    const googleEnabled = opts.googleEnabled ?? isGoogleSignInConfigured();
     const errorHtml = opts.error
         ? `<div class="error" role="alert">${escapeHtml(opts.error)}</div>`
         : '';
+    const googleButtonHtml = googleEnabled
+        ? `<button class="google-btn" type="submit" formaction="${escapeHtml(actionBase)}/authorize/google" formnovalidate>
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.1-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c1-2.9 3.6-5 6.8-5z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+          <div class="divider"><span>or sign in with password</span></div>`
+        : `<p class="hint">Using Google Sign-In? Add a password in <strong>FinTrack Settings &rarr; Security</strong> to authorize password login.</p>`;
 
     return `<!doctype html>
 <html lang="en">
@@ -79,15 +158,15 @@ function renderConsentPage(opts: {
   body {
     margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background: #09090b; color: #f4f4f5; min-height: 100vh;
-    display: flex; align-items: center; justify-content: center; padding: 24px;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
   }
   .card {
     width: 100%; max-width: 440px; background: #111114; border: 1px solid #27272a;
-    border-radius: 16px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    border-radius: 16px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.5);
   }
   .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: #a1a1aa; margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
-  .sub { margin: 0 0 20px; font-size: 13px; color: #a1a1aa; line-height: 1.5; }
+  .sub { margin: 0 0 18px; font-size: 13px; color: #a1a1aa; line-height: 1.5; }
   .error {
     background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35);
     color: #fca5a5; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 16px;
@@ -102,8 +181,21 @@ function renderConsentPage(opts: {
   legend { font-size: 12px; color: #a1a1aa; padding: 0 6px; }
   .opt { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; padding: 5px 0; cursor: pointer; }
   .opt small { display: block; color: #a1a1aa; font-size: 11px; margin-top: 2px; }
-  .actions { display: flex; gap: 10px; margin-top: 18px; }
-  button {
+  .google-btn {
+    width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 11px 14px; border-radius: 10px; font-size: 14px; font-weight: 600;
+    background: #ffffff; color: #18181b; border: 1px solid #e4e4e7; cursor: pointer;
+    margin: 4px 0 14px;
+  }
+  .divider {
+    display: flex; align-items: center; gap: 10px; color: #71717a; font-size: 12px;
+    margin: 0 0 14px;
+  }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #27272a; }
+  .hint { margin: 0 0 14px; font-size: 12px; color: #a1a1aa; line-height: 1.4; }
+  /* Place Authorize first in DOM so Enter submits approve, while keeping Deny visually on the left. */
+  .actions { display: flex; flex-direction: row-reverse; gap: 10px; margin-top: 16px; }
+  .actions button {
     flex: 1; padding: 11px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; border: 1px solid transparent;
   }
   .primary { background: #3b82f6; color: #ffffff; }
@@ -114,14 +206,10 @@ function renderConsentPage(opts: {
   <main class="card">
     <div class="eyebrow">FinTrack MCP OAuth</div>
     <h1>Authorize ${escapeHtml(opts.clientName)}</h1>
-    <p class="sub">Sign in with your FinTrack account to grant <strong>${escapeHtml(opts.clientName)}</strong> (${escapeHtml(opts.redirectHost)}) access to your ledger. You can review or revoke access anytime under Connect AI.</p>
+    <p class="sub">Sign in with your FinTrack account to grant <strong>${escapeHtml(opts.clientName)}</strong> (${escapeHtml(opts.redirectHost)}) access to your ledger. Review or revoke access anytime under Connect AI.</p>
     ${errorHtml}
-    <form method="POST" action="/authorize/confirm">
+    <form method="POST" action="${escapeHtml(actionBase)}/authorize/confirm">
       <input type="hidden" name="request_token" value="${escapeHtml(opts.requestToken)}" />
-      <label class="field" for="email">FinTrack email</label>
-      <input id="email" name="email" type="email" required autocomplete="email" value="${escapeHtml(opts.email ?? '')}" />
-      <label class="field" for="password">Password</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password" />
       <fieldset>
         <legend>Permissions</legend>
         <label class="opt">
@@ -136,17 +224,22 @@ function renderConsentPage(opts: {
       <fieldset>
         <legend>When AI writes transactions</legend>
         <label class="opt">
-          <input type="radio" name="write_mode" value="DRAFT" checked />
+          <input type="radio" name="write_mode" value="DRAFT" ${draftChecked} />
           <span>Save as drafts (recommended)<small>You approve entries inside FinTrack before they post</small></span>
         </label>
         <label class="opt">
-          <input type="radio" name="write_mode" value="DIRECT" />
+          <input type="radio" name="write_mode" value="DIRECT" ${directChecked} />
           <span>Post directly<small>Write straight to your ledger</small></span>
         </label>
       </fieldset>
+      ${googleButtonHtml}
+      <label class="field" for="email">FinTrack email</label>
+      <input id="email" name="email" type="email" required autocomplete="email" value="${escapeHtml(opts.email ?? '')}" />
+      <label class="field" for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password" />
       <div class="actions">
-        <button class="secondary" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
         <button class="primary" type="submit" name="decision" value="approve">Authorize</button>
+        <button class="secondary" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
       </div>
     </form>
   </main>
@@ -225,16 +318,14 @@ const oauthProvider: OAuthServerProvider = {
             resource: params.resource?.href ?? null,
         };
         const requestToken = jwt.sign(payload, process.env.JWT_SECRET!, { algorithm: 'HS256', expiresIn: '10m' });
-        res.setHeader(
-            'Content-Security-Policy',
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
-        );
+        res.setHeader('Content-Security-Policy', OAUTH_CSP);
         res.status(200).type('html').send(
             renderConsentPage({
                 requestToken,
                 clientName,
                 redirectHost,
                 defaultScope: normalizedScopes.includes('write:transactions') ? 'write:transactions' : 'read',
+                defaultWriteMode: 'DRAFT',
             })
         );
     },
@@ -515,14 +606,152 @@ export function buildMcpOAuthRouter(): express.Router {
         max: 25,
         standardHeaders: true,
         legacyHeaders: false,
+        validate: false,
+    });
+
+    router.post('/authorize/google', confirmLimiter, express.urlencoded({ extended: false }), async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', OAUTH_CSP);
+
+        const parsed = confirmBodySchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).type('text/plain').send('Invalid Google authorization submission');
+        }
+
+        let pending: PendingAuthPayload;
+        try {
+            pending = verifyPendingAuthToken(parsed.data.request_token);
+        } catch {
+            return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
+        }
+
+        const redirectHost = redirectHostOf(pending.redirectUri);
+        if (!isGoogleSignInConfigured()) {
+            return res.status(503).type('html').send(
+                renderConsentPage({
+                    requestToken: parsed.data.request_token,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: parsed.data.access_scope,
+                    defaultWriteMode: parsed.data.write_mode,
+                    actionBase: req.baseUrl,
+                    error: 'Google Sign-In is not configured on this server. Sign in with your FinTrack email & password.',
+                })
+            );
+        }
+
+        const ctxPayload: GoogleMcpContextPayload = {
+            type: 'mcp_google_ctx',
+            requestToken: parsed.data.request_token,
+            accessScope: parsed.data.access_scope,
+            writeMode: parsed.data.write_mode,
+        };
+        const ctxToken = jwt.sign(ctxPayload, process.env.JWT_SECRET!, { algorithm: 'HS256', expiresIn: '10m' });
+        const origin = requestOrigin(req);
+        const base = req.baseUrl || '';
+        const completeUrl = `${origin}${base}/authorize/google/complete?ctx=${encodeURIComponent(ctxToken)}`;
+        const googleStartUrl = `${origin}/api/auth/google/start?redirect=${encodeURIComponent(completeUrl)}`;
+        return res.redirect(302, googleStartUrl);
+    });
+
+    router.get('/authorize/google/complete', confirmLimiter, async (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', OAUTH_CSP);
+
+        const rawCtx = typeof req.query.ctx === 'string' ? req.query.ctx : '';
+        if (!rawCtx) {
+            return res.status(400).type('text/plain').send('Missing Google authorization context. Please reconnect from your AI app.');
+        }
+
+        let ctx: GoogleMcpContextPayload;
+        let pending: PendingAuthPayload;
+        try {
+            const decodedCtx = jwt.verify(rawCtx, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as GoogleMcpContextPayload;
+            if (decodedCtx.type !== 'mcp_google_ctx' || !decodedCtx.requestToken) throw new Error('Invalid context');
+            ctx = decodedCtx;
+            pending = verifyPendingAuthToken(ctx.requestToken);
+        } catch {
+            return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
+        }
+
+        const redirectHost = redirectHostOf(pending.redirectUri);
+        if (typeof req.query.error === 'string' && req.query.error) {
+            return res.status(401).type('html').send(
+                renderConsentPage({
+                    requestToken: ctx.requestToken,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: ctx.accessScope,
+                    defaultWriteMode: ctx.writeMode,
+                    actionBase: req.baseUrl,
+                    error: 'Google Sign-In was cancelled or failed. Try again or sign in with password.',
+                })
+            );
+        }
+
+        const exchange = typeof req.query.exchange === 'string' ? req.query.exchange : '';
+        if (!exchange) {
+            return res.status(401).type('html').send(
+                renderConsentPage({
+                    requestToken: ctx.requestToken,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: ctx.accessScope,
+                    defaultWriteMode: ctx.writeMode,
+                    actionBase: req.baseUrl,
+                    error: 'Missing Google sign-in verification token. Please try again.',
+                })
+            );
+        }
+
+        let userId: string;
+        try {
+            const decoded = jwt.verify(exchange, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as {
+                type?: string;
+                userId?: string;
+            };
+            if (decoded.type !== 'google_exchange' || !decoded.userId) throw new Error('Invalid exchange token');
+            userId = decoded.userId;
+        } catch {
+            return res.status(401).type('html').send(
+                renderConsentPage({
+                    requestToken: ctx.requestToken,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: ctx.accessScope,
+                    defaultWriteMode: ctx.writeMode,
+                    actionBase: req.baseUrl,
+                    error: 'Google Sign-In session expired. Please try again.',
+                })
+            );
+        }
+
+        const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+        if (!user) {
+            return res.status(401).type('html').send(
+                renderConsentPage({
+                    requestToken: ctx.requestToken,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: ctx.accessScope,
+                    defaultWriteMode: ctx.writeMode,
+                    actionBase: req.baseUrl,
+                    error: 'FinTrack account not found for this Google profile.',
+                })
+            );
+        }
+
+        await issueCodeAndRedirect(res, {
+            pending,
+            userId: user.id,
+            accessScope: ctx.accessScope,
+            writeMode: ctx.writeMode,
+        });
     });
 
     router.post('/authorize/confirm', confirmLimiter, express.urlencoded({ extended: false }), async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
-        res.setHeader(
-            'Content-Security-Policy',
-            "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
-        );
+        res.setHeader('Content-Security-Policy', OAUTH_CSP);
 
         const parsed = confirmBodySchema.safeParse(req.body);
         if (!parsed.success) {
@@ -531,11 +760,7 @@ export function buildMcpOAuthRouter(): express.Router {
 
         let pending: PendingAuthPayload;
         try {
-            const decoded = jwt.verify(parsed.data.request_token, process.env.JWT_SECRET!, {
-                algorithms: ['HS256'],
-            }) as PendingAuthPayload;
-            if (decoded.type !== 'mcp_oauth_req') throw new Error('Invalid token type');
-            pending = decoded;
+            pending = verifyPendingAuthToken(parsed.data.request_token);
         } catch {
             return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
         }
@@ -550,12 +775,7 @@ export function buildMcpOAuthRouter(): express.Router {
 
         const email = (parsed.data.email ?? '').trim().toLowerCase();
         const password = parsed.data.password ?? '';
-        let redirectHost = pending.redirectUri;
-        try {
-            redirectHost = new URL(pending.redirectUri).host;
-        } catch {
-            // keep literal
-        }
+        const redirectHost = redirectHostOf(pending.redirectUri);
 
         const user = email ? await findUserByEmail(email) : null;
         if (user && !user.hasPassword) {
@@ -565,8 +785,12 @@ export function buildMcpOAuthRouter(): express.Router {
                     clientName: pending.clientName,
                     redirectHost,
                     defaultScope: parsed.data.access_scope,
+                    defaultWriteMode: parsed.data.write_mode,
+                    actionBase: req.baseUrl,
                     email,
-                    error: 'This account uses Google Sign-In and does not have a password yet. Create a password in FinTrack first.',
+                    error: isGoogleSignInConfigured()
+                        ? 'This account uses Google Sign-In without a password. Tap Continue with Google above.'
+                        : 'This account uses Google Sign-In and does not have a password yet. Create a password in FinTrack Settings → Security.',
                 })
             );
         }
@@ -578,32 +802,20 @@ export function buildMcpOAuthRouter(): express.Router {
                     clientName: pending.clientName,
                     redirectHost,
                     defaultScope: parsed.data.access_scope,
+                    defaultWriteMode: parsed.data.write_mode,
+                    actionBase: req.baseUrl,
                     email,
                     error: 'Invalid FinTrack email or password.',
                 })
             );
         }
 
-        const scopes = parsed.data.access_scope === 'write:transactions' ? ['read', 'write:transactions'] : ['read'];
-        const code = crypto.randomBytes(32).toString('base64url');
-        await prisma.mcpOAuthCode.create({
-            data: {
-                code,
-                clientId: pending.clientId,
-                userId: user.id,
-                redirectUri: pending.redirectUri,
-                codeChallenge: pending.codeChallenge,
-                scopes,
-                writeMode: parsed.data.write_mode,
-                resource: pending.resource,
-                expiresAt: new Date(Date.now() + AUTH_CODE_TTL_MS),
-            },
+        await issueCodeAndRedirect(res, {
+            pending,
+            userId: user.id,
+            accessScope: parsed.data.access_scope,
+            writeMode: parsed.data.write_mode,
         });
-
-        const redirectUrl = new URL(pending.redirectUri);
-        redirectUrl.searchParams.set('code', code);
-        if (pending.state) redirectUrl.searchParams.set('state', pending.state);
-        return res.redirect(302, redirectUrl.href);
     });
 
     router.use('/authorize', authorizationHandler({ provider: oauthProvider }));

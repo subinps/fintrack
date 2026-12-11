@@ -62,6 +62,7 @@ const TabBarButton = React.memo(function TabBarButton({
   const meta = TAB_META[routeName];
   const icon = meta.icon;
   const label = meta.label;
+  const tabLabelScale = fontScaleFactor(1.22) * (screenWidth < 360 || compact ? 0.92 : 1);
 
   return (
     <Pressable
@@ -76,7 +77,7 @@ const TabBarButton = React.memo(function TabBarButton({
       android_ripple={{ color: colors.borderStrong, borderless: true }}
       style={styles.tab}
     >
-      <View style={[styles.indicatorWrap, { width: pillWidth }]}>
+      <View style={[styles.indicatorWrap, { width: pillWidth, height: screenWidth < 360 ? 28 : 30 }]}>
         <Animated.View
           pointerEvents="none"
           style={[styles.indicator, { backgroundColor: colors.primarySoft }, pillStyle]}
@@ -84,7 +85,7 @@ const TabBarButton = React.memo(function TabBarButton({
         <Animated.View style={iconStyle}>
           <Ionicons
             name={focused ? icon : (`${icon}-outline` as keyof typeof Ionicons.glyphMap)}
-            size={22}
+            size={screenWidth < 360 ? 20 : 22}
             color={focused ? colors.primaryStrong : colors.mutedForeground}
           />
         </Animated.View>
@@ -92,9 +93,11 @@ const TabBarButton = React.memo(function TabBarButton({
       <Text
         variant="caption"
         numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
         color={focused ? colors.primaryStrong : colors.mutedForeground}
         style={[
-          { fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), marginTop: 2 },
+          { fontSize: 11 * tabLabelScale, lineHeight: 14 * tabLabelScale, marginTop: 2, textAlign: 'center' },
           focused ? styles.tabLabelFocused : null,
         ]}
       >
@@ -203,7 +206,7 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 56 },
+  tab: { flex: 1, minWidth: 0, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', minHeight: 54 },
   indicatorWrap: {
     width: 58,
     height: 30,

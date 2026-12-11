@@ -40,7 +40,8 @@ export const Chip = React.memo(function Chip({
   trailing,
   accessibilityLabel,
 }: ChipProps) {
-  const { colors } = useTheme();
+  const { colors, screenWidth } = useTheme();
+  const isCompactPhone = screenWidth < 360;
 
   const bg = field ? colors.card : selected ? tone ?? colors.primarySoft : colors.surfaceStrong;
   const border = field
@@ -71,8 +72,8 @@ export const Chip = React.memo(function Chip({
         {
           backgroundColor: bg,
           borderColor: border,
-          minHeight: compact ? 36 : 44,
-          paddingHorizontal: compact ? space.md : space.lg,
+          minHeight: compact ? (isCompactPhone ? 32 : 36) : 44,
+          paddingHorizontal: compact ? (isCompactPhone ? space.sm + 2 : space.md) : (isCompactPhone ? space.md + 2 : space.lg),
           opacity: disabled ? 0.45 : 1,
         },
       ]}
@@ -82,7 +83,14 @@ export const Chip = React.memo(function Chip({
       ) : icon ? (
         <Ionicons name={icon} size={15} color={fg} />
       ) : null}
-      <Text variant={compact ? 'caption' : 'label'} color={fg} numberOfLines={1} style={field ? styles.fieldLabel : styles.label}>
+      <Text
+        variant={compact ? 'caption' : 'label'}
+        color={fg}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        style={field ? styles.fieldLabel : styles.label}
+      >
         {label}
       </Text>
       {trailing ? (
@@ -106,9 +114,11 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: 1,
     overflow: 'hidden',
+    maxWidth: '100%',
+    minWidth: 0,
   },
-  label: { flexShrink: 1 },
-  fieldLabel: { flex: 1 },
+  label: { flexShrink: 1, minWidth: 0 },
+  fieldLabel: { flex: 1, minWidth: 0 },
   check: { marginLeft: -2 },
   trailing: {
     minWidth: 20,

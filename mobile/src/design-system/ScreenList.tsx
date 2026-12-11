@@ -68,8 +68,9 @@ export function ScreenList<T>({
     onSwipeRight ?? (!insideTab && !disableSwipeBack && router.canGoBack() ? () => router.back() : undefined);
 
   const maxWidth = wide ? 880 : undefined;
-  const compactScreen = screenWidth < 360 || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : compactScreen ? space.lg : space.xl);
+  const isNarrow = screenWidth < 360;
+  const compactScreen = isNarrow || density === 'compact';
+  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : compactScreen ? space.lg : space.xl - 2);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>

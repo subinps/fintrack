@@ -284,6 +284,7 @@ function Shell() {
           <Stack.Screen name="settings/automation-history" />
           <Stack.Screen name="settings/categories" />
           <Stack.Screen name="settings/sessions" />
+          <Stack.Screen name="setup-modules" />
           <Stack.Screen name="customize-navigation" />
           <Stack.Screen name="widgets" />
           <Stack.Screen name="search" options={fadeBottomOptions} />

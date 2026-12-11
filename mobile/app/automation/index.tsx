@@ -24,6 +24,7 @@ import {
   type ActiveAiParserInfo,
 } from '../../src/services/aiParser';
 import api from '../../src/lib/api';
+import { majorToMinor } from '../../src/lib/money';
 import { useAlert } from '../../src/context/AlertContext';
 
 type Tab = 'PENDING' | 'HISTORY';
@@ -36,7 +37,7 @@ const STATUS_TONE: Record<string, 'income' | 'expense' | 'muted'> = {
 
 export default function AutomationHubScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, currency } = useTheme();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
 
@@ -154,11 +155,11 @@ export default function AutomationHubScreen() {
             splits: [
               {
                 accountId: tx.type === 'INCOME' ? destId : sourceId,
-                amount: Math.round(Math.abs(tx.amount) * 100).toString(),
+                amount: majorToMinor(Math.abs(tx.amount), currency).toString(),
               },
               {
                 accountId: tx.type === 'INCOME' ? sourceId : destId,
-                amount: Math.round(-(Math.abs(tx.amount) * 100)).toString(),
+                amount: (-majorToMinor(Math.abs(tx.amount), currency)).toString(),
               },
             ],
             status: 'DRAFT',

@@ -43,7 +43,12 @@ type Row =
 
 function AccountsScreenContent() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, enabledModules } = useTheme();
+  const wealthOptions = [
+    { value: 'ACCOUNTS', label: 'Accounts' },
+    ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
+    ...(enabledModules.debts ? [{ value: 'DEBTS', label: 'Debts' }] : []),
+  ];
   const { data: accounts, isLoading, isRefetching, error, refetch } = useGetBankAccounts();
 
   const groups = useMemo(() => {
@@ -88,19 +93,17 @@ function AccountsScreenContent() {
       onSwipeRight={() => router.navigate('/(tabs)/plan')}
       headerExtra={
         <View style={{ gap: space.md }}>
-          <SegmentedControl
-            value="ACCOUNTS"
-            onChange={(next) => {
-              if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
-              else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
-            }}
-            accessibilityLabel="Wealth sections"
-            options={[
-              { value: 'ACCOUNTS', label: 'Accounts' },
-              { value: 'INVESTMENTS', label: 'Investments' },
-              { value: 'DEBTS', label: 'Debts' },
-            ]}
-          />
+          {wealthOptions.length > 1 ? (
+            <SegmentedControl
+              value="ACCOUNTS"
+              onChange={(next) => {
+                if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
+                else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
+              }}
+              accessibilityLabel="Wealth sections"
+              options={wealthOptions}
+            />
+          ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }}>
             <Text variant="eyebrow" tone="muted">
               TOTAL LIQUIDITY

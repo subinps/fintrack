@@ -32,11 +32,12 @@ export function SegmentedControl<T extends string>({
   dense = false,
   accessibilityLabel,
 }: Props<T>) {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, screenWidth, density } = useTheme();
+  const compact = screenWidth < 360 || density === 'compact';
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
-  const inset = 4;
+  const inset = 3;
   const segment = width > 0 ? (width - inset * 2) / options.length : 0;
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function SegmentedControl<T extends string>({
           backgroundColor: colors.surfaceStrong,
           borderWidth: 1,
           borderColor: colors.border,
-          height: dense ? 40 : 48,
+          height: dense ? (compact ? 35 : 38) : (compact ? 42 : 46),
           padding: inset,
         },
       ]}
@@ -94,23 +95,25 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }
             }}
-            style={styles.segment}
+            style={[styles.segment, compact ? { paddingHorizontal: 2, gap: 3 } : null]}
           >
             {option.icon ? (
               <Ionicons
                 name={option.icon}
-                size={dense ? 14 : 16}
+                size={dense || compact ? 13 : 15}
                 color={active ? colors.foreground : colors.mutedForeground}
               />
             ) : null}
             <Text
-              variant={dense ? 'caption' : 'label'}
+              variant={dense || compact ? 'caption' : 'label'}
+              weight={active ? '600' : '500'}
               color={active ? colors.foreground : colors.mutedForeground}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.78}
+              minimumFontScale={0.7}
+              style={{ flexShrink: 1, minWidth: 0 }}
             >
-              {option.label}
+              {option.count !== undefined ? `${option.label} (${option.count})` : option.label}
             </Text>
           </Pressable>
         );
@@ -128,18 +131,19 @@ const styles = StyleSheet.create({
   },
   indicator: {
     position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
+    top: 3,
+    bottom: 3,
+    left: 3,
     borderRadius: radius.xs + 2,
     borderWidth: 1,
   },
   segment: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.xs + 2,
+    gap: space.xs + 1,
     height: '100%',
     paddingHorizontal: space.xs,
   },

@@ -1075,5 +1075,14 @@ describe('local API: ticker search', () => {
         );
         expect(holding.symbol).toBe('RELIANCE.NS');
         expect(holding.units).toBe(10);
+
+        const nw = ok<{ netWorth: number; assets: number }[]>(await call('get', '/analytics/net-worth-history'));
+        expect(nw[nw.length - 1]?.assets).toBe(3000000);
+        const bs = ok<{ totalAssets: string; assets: { accountId: number; amount: string }[] }>(
+            await call('get', '/reports/balance-sheet'),
+        );
+        const relianceRow = bs.assets.find((row) => row.accountId === holding.id);
+        expect(relianceRow?.amount).toBe('25000.00');
+        expect(bs.totalAssets).toBe('30000.00');
     });
 });

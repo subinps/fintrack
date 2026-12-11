@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import {
@@ -46,6 +46,7 @@ import { cashFlow, monthBounds } from '../../src/lib/finance';
 import { currencySymbol, formatPaise, majorToMinor, sanitizeAmountInput } from '../../src/lib/money';
 import { relativeDay } from '../../src/lib/format';
 import { errorMessage, notifyError } from '../../src/lib/notify';
+import { ImpactFeedbackStyle, impactHaptic } from '../../src/lib/haptics';
 import { transactionSourceLabel } from '../../src/lib/transactionSources';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { SourceBadge } from '../../src/components/SourceBadge';
@@ -79,7 +80,8 @@ function shortIso(iso: string, locale: string) {
 
 function ActivityScreenContent() {
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, screenWidth } = useTheme();
+  const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
@@ -144,6 +146,28 @@ function ActivityScreenContent() {
   );
   const remove = useDeleteTransaction();
   const restore = useRestoreTransaction();
+
+  useFocusEffect(
+    useCallback(() => {
+      if (feed.isStale) void feed.refetch();
+      if (draftsQuery.isStale) void draftsQuery.refetch();
+    }, [feed.isStale, feed.refetch, draftsQuery.isStale, draftsQuery.refetch]),
+  );
+
+  const handleRefresh = useCallback(() => {
+    void impactHaptic(ImpactFeedbackStyle.Light);
+    void Promise.all([feed.refetch(), draftsQuery.refetch(), accounts.refetch()]);
+  }, [feed, draftsQuery, accounts]);
+
+  const refreshControl = (
+    <RefreshControl
+      refreshing={feed.isRefetching}
+      onRefresh={handleRefresh}
+      tintColor={colors.primary}
+      colors={[colors.primary]}
+      progressBackgroundColor={colors.card}
+    />
+  );
 
   const selectedAccount = useMemo(
     () => (accounts.data ?? []).find((a) => a.id === accountId) ?? null,
@@ -365,27 +389,41 @@ function ActivityScreenContent() {
       {feed.isLoading ? (
         <SkeletonList rows={6} />
       ) : feed.error ? (
-        <ErrorState message="Transactions could not load." onRetry={() => void feed.refetch()} />
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
+          refreshControl={refreshControl}
+        >
+          <ErrorState message="Transactions could not load." onRetry={() => void feed.refetch()} />
+        </ScrollView>
       ) : rows.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon="receipt-outline"
-            title={search || activeFilterCount > 0 ? 'No matching entries' : 'No transactions here'}
-            body={
-              search || activeFilterCount > 0
-                ? 'Try clearing or widening your active filters.'
-                : 'Record a double-entry transaction and it shows up here, grouped by day.'
-            }
-            actionLabel={search || activeFilterCount > 0 ? 'Reset filters' : 'Add transaction'}
-            onAction={() => (search || activeFilterCount > 0 ? resetAllFilters() : router.push('/add-transaction'))}
-          />
-        </Card>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
+          refreshControl={refreshControl}
+        >
+          <Card>
+            <EmptyState
+              icon="receipt-outline"
+              title={search || activeFilterCount > 0 ? 'No matching entries' : 'No transactions here'}
+              body={
+                search || activeFilterCount > 0
+                  ? 'Try clearing or widening your active filters.'
+                  : 'Record a double-entry transaction and it shows up here, grouped by day.'
+              }
+              actionLabel={search || activeFilterCount > 0 ? 'Reset filters' : 'Add transaction'}
+              onAction={() => (search || activeFilterCount > 0 ? resetAllFilters() : router.push('/add-transaction'))}
+            />
+          </Card>
+        </ScrollView>
       ) : (
         <FlashList
           data={sections}
+          extraData={sections}
           keyExtractor={(item) => item.key}
           estimatedItemSize={68}
           keyboardShouldPersistTaps="always"
+          refreshControl={refreshControl}
           contentContainerStyle={{ paddingBottom: 96 }}
           renderItem={({ item }) => {
             if (item.type === 'header') {
@@ -436,7 +474,7 @@ function ActivityScreenContent() {
                     accessibilityLabel={`Edit ${entry.description || 'transaction'}, ${formatPaise(amount)}`}
                     android_ripple={{ color: colors.borderStrong }}
                     onPress={() => router.push(`/edit-transaction/${entry.id}`)}
-                    style={styles.row}
+                    style={[styles.row, compact ? { paddingHorizontal: space.md, minHeight: 60, gap: space.sm + 2 } : null]}
                   >
                     <View style={[styles.rowIcon, { backgroundColor: `${accent}1F` }]}>
                       <Ionicons
@@ -452,13 +490,13 @@ function ActivityScreenContent() {
                       />
                     </View>
                     <View style={styles.rowMain}>
-                      <View style={styles.rowTitleWrap}>
-                        <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+                      <View style={[styles.rowTitleWrap, { flexWrap: 'wrap' }]}>
+                        <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
                           {entry.description || 'Untitled'}
                         </Text>
                         <SourceBadge source={entry.source} />
                       </View>
-                      <Text variant="caption" tone="muted" numberOfLines={1} style={styles.legs}>
+                      <Text variant="caption" tone="muted" numberOfLines={2} style={styles.legs}>
                         {debits.length > 0 ? `DR ${debits.map((s) => s.account?.name).join(', ')}` : ''}
                         {debits.length > 0 && credits.length > 0 ? '  ·  ' : ''}
                         {credits.length > 0 ? `CR ${credits.map((s) => s.account?.name).join(', ')}` : ''}
@@ -767,9 +805,9 @@ export default function TransactionsScreen() {
 }
 
 function Stat({ label, value, tone, signed }: { label: string; value: bigint; tone: string; signed?: boolean }) {
-  const { currency, locale } = useTheme();
+  const { currency, locale, screenWidth } = useTheme();
   return (
-    <View style={styles.stat}>
+    <View style={[styles.stat, screenWidth < 360 ? { paddingHorizontal: space.sm } : null]}>
       <Text variant="eyebrow" tone="muted">
         {label}
       </Text>
