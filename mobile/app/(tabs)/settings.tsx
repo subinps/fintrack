@@ -14,6 +14,7 @@ import {
   Button,
   Card,
   Chip,
+  ChoiceCard,
   Divider,
   FONT_PRESETS,
   InlineBanner,
@@ -554,40 +555,31 @@ function SettingsScreenContent() {
 
   const handleConfirmDeleteAccount = async () => {
     setDeleteError(null);
+    let payload: { password?: string; otp?: string; challengeToken?: string };
     if (deleteAuthMethod === 'password') {
       if (!deletePassword.trim()) {
         setDeleteError('Enter your password to delete your account.');
         return;
       }
-      try {
-        await deleteUser.mutateAsync({ password: deletePassword });
-        await clearTokens();
-        await SecureStore.deleteItemAsync('user');
-        await SecureStore.deleteItemAsync('biometric_enabled');
-        setShowDeleteSheet(false);
-        router.replace('/auth/login');
-      } catch (error: any) {
-        setDeleteError(error?.response?.data?.error || 'Could not delete the account');
+      payload = { password: deletePassword };
+    } else {
+      const cleanOtp = deleteOtp.replace(/\s+/g, '');
+      if (!deleteChallengeToken) {
+        setDeleteError('Tap "Send verification code" first.');
+        return;
       }
-      return;
+      if (cleanOtp.length !== 6) {
+        setDeleteError('Enter the 6-digit code from your email.');
+        return;
+      }
+      payload = { otp: cleanOtp, challengeToken: deleteChallengeToken };
     }
 
-    const cleanOtp = deleteOtp.replace(/\s+/g, '');
-    if (!deleteChallengeToken) {
-      setDeleteError('Tap "Send verification code" first.');
-      return;
-    }
-    if (cleanOtp.length !== 6) {
-      setDeleteError('Enter the 6-digit code from your email.');
-      return;
-    }
     try {
-      await deleteUser.mutateAsync({ otp: cleanOtp, challengeToken: deleteChallengeToken });
-      await clearTokens();
-      await SecureStore.deleteItemAsync('user');
-      await SecureStore.deleteItemAsync('biometric_enabled');
+      await deleteUser.mutateAsync(payload);
       setShowDeleteSheet(false);
-      router.replace('/auth/login');
+      await signOut({ clearCache: true, skipServerLogout: true });
+      router.replace('/auth/welcome');
     } catch (error: any) {
       setDeleteError(error?.response?.data?.error || 'Could not delete the account');
     }
@@ -605,10 +597,9 @@ function SettingsScreenContent() {
           onPress: async () => {
             try {
               await resetData.mutateAsync(undefined);
-              await SecureStore.deleteItemAsync('user');
-              await SecureStore.deleteItemAsync('biometric_enabled');
-              await signOut();
-              snackbar.show({ message: 'This device is empty again' });
+              await signOut({ clearCache: true, skipServerLogout: true });
+              router.replace('/auth/welcome');
+              snackbar.show({ message: 'Device data and cache cleared' });
             } catch (error) {
               logError('settings', error);
               snackbar.show({ message: 'Could not erase the data', tone: 'expense' });
@@ -709,7 +700,7 @@ function SettingsScreenContent() {
 
   return (
     <Screen
-      title="Hub & Profile"
+      title="Settings"
       eyebrow="Your FinTrack"
       refreshing={userRefreshing || sessionsRefreshing || pushRefreshing}
       onRefresh={() => {
@@ -729,13 +720,22 @@ function SettingsScreenContent() {
       onSwipeLeft={swipeNextTab}
       onSwipeRight={swipePrevTab}
     >
-      <Card padding={space.lg} style={{ gap: space.md }}>
+      <Card
+        entering
+        padding={space.lg}
+        onPress={() => {
+          setEditName(user?.name ?? '');
+          setProfileError(null);
+          setShowProfileSheet(true);
+        }}
+        accessibilityLabel="Edit display name"
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: 28,
+              width: 52,
+              height: 52,
+              borderRadius: 18,
               backgroundColor: colors.primarySoft,
               borderWidth: 1.5,
               borderColor: alpha(colors.primary, 0.38),
@@ -749,61 +749,21 @@ function SettingsScreenContent() {
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-              <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
+              <Text variant="title" numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }}>
                 {user?.name ?? 'Your account'}
               </Text>
-              <Pressable
-                onPress={() => {
-                  setEditName(user?.name ?? '');
-                  setProfileError(null);
-                  setShowProfileSheet(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Edit display name"
-                hitSlop={8}
-                style={{
-                  padding: 4,
-                  borderRadius: radius.pill,
-                  backgroundColor: colors.surface,
-                }}
-              >
-                <Ionicons name="pencil-outline" size={14} color={colors.mutedForeground} />
-              </Pressable>
+              <Ionicons name="pencil-outline" size={14} color={colors.mutedForeground} />
             </View>
-            <Text variant="caption" tone="muted" numberOfLines={2}>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
               {user?.email ?? 'Signed in on this device'}
             </Text>
-            {joinedLabel ? (
-              <Text variant="caption" tone="muted">
-                Member since {joinedLabel}
-              </Text>
-            ) : null}
           </View>
-        </View>
-
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           <Chip
-            label={isLocalMode ? 'Local mode' : 'Synced'}
+            label={isLocalMode ? 'On device' : 'Synced'}
+            icon={isLocalMode ? 'phone-portrait-outline' : 'cloud-done-outline'}
             compact
             tone={isLocalMode ? colors.warning : colors.income}
           />
-          {!isLocalMode ? (
-            <>
-              {googleConnected ? <Chip label="Google linked" compact tone={colors.primary} /> : null}
-              <Chip
-                label={hasPassword ? 'Password set' : 'No password set'}
-                compact
-                tone={hasPassword ? colors.income : colors.warning}
-              />
-              {sessions ? (
-                <Chip
-                  label={`${sessions.length} active ${sessions.length === 1 ? 'session' : 'sessions'}`}
-                  compact
-                  onPress={() => router.push('/settings/sessions')}
-                />
-              ) : null}
-            </>
-          ) : null}
         </View>
       </Card>
 
@@ -812,18 +772,27 @@ function SettingsScreenContent() {
         onChange={selectTab}
         accessibilityLabel="Settings sections"
         options={[
-          { value: 'TOOLS', label: 'Tools' },
-          { value: 'STYLE', label: 'Customize' },
-          { value: 'SECURITY', label: 'Security' },
-          { value: 'ACCOUNT', label: 'Profile' },
+          { value: 'TOOLS', label: 'Hub' },
+          { value: 'STYLE', label: 'Look' },
+          { value: 'SECURITY', label: 'Alerts' },
+          { value: 'ACCOUNT', label: 'Account' },
         ]}
       />
 
       {activeTab === 'STYLE' ? (
-        <SubTabScene tabKey="STYLE" direction={tabDir} style={{ gap: space.md }}>
+        <SubTabScene tabKey="STYLE" direction={tabDir} style={{ gap: space.lg }}>
+          <ChoiceCard
+            title="Guided setup wizard"
+            subtitle="Choose theme, text size, density & active modules"
+            icon="sparkles-outline"
+            tone={colors.primary}
+            onPress={() => router.push('/setup-modules?fromSettings=1&wizard=1')}
+            trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
+          />
+
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Theme & palette" hint="OLED-black by default; tailor the mood and accent colour" />
-            <Card padding={space.lg} style={{ gap: space.md }}>
+            <SectionHeader title="Theme & palette" icon="color-palette-outline" iconTone={colors.primary} />
+            <Card entering padding={space.lg} style={{ gap: space.md }}>
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
                   SURFACE
@@ -883,7 +852,7 @@ function SettingsScreenContent() {
 
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
-                  TYPOGRAPHY
+                  FONT FAMILY
                 </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                   {FONT_PRESETS.map((entry) => (
@@ -896,11 +865,13 @@ function SettingsScreenContent() {
                     />
                   ))}
                 </View>
-                <Text variant="caption" tone="muted">
-                  {FONT_PRESETS.find((entry) => entry.id === fontPreset)?.tagline} · scales dynamically across screen sizes
-                </Text>
               </View>
+            </Card>
+          </View>
 
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Sizing, numbers & currency" icon="resize-outline" iconTone={colors.investments} />
+            <Card entering padding={space.lg} style={{ gap: space.md }}>
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
                   TEXT SIZE
@@ -912,8 +883,6 @@ function SettingsScreenContent() {
                   options={TEXT_SIZE_OPTIONS.map((entry) => ({ value: entry.id, label: entry.label }))}
                 />
               </View>
-
-              <Divider />
 
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
@@ -941,112 +910,9 @@ function SettingsScreenContent() {
                   options={START_TABS.map((entry) => ({ value: entry.id, label: entry.label }))}
                 />
               </View>
-            </Card>
-          </View>
 
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Interaction & motion" />
-            <Card padding={0}>
-              <ListItem
-                title="Haptic feedback"
-                subtitle="Subtle taps on switches, tabs and saves"
-                icon="radio-button-on-outline"
-                iconTone={colors.primary}
-                trailing={
-                  <Switch
-                    value={hapticsEnabled}
-                    onValueChange={(next) => {
-                      setHapticsEnabled(next);
-                      if (next) void selectionHaptic();
-                    }}
-                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                    thumbColor={colors.onPrimary}
-                  />
-                }
-                divider
-              />
-              <ListItem
-                title="Hide balances by default"
-                subtitle="Mask rupee figures with dots"
-                icon="eye-off-outline"
-                iconTone={colors.warning}
-                trailing={
-                  <Switch
-                    value={privacy}
-                    onValueChange={() => {
-                      void selectionHaptic();
-                      togglePrivacy();
-                    }}
-                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                    thumbColor={colors.onPrimary}
-                  />
-                }
-                divider
-              />
-              <ListItem
-                title="Reduce animations"
-                subtitle="Disable transition & card motion"
-                icon="speedometer-outline"
-                iconTone={colors.mutedForeground}
-                trailing={
-                  <Switch
-                    value={motionPreference === 'reduce'}
-                    onValueChange={(next) => {
-                      void selectionHaptic();
-                      setMotionPreference(next ? 'reduce' : 'system' as MotionPreference);
-                    }}
-                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                    thumbColor={colors.onPrimary}
-                  />
-                }
-                divider
-              />
-              <ListItem
-                title="Feature modules"
-                subtitle={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active — disable unwanted tools`}
-                icon="apps-outline"
-                iconTone={colors.primary}
-                chevron
-                divider
-                onPress={() => router.push('/setup-modules?fromSettings=1')}
-              />
-              <ListItem
-                title="Rearrange tabs & screens"
-                subtitle="Reorder bottom bar, promote Invest/Debts, or reorder Hub groups"
-                icon="layers-outline"
-                iconTone={colors.primary}
-                chevron
-                divider
-                onPress={() => router.push('/customize-navigation')}
-              />
-              <ListItem
-                title="Customise overview cards"
-                subtitle="Reorder or hide cards on the home screen"
-                icon="grid-outline"
-                iconTone={colors.investments}
-                chevron
-                divider
-                onPress={() => {
-                  setOverviewCustomiseOpen(true);
-                  router.navigate('/(tabs)');
-                }}
-              />
-              <ListItem
-                title="Reset overview layout"
-                subtitle="Restore default card order and visibility"
-                icon="refresh-outline"
-                iconTone={colors.mutedForeground}
-                onPress={() => {
-                  resetOverviewLayout();
-                  snackbar.show({ message: 'Overview layout reset' });
-                }}
-              />
-            </Card>
-          </View>
+              <Divider />
 
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Currency & numbers" />
-            <Card padding={space.lg} style={{ gap: space.md }}>
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
                   NUMBER FORMATTING
@@ -1060,10 +926,10 @@ function SettingsScreenContent() {
                   ]}
                 />
                 <Text variant="caption" tone="muted">
-                  Preview: {formatPaise(123456789n, { currency, locale, numberSystem })} ·{' '}
-                  {formatPaise(125000000n, { currency, locale, numberSystem, compact: true })}
+                  Example: {formatPaise(123456789n, { currency, locale, numberSystem })}
                 </Text>
               </View>
+
               <View style={{ gap: space.xs }}>
                 <Text variant="eyebrow" tone="muted">
                   CURRENCY
@@ -1082,16 +948,114 @@ function SettingsScreenContent() {
               </View>
             </Card>
           </View>
+
+          <View style={{ gap: space.sm }}>
+            <SectionHeader title="Behaviour & overview" icon="options-outline" iconTone={colors.info} />
+            <Card entering padding={0}>
+              <ListItem
+                title="Haptic feedback"
+                subtitle="Gentle tap on switches and saves"
+                icon="radio-button-on-outline"
+                iconTone={colors.primary}
+                trailing={
+                  <Switch
+                    value={hapticsEnabled}
+                    onValueChange={(next) => {
+                      setHapticsEnabled(next);
+                      if (next) void selectionHaptic();
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+              <ListItem
+                title="Privacy mask"
+                subtitle="Hide balances by default"
+                icon="eye-off-outline"
+                iconTone={colors.warning}
+                trailing={
+                  <Switch
+                    value={privacy}
+                    onValueChange={() => {
+                      void selectionHaptic();
+                      togglePrivacy();
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+              <ListItem
+                title="Reduce animations"
+                subtitle="Minimize screen and card transitions"
+                icon="speedometer-outline"
+                iconTone={colors.mutedForeground}
+                trailing={
+                  <Switch
+                    value={motionPreference === 'reduce'}
+                    onValueChange={(next) => {
+                      void selectionHaptic();
+                      setMotionPreference(next ? 'reduce' : 'system' as MotionPreference);
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+              <ListItem
+                title="Customise overview cards"
+                subtitle="Reorder or hide cards on Home"
+                icon="grid-outline"
+                iconTone={colors.investments}
+                chevron
+                divider
+                onPress={() => {
+                  setOverviewCustomiseOpen(true);
+                  router.navigate('/(tabs)');
+                }}
+              />
+              <ListItem
+                title="Reset overview layout"
+                subtitle="Restore default card order"
+                icon="refresh-outline"
+                iconTone={colors.mutedForeground}
+                onPress={() => {
+                  resetOverviewLayout();
+                  snackbar.show({ message: 'Overview layout reset' });
+                }}
+              />
+            </Card>
+          </View>
         </SubTabScene>
       ) : activeTab === 'TOOLS' ? (
-        <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.md }}>
-          <Card padding={space.md}>
+        <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.lg }}>
+          <Card entering padding={space.md}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm }}>
-              <View style={{ flex: 1, minWidth: 160, gap: 2 }}>
-                <Text variant="label">Feature modules ({countEnabledModules(enabledModules)}/{MODULES_META.length})</Text>
-                <Text variant="caption" tone="muted">
-                  Enable or disable modules to keep FinTrack clean and focused.
-                </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, minWidth: 160 }}>
+                <View
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: radius.sm,
+                    backgroundColor: colors.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons name="apps-outline" size={18} color={colors.primaryStrong} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text variant="label">
+                    {countEnabledModules(enabledModules)} of {MODULES_META.length} modules active
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    Toggle tools or customize bottom tabs
+                  </Text>
+                </View>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                 <Button
@@ -1105,7 +1069,7 @@ function SettingsScreenContent() {
                   label="Arrange"
                   variant="outline"
                   size="sm"
-                  icon="options-outline"
+                  icon="layers-outline"
                   onPress={() => router.push('/customize-navigation')}
                 />
               </View>
@@ -1122,8 +1086,13 @@ function SettingsScreenContent() {
               if (items.length === 0) return null;
               return (
                 <View key={groupId} style={{ gap: space.sm }}>
-                  <SectionHeader title={meta.title} hint={meta.hint} />
-                  <Card padding={0}>
+                  <SectionHeader
+                    title={meta.title}
+                    hint={meta.hint}
+                    icon={meta.icon}
+                    iconTone={colors[meta.toneKey]}
+                  />
+                  <Card entering padding={0}>
                     {items.map((item, idx) => (
                       <ListItem
                         key={item.id}
@@ -1145,10 +1114,10 @@ function SettingsScreenContent() {
             })}
         </SubTabScene>
       ) : activeTab === 'SECURITY' ? (
-        <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.md }}>
+        <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.lg }}>
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Reminders & app lock" hint="Protect access and stay consistent" />
-            <Card padding={0}>
+            <SectionHeader title="App lock & reminders" icon="lock-closed-outline" iconTone={colors.income} />
+            <Card entering padding={0}>
               <ListItem
                 title="Daily reminder"
                 subtitle={notificationsEnabled ? `Every day at ${formatTime(reminderTime)}` : 'Off'}
@@ -1178,7 +1147,7 @@ function SettingsScreenContent() {
               {isBiometricSupported ? (
                 <ListItem
                   title="Biometric lock"
-                  subtitle="Ask for Face ID or fingerprint on launch"
+                  subtitle="Require Face ID or fingerprint on open"
                   icon="finger-print-outline"
                   iconTone={colors.income}
                   trailing={
@@ -1195,22 +1164,22 @@ function SettingsScreenContent() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Push & bill alerts" hint="Get notified for splits, recurring bills & budgets" />
-            <Card padding={0}>
+            <SectionHeader title="Push & bill alerts" icon="notifications-circle-outline" iconTone={colors.warning} />
+            <Card entering padding={0}>
               <ListItem
                 title="Push notifications"
                 subtitle={
                   !pushPrefs.enabled
                     ? 'Paused'
                     : isLocalMode
-                      ? 'Local bill & daily reminders active'
+                      ? 'Local bill reminders active'
                       : pushRegDiagnostic?.status === 'missing_firebase'
-                        ? 'Needs Firebase google-services.json in Android build'
+                        ? 'Remote push unavailable on this build'
                         : pushStatus?.latestError
-                          ? `Last error: ${pushStatus.latestError}`
+                          ? 'Push delivery needs attention'
                           : pushStatus && pushStatus.activeTokenCount > 0
-                            ? `Active on ${pushStatus.activeTokenCount} device${pushStatus.activeTokenCount === 1 ? '' : 's'}`
-                            : 'Local alerts ready; tap Test notification below to check remote push'
+                            ? `Active on ${pushStatus.activeTokenCount} ${pushStatus.activeTokenCount === 1 ? 'device' : 'devices'}`
+                            : 'Ready — send a test alert below'
                 }
                 icon="notifications-circle-outline"
                 iconTone={colors.primary}
@@ -1228,7 +1197,7 @@ function SettingsScreenContent() {
                 <>
                   <ListItem
                     title="Shared splits"
-                    subtitle="New expenses, approvals and settlements"
+                    subtitle="New expenses, approvals & settlements"
                     icon="people-outline"
                     iconTone={colors.investments}
                     trailing={
@@ -1243,7 +1212,7 @@ function SettingsScreenContent() {
                   />
                   <ListItem
                     title="Recurring payments"
-                    subtitle="Auto-posted runs and draft approvals"
+                    subtitle="Scheduled bills & drafts"
                     icon="repeat"
                     iconTone={colors.info}
                     trailing={
@@ -1257,8 +1226,8 @@ function SettingsScreenContent() {
                     divider
                   />
                   <ListItem
-                    title="Bills due reminders"
-                    subtitle="Upcoming due-date alerts before charge day"
+                    title="Bills due"
+                    subtitle="Reminders before due date"
                     icon="alarm-outline"
                     iconTone={colors.warning}
                     trailing={
@@ -1272,8 +1241,8 @@ function SettingsScreenContent() {
                     divider
                   />
                   <ListItem
-                    title="Budget alerts"
-                    subtitle="Near-limit and over-budget thresholds"
+                    title="Budget limits"
+                    subtitle="Near-limit & over-budget alerts"
                     icon="pie-chart-outline"
                     iconTone={colors.expense}
                     trailing={
@@ -1287,8 +1256,8 @@ function SettingsScreenContent() {
                     divider
                   />
                   <ListItem
-                    title="Automation & sync"
-                    subtitle="Parsed bank notifications & job warnings"
+                    title="Automation"
+                    subtitle="Parsed transactions & rule alerts"
                     icon="flash-outline"
                     iconTone={colors.income}
                     trailing={
@@ -1302,8 +1271,8 @@ function SettingsScreenContent() {
                     divider
                   />
                   <ListItem
-                    title={sendingTestPush ? 'Sending test push...' : 'Send test notification'}
-                    subtitle="Verify alert delivery on this device"
+                    title={sendingTestPush ? 'Sending test alert...' : 'Send test notification'}
+                    subtitle="Verify notifications on this device"
                     icon="paper-plane-outline"
                     iconTone={colors.primary}
                     chevron
@@ -1315,55 +1284,26 @@ function SettingsScreenContent() {
               ) : null}
             </Card>
           </View>
-
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Backups & data" hint="Backups are plain JSON you can read" />
-            <Card padding={0}>
-              <ListItem
-                title="Export backup"
-                subtitle="Download every account and transaction"
-                icon="download-outline"
-                iconTone={colors.income}
-                chevron
-                divider
-                onPress={() => void handleExport()}
-                trailing={busy === 'export' ? <Chip label="Working" /> : undefined}
-              />
-              <ListItem
-                title="Import backup"
-                subtitle="Restore from a FinTrack JSON file"
-                icon="cloud-upload-outline"
-                iconTone={colors.info}
-                chevron
-                divider
-                onPress={() => void handleImport()}
-                trailing={busy === 'import' ? <Chip label="Working" /> : undefined}
-              />
-              <ListItem
-                title="Reset all data"
-                subtitle="Delete transactions and accounts, keep the login"
-                icon="refresh-outline"
-                iconTone={colors.warning}
-                chevron
-                onPress={handleResetData}
-              />
-            </Card>
-          </View>
         </SubTabScene>
       ) : (
-        <SubTabScene tabKey="ACCOUNT" direction={tabDir} style={{ gap: space.md }}>
+        <SubTabScene tabKey="ACCOUNT" direction={tabDir} style={{ gap: space.lg }}>
           {isLocalMode ? (
             <InlineBanner
               tone="info"
               icon="cloud-offline-outline"
-              title="Stored only on this device"
-              body="Local mode keeps your ledger in this phone's storage, so there is no password to manage. Log out and sign in with Google or email whenever you want cloud sync."
+              title="Stored on this device"
+              body="Local mode keeps data only on this phone. Log out and sign in whenever you want cloud sync."
             />
           ) : null}
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Profile & sign-in" hint="Identity and authentication methods" />
-            <Card padding={0}>
+            <SectionHeader
+              title="Identity & sign-in"
+              hint={joinedLabel ? `Member since ${joinedLabel}` : undefined}
+              icon="person-circle-outline"
+              iconTone={colors.primary}
+            />
+            <Card entering padding={0}>
               <ListItem
                 title="Display name"
                 subtitle={user?.name ?? 'Set your display name'}
@@ -1377,62 +1317,50 @@ function SettingsScreenContent() {
                   setShowProfileSheet(true);
                 }}
               />
-              {isLocalMode ? (
-                <ListItem
-                  title="Password"
-                  subtitle="Server accounts only — this device has no password"
-                  icon="key-outline"
-                  iconTone={colors.mutedForeground}
-                  divider
-                />
-              ) : (
-                <ListItem
-                  title={hasPassword ? 'Change password' : 'Create password'}
-                  subtitle={
-                    hasPassword
-                      ? 'Email & password sign-in enabled'
-                      : 'Google-only login — add a password for email sign-in'
-                  }
-                  icon="key-outline"
-                  iconTone={hasPassword ? colors.mutedForeground : colors.warning}
-                  chevron
-                  divider
-                  onPress={() => {
-                    setPasswordError(null);
-                    setCurrentPassword('');
-                    setNewPassword('');
-                    setShowPasswordSheet(true);
-                  }}
-                />
-              )}
               {!isLocalMode ? (
-                <ListItem
-                  title="Google Sign-In"
-                  subtitle={
-                    googleConnected
-                      ? 'Connected to this FinTrack account'
-                      : 'Sign in with Google using the same email to link'
-                  }
-                  icon="logo-google"
-                  iconTone={googleConnected ? colors.income : colors.mutedForeground}
-                  trailing={
-                    <Chip
-                      label={googleConnected ? 'Linked' : 'Not linked'}
-                      compact
-                      tone={googleConnected ? colors.income : undefined}
-                    />
-                  }
-                  divider
-                />
+                <>
+                  <ListItem
+                    title={hasPassword ? 'Change password' : 'Create password'}
+                    subtitle={
+                      hasPassword
+                        ? 'Email & password enabled'
+                        : 'Add a password for email sign-in & MCP'
+                    }
+                    icon="key-outline"
+                    iconTone={hasPassword ? colors.mutedForeground : colors.warning}
+                    chevron
+                    divider
+                    onPress={() => {
+                      setPasswordError(null);
+                      setCurrentPassword('');
+                      setNewPassword('');
+                      setShowPasswordSheet(true);
+                    }}
+                  />
+                  <ListItem
+                    title="Google account"
+                    subtitle={googleConnected ? 'Connected' : 'Not linked'}
+                    icon="logo-google"
+                    iconTone={googleConnected ? colors.income : colors.mutedForeground}
+                    trailing={
+                      <Chip
+                        label={googleConnected ? 'Linked' : 'Not linked'}
+                        compact
+                        tone={googleConnected ? colors.income : undefined}
+                      />
+                    }
+                    divider
+                  />
+                </>
               ) : null}
               <ListItem
-                title="Active devices & sessions"
+                title="Active devices"
                 subtitle={
                   isLocalMode
                     ? 'This device only'
                     : sessions
                       ? `${sessions.length} signed-in ${sessions.length === 1 ? 'device' : 'devices'}`
-                      : 'Review and revoke signed-in devices'
+                      : 'Manage signed-in devices'
                 }
                 icon="shield-checkmark-outline"
                 iconTone={colors.income}
@@ -1443,11 +1371,11 @@ function SettingsScreenContent() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Backups" hint="Portable JSON archive of your ledger" />
-            <Card padding={0}>
+            <SectionHeader title="Backups" hint="Export or restore your ledger in JSON" icon="archive-outline" iconTone={colors.info} />
+            <Card entering padding={0}>
               <ListItem
                 title="Export JSON backup"
-                subtitle="Share or save all accounts and transactions"
+                subtitle="Save all accounts and transactions"
                 icon="download-outline"
                 iconTone={colors.income}
                 chevron
@@ -1457,7 +1385,7 @@ function SettingsScreenContent() {
               />
               <ListItem
                 title="Import JSON backup"
-                subtitle="Restore from a FinTrack backup file"
+                subtitle="Restore from a FinTrack backup"
                 icon="cloud-upload-outline"
                 iconTone={colors.info}
                 chevron
@@ -1468,11 +1396,11 @@ function SettingsScreenContent() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Session & danger zone" />
-            <Card padding={0}>
+            <SectionHeader title="Session & danger zone" icon="warning-outline" iconTone={colors.expense} />
+            <Card entering padding={0}>
               <ListItem
                 title="Log out"
-                subtitle={isLocalMode ? 'Leave offline mode and return to sign-in' : 'Sign out of this device'}
+                subtitle={isLocalMode ? 'Leave offline mode' : 'Sign out of this device'}
                 icon="log-out-outline"
                 iconTone={colors.mutedForeground}
                 chevron
@@ -1480,8 +1408,8 @@ function SettingsScreenContent() {
                 onPress={handleLogout}
               />
               <ListItem
-                title="Reset all financial data"
-                subtitle="Delete accounts, transactions, budgets & splits; keep login"
+                title="Reset financial data"
+                subtitle="Clear ledger & keep your account"
                 icon="refresh-outline"
                 iconTone={colors.warning}
                 chevron
@@ -1490,8 +1418,8 @@ function SettingsScreenContent() {
               />
               {isLocalMode ? (
                 <ListItem
-                  title="Erase this device's data"
-                  subtitle="Permanently remove all local ledger data from this phone"
+                  title="Erase this device"
+                  subtitle="Remove all local ledger data & cache"
                   icon="trash-outline"
                   iconTone={colors.expense}
                   chevron
@@ -1500,7 +1428,7 @@ function SettingsScreenContent() {
               ) : (
                 <ListItem
                   title="Delete account permanently"
-                  subtitle="Remove your profile, sessions, and all cloud records"
+                  subtitle="Erase your personal data; shared groups stay for others"
                   icon="trash-outline"
                   iconTone={colors.expense}
                   chevron
@@ -1509,10 +1437,6 @@ function SettingsScreenContent() {
               )}
             </Card>
           </View>
-
-          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            FinTrack mobile · every amount stored in paise, never rounded twice
-          </Text>
         </SubTabScene>
       )}
 

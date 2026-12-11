@@ -23,6 +23,7 @@ import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
+import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
 import { SourceBadge } from '../components/SourceBadge';
 import api from '../lib/api';
 
@@ -489,5 +490,38 @@ describe('UI rendering and native interaction components', () => {
     expect(queryByText('Manual')).toBeNull();
     expect(getByText('Automation')).toBeTruthy();
     expect(getByText('Recurring')).toBeTruthy();
+  });
+
+  it('renders ChoiceCard, StepProgress, and StaggerView interactions cleanly', () => {
+    const onSelectCard = jest.fn();
+    const onSelectStep = jest.fn();
+    const { getByText, getByRole } = wrap(
+      <StaggerView index={1}>
+        <StepProgress
+          steps={[
+            { id: 'look', label: 'Look', icon: 'color-palette-outline' },
+            { id: 'comfort', label: 'Comfort', icon: 'resize-outline' },
+          ]}
+          currentIndex={1}
+          onSelectStep={onSelectStep}
+        />
+        <ChoiceCard
+          title="Compact layout"
+          subtitle="Fit more rows on screen"
+          badge="Dense"
+          icon="contract-outline"
+          selected
+          onPress={onSelectCard}
+        />
+      </StaggerView>,
+    );
+
+    expect(getByText('Compact layout')).toBeTruthy();
+    expect(getByText('Dense')).toBeTruthy();
+    fireEvent.press(getByRole('button', { name: 'Compact layout' }));
+    expect(onSelectCard).toHaveBeenCalled();
+
+    fireEvent.press(getByRole('button', { name: 'Step 1: Look' }));
+    expect(onSelectStep).toHaveBeenCalledWith(0);
   });
 });

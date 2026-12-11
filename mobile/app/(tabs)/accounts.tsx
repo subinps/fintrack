@@ -84,8 +84,9 @@ function AccountsScreenContent() {
   }, [refetch]);
 
   return (
-    <ScreenList
-      title="Accounts"
+    <View style={{ flex: 1 }}>
+      <ScreenList
+        title="Accounts"
       eyebrow="Liquidity"
       refreshing={isRefetching}
       onRefresh={onRefresh}
@@ -135,7 +136,7 @@ function AccountsScreenContent() {
           />
         )
       }
-      footer={<Fab label="Add account" onPress={() => router.push('/add-account')} style={{ alignSelf: 'flex-start' }} />}
+      footer={<View style={{ height: 76 }} />}
       renderItem={(row) => {
         if (row.kind === 'section') {
           return (
@@ -161,7 +162,13 @@ function AccountsScreenContent() {
           />
         );
       }}
-    />
+      />
+      <Fab
+        label="Add account"
+        onPress={() => router.push('/add-account')}
+        style={{ position: 'absolute', right: space.lg, bottom: space.xl }}
+      />
+    </View>
   );
 }
 

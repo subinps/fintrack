@@ -453,6 +453,28 @@ export function replaceBackend(next: Kb | null): void {
     loading = null;
 }
 
+/** Wipe all cached local-mode data (memory, SQLite/localStorage, pending writes). */
+export async function wipeLocalStore(): Promise<void> {
+    memory = null;
+    loading = null;
+    await writeChain.catch(() => undefined);
+    if (Platform.OS === 'web') {
+        try {
+            (globalThis as { localStorage?: Storage }).localStorage?.removeItem(ROOT_KEY);
+        } catch {
+            // Ignore storage access errors
+        }
+        return;
+    }
+    try {
+        const sqlite = require('expo-sqlite');
+        const database = sqlite.openDatabaseSync('fintrack.db');
+        await database.runAsync('DELETE FROM local_store WHERE key = ?', [ROOT_KEY]);
+    } catch {
+        await storeBackend().setItem(ROOT_KEY, JSON.stringify(emptyDb())).catch(() => undefined);
+    }
+}
+
 export async function load(): Promise<Db> {
     if (memory) return memory;
     if (loading) return loading;

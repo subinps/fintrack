@@ -343,36 +343,42 @@ function ActivityScreenContent() {
           selected={period !== 'MONTH'}
           onPress={() => setFiltersOpen(true)}
         />
-        <Chip
-          label={selectedAccount ? selectedAccount.name : 'Account'}
-          icon="wallet-outline"
-          compact
-          selected={accountId !== null}
-          onPress={() => {
-            Keyboard.dismiss();
-            setAccountPickerOpen(true);
-          }}
-        />
-        <Chip
-          label={source ? transactionSourceLabel(source) : 'Source'}
-          icon="git-network-outline"
-          compact
-          selected={source !== null}
-          onPress={() => {
-            Keyboard.dismiss();
-            setSourceSheetOpen(true);
-          }}
-        />
-        <Chip
-          label={tag ? `#${tag}` : 'Tag'}
-          icon="pricetag-outline"
-          compact
-          selected={tag !== null}
-          onPress={() => {
-            Keyboard.dismiss();
-            setTagSheetOpen(true);
-          }}
-        />
+        {selectedAccount ? (
+          <Chip
+            label={selectedAccount.name}
+            icon="wallet-outline"
+            compact
+            selected
+            onPress={() => {
+              Keyboard.dismiss();
+              setAccountPickerOpen(true);
+            }}
+          />
+        ) : null}
+        {source ? (
+          <Chip
+            label={transactionSourceLabel(source)}
+            icon="git-network-outline"
+            compact
+            selected
+            onPress={() => {
+              Keyboard.dismiss();
+              setSourceSheetOpen(true);
+            }}
+          />
+        ) : null}
+        {tag ? (
+          <Chip
+            label={`#${tag}`}
+            icon="pricetag-outline"
+            compact
+            selected
+            onPress={() => {
+              Keyboard.dismiss();
+              setTagSheetOpen(true);
+            }}
+          />
+        ) : null}
         {activeFilterCount > 0 || search ? (
           <Chip label="Clear" icon="close" compact onPress={resetAllFilters} />
         ) : null}

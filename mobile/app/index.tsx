@@ -55,7 +55,16 @@ export default function IndexScreen() {
     let alive = true;
     const startedAt = Date.now();
 
-    const finish = (target: '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts' | '/auth/welcome' | '/auth/login') => {
+    const finish = (
+      target:
+        | '/(tabs)'
+        | '/(tabs)/transactions'
+        | '/(tabs)/plan'
+        | '/(tabs)/accounts'
+        | '/setup-modules'
+        | '/auth/welcome'
+        | '/auth/login',
+    ) => {
       const elapsed = Date.now() - startedAt;
       const minWait = reduceMotion ? 0 : Math.max(0, 480 - elapsed);
       setTimeout(() => {
@@ -66,7 +75,11 @@ export default function IndexScreen() {
     const checkAuth = async () => {
       try {
         const storedStart = await SecureStore.getItemAsync('start_tab');
-        const homeRoute = START_ROUTE_MAP[storedStart ?? 'index'] ?? '/(tabs)';
+        const onboarded = await SecureStore.getItemAsync('modules_onboarded');
+        const homeRoute =
+          onboarded !== '1'
+            ? '/setup-modules'
+            : START_ROUTE_MAP[storedStart ?? 'index'] ?? '/(tabs)';
 
         const mode = await SecureStore.getItemAsync('app_mode');
         if (mode === 'local') {

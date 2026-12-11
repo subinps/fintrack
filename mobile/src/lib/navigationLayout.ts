@@ -141,12 +141,20 @@ export interface HubScreenDef {
   serverOnlyNote?: string;
 }
 
-export const HUB_GROUP_META: Record<HubGroupId, { title: string; hint: string }> = {
-  shared: { title: 'Shared & splits', hint: 'Groups, split expenses & quick settlements' },
-  daily: { title: 'Daily money & widgets', hint: 'Recurring bills, home widgets & reconciliation' },
-  wealth: { title: 'Wealth & ledgers', hint: 'Accounts, investments, loans & categories' },
-  insights: { title: 'Analysis, reports & tax', hint: 'Insights, trends, financial statements & tax' },
-  automation: { title: 'Automation, import & AI', hint: 'FinScript rules, notifications, CSV & MCP' },
+export const HUB_GROUP_META: Record<
+  HubGroupId,
+  {
+    title: string;
+    hint: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    toneKey: HubScreenDef['toneKey'];
+  }
+> = {
+  shared: { title: 'Shared & splits', hint: 'Groups, split expenses & settlements', icon: 'people-outline', toneKey: 'primary' },
+  daily: { title: 'Daily money', hint: 'Recurring bills, receipts & widgets', icon: 'calendar-outline', toneKey: 'warning' },
+  wealth: { title: 'Wealth & ledgers', hint: 'Accounts, investments, loans & categories', icon: 'wallet-outline', toneKey: 'income' },
+  insights: { title: 'Insights & tax', hint: 'Trends, reports & tax summary', icon: 'bar-chart-outline', toneKey: 'investments' },
+  automation: { title: 'Automation & AI', hint: 'FinScript rules, notifications & MCP', icon: 'sparkles-outline', toneKey: 'info' },
 };
 
 export const HUB_SCREENS: readonly HubScreenDef[] = [

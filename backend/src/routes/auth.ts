@@ -10,6 +10,7 @@ import { findOrCreateGoogleUser, findUserByEmail, normalizeEmail } from '../lib/
 import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
+import { deleteUserAccount } from '../lib/delete-user-account';
 import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
 import { claimPendingSplitInvitesForUser } from '../services/splits';
@@ -1057,11 +1058,7 @@ router.delete('/delete-account', authenticateToken, authLimiter, async (req: Aut
             return res.status(verification.statusCode).json({ error: verification.error, code: verification.code });
         }
 
-        await prisma.$transaction(async (tx) => {
-            await tx.recurringOccurrence.deleteMany({ where: { rule: { userId } } });
-            await tx.transaction.deleteMany({ where: { userId } });
-            await tx.user.delete({ where: { id: userId } });
-        });
+        await deleteUserAccount(userId);
 
         res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
         res.json({ message: 'Account deleted successfully' });

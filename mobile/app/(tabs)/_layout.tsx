@@ -7,13 +7,16 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
-import { radius, space } from '../../src/design-system/tokens';
+import { radius, space, motion } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
+import { useAuth } from '../../src/context/AuthContext';
+import { useTransactionDrafts } from '../../src/hooks/useQueries';
 
 const TAB_TRANSITION_SPEC = {
   animation: 'timing' as const,
@@ -27,14 +30,16 @@ const TabBarButton = React.memo(function TabBarButton({
   routeName,
   focused,
   compact,
+  badge,
   onPress,
 }: {
   routeName: TabRouteId;
   focused: boolean;
   compact?: boolean;
+  badge?: number;
   onPress: () => void;
 }) {
-  const { colors, reduceMotion, screenWidth } = useTheme();
+  const { colors, reduceMotion, screenWidth, density } = useTheme();
   const active = useSharedValue(focused ? 1 : 0);
   const pillWidth = screenWidth < 360 || compact ? 44 : 58;
 
@@ -43,10 +48,7 @@ const TabBarButton = React.memo(function TabBarButton({
     if (reduceMotion) {
       active.value = target;
     } else {
-      active.value = withTiming(target, {
-        duration: 180,
-        easing: Easing.out(Easing.cubic),
-      });
+      active.value = withSpring(target, motion.softSpring);
     }
   }, [focused, reduceMotion, active]);
 
@@ -75,7 +77,7 @@ const TabBarButton = React.memo(function TabBarButton({
         onPress();
       }}
       android_ripple={{ color: colors.borderStrong, borderless: true }}
-      style={styles.tab}
+      style={[styles.tab, density === 'compact' ? { minHeight: 48 } : null]}
     >
       <View style={[styles.indicatorWrap, { width: pillWidth, height: screenWidth < 360 ? 28 : 30 }]}>
         <Animated.View
@@ -89,6 +91,13 @@ const TabBarButton = React.memo(function TabBarButton({
             color={focused ? colors.primaryStrong : colors.mutedForeground}
           />
         </Animated.View>
+        {badge && badge > 0 ? (
+          <View style={[styles.badge, { backgroundColor: colors.expense }]}>
+            <Text variant="caption" color={colors.onPrimary} style={styles.badgeText}>
+              {badge > 9 ? '9+' : badge}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <Text
         variant="caption"
@@ -109,6 +118,9 @@ const TabBarButton = React.memo(function TabBarButton({
 
 function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
   const { colors, tabLayout } = useTheme();
+  const { token, isLocalMode } = useAuth();
+  const draftsQuery = useTransactionDrafts({ enabled: Boolean(token || isLocalMode) });
+  const pendingDrafts = draftsQuery.data?.total ?? 0;
   const insets = useSafeAreaInsets();
   const activeTabIds = useMemo(() => visibleTabIds(tabLayout), [tabLayout]);
   const currentRouteName = state.routes[state.index]?.name ?? 'index';
@@ -138,6 +150,7 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
               routeName={routeName}
               focused={focused}
               compact={activeTabIds.length > 5}
+              badge={routeName === 'transactions' ? pendingDrafts : undefined}
               onPress={() => {
                 const route = state.routes.find((r) => r.name === routeName);
                 if (!route) return;
@@ -216,6 +229,22 @@ const styles = StyleSheet.create({
   indicator: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: radius.pill,
+  },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontSize: 9,
+    lineHeight: 11,
+    fontWeight: '700',
   },
   tabLabel: { fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), marginTop: 2 },
   tabLabelFocused: { fontWeight: '600' },

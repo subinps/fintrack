@@ -36,37 +36,59 @@ interface Slide {
   eyebrow: string;
   title: string;
   subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
   accentKey: 'primary' | 'income' | 'equity' | 'investments';
+  highlights: readonly { icon: keyof typeof Ionicons.glyphMap; label: string }[];
 }
 
 const SLIDES: Slide[] = [
   {
     id: 'ledger',
-    eyebrow: 'BUILT DIFFERENT',
-    title: 'Every rupee balanced to the paise',
-    subtitle: 'True double-entry accounting disguised as a fast everyday app. Bank, cash, cards and investments always agree.',
+    eyebrow: 'CLEAN LEDGER',
+    title: 'Every rupee balanced cleanly',
+    subtitle: 'True double-entry accounting disguised as a fast everyday app across bank, cash and cards.',
+    icon: 'wallet-outline',
     accentKey: 'primary',
+    highlights: [
+      { icon: 'checkmark-done-outline', label: 'Always balanced' },
+      { icon: 'swap-horizontal-outline', label: 'Instant transfers' },
+    ],
   },
   {
     id: 'budgets',
     eyebrow: 'PLAN & SAVE',
-    title: 'Know what is safe to spend today',
-    subtitle: 'Envelope budgets, income splits and goal trackers calculate your real daily headroom after upcoming bills.',
+    title: 'Know what is safe to spend',
+    subtitle: 'Envelope rollovers, income plans and savings goals compute your real daily headroom.',
+    icon: 'compass-outline',
     accentKey: 'income',
+    highlights: [
+      { icon: 'layers-outline', label: 'Envelope rollover' },
+      { icon: 'flag-outline', label: 'Goal pace tracking' },
+    ],
   },
   {
     id: 'ai',
     eyebrow: 'LOCAL AI & PRIVACY',
-    title: 'Auto-capture receipts, even offline',
-    subtitle: 'Run a lightweight LLM right on your phone to turn bank & UPI notifications into clean entries with zero cloud lock-in.',
+    title: 'Auto-capture receipts offline',
+    subtitle: 'Parse bank & UPI alerts on-device into clean entries with zero cloud lock-in.',
+    icon: 'sparkles-outline',
     accentKey: 'equity',
+    highlights: [
+      { icon: 'hardware-chip-outline', label: 'On-device parsing' },
+      { icon: 'lock-closed-outline', label: 'Private by default' },
+    ],
   },
   {
     id: 'wealth',
     eyebrow: 'WEALTH & SPLITS',
-    title: 'Portfolios, debts & shared trips',
-    subtitle: 'Track mutual funds, stocks, loan schedules and group expense settlements from one calm pocket workspace.',
+    title: 'Portfolios, debts & trips',
+    subtitle: 'Track holdings, EMIs, and shared group settlements — hide modules you do not need.',
+    icon: 'trending-up-outline',
     accentKey: 'investments',
+    highlights: [
+      { icon: 'people-outline', label: 'Group settlements' },
+      { icon: 'apps-outline', label: 'Modular workspace' },
+    ],
   },
 ];
 
@@ -235,7 +257,7 @@ export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { colors, dark, wide } = useTheme();
+  const { colors, dark, wide, setMode } = useTheme();
   const { signIn } = useAuth();
   const snackbar = useSnackbar();
 
@@ -337,6 +359,18 @@ export default function WelcomeScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={dark ? 'Switch to light preview' : 'Switch to dark preview'}
+            onPress={() => {
+              void selectionHaptic();
+              setMode(dark ? 'light' : 'dark');
+            }}
+            hitSlop={8}
+            style={[styles.iconPill, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Ionicons name={dark ? 'sunny-outline' : 'moon-outline'} size={16} color={colors.primaryStrong} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Server settings"
             onPress={async () => {
               setCustomUrl((await getApiBaseUrl()) || api.defaults.baseURL || '');
@@ -387,15 +421,41 @@ export default function WelcomeScreen() {
             <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: compactHeight ? space.md : space.lg }}>
               <FeaturePreviewCard slideId={slide.id} />
               <View style={{ gap: space.xs }}>
-                <Text variant="eyebrow" color={colors[slide.accentKey]}>
-                  {slide.eyebrow}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                  <View
+                    style={[
+                      styles.slideBadge,
+                      { backgroundColor: alpha(colors[slide.accentKey], 0.16) },
+                    ]}
+                  >
+                    <Ionicons name={slide.icon} size={14} color={colors[slide.accentKey]} />
+                  </View>
+                  <Text variant="eyebrow" color={colors[slide.accentKey]}>
+                    {slide.eyebrow}
+                  </Text>
+                </View>
                 <Text variant={compactHeight ? 'h2' : 'h1'} style={{ letterSpacing: -0.8 }}>
                   {slide.title}
                 </Text>
                 <Text variant="body" tone="muted" numberOfLines={compactHeight ? 3 : 4}>
                   {slide.subtitle}
                 </Text>
+                <View style={styles.highlightRow}>
+                  {slide.highlights.map((item) => (
+                    <View
+                      key={item.label}
+                      style={[
+                        styles.highlightPill,
+                        { backgroundColor: colors.card, borderColor: colors.border },
+                      ]}
+                    >
+                      <Ionicons name={item.icon} size={13} color={colors[slide.accentKey]} />
+                      <Text variant="caption" color={colors.foreground}>
+                        {item.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </View>
             </View>
           </View>
@@ -597,6 +657,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: space.xs,
     paddingVertical: space.md,
+  },
+  slideBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  highlightRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.xs,
+    marginTop: space.xs,
+  },
+  highlightPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   dot: { height: 8, borderRadius: 4 },
   dock: {

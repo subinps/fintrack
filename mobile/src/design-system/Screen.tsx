@@ -124,10 +124,10 @@ export function ScreenBar({
   pinnedStyle: StyleProp<ViewStyle>;
   ruleStyle: StyleProp<ViewStyle>;
 }) {
-  const { colors, screenWidth, fonts, textScale } = useTheme();
+  const { colors, screenWidth, fonts, textScale, density } = useTheme();
   const insideTab = useIsInsideTab();
   const titleScale = screenFontScale(screenWidth, 18) * textScale;
-  const barHeight = screenWidth < 360 ? 54 : BAR;
+  const barHeight = screenWidth < 360 || density === 'compact' ? 54 : BAR;
   return (
     <View style={[styles.bar, { height: barHeight }]}>
       <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
@@ -166,10 +166,16 @@ export function ScreenHeader({
 }: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra'> & {
   largeStyle: StyleProp<ViewStyle>;
 }) {
-  const { colors, screenWidth, fonts, textScale } = useTheme();
+  const { colors, screenWidth, fonts, textScale, density } = useTheme();
   const heroScale = screenFontScale(screenWidth, 26) * textScale;
+  const isCompactHeader = density === 'compact' || screenWidth < 360;
   return (
-    <View style={styles.largeHeader}>
+    <View
+      style={[
+        styles.largeHeader,
+        isCompactHeader ? { paddingTop: space.xs, paddingBottom: space.xs + 2 } : null,
+      ]}
+    >
       {eyebrow ? (
         <Text variant="eyebrow" tone="muted" style={styles.eyebrow}>
           {eyebrow}

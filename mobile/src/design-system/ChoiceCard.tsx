@@ -1,0 +1,366 @@
+import React, { useEffect } from 'react';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from './ThemeProvider';
+import { Text } from './Text';
+import { alpha, motion, radius, space } from './tokens';
+import { selectionHaptic } from '../lib/haptics';
+
+export interface ChoiceCardProps {
+  title: string;
+  subtitle?: string;
+  meta?: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  tone?: string;
+  selected?: boolean;
+  badge?: string;
+  onPress?: () => void;
+  trailing?: React.ReactNode;
+  preview?: React.ReactNode;
+  compact?: boolean;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+}
+
+/**
+ * Tactile, standalone card for onboarding choices, theme/density pickers, and module toggles.
+ * Springs subtly on press, glows softly on selection, and adapts automatically to density/width.
+ */
+export const ChoiceCard = React.memo(function ChoiceCard({
+  title,
+  subtitle,
+  meta,
+  icon,
+  tone,
+  selected = false,
+  badge,
+  onPress,
+  trailing,
+  preview,
+  compact: compactProp,
+  disabled = false,
+  style,
+  accessibilityLabel,
+}: ChoiceCardProps) {
+  const { colors, density, reduceMotion, screenWidth, shadow } = useTheme();
+  const isCompact = compactProp ?? (density === 'compact' || screenWidth < 360);
+  const accentColor = tone ?? colors.primary;
+
+  const pressScale = useSharedValue(1);
+  const activeVal = useSharedValue(selected ? 1 : 0);
+
+  useEffect(() => {
+    const target = selected ? 1 : 0;
+    if (reduceMotion) {
+      activeVal.value = target;
+    } else {
+      activeVal.value = withTiming(target, { duration: 180 });
+    }
+  }, [selected, reduceMotion, activeVal]);
+
+  const cardAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
+
+  const cardBg = selected ? alpha(accentColor, 0.1) : colors.card;
+  const borderColor = selected ? accentColor : colors.border;
+
+  const content = (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: cardBg,
+          borderColor,
+          borderWidth: selected ? 1.5 : 1,
+          padding: isCompact ? space.md : space.lg,
+          gap: isCompact ? space.xs + 2 : space.sm,
+          opacity: disabled ? 0.55 : 1,
+          ...(selected ? shadow(1) : {}),
+        },
+        style,
+      ]}
+    >
+      <View style={styles.topRow}>
+        <View
+          style={[
+            styles.iconBox,
+            {
+              width: isCompact ? 38 : 44,
+              height: isCompact ? 38 : 44,
+              borderRadius: isCompact ? 11 : 13,
+              backgroundColor: selected ? accentColor : alpha(accentColor, 0.15),
+            },
+          ]}
+        >
+          <Ionicons
+            name={icon}
+            size={isCompact ? 19 : 22}
+            color={selected ? colors.onPrimary : accentColor}
+          />
+        </View>
+
+        <View style={styles.textCol}>
+          <View style={styles.titleLine}>
+            <Text
+              variant={isCompact ? 'label' : 'title'}
+              numberOfLines={2}
+              style={{ flexShrink: 1, minWidth: 0 }}
+            >
+              {title}
+            </Text>
+            {badge ? (
+              <View style={[styles.badgePill, { backgroundColor: alpha(accentColor, 0.18) }]}>
+                <Text variant="caption" color={accentColor} style={styles.badgeText}>
+                  {badge}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {subtitle ? (
+            <Text variant="caption" tone="muted" numberOfLines={3}>
+              {subtitle}
+            </Text>
+          ) : null}
+          {meta ? (
+            <Text variant="caption" color={selected ? accentColor : colors.mutedForeground} numberOfLines={2} style={{ marginTop: 2 }}>
+              {meta}
+            </Text>
+          ) : null}
+        </View>
+
+        {trailing ?? (
+          <View style={styles.checkWrap}>
+            <Ionicons
+              name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+              size={22}
+              color={selected ? accentColor : colors.borderStrong}
+            />
+          </View>
+        )}
+      </View>
+
+      {preview ? <View style={styles.previewWrap}>{preview}</View> : null}
+    </View>
+  );
+
+  if (!onPress) return content;
+
+  return (
+    <Animated.View style={cardAnim}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected, disabled }}
+        accessibilityLabel={accessibilityLabel ?? title}
+        disabled={disabled}
+        unstable_pressDelay={0}
+        android_ripple={{ color: colors.borderStrong }}
+        onPressIn={() => {
+          if (!reduceMotion && !disabled) pressScale.value = withSpring(0.98, { damping: 24, stiffness: 380 });
+        }}
+        onPressOut={() => {
+          if (!reduceMotion) pressScale.value = withSpring(1, { damping: 24, stiffness: 380 });
+        }}
+        onPress={() => {
+          void selectionHaptic();
+          onPress();
+        }}
+      >
+        {content}
+      </Pressable>
+    </Animated.View>
+  );
+});
+
+/**
+ * Animated progress header for multi-step setup flows with clickable step indicators.
+ */
+export function StepProgress({
+  steps,
+  currentIndex,
+  onSelectStep,
+}: {
+  steps: readonly { id: string; label: string; icon: keyof typeof Ionicons.glyphMap }[];
+  currentIndex: number;
+  onSelectStep?: (index: number) => void;
+}) {
+  const { colors, reduceMotion } = useTheme();
+  const fraction = steps.length > 0 ? (currentIndex + 1) / steps.length : 1;
+  const progress = useSharedValue(fraction);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      progress.value = fraction;
+    } else {
+      progress.value = withSpring(fraction, motion.softSpring);
+    }
+  }, [fraction, reduceMotion, progress]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${Math.round(progress.value * 100)}%`,
+  }));
+
+  return (
+    <View style={styles.progressRoot}>
+      <View style={styles.stepRow}>
+        {steps.map((step, idx) => {
+          const active = idx === currentIndex;
+          const done = idx < currentIndex;
+          return (
+            <Pressable
+              key={step.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Step ${idx + 1}: ${step.label}`}
+              accessibilityState={{ selected: active }}
+              disabled={!onSelectStep}
+              onPress={() => {
+                if (onSelectStep) {
+                  void selectionHaptic();
+                  onSelectStep(idx);
+                }
+              }}
+              style={[
+                styles.stepPill,
+                {
+                  backgroundColor: active
+                    ? colors.primarySoft
+                    : done
+                      ? alpha(colors.income, 0.14)
+                      : colors.surface,
+                  borderColor: active ? colors.primary : done ? alpha(colors.income, 0.45) : colors.border,
+                },
+              ]}
+            >
+              <Ionicons
+                name={done ? 'checkmark-circle' : step.icon}
+                size={14}
+                color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+              />
+              <Text
+                variant="caption"
+                color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+                weight={active ? '600' : '500'}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {step.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={[styles.track, { backgroundColor: colors.surfaceStrong }]}>
+        <Animated.View style={[styles.trackFill, { backgroundColor: colors.primarySolid }, fillStyle]} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Staggered entrance animation wrapper that honours the user's reduce-motion preference.
+ */
+export function StaggerView({
+  index = 0,
+  children,
+  style,
+}: {
+  index?: number;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { reduceMotion } = useTheme();
+  if (reduceMotion) {
+    return <View style={style}>{children}</View>;
+  }
+  const delay = Math.min(index, 6) * 40;
+  return (
+    <Animated.View entering={FadeInDown.delay(delay).duration(240)} style={style}>
+      {children}
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  iconBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  textCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.xs,
+  },
+  badgePill: {
+    paddingHorizontal: space.xs + 2,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  badgeText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '600',
+  },
+  checkWrap: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewWrap: {
+    paddingTop: space.xs,
+  },
+  progressRoot: {
+    gap: space.sm,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.xs,
+  },
+  stepPill: {
+    flex: 1,
+    minWidth: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs + 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  track: {
+    height: 4,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  trackFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+  },
+});

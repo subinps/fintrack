@@ -433,7 +433,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       });
       toast.success('Account deleted permanently');
       setDeleteDialogOpen(false);
-      await logout();
+      await logout({ clearLocalCache: true, skipServerLogout: true });
     } catch (error: any) {
       toast.error(error?.response?.data?.error || 'Failed to delete account');
     } finally {

@@ -1,25 +1,48 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { space } from './tokens';
+import { alpha, radius, space } from './tokens';
 
 export function SectionHeader({
   title,
   eyebrow,
   action,
   hint,
+  icon,
+  iconTone,
   style,
 }: {
   title: string;
   eyebrow?: string;
   action?: React.ReactNode;
   hint?: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  iconTone?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors } = useTheme();
+  const { colors, density, screenWidth } = useTheme();
+  const compact = density === 'compact' || screenWidth < 360;
+  const tone = iconTone ?? colors.primary;
   return (
     <View style={[styles.row, style]}>
+      {icon ? (
+        <View
+          style={[
+            styles.iconBadge,
+            {
+              width: compact ? 26 : 30,
+              height: compact ? 26 : 30,
+              borderRadius: compact ? radius.xs : radius.xs + 2,
+              backgroundColor: alpha(tone, 0.14),
+              borderColor: alpha(tone, 0.3),
+            },
+          ]}
+        >
+          <Ionicons name={icon} size={compact ? 14 : 16} color={tone} />
+        </View>
+      ) : null}
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         {eyebrow ? (
           <Text variant="eyebrow" tone="muted" style={{ textTransform: 'uppercase' }}>
@@ -34,7 +57,6 @@ export function SectionHeader({
         ) : null}
       </View>
       {action ? <View style={styles.actionWrap}>{action}</View> : null}
-      <View style={{ width: 0, backgroundColor: colors.border }} />
     </View>
   );
 }
@@ -68,6 +90,7 @@ export function DetailRow({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.xs + 2, marginBottom: 2 },
+  iconBadge: { alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   actionWrap: { flexShrink: 0, maxWidth: '100%' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
 });

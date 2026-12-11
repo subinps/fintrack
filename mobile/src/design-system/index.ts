@@ -3,6 +3,7 @@ export * from './ThemeProvider';
 export * from './Text';
 export * from './Button';
 export * from './Card';
+export * from './ChoiceCard';
 export * from './Chip';
 export * from './SegmentedControl';
 export * from './TextField';

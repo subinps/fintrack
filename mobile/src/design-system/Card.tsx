@@ -69,8 +69,9 @@ export const Card = React.memo(function Card({
   accessibilityLabel,
   entering,
 }: CardProps) {
-  const { colors, shadow, density, screenWidth } = useTheme();
+  const { colors, shadow, density, screenWidth, wide, reduceMotion } = useTheme();
   const isNarrow = screenWidth < 360;
+  const cardRadius = isNarrow ? radius.md : wide ? radius.lg : radius.md + 2;
   const effectivePadding =
     padding === 0
       ? 0
@@ -78,21 +79,30 @@ export const Card = React.memo(function Card({
         ? Math.max(space.md, padding - space.xs - 2)
         : density === 'compact'
           ? Math.max(space.sm, padding - space.xs)
-          : padding;
+          : wide
+            ? padding + space.xs
+            : padding;
   const background = {
     solid: colors.card,
     tonal: colors.surfaceStrong,
     outline: 'transparent',
     flat: colors.surface,
   }[variant];
+  const borderColor =
+    variant === 'outline'
+      ? colors.borderStrong
+      : variant === 'solid'
+        ? colors.border
+        : colors.border;
 
   const body = (
     <View
       style={[
         styles.card,
         {
+          borderRadius: cardRadius,
           backgroundColor: background,
-          borderColor: variant === 'outline' ? colors.borderStrong : colors.border,
+          borderColor,
           borderWidth: 1,
           padding: effectivePadding,
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
@@ -108,7 +118,7 @@ export const Card = React.memo(function Card({
   );
 
   if (!onPress) {
-    return entering ? <Animated.View entering={FadeInDown.duration(240)}>{body}</Animated.View> : body;
+    return entering && !reduceMotion ? <Animated.View entering={FadeInDown.duration(240)}>{body}</Animated.View> : body;
   }
 
   return (

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   AppBarAction,
@@ -26,13 +27,15 @@ import {
   Sheet,
   SkeletonCard,
   SkeletonList,
+  StaggerView,
   Text,
   paceColor,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space, radius } from '../../src/design-system/tokens';
+import { alpha, space, radius } from '../../src/design-system/tokens';
+import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
@@ -230,27 +233,96 @@ function HomeScreenContent() {
     </Animated.View>
   );
 
+  const quickActions: {
+    id: string;
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    tone: string;
+    primary?: boolean;
+    onPress: () => void;
+  }[] = [
+    {
+      id: 'add',
+      label: 'Add entry',
+      icon: 'add-circle',
+      tone: colors.primarySolid,
+      primary: true,
+      onPress: () => router.push('/add-transaction'),
+    },
+    ...(enabledModules.splits
+      ? [
+          {
+            id: 'split',
+            label: 'Split bill',
+            icon: 'people-outline' as const,
+            tone: colors.investments,
+            onPress: () => router.push('/splits?quickAdd=1'),
+          },
+        ]
+      : []),
+    {
+      id: 'wealth',
+      label: enabledModules.budgets ? 'Budgets' : 'Accounts',
+      icon: enabledModules.budgets ? 'compass-outline' : 'wallet-outline',
+      tone: colors.income,
+      onPress: () => router.navigate(enabledModules.budgets ? '/(tabs)/plan' : '/(tabs)/accounts'),
+    },
+    {
+      id: 'customise',
+      label: 'Customise',
+      icon: 'options-outline',
+      tone: colors.mutedForeground,
+      onPress: () => setOverviewCustomiseOpen(true),
+    },
+  ];
+
   const actionAndOnboarding = (
     <>
-      <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Button
-            label="Add transaction"
-            icon="add-circle-outline"
-            size={compact ? 'sm' : 'md'}
-            fullWidth
-            onPress={() => router.push('/add-transaction')}
-          />
-        </View>
-        {enabledModules.splits ? (
-          <Button
-            label="Split"
-            icon="people-outline"
-            variant="outline"
-            size={compact ? 'sm' : 'md'}
-            onPress={() => router.push('/splits?quickAdd=1')}
-          />
-        ) : null}
+      <View style={styles.quickActionRow}>
+        {quickActions.map((item) => (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            android_ripple={{ color: colors.borderStrong }}
+            onPress={() => {
+              void selectionHaptic();
+              item.onPress();
+            }}
+            style={({ pressed }) => [
+              styles.quickTile,
+              {
+                backgroundColor: item.primary ? colors.primarySoft : colors.card,
+                borderColor: item.primary ? alpha(colors.primary, 0.35) : colors.border,
+                opacity: pressed ? 0.78 : 1,
+                paddingVertical: compact ? space.sm : space.md,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.quickTileIcon,
+                { backgroundColor: item.primary ? colors.primarySolid : alpha(item.tone, 0.14) },
+              ]}
+            >
+              <Ionicons
+                name={item.icon}
+                size={18}
+                color={item.primary ? colors.onPrimary : item.tone}
+              />
+            </View>
+            <Text
+              variant="caption"
+              weight={item.primary ? '600' : '500'}
+              color={item.primary ? colors.primaryStrong : colors.foreground}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
       </View>
 
       {!hasAccounts && !accounts.isLoading ? (
@@ -272,6 +344,8 @@ function HomeScreenContent() {
       <SectionHeader
         title="This month"
         eyebrow="Cash flow"
+        icon="swap-vertical-outline"
+        iconTone={colors.primary}
         action={
           <Pressable
             onPress={() => router.push('/insights')}
@@ -287,7 +361,7 @@ function HomeScreenContent() {
           </Pressable>
         }
       />
-      <Card style={{ gap: space.md }}>
+      <Card entering style={{ gap: space.md }}>
         <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
           <View style={styles.splitCell}>
             <Text variant="caption" tone="muted">
@@ -339,6 +413,8 @@ function HomeScreenContent() {
       <SectionHeader
         title="Safe to spend"
         eyebrow="Budget pulse"
+        icon="shield-checkmark-outline"
+        iconTone={colors.income}
         action={
           <Pressable
             onPress={() => router.push('/(tabs)/plan')} accessibilityRole="button" accessibilityLabel="Open budgets"
@@ -522,7 +598,7 @@ function HomeScreenContent() {
 
   const goalsCard = goalList.length > 0 ? (
     <View style={{ gap: space.md }}>
-      <SectionHeader title="Goals" eyebrow="On the way" action={
+      <SectionHeader title="Goals" eyebrow="On the way" icon="flag-outline" iconTone={colors.savings} action={
         <Pressable
           onPress={() => router.push('/(tabs)/plan')} accessibilityRole="button" accessibilityLabel="Open goals"
           hitSlop={8}
@@ -572,8 +648,8 @@ function HomeScreenContent() {
 
   const allocationCard = allocation.length > 0 ? (
     <View style={{ gap: space.md }}>
-      <SectionHeader title="Where it sits" eyebrow="Allocation" />
-      <Card>
+      <SectionHeader title="Where it sits" eyebrow="Allocation" icon="pie-chart-outline" iconTone={colors.investments} />
+      <Card entering>
         <View style={[styles.donutRow, compact ? { gap: space.md } : null]}>
           <ChartDonut
             size={compact ? 104 : 128}
@@ -605,6 +681,8 @@ function HomeScreenContent() {
       <SectionHeader
         title="Recent activity"
         eyebrow="Latest five"
+        icon="receipt-outline"
+        iconTone={colors.info}
         action={
           <Pressable
             onPress={() => router.push('/(tabs)/transactions')} accessibilityRole="button" accessibilityLabel="Open all transactions"
@@ -751,24 +829,12 @@ function HomeScreenContent() {
       }}
       right={
         <>
-          {enabledModules.splits ? (
-            <AppBarAction
-              icon="people-outline"
-              label="Shared groups"
-              onPress={() => router.push('/splits')}
-            />
-          ) : null}
+          <AppBarAction icon="search" label="Search" onPress={() => router.push('/search')} />
           <AppBarAction
             icon={privacy ? 'eye-off' : 'eye'}
             label={privacy ? 'Show balances' : 'Hide balances'}
             onPress={togglePrivacy}
           />
-          <AppBarAction
-            icon="grid-outline"
-            label="Customise overview"
-            onPress={() => setOverviewCustomiseOpen(true)}
-          />
-          <AppBarAction icon="search" label="Search" onPress={() => router.push('/search')} />
           <AppBarAction
             icon="notifications-outline"
             label={`Notifications${unread ? `, ${unread} unread` : ''}`}
@@ -804,7 +870,7 @@ function HomeScreenContent() {
       ) : (
         visibleOrder.map((cardId, idx) => (
           <React.Fragment key={cardId}>
-            {cardNodes[cardId]}
+            <StaggerView index={idx}>{cardNodes[cardId]}</StaggerView>
             {heroFirstVisible && idx === 0 ? actionAndOnboarding : null}
           </React.Fragment>
         ))
@@ -905,6 +971,24 @@ const styles = StyleSheet.create({
   paceDot: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
   donutRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   categoryRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  quickActionRow: { flexDirection: 'row', gap: space.xs + 2 },
+  quickTile: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.xs,
+    gap: 5,
+  },
+  quickTileIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
 
 export default function HomeScreen() {

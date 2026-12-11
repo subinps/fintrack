@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api, { setTokens, clearTokens, getAccessToken, hasSessionHint } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
+
+interface LogoutOptions {
+    clearLocalCache?: boolean;
+    skipServerLogout?: boolean;
+}
 
 interface User {
     id: string;
@@ -13,7 +19,7 @@ interface User {
 interface AuthContextType {
     user: User | null;
     login: (accessToken: string, refreshToken: string | undefined, user: User) => void;
-    logout: () => Promise<void>;
+    logout: (options?: LogoutOptions) => Promise<void>;
     refreshUser: () => Promise<void>;
     isLoading: boolean;
 }
@@ -29,14 +35,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(me.data);
     }, []);
 
-    const logout = useCallback(async () => {
-        try {
-            // The HttpOnly refresh cookie is sent with this request and revoked here.
-            await api.post('/auth/logout', {});
-        } catch (error) {
-            // Ignore logout errors
+    const logout = useCallback(async (options: LogoutOptions = {}) => {
+        const { clearLocalCache = false, skipServerLogout = false } = options;
+        if (!skipServerLogout) {
+            try {
+                // The HttpOnly refresh cookie is sent with this request and revoked here.
+                await api.post('/auth/logout', {});
+            } catch (error) {
+                // Ignore logout errors
+            }
         }
         clearTokens();
+        queryClient.clear();
+        if (clearLocalCache) {
+            try {
+                for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+                    const key = localStorage.key(i);
+                    if (key && key.startsWith('fintrack')) {
+                        localStorage.removeItem(key);
+                    }
+                }
+                sessionStorage.clear();
+            } catch {
+                // Ignore storage errors
+            }
+        }
         setUser(null);
     }, []);
 

@@ -1,9 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
 import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessionExpiredHandler } from '../lib/api';
+import { clearClientSessionAndCache } from '../lib/clearCache';
 import { readLocalProfile, startLocalSession } from '../services/local/session';
 import { unregisterPushTokenAsync } from '../services/pushNotifications';
+
+export interface SignOutOptions {
+  /** Wipe local database, cached files, and account-level device preferences. */
+  clearCache?: boolean;
+  /** Skip hitting /auth/logout when the account/sessions were already deleted server-side. */
+  skipServerLogout?: boolean;
+}
 
 // Define the shape of the AuthContext
 interface AuthContextType {
@@ -13,7 +22,7 @@ interface AuthContextType {
   /** True when the ledger lives on this device and no FinTrack server is configured. */
   isLocalMode: boolean;
   signIn: (accessToken: string, refreshToken: string, user: any) => Promise<void>;
-  signOut: () => Promise<void>;
+  signOut: (options?: SignOutOptions) => Promise<void>;
   enterLocalMode: (name: string) => Promise<void>;
 }
 
@@ -36,7 +45,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLocalMode, setIsLocalMode] = useState(false);
   const router = useRouter();
   const segments = useSegments();
-  const signOutRef = useRef<() => Promise<void>>(async () => {});
+  const queryClient = useQueryClient();
+  const signOutRef = useRef<(options?: SignOutOptions) => Promise<void>>(async () => {});
 
   // Load token from storage on startup
   useEffect(() => {
@@ -149,10 +159,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await SecureStore.setItemAsync('app_mode', 'local');
   };
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options: SignOutOptions = {}) => {
+    const { clearCache = false, skipServerLogout = false } = options;
     try {
       // Attempt server-side logout with refresh token and deactivate push token
-      if (token && token !== 'local-token') {
+      if (!skipServerLogout && token && token !== 'local-token') {
         await unregisterPushTokenAsync();
         const refreshToken = await getRefreshToken();
         if (refreshToken) {
@@ -163,14 +174,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore logout errors
     }
 
-    await clearTokens();
-    await SecureStore.deleteItemAsync('user');
-    await SecureStore.deleteItemAsync('app_mode');
+    await clearClientSessionAndCache(queryClient, { wipePreferences: clearCache });
     delete api.defaults.headers.common['Authorization'];
     setToken(null);
     setUser(null);
     setIsLocalMode(false);
-  }, [token]);
+  }, [queryClient, token]);
 
   useEffect(() => {
     signOutRef.current = signOut;

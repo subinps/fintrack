@@ -57,8 +57,10 @@ export const ListItem = React.memo(function ListItem({
   metaNumberOfLines = 2,
   footer,
 }: ListItemProps) {
-  const { colors, screenWidth, density } = useTheme();
+  const { colors, screenWidth, density, wide } = useTheme();
   const compact = screenWidth < 360 || density === 'compact';
+  const iconBoxSize = compact ? 36 : wide ? 44 : 40;
+  const iconGlyphSize = compact ? 17 : wide ? 20 : 18;
 
   const content = (
     <View
@@ -66,7 +68,7 @@ export const ListItem = React.memo(function ListItem({
         styles.outer,
         {
           paddingVertical: compact ? space.sm + 2 : space.md + 2,
-          minHeight: compact ? 52 : 60,
+          minHeight: compact ? 52 : wide ? 64 : 60,
         },
         padded ? { paddingHorizontal: compact ? space.md : space.lg + 2 } : null,
         divider ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,
@@ -79,13 +81,17 @@ export const ListItem = React.memo(function ListItem({
             <View
               style={[
                 styles.icon,
-                { width: compact ? 36 : 40, height: compact ? 36 : 40 },
+                {
+                  width: iconBoxSize,
+                  height: iconBoxSize,
+                  borderRadius: compact ? radius.xs + 2 : radius.sm,
+                },
                 iconTone
-                  ? { backgroundColor: `${iconTone}22` }
+                  ? { backgroundColor: `${iconTone}22`, borderWidth: 1, borderColor: `${iconTone}38` }
                   : { backgroundColor: colors.surfaceStrong, borderWidth: 1, borderColor: colors.border },
               ]}
             >
-              <Ionicons name={icon} size={compact ? 17 : 18} color={iconTone ?? colors.primaryStrong} />
+              <Ionicons name={icon} size={iconGlyphSize} color={iconTone ?? colors.primaryStrong} />
             </View>
           ) : null)}
         <View style={styles.middle}>

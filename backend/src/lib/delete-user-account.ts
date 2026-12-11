@@ -1,0 +1,247 @@
+import { prisma } from './prisma';
+import { removeAttachmentFile } from './attachment-store';
+
+export interface DeleteAccountSummary {
+    transferredGroupCount: number;
+    disconnectedMembershipCount: number;
+    deletedAttachmentFiles: number;
+}
+
+type DbLike = Pick<
+    typeof prisma,
+    | '$transaction'
+    | 'user'
+    | 'splitGroup'
+    | 'splitMember'
+    | 'splitExpense'
+    | 'splitShare'
+    | 'splitSettlement'
+    | 'splitAdjustmentEntry'
+    | 'attachment'
+    | 'recurringOccurrence'
+    | 'mcpAuditLog'
+    | 'transaction'
+>;
+
+type AttachmentRemover = (storageKey: string) => Promise<void>;
+
+/**
+ * Permanently delete a user's account and all personal records while preserving
+ * shared split groups for other FinTrack members.
+ *
+ * - Groups the user created that include other FinTrack-linked members are
+ *   transferred to another linked member, and the deleted user's member row
+ *   is disconnected (`userId: null`) rather than wiped out.
+ * - Groups owned by others keep the deleted user as an unconnected member so
+ *   historical expenses, balances, settlements, and shared receipts stay intact.
+ * - Groups with no other FinTrack users cascade away with the account.
+ */
+export async function deleteUserAccount(
+    userId: string,
+    db: DbLike = prisma,
+    removeFile: AttachmentRemover = removeAttachmentFile
+): Promise<DeleteAccountSummary> {
+    const keysToDelete: string[] = [];
+    let transferredGroupCount = 0;
+    let disconnectedMembershipCount = 0;
+
+    await db.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+            where: { id: userId },
+            select: { id: true, name: true, email: true },
+        });
+        if (!user) return;
+
+        const displayName =
+            user.name?.trim() ||
+            user.email?.split('@')[0]?.trim() ||
+            'Former member';
+        const now = new Date();
+
+        // 1. Handle groups created/owned by the deleted user.
+        const ownedGroups = await tx.splitGroup.findMany({
+            where: { userId },
+            include: { members: true },
+        });
+
+        for (const group of ownedGroups) {
+            const nextOwner =
+                group.members.find(
+                    (m) => m.userId && m.userId !== userId && m.status === 'ACTIVE'
+                ) ??
+                group.members.find((m) => m.userId && m.userId !== userId);
+
+            if (!nextOwner || !nextOwner.userId) {
+                // Only this user (and possibly unlinked names) used the group -> allow cascade delete.
+                continue;
+            }
+
+            transferredGroupCount += 1;
+            const myMemberIds = group.members
+                .filter((m) => m.userId === userId || m.isMe)
+                .map((m) => m.id);
+
+            await tx.splitGroup.update({
+                where: { id: group.id },
+                data: { userId: nextOwner.userId },
+            });
+
+            // Promote the new owner's member row so they can access and manage the group cleanly.
+            await tx.splitMember.update({
+                where: { id: nextOwner.id },
+                data: {
+                    isMe: true,
+                    ...(nextOwner.status !== 'ACTIVE'
+                        ? { status: 'ACTIVE', respondedAt: now }
+                        : {}),
+                },
+            });
+
+            // Disconnect the deleted user's member row(s) while preserving their name for group history.
+            for (const member of group.members) {
+                if (!myMemberIds.includes(member.id)) continue;
+                await tx.splitMember.update({
+                    where: { id: member.id },
+                    data: {
+                        userId: null,
+                        isMe: false,
+                        postAccountId: null,
+                        accountId: null,
+                        ...(!member.name?.trim() || member.name === 'You'
+                            ? { name: displayName }
+                            : {}),
+                    },
+                });
+            }
+
+            // Clear references from the old owner's deleted accounts & transactions.
+            await tx.splitExpense.updateMany({
+                where: { groupId: group.id },
+                data: {
+                    accountId: null,
+                    categoryAccountId: null,
+                    transactionId: null,
+                },
+            });
+
+            if (myMemberIds.length > 0) {
+                await tx.splitShare.updateMany({
+                    where: { memberId: { in: myMemberIds } },
+                    data: { transactionId: null },
+                });
+                await tx.splitAdjustmentEntry.updateMany({
+                    where: { memberId: { in: myMemberIds } },
+                    data: { transactionId: null },
+                });
+            }
+
+            await tx.splitSettlement.updateMany({
+                where: { groupId: group.id },
+                data: {
+                    accountId: null,
+                    transactionId: null,
+                },
+            });
+
+            // Keep receipts uploaded to this shared group visible to remaining members.
+            await tx.attachment.updateMany({
+                where: {
+                    userId,
+                    splitExpense: { groupId: group.id },
+                },
+                data: {
+                    userId: nextOwner.userId,
+                    transactionId: null,
+                },
+            });
+        }
+
+        // 2. Disconnect memberships inside groups owned by other users.
+        const externalMemberships = await tx.splitMember.findMany({
+            where: {
+                userId,
+                group: { userId: { not: userId } },
+            },
+            include: {
+                group: { select: { id: true, userId: true } },
+            },
+        });
+
+        for (const membership of externalMemberships) {
+            disconnectedMembershipCount += 1;
+
+            await tx.attachment.updateMany({
+                where: {
+                    userId,
+                    splitExpense: { groupId: membership.groupId },
+                },
+                data: {
+                    userId: membership.group.userId,
+                    transactionId: null,
+                },
+            });
+
+            await tx.splitShare.updateMany({
+                where: { memberId: membership.id },
+                data: { transactionId: null },
+            });
+
+            await tx.splitAdjustmentEntry.updateMany({
+                where: { memberId: membership.id },
+                data: { transactionId: null },
+            });
+
+            await tx.splitSettlement.updateMany({
+                where: {
+                    groupId: membership.groupId,
+                    OR: [{ fromId: membership.id }, { toId: membership.id }],
+                },
+                data: {
+                    counterAccountId: null,
+                    counterTransactionId: null,
+                },
+            });
+
+            await tx.splitMember.update({
+                where: { id: membership.id },
+                data: {
+                    userId: null,
+                    postAccountId: null,
+                    ...(!membership.name?.trim() || membership.name === 'You'
+                        ? { name: displayName }
+                        : {}),
+                },
+            });
+        }
+
+        // 3. Collect and delete all remaining personal attachment objects, audit logs, occurrences, and user row.
+        const personalAttachments = await tx.attachment.findMany({
+            where: { userId },
+            select: { storageKey: true },
+        });
+        for (const att of personalAttachments) {
+            if (att.storageKey) keysToDelete.push(att.storageKey);
+        }
+
+        await tx.attachment.deleteMany({ where: { userId } });
+        await tx.recurringOccurrence.deleteMany({ where: { rule: { userId } } });
+        await tx.mcpAuditLog.deleteMany({ where: { userId } });
+        await tx.transaction.deleteMany({ where: { userId } });
+        await tx.user.delete({ where: { id: userId } });
+    });
+
+    // 4. Delete personal attachment files from R2 / local disk after commit.
+    let deletedAttachmentFiles = 0;
+    if (keysToDelete.length > 0) {
+        const results = await Promise.allSettled(
+            Array.from(new Set(keysToDelete)).map((key) => removeFile(key))
+        );
+        deletedAttachmentFiles = results.filter((r) => r.status === 'fulfilled').length;
+    }
+
+    return {
+        transferredGroupCount,
+        disconnectedMembershipCount,
+        deletedAttachmentFiles,
+    };
+}
