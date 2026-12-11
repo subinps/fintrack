@@ -70,6 +70,7 @@ export const Chip = React.memo(function Chip({
       style={[
         styles.chip,
         {
+          borderRadius: field ? radius.sm : radius.pill,
           backgroundColor: bg,
           borderColor: border,
           minHeight: compact ? (isCompactPhone ? 32 : 36) : 44,

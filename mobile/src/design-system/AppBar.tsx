@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -131,27 +132,37 @@ export function AppBarAction({
   badge?: number;
   color?: string;
 }) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const scale = useSharedValue(1);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-      onPress={() => {
-        void selectionHaptic();
-        onPress?.();
-      }}
-      style={styles.action}
-    >
-      <Ionicons name={icon} size={22} color={color ?? colors.foreground} />
-      {badge && badge > 0 ? (
-        <View style={[styles.badge, { backgroundColor: colors.primarySolid }]}>
-          <Text variant="caption" color={colors.onPrimary} style={styles.badgeText}>
-            {badge > 99 ? '99+' : String(badge)}
-          </Text>
-        </View>
-      ) : null}
-    </Pressable>
+    <Animated.View style={anim}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        hitSlop={8}
+        android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+        onPressIn={() => {
+          if (!reduceMotion) scale.value = withSpring(0.88, { damping: 20, stiffness: 360 });
+        }}
+        onPressOut={() => {
+          if (!reduceMotion) scale.value = withSpring(1, { damping: 18, stiffness: 300 });
+        }}
+        onPress={() => {
+          void selectionHaptic();
+          onPress?.();
+        }}
+        style={styles.action}
+      >
+        <Ionicons name={icon} size={22} color={color ?? colors.foreground} />
+        {badge && badge > 0 ? (
+          <View style={[styles.badge, { backgroundColor: colors.primarySolid }]}>
+            <Text variant="caption" color={colors.onPrimary} style={styles.badgeText}>
+              {badge > 99 ? '99+' : String(badge)}
+            </Text>
+          </View>
+        ) : null}
+      </Pressable>
+    </Animated.View>
   );
 }

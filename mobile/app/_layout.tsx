@@ -231,19 +231,19 @@ function WidgetBridgeSync() {
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
-  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_right';
+  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'ios_from_right';
   const modalOptions = {
     presentation: (Platform.OS === 'ios' ? 'modal' : 'card') as 'modal' | 'card',
-    animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_bottom') as
+    animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'fade_from_bottom') as
       | 'none'
       | 'default'
-      | 'slide_from_bottom',
-    animationDuration: 240,
+      | 'fade_from_bottom',
+    animationDuration: 260,
     gestureEnabled: true,
   };
   const fadeBottomOptions = {
     animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 220,
+    animationDuration: 240,
   };
 
   return (

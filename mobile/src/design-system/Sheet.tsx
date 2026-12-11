@@ -71,7 +71,8 @@ export function Sheet({
   });
 
   const translateY = useSharedValue(reduceMotion ? 0 : 280);
-  const scrimOpacity = useSharedValue(visible ? 0.6 : 0);
+  const panelScale = useSharedValue(reduceMotion ? 1 : 0.98);
+  const scrimOpacity = useSharedValue(visible ? 0.58 : 0);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -101,28 +102,32 @@ export function Sheet({
     setAndroidKeyboardLift(0);
     setAndroidMaxHeight(null);
     if (!mounted) return;
-    const dur = reduceMotion ? 0 : 80;
-    translateY.value = withTiming(220, { duration: dur, easing: Easing.in(Easing.cubic) });
+    const dur = reduceMotion ? 0 : 140;
+    translateY.value = withTiming(240, { duration: dur, easing: Easing.in(Easing.cubic) });
+    panelScale.value = withTiming(0.985, { duration: dur });
     scrimOpacity.value = withTiming(0, { duration: dur });
     const timer = setTimeout(() => setMounted(false), Math.max(dur, 16));
     return () => clearTimeout(timer);
-  }, [visible, mounted, reduceMotion, translateY, scrimOpacity]);
+  }, [visible, mounted, reduceMotion, translateY, panelScale, scrimOpacity]);
 
   useEffect(() => {
     if (!mounted || !visible) return;
     if (reduceMotion) {
       translateY.value = 0;
-      scrimOpacity.value = 0.6;
+      panelScale.value = 1;
+      scrimOpacity.value = 0.58;
     } else {
-      translateY.value = 96;
+      translateY.value = 160;
+      panelScale.value = 0.98;
       scrimOpacity.value = 0;
-      translateY.value = withTiming(0, { duration: 120, easing: Easing.out(Easing.cubic) });
-      scrimOpacity.value = withTiming(0.6, { duration: 110 });
+      translateY.value = withSpring(0, { damping: 24, stiffness: 320, mass: 0.85 });
+      panelScale.value = withSpring(1, motion.spring);
+      scrimOpacity.value = withTiming(0.58, { duration: 180, easing: Easing.out(Easing.cubic) });
     }
-  }, [mounted, visible, reduceMotion, translateY, scrimOpacity]);
+  }, [mounted, visible, reduceMotion, translateY, panelScale, scrimOpacity]);
 
   const panelStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    transform: [{ translateY: translateY.value }, { scale: panelScale.value }],
   }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrimOpacity.value }));
 

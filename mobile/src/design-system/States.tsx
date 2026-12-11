@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleProp, View, ViewStyle } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -28,9 +29,12 @@ export function EmptyState({
   compact,
   style,
 }: emptyProps) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   return (
-    <View style={[{ alignItems: 'center', gap: space.md, paddingVertical: compact ? space.xl : space.huge }, style]}>
+    <Animated.View
+      entering={reduceMotion ? undefined : FadeInDown.duration(240)}
+      style={[{ alignItems: 'center', gap: space.md, paddingVertical: compact ? space.xl : space.huge }, style]}
+    >
       <View
         style={{
           width: compact ? 52 : 64,
@@ -61,7 +65,7 @@ export function EmptyState({
           {hint}
         </Text>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -78,9 +82,12 @@ export function ErrorState({
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   return (
-    <View style={[{ alignItems: 'center', gap: space.md, paddingVertical: compact ? space.xl : space.huge }, style]}>
+    <Animated.View
+      entering={reduceMotion ? undefined : FadeInDown.duration(220)}
+      style={[{ alignItems: 'center', gap: space.md, paddingVertical: compact ? space.xl : space.huge }, style]}
+    >
       <View
         style={{
           width: 56,
@@ -102,7 +109,7 @@ export function ErrorState({
         </Text>
       </View>
       {onRetry ? <Button label="Try again" variant="outline" size="sm" icon="refresh" onPress={onRetry} /> : null}
-    </View>
+    </Animated.View>
   );
 }
 

@@ -27,7 +27,7 @@ const SnackContext = createContext<SnackContextValue | null>(null);
 
 /** Undo snackbars: destructive actions call this instead of asking for confirmation. */
 export function SnackbarProvider({ children }: { children: React.ReactNode }) {
-  const { colors } = useTheme();
+  const { colors, shadow, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const [current, setCurrent] = useState<SnackOptions | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -75,15 +75,19 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
       {children}
       {current ? (
         <Animated.View
-          entering={FadeInDown.duration(220)}
-          exiting={FadeOutDown.duration(160)}
+          entering={reduceMotion ? undefined : FadeInDown.duration(220)}
+          exiting={reduceMotion ? undefined : FadeOutDown.duration(160)}
           style={[
             styles.snack,
             {
-              bottom: insets.bottom + 72,
-              backgroundColor: colors.surfaceStrong,
-              borderColor: colors.borderStrong,
-              ...(current.tone === 'expense' ? { borderLeftColor: colors.expense } : null),
+              bottom: insets.bottom + 80,
+              backgroundColor: colors.card,
+              ...shadow(2),
+              ...(current.tone === 'expense'
+                ? { borderLeftWidth: 3, borderLeftColor: colors.expense }
+                : current.tone === 'income'
+                  ? { borderLeftWidth: 3, borderLeftColor: colors.income }
+                  : null),
             },
           ]}
           accessibilityRole="alert"
@@ -131,9 +135,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: space.lg,
     right: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderLeftWidth: 3,
+    borderRadius: radius.lg,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     zIndex: 50,

@@ -76,8 +76,28 @@ export function FabMenu({
   actions: FabAction[];
   style?: object;
 }) {
-  const { colors, shadow } = useTheme();
+  const { colors, shadow, reduceMotion } = useTheme();
   const [open, setOpen] = useState(false);
+  const fabScale = useSharedValue(1);
+  const rotateDeg = useSharedValue(0);
+
+  const fabAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: fabScale.value }],
+  }));
+  const iconRotateStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotateDeg.value}deg` }],
+  }));
+
+  const toggleMenu = () => {
+    void impactHaptic();
+    setOpen((previous) => {
+      const next = !previous;
+      if (!reduceMotion) {
+        rotateDeg.value = withSpring(next ? 45 : 0, { damping: 14, stiffness: 280 });
+      }
+      return next;
+    });
+  };
 
   return (
     <View style={[styles.menuWrap, style]} pointerEvents="box-none">
@@ -85,15 +105,18 @@ export function FabMenu({
         <>
           <Pressable
             accessibilityLabel="Close quick actions"
-            onPress={() => setOpen(false)}
+            onPress={() => {
+              setOpen(false);
+              if (!reduceMotion) rotateDeg.value = withSpring(0, { damping: 14, stiffness: 280 });
+            }}
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.actions} pointerEvents="box-none">
             {actions.map((action, index) => (
               <Animated.View
                 key={action.label}
-                entering={FadeInDown.delay(index * 40).duration(180)}
-                exiting={FadeOutDown.duration(120)}
+                entering={reduceMotion ? undefined : FadeInDown.delay(index * 45).duration(200)}
+                exiting={reduceMotion ? undefined : FadeOutDown.duration(120)}
               >
                 <Pressable
                   accessibilityRole="button"
@@ -101,9 +124,10 @@ export function FabMenu({
                   onPress={() => {
                     void selectionHaptic();
                     setOpen(false);
+                    if (!reduceMotion) rotateDeg.value = withSpring(0, { damping: 14, stiffness: 280 });
                     action.onPress();
                   }}
-                  style={[styles.mini, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  style={[styles.mini, { backgroundColor: colors.card, ...shadow(1) }]}
                 >
                   <Text variant="label" numberOfLines={1}>
                     {action.label}
@@ -117,30 +141,37 @@ export function FabMenu({
           </View>
         </>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: open }}
-        android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
-        onPress={() => {
-          void impactHaptic();
-          setOpen((previous) => !previous);
-        }}
-        style={[
-          styles.fab,
-          {
-            backgroundColor: colors.primarySolid,
-            ...shadow(2),
-          },
-        ]}
-      >
-        <Ionicons name={open ? 'close' : 'add'} size={22} color={colors.onPrimary} />
-        {open ? null : (
-          <Text variant="label" color={colors.onPrimary}>
-            {label}
-          </Text>
-        )}
-      </Pressable>
+      <Animated.View style={fabAnimStyle}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ expanded: open }}
+          android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
+          onPressIn={() => {
+            if (!reduceMotion) fabScale.value = withSpring(0.94, { damping: 18, stiffness: 340 });
+          }}
+          onPressOut={() => {
+            if (!reduceMotion) fabScale.value = withSpring(1, { damping: 18, stiffness: 340 });
+          }}
+          onPress={toggleMenu}
+          style={[
+            styles.fab,
+            {
+              backgroundColor: colors.primarySolid,
+              ...shadow(2),
+            },
+          ]}
+        >
+          <Animated.View style={iconRotateStyle}>
+            <Ionicons name="add" size={22} color={colors.onPrimary} />
+          </Animated.View>
+          {open ? null : (
+            <Text variant="label" color={colors.onPrimary}>
+              {label}
+            </Text>
+          )}
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }
@@ -167,7 +198,6 @@ const styles = StyleSheet.create({
     paddingRight: space.xs,
     paddingVertical: space.xs,
     borderRadius: radius.pill,
-    borderWidth: 1,
     minHeight: hit.icon,
   },
   miniIcon: {

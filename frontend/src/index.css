@@ -587,17 +587,19 @@
 
   /* Hairline panel: the workhorse surface of the system */
   .panel {
-    @apply rounded-panel border border-border bg-card;
+    @apply rounded-panel border border-border/60 bg-card;
     box-shadow: var(--shadow-panel);
+    transition: border-color 0.2s var(--ease-out), box-shadow 0.22s var(--ease-out), background-color 0.2s var(--ease-out);
   }
 
   .panel-flat {
-    @apply rounded-panel border border-border bg-card;
+    @apply rounded-panel border border-border/60 bg-card;
+    transition: border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
   }
 
   /* Elevated panel for modals, dropdowns */
   .panel-elevated {
-    @apply rounded-panel border border-border bg-card;
+    @apply rounded-panel border border-border/60 bg-card;
     box-shadow: var(--shadow-lifted);
   }
 

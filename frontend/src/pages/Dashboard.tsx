@@ -38,7 +38,7 @@ import { ShortcutSheet } from '../components/system/ShortcutSheet';
 import { openPageHelp } from '../components/system/PageGuide';
 import { PAGE_HELP } from '../lib/page-help';
 import { requestOverviewCustomise } from '../lib/ui-prefs';
-import { motion, useReducedMotion } from 'framer-motion';
+import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
 
@@ -147,11 +147,13 @@ function NavButton({
   active,
   onSelect,
   compact = false,
+  pillLayoutId,
 }: {
   item: (typeof navItems)[number];
   active: boolean;
   onSelect: (id: string) => void;
   compact?: boolean;
+  pillLayoutId?: string;
 }) {
   const Icon = item.icon;
   return (
@@ -161,17 +163,25 @@ function NavButton({
       aria-label={item.label}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group relative flex w-full items-center gap-3 rounded-control px-3 text-left transition-[background-color,color,box-shadow] duration-150',
+        'group relative flex w-full items-center gap-3 overflow-hidden rounded-control px-3 text-left transition-colors duration-150',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
         compact ? 'min-h-11 py-2.5' : 'min-h-10 py-2',
         active
-          ? 'bg-primary-soft text-primary-strong shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]'
-          : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+          ? 'text-primary-strong'
+          : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground'
       )}
     >
-      <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-primary-strong' : 'text-muted-foreground/80 group-hover:text-foreground')} />
-      <span className="truncate text-[13px] font-medium">{item.label}</span>
-      {active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
+      {active ? (
+        <motion.span
+          layoutId={pillLayoutId}
+          aria-hidden="true"
+          transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+          className="absolute inset-0 rounded-control bg-primary-soft shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]"
+        />
+      ) : null}
+      <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground/80 group-hover:text-foreground')} />
+      <span className="relative z-10 truncate text-[13px] font-medium">{item.label}</span>
+      {active && <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
     </button>
   );
 }
@@ -355,24 +365,27 @@ export function Dashboard() {
   );
 
   const sidebar = (compact = false) => (
-    <nav aria-label="Primary" className="flex shrink-0 flex-col gap-5 pr-1">
-      {navigation.map((group) => (
-        <div key={group.group}>
-          <p className="eyebrow mb-2 px-3">{group.group}</p>
-          <div className="space-y-0.5">
-            {group.items.map((item) => (
-              <NavButton
-                key={item.id}
-                item={item}
-                active={activeTab === item.id}
-                onSelect={handleNavigate}
-                compact={compact}
-              />
-            ))}
+    <LayoutGroup id={compact ? 'nav-mobile' : 'nav-desktop'}>
+      <nav aria-label="Primary" className="flex shrink-0 flex-col gap-5 pr-1">
+        {navigation.map((group) => (
+          <div key={group.group}>
+            <p className="eyebrow mb-2 px-3">{group.group}</p>
+            <div className="space-y-0.5">
+              {group.items.map((item) => (
+                <NavButton
+                  key={item.id}
+                  item={item}
+                  active={activeTab === item.id}
+                  onSelect={handleNavigate}
+                  compact={compact}
+                  pillLayoutId={compact ? 'nav-pill-mobile' : 'nav-pill-desktop'}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
-    </nav>
+        ))}
+      </nav>
+    </LayoutGroup>
   );
 
   return (
@@ -536,9 +549,9 @@ export function Dashboard() {
             <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
               <motion.div
                 key={activeTab}
-                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.992 }}
+                animate={reduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               >
                 <Suspense fallback={<TabLoading />}>
                   <ErrorBoundary key={activeTab}>

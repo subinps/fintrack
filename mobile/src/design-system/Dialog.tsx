@@ -36,15 +36,15 @@ export function Dialog({
   actions,
   children,
 }: DialogProps) {
-  const { colors, shadow } = useTheme();
+  const { colors, shadow, reduceMotion } = useTheme();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View entering={FadeIn.duration(160)} style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.6)' }]}>
+      <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)} style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.58)' }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss" />
         <Animated.View
-          entering={ZoomIn.duration(180)}
-          style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, ...shadow(2) }]}
+          entering={reduceMotion ? undefined : ZoomIn.duration(210)}
+          style={[styles.card, { backgroundColor: colors.card, ...shadow(2) }]}
         >
           {icon ? (
             <View style={[styles.icon, { backgroundColor: iconColor ? `${iconColor}22` : colors.surfaceStrong }]}>
@@ -84,7 +84,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     borderRadius: radius.xl,
-    borderWidth: 1,
     padding: space.xl,
     gap: space.lg,
   },
