@@ -24,6 +24,9 @@ import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
+import { InfoButton } from './InfoButton';
+import { PortalHost } from './Portal';
+import { SectionHeader } from './SectionHeader';
 import { SourceBadge } from '../components/SourceBadge';
 import api from '../lib/api';
 
@@ -523,5 +526,25 @@ describe('UI rendering and native interaction components', () => {
 
     fireEvent.press(getByRole('button', { name: 'Step 1: Look' }));
     expect(onSelectStep).toHaveBeenCalledWith(0);
+  });
+
+  it('opens InfoButton explanation sheet with updated example from both InfoButton and SectionHeader', async () => {
+    const { getByRole, getByText } = wrap(
+      <>
+        <SectionHeader title="Group posting" info="myPostingAccount" />
+        <InfoButton topic="crossNet" size="xs" />
+        <PortalHost />
+      </>,
+    );
+
+    fireEvent.press(getByRole('button', { name: 'About Cross-net settlement' }));
+    await waitFor(() => expect(getByText('Cross-net settlement')).toBeTruthy());
+    expect(getByText(/A owes B ₹100 and B owes C ₹200/)).toBeTruthy();
+
+    fireEvent.press(getByRole('button', { name: 'Got it' }));
+
+    fireEvent.press(getByRole('button', { name: 'About My posting account' }));
+    await waitFor(() => expect(getByText('My posting account')).toBeTruthy());
+    expect(getByText(/Expense, Asset, Liability, and Income category accounts differ per entry/)).toBeTruthy();
   });
 });

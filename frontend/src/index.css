@@ -18,14 +18,14 @@
 @layer base {
   :root {
     /* ── Light: paper, the same blue signal ── */
-    --background: 220 28% 93%;       /* #E9EEF5 cool paper canvas */
+    --background: 220 20% 94%;       /* #ECEFF4 clean mist canvas */
     --foreground: 222 47% 8%;        /* #0B0F19 ink */
     --card: 0 0% 100%;
     --card-foreground: 222 47% 8%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 8%;
-    --surface: 220 24% 96%;
-    --surface-strong: 220 20% 88%;
+    --surface: 220 18% 97%;
+    --surface-strong: 220 16% 90%;
 
     --primary: 208 85% 43%;          /* #1170CC — 4.9:1 under a white label */
     --primary-foreground: 0 0% 100%;
@@ -58,8 +58,8 @@
     --success: var(--income);
     --success-foreground: 0 0% 100%;
 
-    --border: 220 18% 83%;           /* #CDD5E0 crisp hairline */
-    --border-strong: 220 16% 72%;
+    --border: 220 14% 90%;           /* #E2E6EC subtle hairline */
+    --border-strong: 220 14% 80%;
     --input: 220 14% 86%;
     --ring: 208 85% 43%;
     --surface-header: 0 0% 100%;
@@ -112,15 +112,15 @@
   }
 
   .dark {
-    /* ── Dark Slate: deep charcoal canvas with lifted cards ── */
-    --background: 222 22% 5%;        /* #0A0C10 deep canvas */
+    /* ── Obsidian Dark: deep rich canvas with borderless tonal cards ── */
+    --background: 222 24% 3%;        /* #06070A deep void */
     --foreground: 0 0% 100%;         /* #FFF headings */
-    --card: 222 18% 10%;             /* #151821 elevated card surface */
+    --card: 222 18% 8%;              /* #111319 elevated card surface */
     --card-foreground: 0 0% 100%;
-    --popover: 222 18% 13%;          /* #1B202C elevated */
+    --popover: 222 18% 11%;          /* #171B23 elevated */
     --popover-foreground: 0 0% 100%;
-    --surface: 222 20% 7%;           /* #0E1117 recessed fill */
-    --surface-strong: 222 16% 15%;   /* #202532 control surface */
+    --surface: 222 20% 5%;           /* #0A0C11 recessed fill */
+    --surface-strong: 222 16% 13%;   /* #1C2029 control surface */
 
     --primary: 208 88% 52%;          /* #1A8CF0 the signal */
     --primary-foreground: 0 0% 100%;
@@ -128,11 +128,11 @@
     --primary-strong: 207 89% 73%;   /* #7CC0F7 on the wash */
     --primary-solid: 208 76% 43%;    /* #1170CC — 4.9:1 under a white label */
 
-    --secondary: 222 16% 12%;
+    --secondary: 222 16% 11%;
     --secondary-foreground: 0 0% 100%;
-    --muted: 222 16% 12%;
+    --muted: 222 16% 10%;
     --muted-foreground: 215 20% 65%; /* #94A3B8 — 7.6:1 on card */
-    --accent: 222 16% 16%;           /* #222734 hover fill */
+    --accent: 222 16% 14%;           /* #1E222C hover fill */
     --accent-foreground: 0 0% 100%;
 
     --income: 158 64% 52%;           /* #34D399 */
@@ -152,13 +152,13 @@
     --success: var(--income);
     --success-foreground: 160 100% 6%;
 
-    --border: 222 16% 19%;           /* #293040 crisp separation hairline */
-    --border-strong: 222 16% 28%;    /* #3C465C */
-    --input: 222 14% 20%;            /* #2C313C */
+    --border: 222 14% 12%;           /* #1A1D24 whisper-quiet divider */
+    --border-strong: 222 14% 20%;    /* #2C313C */
+    --input: 222 14% 17%;            /* #252933 */
     --ring: 208 88% 52%;
-    --surface-header: 222 18% 12%;   /* #191D28 header icon buttons */
+    --surface-header: 222 18% 10%;   /* #151821 header icon buttons */
 
-    --grid-line: 222 16% 19%;
+    --grid-line: 222 14% 12%;
     --shadow-panel: 0 1px 2px 0 hsl(0 0% 0% / 0.6), 0 18px 40px -30px hsl(0 0% 0% / 0.9);
     --shadow-lifted: 0 2px 6px -2px hsl(0 0% 0% / 0.7), 0 40px 80px -40px hsl(0 0% 0% / 1);
 

@@ -21,6 +21,7 @@ export * from './Screen';
 export * from './ScreenList';
 export * from './AppBar';
 export * from './SectionHeader';
+export * from './InfoButton';
 export * from './ListItem';
 export * from './SwipeableRow';
 export * from './SwipeDeck';

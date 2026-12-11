@@ -27,9 +27,9 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { PageGuide } from '@/components/system/PageGuide';
 import { AppearanceSettings } from '@/components/system/AppearanceSettings';
-import { PAGE_HELP } from '@/lib/page-help';
+import { FIELD_HELP } from '@/lib/page-help';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
 import { requestOverviewLayoutReset, requestOverviewCustomise } from '@/lib/ui-prefs';
@@ -893,7 +893,10 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
         {/* TAB 2: APPEARANCE & PREFERENCES */}
         <TabsContent value="appearance" className="space-y-5">
-          <PageGuide {...PAGE_HELP.profile} />
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">Preferences &amp; visual style</h2>
+            <PageHelpButton pageKey="profile" label="Account & appearance" />
+          </div>
 
           <AppearanceSettings />
 
@@ -1121,9 +1124,15 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
 
               <div className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/[0.06] p-4 sm:flex-row sm:items-center">
                 <div className="space-y-0.5">
-                  <p className="text-sm font-semibold text-foreground">Delete account permanently</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-semibold text-foreground">Delete account permanently</p>
+                    <InfoButton
+                      label={FIELD_HELP.accountDeletion.label}
+                      summary={FIELD_HELP.accountDeletion.summary}
+                    />
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    Deletes your user profile, login credentials, sessions, and all financial records forever.
+                    Erases your profile, personal records, sessions, and caches while keeping shared groups intact for others.
                   </p>
                 </div>
                 <Button

@@ -18,6 +18,7 @@ import {
   DeltaChip,
   EmptyState,
   ErrorState,
+  InfoButton,
   ListItem,
   Money,
   ProgressBar,
@@ -173,9 +174,12 @@ function HomeScreenContent() {
       >
         <View style={styles.heroTop}>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text variant="eyebrow" tone="muted" style={styles.caps}>
-              Net worth
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+              <Text variant="eyebrow" tone="muted" style={styles.caps}>
+                Net worth
+              </Text>
+              <InfoButton topic="netWorth" size="xs" />
+            </View>
             <Money value={totals.netWorth} size="display" animate style={{ color: colors.foreground }} />
           </View>
           <DeltaChip
@@ -346,6 +350,7 @@ function HomeScreenContent() {
         eyebrow="Cash flow"
         icon="swap-vertical-outline"
         iconTone={colors.primary}
+        info="cashFlow"
         action={
           <Pressable
             onPress={() => router.push('/insights')}
@@ -415,6 +420,7 @@ function HomeScreenContent() {
         eyebrow="Budget pulse"
         icon="shield-checkmark-outline"
         iconTone={colors.income}
+        info="safeToSpend"
         action={
           <Pressable
             onPress={() => router.push('/(tabs)/plan')} accessibilityRole="button" accessibilityLabel="Open budgets"
@@ -598,7 +604,7 @@ function HomeScreenContent() {
 
   const goalsCard = goalList.length > 0 ? (
     <View style={{ gap: space.md }}>
-      <SectionHeader title="Goals" eyebrow="On the way" icon="flag-outline" iconTone={colors.savings} action={
+      <SectionHeader title="Goals" eyebrow="On the way" icon="flag-outline" iconTone={colors.savings} info="goals" action={
         <Pressable
           onPress={() => router.push('/(tabs)/plan')} accessibilityRole="button" accessibilityLabel="Open goals"
           hitSlop={8}
@@ -683,6 +689,7 @@ function HomeScreenContent() {
         eyebrow="Latest five"
         icon="receipt-outline"
         iconTone={colors.info}
+        info="transactions"
         action={
           <Pressable
             onPress={() => router.push('/(tabs)/transactions')} accessibilityRole="button" accessibilityLabel="Open all transactions"

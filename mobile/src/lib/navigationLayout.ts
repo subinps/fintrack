@@ -25,11 +25,11 @@ export interface TabMeta {
 export const TAB_META: Record<TabRouteId, TabMeta> = {
   index: { id: 'index', label: 'Home', description: 'Overview dashboard & net worth', icon: 'home' },
   transactions: { id: 'transactions', label: 'Activity', description: 'Ledger entries, drafts & search', icon: 'receipt' },
-  plan: { id: 'plan', label: 'Plan', description: 'Budgets, goals & bills', icon: 'compass' },
+  plan: { id: 'plan', label: 'Plan', description: 'Budgets, goals & bills', icon: 'pie-chart' },
   accounts: { id: 'accounts', label: 'Wealth', description: 'Bank, cash & card accounts', icon: 'wallet' },
   investments: { id: 'investments', label: 'Invest', description: 'Stocks, mutual funds & holdings', icon: 'trending-up' },
   debts: { id: 'debts', label: 'Debts', description: 'Loans, EMIs & receivables', icon: 'card' },
-  settings: { id: 'settings', label: 'Hub', description: 'All tools, splits, widgets & settings', icon: 'grid' },
+  settings: { id: 'settings', label: 'Hub', description: 'All tools, splits, widgets & settings', icon: 'apps' },
 };
 
 export interface TabLayout {

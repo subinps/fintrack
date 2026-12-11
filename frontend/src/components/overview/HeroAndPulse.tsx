@@ -8,7 +8,7 @@ import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline, ToneDot }
 import { Money } from '@/components/system/Money';
 import { DatePicker } from '@/components/system/DatePicker';
 import { InfoButton } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { FIELD_HELP, PAGE_HELP } from '@/lib/page-help';
 
 export function PageHeader({
   rangeControl,
@@ -109,6 +109,10 @@ export function NetWorthHero({
             <h2 id="net-worth-heading" className="eyebrow text-primary-strong">
               Net worth · every account
             </h2>
+            <InfoButton
+              label={FIELD_HELP.netWorthCalc.label}
+              summary={FIELD_HELP.netWorthCalc.summary}
+            />
           </div>
           <DatePicker
             variant="pill"

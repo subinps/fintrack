@@ -88,13 +88,6 @@ export const Card = React.memo(function Card({
     outline: 'transparent',
     flat: colors.surface,
   }[variant];
-  const borderColor =
-    variant === 'outline'
-      ? colors.borderStrong
-      : variant === 'solid'
-        ? colors.border
-        : colors.border;
-
   const body = (
     <View
       style={[
@@ -102,8 +95,8 @@ export const Card = React.memo(function Card({
         {
           borderRadius: cardRadius,
           backgroundColor: background,
-          borderColor,
-          borderWidth: 1,
+          borderColor: variant === 'outline' ? colors.borderStrong : 'transparent',
+          borderWidth: variant === 'outline' ? 1 : 0,
           padding: effectivePadding,
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },

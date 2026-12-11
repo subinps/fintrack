@@ -7,9 +7,11 @@ import {
   Card,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   ErrorState,
   IconButton,
+  InfoButton,
   ListItem,
   MeterRow,
   Money,
@@ -26,7 +28,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space } from '../../src/design-system/tokens';
+import { radius, space } from '../../src/design-system/tokens';
 import { useGetAccounts } from '../../src/hooks/useQueries';
 import {
   type BudgetStatus,
@@ -210,11 +212,14 @@ function PlanScreenContent() {
       onSwipeLeft={swipeNextTab}
       onSwipeRight={swipePrevTab}
     >
-      <Card padding={space.xl} style={{ gap: space.lg }}>
+      <Card entering padding={space.xl} style={{ gap: space.lg + 2 }}>
         <View style={styles.heroHead}>
-          <Text variant="eyebrow" tone="muted">
-            SAFE TO SPEND
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+            <Text variant="eyebrow" tone="muted">
+              SAFE TO SPEND
+            </Text>
+            <InfoButton topic="safeToSpend" size="xs" />
+          </View>
           <Chip
             label={`${safe.data?.horizonDays ?? 30} days`}
             icon="calendar-clear-outline"
@@ -223,7 +228,7 @@ function PlanScreenContent() {
             accessibilityLabel="See upcoming bills for the next 30 days"
           />
         </View>
-        <View style={{ gap: space.xs }}>
+        <View style={{ gap: space.xs + 2 }}>
           <Money value={minor(safe.data?.safeToSpendPaise)} size="display" animate />
           <Text variant="label" tone="muted">
             {privacy
@@ -231,17 +236,20 @@ function PlanScreenContent() {
               : `About ${fmt(safePerDay)} a day once budgets and bills are set aside`}
           </Text>
         </View>
-        <View style={[styles.statStrip, { borderTopColor: colors.border }]}>
+        <View style={styles.statGrid}>
           {[
             { label: 'Liquid', value: safe.data?.liquidPaise, tone: colors.assets },
             { label: 'Budgeted', value: safe.data?.reservedBudgetPaise, tone: colors.warning },
             { label: 'Bills due', value: safe.data?.upcomingBillsPaise, tone: colors.expense },
           ].map((cell) => (
-            <View key={cell.label} style={{ flex: 1, minWidth: 0, gap: space.xxs }}>
-              <Text variant="caption" tone="muted">
+            <View
+              key={cell.label}
+              style={[styles.statTile, { backgroundColor: colors.surface }]}
+            >
+              <Text variant="caption" tone="muted" numberOfLines={1}>
                 {cell.label}
               </Text>
-              <Money value={minor(cell.value)} size="title" color={cell.tone} />
+              <Money value={minor(cell.value)} size="body" color={cell.tone} />
             </View>
           ))}
         </View>
@@ -264,14 +272,14 @@ function PlanScreenContent() {
           onRetry={onRefresh}
         />
       ) : tab === 'BUDGETS' ? (
-        <SubTabScene tabKey="BUDGETS" direction={tabDir} style={{ gap: space.md }}>
+        <SubTabScene tabKey="BUDGETS" direction={tabDir} style={{ gap: space.xl }}>
           {plansQuery.isLoading || budgets.isLoading ? (
             <SkeletonList rows={3} />
           ) : (
             <>
               {/* Monthly / Income Budget Plan (matches web BudgetsTab) */}
               {activePlan ? (
-                <View style={{ gap: space.md }}>
+                <View style={{ gap: space.lg }}>
                   {activePlan.warnings
                     .filter((w) => !w.acknowledgedAt)
                     .map((warning) => (
@@ -279,7 +287,8 @@ function PlanScreenContent() {
                         key={warning.id}
                         padding={space.md}
                         variant="tonal"
-                        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm, borderColor: colors.warning }}
+                        accent={colors.warning}
+                        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}
                       >
                         <Ionicons name="warning-outline" size={18} color={colors.warning} />
                         <Text variant="caption" style={{ flex: 1, minWidth: 140 }}>
@@ -298,19 +307,22 @@ function PlanScreenContent() {
                       </Card>
                     ))}
 
-                  <Card padding={space.xl} style={{ gap: space.md }}>
+                  <Card entering padding={space.xl} style={{ gap: space.lg }}>
                     <View style={[styles.cardHead, { flexWrap: 'wrap' }]}>
                       <View style={{ flex: 1, minWidth: 150, gap: 2 }}>
-                        <Text variant="eyebrow" tone="muted">
-                          {activePlan.monthKey} · {activePlan.mode} PLAN
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+                          <Text variant="eyebrow" tone="muted">
+                            {activePlan.monthKey} · {activePlan.mode} PLAN
+                          </Text>
+                          <InfoButton topic="budgetPlans" size="xs" />
+                        </View>
                         <Text variant="h3" numberOfLines={2}>
                           {activePlan.name}
                         </Text>
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                         <Chip
-                          label="Edit lines"
+                          label="Edit"
                           icon="create-outline"
                           compact
                           onPress={() => {
@@ -328,36 +340,38 @@ function PlanScreenContent() {
                       </View>
                     </View>
 
-                    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
-                      <Money value={minor(activePlan.totalSpentPaise)} size="h2" />
-                      <Text variant="label" tone="muted" style={{ paddingBottom: 3 }}>
-                        of {fmt(minor(activePlan.totalTargetPaise))}
-                      </Text>
+                    <View style={{ gap: space.sm }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+                        <Money value={minor(activePlan.totalSpentPaise)} size="h1" />
+                        <Text variant="label" tone="muted" style={{ paddingBottom: 4 }}>
+                          of {fmt(minor(activePlan.totalTargetPaise))}
+                        </Text>
+                      </View>
+
+                      <ProgressBar
+                        value={
+                          minor(activePlan.totalTargetPaise) > 0n
+                            ? Math.min(1, Number(activePlan.totalSpentPaise) / Number(activePlan.totalTargetPaise))
+                            : 0
+                        }
+                        tone={
+                          minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise)
+                            ? colors.expense
+                            : colors.primary
+                        }
+                        height={10}
+                      />
                     </View>
 
-                    <ProgressBar
-                      value={
-                        minor(activePlan.totalTargetPaise) > 0n
-                          ? Math.min(1, Number(activePlan.totalSpentPaise) / Number(activePlan.totalTargetPaise))
-                          : 0
-                      }
-                      tone={
-                        minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise)
-                          ? colors.expense
-                          : colors.primary
-                      }
-                      height={10}
-                    />
-
-                    <View style={[styles.statStrip, { borderTopColor: colors.border }]}>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text variant="caption" tone="muted">
+                    <View style={styles.statGrid}>
+                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
                           Income
                         </Text>
                         <Money value={minor(activePlan.incomePaise)} size="body" />
                       </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text variant="caption" tone="muted">
+                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
                           Remaining
                         </Text>
                         <Money
@@ -366,55 +380,13 @@ function PlanScreenContent() {
                           color={minor(activePlan.totalRemainingPaise) < 0n ? colors.expense : colors.income}
                         />
                       </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        <Text variant="caption" tone="muted">
+                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
                           {activePlan.mode !== 'FIXED' ? `${activePlan.totalPercent}% split` : `${activePlan.daysLeft}d left`}
                         </Text>
                         <Money value={minor(activePlan.unallocatedPaise)} size="body" tone="muted" />
                       </View>
                     </View>
-
-                    {(activePlan.lines?.length ?? 0) === 0 ? (
-                      <Button
-                        label="Add categories to this plan"
-                        variant="tonal"
-                        icon="add"
-                        fullWidth
-                        onPress={() => {
-                          setAddPlanAccountId(null);
-                          setEditingPlan(activePlan);
-                        }}
-                      />
-                    ) : (
-                      <View style={{ gap: space.sm }}>
-                        {activePlan.lines.map((line) => {
-                          const target = minor(line.effectiveTargetPaise);
-                          const spent = minor(line.spentPaise);
-                          const title = line.label ?? (line.accountNames.join(', ') || 'Line');
-                          return (
-                            <Pressable
-                              key={line.id}
-                              onPress={() => {
-                                setAddPlanAccountId(null);
-                                setEditingPlan(activePlan);
-                              }}
-                              style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                            >
-                              <MeterRow
-                                label={
-                                  activePlan.mode !== 'FIXED' && line.percent != null
-                                    ? `${title} · ${line.percent}%`
-                                    : title
-                                }
-                                valueLabel={`${fmt(spent)} / ${fmt(target)}`}
-                                value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
-                                tone={paceColor(colors, line.pace)}
-                              />
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    )}
 
                     <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
                       <Chip
@@ -436,15 +408,82 @@ function PlanScreenContent() {
                       ) : null}
                     </View>
                   </Card>
+
+                  {(activePlan.lines?.length ?? 0) === 0 ? (
+                    <Card padding={space.lg}>
+                      <Button
+                        label="Add categories to this plan"
+                        variant="tonal"
+                        icon="add"
+                        fullWidth
+                        onPress={() => {
+                          setAddPlanAccountId(null);
+                          setEditingPlan(activePlan);
+                        }}
+                      />
+                    </Card>
+                  ) : (
+                    <View style={{ gap: space.sm }}>
+                      <SectionHeader
+                        title="Plan categories"
+                        icon="layers-outline"
+                        iconTone={colors.primary}
+                        info="budgetPlans"
+                        action={
+                          <Chip
+                            label="Edit lines"
+                            compact
+                            onPress={() => {
+                              setAddPlanAccountId(null);
+                              setEditingPlan(activePlan);
+                            }}
+                          />
+                        }
+                      />
+                      <Card entering padding={space.lg} style={{ gap: space.md + 2 }}>
+                        {activePlan.lines.map((line, idx) => {
+                          const target = minor(line.effectiveTargetPaise);
+                          const spent = minor(line.spentPaise);
+                          const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+                          return (
+                            <React.Fragment key={line.id}>
+                              <Pressable
+                                onPress={() => {
+                                  setAddPlanAccountId(null);
+                                  setEditingPlan(activePlan);
+                                }}
+                                style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
+                              >
+                                <MeterRow
+                                  label={
+                                    activePlan.mode !== 'FIXED' && line.percent != null
+                                      ? `${title} · ${line.percent}%`
+                                      : title
+                                  }
+                                  valueLabel={`${fmt(spent)} / ${fmt(target)}`}
+                                  value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
+                                  tone={paceColor(colors, line.pace)}
+                                />
+                              </Pressable>
+                              {idx < activePlan.lines.length - 1 ? <Divider /> : null}
+                            </React.Fragment>
+                          );
+                        })}
+                      </Card>
+                    </View>
+                  )}
                 </View>
               ) : null}
 
               {/* Classic Envelope / Category Budgets */}
               {envelopeBudgets.length > 0 ? (
-                <View style={{ gap: space.sm }}>
+                <View style={{ gap: space.md }}>
                   {activePlan ? (
                     <SectionHeader
                       title="Category envelopes"
+                      icon="wallet-outline"
+                      iconTone={colors.investments}
+                      info="budgetPlans"
                       action={<Chip label="+ Envelope" compact onPress={() => setBudgetSheetOpen(true)} />}
                     />
                   ) : null}
@@ -473,7 +512,7 @@ function PlanScreenContent() {
           )}
         </SubTabScene>
       ) : tab === 'GOALS' ? (
-        <SubTabScene tabKey="GOALS" direction={tabDir} style={{ gap: space.md }}>
+        <SubTabScene tabKey="GOALS" direction={tabDir} style={{ gap: space.xl }}>
           {goals.isLoading ? (
             <SkeletonList rows={3} />
           ) : (goals.data?.length ?? 0) === 0 ? (
@@ -490,23 +529,27 @@ function PlanScreenContent() {
               />
             </Card>
           ) : (
-            goals.data?.map((goal) => (
-              <GoalCard
-                key={goal.id}
-                goal={goal}
-                onOpen={() => setDetailGoal(goal)}
-                onFund={() => setFundGoal(goal)}
-                onEdit={() => {
-                  setEditingGoal(goal);
-                  setGoalSheetOpen(true);
-                }}
-                onDelete={() => setDeletingGoal(goal)}
-              />
-            ))
+            <>
+              <SectionHeader title="Your goals" icon="flag-outline" iconTone={colors.income} info="goals" />
+              {goals.data?.map((goal) => (
+                <GoalCard
+                  key={goal.id}
+                  goal={goal}
+                  onOpen={() => setDetailGoal(goal)}
+                  onFund={() => setFundGoal(goal)}
+                  onEdit={() => {
+                    setEditingGoal(goal);
+                    setGoalSheetOpen(true);
+                  }}
+                  onDelete={() => setDeletingGoal(goal)}
+                />
+              ))}
+            </>
           )}
         </SubTabScene>
       ) : (
-        <SubTabScene tabKey="BILLS" direction={tabDir} style={{ gap: space.sm }}>
+        <SubTabScene tabKey="BILLS" direction={tabDir} style={{ gap: space.lg }}>
+          <SectionHeader title="Recurring bills" icon="repeat-outline" iconTone={colors.warning} info="recurring" />
           {rules.isLoading ? (
             <SkeletonList rows={4} />
           ) : activeRules.length === 0 ? (
@@ -791,13 +834,12 @@ function BudgetCard({ budget, onOpen }: { budget: BudgetStatus; onOpen: () => vo
 
   return (
     <Card
+      entering
       onPress={onOpen}
       accessibilityLabel={`Open ${budget.name} budget`}
       padding={space.xl}
-      style={{
-        gap: space.md,
-        borderColor: budget.pace === 'OVER' ? tone : colors.border,
-      }}
+      accent={budget.pace === 'OVER' ? tone : undefined}
+      style={{ gap: space.lg }}
     >
       <View style={styles.cardHead}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -833,21 +875,24 @@ function BudgetCard({ budget, onOpen }: { budget: BudgetStatus; onOpen: () => vo
       </Text>
 
       {budget.items.length > 0 ? (
-        <View style={{ gap: space.sm, marginTop: space.xs }}>
-          {budget.items.map((item) => {
-            const limit = minor(item.limitPaise);
-            const spent = minor(item.spentPaise);
-            return (
-              <MeterRow
-                key={item.id}
-                label={item.accountName ? `${item.name}` : item.tag ? `${item.name} (#${item.tag})` : item.name}
-                valueLabel={`${fmt(spent)} / ${fmt(limit)}`}
-                value={limit === 0n ? 0 : Math.min(1, Number(spent) / Number(limit))}
-                tone={paceColor(colors, item.pace)}
-              />
-            );
-          })}
-        </View>
+        <>
+          <Divider />
+          <View style={{ gap: space.md }}>
+            {budget.items.map((item) => {
+              const limit = minor(item.limitPaise);
+              const spent = minor(item.spentPaise);
+              return (
+                <MeterRow
+                  key={item.id}
+                  label={item.accountName ? `${item.name}` : item.tag ? `${item.name} (#${item.tag})` : item.name}
+                  valueLabel={`${fmt(spent)} / ${fmt(limit)}`}
+                  value={limit === 0n ? 0 : Math.min(1, Number(spent) / Number(limit))}
+                  tone={paceColor(colors, item.pace)}
+                />
+              );
+            })}
+          </View>
+        </>
       ) : null}
     </Card>
   );
@@ -975,6 +1020,19 @@ const styles = StyleSheet.create({
     gap: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: space.md,
+  },
+  statGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  statTile: {
+    flex: 1,
+    minWidth: 92,
+    borderRadius: radius.md,
+    paddingVertical: space.sm + 2,
+    paddingHorizontal: space.md,
+    gap: space.xxs,
   },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
   pacePill: {

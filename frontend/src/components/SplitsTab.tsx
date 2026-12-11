@@ -123,8 +123,8 @@ interface MemberDraft {
 }
 
 const emptyMember = (): MemberDraft => ({ name: '', email: '', accountMode: 'new', accountId: null });
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { FIELD_HELP } from '@/lib/page-help';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 
 const money = (paise: string | number | null | undefined) => {
   const n = typeof paise === 'string' ? Number(paise) : paise ?? 0;
@@ -243,9 +243,12 @@ export function SplitsTab() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">Shared money</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Shared expenses</h1>
+          <div className="mt-1 flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Shared expenses</h1>
+            <PageHelpButton pageKey="shared" label="Shared groups & splits" />
+          </div>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Split trips, rent and dinners. Every balance is worked out from the expenses themselves, so it is never out of date.
+            Split expenses, joint assets, liabilities, or income. Every balance derives live from the group ledger.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)} className="min-h-11">
@@ -253,8 +256,6 @@ export function SplitsTab() {
           New group
         </Button>
       </div>
-
-      <PageGuide {...PAGE_HELP.shared} />
 
       <InviteInbox />
 
@@ -779,7 +780,14 @@ function GroupExpenseDialog({
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Type</Label>
+            <div className="flex items-center gap-1.5">
+              <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Type</Label>
+              <InfoButton
+                label={FIELD_HELP.splitEntryTypes.label}
+                summary={FIELD_HELP.splitEntryTypes.summary}
+                steps={FIELD_HELP.splitEntryTypes.steps}
+              />
+            </div>
             <div className="grid grid-cols-4 gap-1 rounded-panel border border-border bg-surface p-1" role="group" aria-label="Shared entry type">
               {ENTRY_TYPES.map((option) => (
                 <button
@@ -2977,9 +2985,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
 
             {group.isOwner ? (
               <section className="panel space-y-3 p-5" aria-labelledby="posting-heading">
-                <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
-                  Posting &amp; settlement rules
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
+                    Posting &amp; settlement rules
+                  </h2>
+                  <InfoButton
+                    label={FIELD_HELP.postingMode.label}
+                    summary={FIELD_HELP.postingMode.summary}
+                    steps={FIELD_HELP.postingMode.steps}
+                  />
+                </div>
                 <Select
                   value={group.postingMode}
                   onValueChange={(value) =>
@@ -3010,9 +3025,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     className="mt-0.5"
                   />
                   <span className="text-xs leading-relaxed text-foreground">
-                    Cross-net settlement
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      Cross-net settlement
+                      <InfoButton
+                        label={FIELD_HELP.crossNet.label}
+                        summary={FIELD_HELP.crossNet.summary}
+                        example={FIELD_HELP.crossNet.example}
+                      />
+                    </span>
                     <span className="block text-[11px] text-muted-foreground">
-                      Simplifies chains (e.g. A owes B, B owes C → A pays C directly) and creates balanced counterparty adjustment entries for your ledger.
+                      Simplifies chains (A owes B, B owes C → A pays C) and posts balanced counterparty GL entries.
                     </span>
                   </span>
                 </label>
@@ -3020,9 +3042,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             ) : null}
 
             <section className="panel space-y-2 p-5" aria-labelledby="my-account-heading">
-              <h2 id="my-account-heading" className="text-sm font-semibold text-foreground">
-                My posting account
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 id="my-account-heading" className="text-sm font-semibold text-foreground">
+                  My posting account
+                </h2>
+                <InfoButton
+                  label={FIELD_HELP.myPostingAccount.label}
+                  summary={FIELD_HELP.myPostingAccount.summary}
+                  example={FIELD_HELP.myPostingAccount.example}
+                />
+              </div>
               {accounts && accounts.length > 0 ? (
                 <Select
                   value={group.myPostAccountId ? String(group.myPostAccountId) : ''}

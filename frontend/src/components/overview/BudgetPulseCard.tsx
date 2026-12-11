@@ -3,6 +3,8 @@ import { useBillingOverview, type Pace, type WarningLevel } from '../../hooks/us
 import { formatINR } from '../../lib/finance';
 import { cn } from '@/lib/utils';
 import { SkeletonBlock } from './primitives';
+import { InfoButton } from '@/components/system/PageGuide';
+import { FIELD_HELP } from '@/lib/page-help';
 
 const rupees = (paise: string | undefined) => formatINR(Number(paise ?? 0));
 
@@ -35,7 +37,13 @@ export function BudgetPulseCard({ onOpen }: { onOpen: () => void }) {
             <Target className="h-4 w-4 text-primary" aria-hidden="true" />
           </span>
           <div>
-            <p className="eyebrow">Budgets</p>
+            <div className="flex items-center gap-1.5">
+              <p className="eyebrow">Budgets</p>
+              <InfoButton
+                label={FIELD_HELP.budgetPlansVsEnvelopes.label}
+                summary={FIELD_HELP.budgetPlansVsEnvelopes.summary}
+              />
+            </div>
             <p className="mt-0.5 text-[13px] font-semibold text-foreground">No plan running this month</p>
             <p className="mt-0.5 text-[12px] text-muted-foreground">
               Split this month&apos;s income across categories; one line can group several ledgers.
@@ -65,9 +73,15 @@ export function BudgetPulseCard({ onOpen }: { onOpen: () => void }) {
     <section className="panel p-5" aria-label="Budget summary">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="eyebrow truncate">
-            {plan.name} · {plan.monthKey}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="eyebrow truncate">
+              {plan.name} · {plan.monthKey}
+            </p>
+            <InfoButton
+              label={FIELD_HELP.budgetPlansVsEnvelopes.label}
+              summary={FIELD_HELP.budgetPlansVsEnvelopes.summary}
+            />
+          </div>
           <p className="mono mt-1.5 text-[22px] font-medium tabular-nums tracking-[-0.02em] text-foreground">
             {rupees(plan.totalSpentPaise)}{' '}
             <span className="text-[12px] font-normal text-muted-foreground">of {rupees(plan.totalTargetPaise)}</span>

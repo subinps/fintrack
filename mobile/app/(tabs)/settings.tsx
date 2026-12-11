@@ -15,8 +15,8 @@ import {
   Card,
   Chip,
   ChoiceCard,
-  Divider,
   FONT_PRESETS,
+  InfoButton,
   InlineBanner,
   ListItem,
   START_TABS,
@@ -780,7 +780,7 @@ function SettingsScreenContent() {
       />
 
       {activeTab === 'STYLE' ? (
-        <SubTabScene tabKey="STYLE" direction={tabDir} style={{ gap: space.lg }}>
+        <SubTabScene tabKey="STYLE" direction={tabDir} style={{ gap: space.xl + 2 }}>
           <ChoiceCard
             title="Guided setup wizard"
             subtitle="Choose theme, text size, density & active modules"
@@ -790,10 +790,10 @@ function SettingsScreenContent() {
             trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
           />
 
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Theme & palette" icon="color-palette-outline" iconTone={colors.primary} />
-            <Card entering padding={space.lg} style={{ gap: space.md }}>
-              <View style={{ gap: space.xs }}>
+          <View style={{ gap: space.md }}>
+            <SectionHeader title="Theme & accent" icon="color-palette-outline" iconTone={colors.primary} />
+            <Card entering padding={space.xl} style={{ gap: space.lg }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   SURFACE
                 </Text>
@@ -809,13 +809,16 @@ function SettingsScreenContent() {
                 />
               </View>
 
-              <Divider />
-
               <View style={{ gap: space.sm }}>
-                <Text variant="eyebrow" tone="muted">
-                  ACCENT COLOUR
-                </Text>
-                <View style={styles.swatchGrid}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text variant="eyebrow" tone="muted">
+                    ACCENT COLOUR
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {ACCENT_PRESETS.find((p) => p.id === accent)?.label}
+                  </Text>
+                </View>
+                <View style={styles.swatchRow}>
                   {ACCENT_PRESETS.map((preset) => {
                     const selected = accent === preset.id;
                     return (
@@ -829,32 +832,32 @@ function SettingsScreenContent() {
                           setAccent(preset.id as AccentId);
                         }}
                         style={[
-                          styles.swatchChip,
+                          styles.swatchRing,
                           {
-                            backgroundColor: selected ? colors.primarySoft : colors.surface,
-                            borderColor: selected ? colors.primary : colors.border,
+                            borderColor: selected ? preset.swatch : 'transparent',
+                            backgroundColor: selected ? alpha(preset.swatch, 0.16) : colors.surface,
                           },
                         ]}
                       >
-                        <View style={[styles.swatchDot, { backgroundColor: preset.swatch }]}>
-                          {selected ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
+                        <View style={[styles.swatchCircle, { backgroundColor: preset.swatch }]}>
+                          {selected ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
                         </View>
-                        <Text variant="caption" color={selected ? colors.primaryStrong : colors.foreground}>
-                          {preset.label}
-                        </Text>
                       </Pressable>
                     );
                   })}
                 </View>
               </View>
+            </Card>
+          </View>
 
-              <Divider />
-
-              <View style={{ gap: space.xs }}>
+          <View style={{ gap: space.md }}>
+            <SectionHeader title="Typography & spacing" icon="resize-outline" iconTone={colors.investments} />
+            <Card entering padding={space.xl} style={{ gap: space.lg }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   FONT FAMILY
                 </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                   {FONT_PRESETS.map((entry) => (
                     <Chip
                       key={entry.id}
@@ -866,13 +869,8 @@ function SettingsScreenContent() {
                   ))}
                 </View>
               </View>
-            </Card>
-          </View>
 
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="Sizing, numbers & currency" icon="resize-outline" iconTone={colors.investments} />
-            <Card entering padding={space.lg} style={{ gap: space.md }}>
-              <View style={{ gap: space.xs }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   TEXT SIZE
                 </Text>
@@ -884,7 +882,7 @@ function SettingsScreenContent() {
                 />
               </View>
 
-              <View style={{ gap: space.xs }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   LAYOUT DENSITY
                 </Text>
@@ -898,8 +896,13 @@ function SettingsScreenContent() {
                   ]}
                 />
               </View>
+            </Card>
+          </View>
 
-              <View style={{ gap: space.xs }}>
+          <View style={{ gap: space.md }}>
+            <SectionHeader title="Start screen & currency" icon="globe-outline" iconTone={colors.income} />
+            <Card entering padding={space.xl} style={{ gap: space.lg }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   START SCREEN
                 </Text>
@@ -911,9 +914,7 @@ function SettingsScreenContent() {
                 />
               </View>
 
-              <Divider />
-
-              <View style={{ gap: space.xs }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   NUMBER FORMATTING
                 </Text>
@@ -926,15 +927,15 @@ function SettingsScreenContent() {
                   ]}
                 />
                 <Text variant="caption" tone="muted">
-                  Example: {formatPaise(123456789n, { currency, locale, numberSystem })}
+                  Preview: {formatPaise(123456789n, { currency, locale, numberSystem })}
                 </Text>
               </View>
 
-              <View style={{ gap: space.xs }}>
+              <View style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
                   CURRENCY
                 </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                   {CURRENCIES.map((entry) => (
                     <Chip
                       key={entry.code}
@@ -949,7 +950,7 @@ function SettingsScreenContent() {
             </Card>
           </View>
 
-          <View style={{ gap: space.sm }}>
+          <View style={{ gap: space.md }}>
             <SectionHeader title="Behaviour & overview" icon="options-outline" iconTone={colors.info} />
             <Card entering padding={0}>
               <ListItem
@@ -1032,49 +1033,22 @@ function SettingsScreenContent() {
           </View>
         </SubTabScene>
       ) : activeTab === 'TOOLS' ? (
-        <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.lg }}>
-          <Card entering padding={space.md}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, minWidth: 160 }}>
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: radius.sm,
-                    backgroundColor: colors.primarySoft,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="apps-outline" size={18} color={colors.primaryStrong} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text variant="label">
-                    {countEnabledModules(enabledModules)} of {MODULES_META.length} modules active
-                  </Text>
-                  <Text variant="caption" tone="muted">
-                    Toggle tools or customize bottom tabs
-                  </Text>
-                </View>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                <Button
-                  label="Modules"
-                  variant="tonal"
-                  size="sm"
-                  icon="apps-outline"
-                  onPress={() => router.push('/setup-modules?fromSettings=1')}
-                />
-                <Button
-                  label="Arrange"
-                  variant="outline"
-                  size="sm"
-                  icon="layers-outline"
-                  onPress={() => router.push('/customize-navigation')}
-                />
-              </View>
+        <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.xl }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Chip
+                label={`${countEnabledModules(enabledModules)}/${MODULES_META.length} modules active`}
+                icon="apps-outline"
+                onPress={() => router.push('/setup-modules?fromSettings=1')}
+              />
+              <InfoButton topic="modulesAndNav" size="xs" />
             </View>
-          </Card>
+            <Chip
+              label="Arrange tabs & hub"
+              icon="layers-outline"
+              onPress={() => router.push('/customize-navigation')}
+            />
+          </View>
 
           {hubLayout.groupOrder
             .filter((groupId) => !hubLayout.hiddenGroups.includes(groupId))
@@ -1085,7 +1059,7 @@ function SettingsScreenContent() {
               );
               if (items.length === 0) return null;
               return (
-                <View key={groupId} style={{ gap: space.sm }}>
+                <View key={groupId} style={{ gap: space.md }}>
                   <SectionHeader
                     title={meta.title}
                     hint={meta.hint}
@@ -1114,8 +1088,8 @@ function SettingsScreenContent() {
             })}
         </SubTabScene>
       ) : activeTab === 'SECURITY' ? (
-        <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.lg }}>
-          <View style={{ gap: space.sm }}>
+        <SubTabScene tabKey="SECURITY" direction={tabDir} style={{ gap: space.xl + 2 }}>
+          <View style={{ gap: space.md }}>
             <SectionHeader title="App lock & reminders" icon="lock-closed-outline" iconTone={colors.income} />
             <Card entering padding={0}>
               <ListItem
@@ -1286,7 +1260,7 @@ function SettingsScreenContent() {
           </View>
         </SubTabScene>
       ) : (
-        <SubTabScene tabKey="ACCOUNT" direction={tabDir} style={{ gap: space.lg }}>
+        <SubTabScene tabKey="ACCOUNT" direction={tabDir} style={{ gap: space.xl + 2 }}>
           {isLocalMode ? (
             <InlineBanner
               tone="info"
@@ -1396,7 +1370,7 @@ function SettingsScreenContent() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Session & danger zone" icon="warning-outline" iconTone={colors.expense} />
+            <SectionHeader title="Session & danger zone" icon="warning-outline" iconTone={colors.expense} info="accountDeletion" />
             <Card entering padding={0}>
               <ListItem
                 title="Log out"
@@ -1721,25 +1695,23 @@ function SensitiveActionAuthFields({
 }
 
 const styles = StyleSheet.create({
-  swatchGrid: {
+  swatchRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
   },
-  swatchChip: {
-    flexDirection: 'row',
+  swatchRing: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 2,
     alignItems: 'center',
-    gap: space.xs + 2,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    minHeight: 38,
+    justifyContent: 'center',
   },
-  swatchDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+  swatchCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

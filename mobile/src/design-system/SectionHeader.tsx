@@ -3,7 +3,9 @@ import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
+import { InfoButton } from './InfoButton';
 import { alpha, radius, space } from './tokens';
+import type { FeatureHelpItem, FeatureHelpKey } from '../lib/featureHelp';
 
 export function SectionHeader({
   title,
@@ -12,6 +14,7 @@ export function SectionHeader({
   hint,
   icon,
   iconTone,
+  info,
   style,
 }: {
   title: string;
@@ -20,6 +23,7 @@ export function SectionHeader({
   hint?: string;
   icon?: keyof typeof Ionicons.glyphMap;
   iconTone?: string;
+  info?: FeatureHelpKey | FeatureHelpItem;
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors, density, screenWidth } = useTheme();
@@ -49,7 +53,10 @@ export function SectionHeader({
             {eyebrow}
           </Text>
         ) : null}
-        <Text variant="h3">{title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+          <Text variant="h3" style={{ flexShrink: 1 }}>{title}</Text>
+          {info ? <InfoButton topic={info} size="xs" /> : null}
+        </View>
         {hint ? (
           <Text variant="caption" tone="muted">
             {hint}
@@ -89,7 +96,7 @@ export function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.xs + 2, marginBottom: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.sm, marginBottom: space.xs },
   iconBadge: { alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   actionWrap: { flexShrink: 0, maxWidth: '100%' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },

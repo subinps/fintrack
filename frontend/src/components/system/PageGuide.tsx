@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, HelpCircle, Info, Lightbulb } from 'lucide-react';
+import { ChevronDown, Info, Lightbulb } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { PAGE_HELP, type PageHelp } from '@/lib/page-help';
@@ -14,35 +14,50 @@ export function openPageHelp(id: string) {
   window.dispatchEvent(new CustomEvent(HELP_EVENT, { detail: { id } }));
 }
 
-/** A "?" next to a term, for the words people hesitate over: split, opening balance, XIRR. */export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+/** A compact "i" next to any term or option: split mode, posting account, cross-net, XIRR. */
+export function InfoTip({
+  label,
+  example,
+  children,
+}: {
+  label: string;
+  example?: string;
+  children: ReactNode;
+}) {
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`What ${label} means`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-feedback hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          aria-label={`About ${label}`}
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface/80 text-muted-foreground transition-colors duration-feedback hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          <Info className="h-3 w-3" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3 text-[12.5px] leading-relaxed text-foreground/90">
+      <PopoverContent align="start" className="w-[min(21rem,calc(100vw-2rem))] p-3.5 text-[12.5px] leading-relaxed text-foreground/90">
         <p className="eyebrow mb-1.5">{label}</p>
-        {children}
+        <div>{children}</div>
+        {example ? (
+          <div className="mt-2.5 rounded-control border border-border/70 bg-surface px-2.5 py-2 text-[12px] text-muted-foreground">
+            <span className="font-semibold text-foreground">Example: </span>
+            {example}
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );
 }
 
 /**
- * The small "i" that sits beside a page or card title: what it shows, how the number
- * is worked out, and the key that opens the same help without reaching for the mouse.
- * Give it an `id` and the global "?" shortcut opens this exact popover.
+ * The small "i" that sits beside a page, card title, or setting: what it shows, how it works,
+ * an optional concrete example, and optional keyboard shortcut.
  */
 export function InfoButton({
   id,
   label,
   summary,
+  example,
   steps,
   tip,
   shortcut,
@@ -52,6 +67,7 @@ export function InfoButton({
   id?: string;
   label: string;
   summary?: ReactNode;
+  example?: string;
   steps?: string[];
   tip?: string;
   shortcut?: string;
@@ -92,6 +108,12 @@ export function InfoButton({
       >
         <p className="eyebrow mb-1.5">{label}</p>
         {summary ? <p>{summary}</p> : null}
+        {example ? (
+          <div className="mt-2.5 rounded-control border border-border/70 bg-surface px-2.5 py-2 text-[12px] text-muted-foreground">
+            <span className="font-semibold text-foreground">Example: </span>
+            {example}
+          </div>
+        ) : null}
         {steps && steps.length > 0 ? (
           <ol className="mt-2.5 space-y-1.5">
             {steps.map((step, index) => (
@@ -140,6 +162,7 @@ export function PageHelpButton({
       id={pageKey}
       label={label ?? help.title.replace(/^How /, '')}
       summary={help.summary ?? help.title}
+      example={help.example}
       steps={help.steps}
       tip={help.tip}
       shortcut="?"

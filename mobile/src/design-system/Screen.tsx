@@ -258,7 +258,7 @@ export function Screen({
   const isNarrow = screenWidth < 360;
   const compactScreen = isNarrow || density === 'compact';
   const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : compactScreen ? space.lg : space.xl - 2);
-  const sectionGap = compactScreen ? space.md : space.lg;
+  const sectionGap = compactScreen ? space.lg : space.xl + 2;
 
   const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 

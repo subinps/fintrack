@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -32,11 +32,12 @@ export function SegmentedControl<T extends string>({
   dense = false,
   accessibilityLabel,
 }: Props<T>) {
-  const { colors, reduceMotion, screenWidth, density } = useTheme();
+  const { colors, shadow, reduceMotion, screenWidth, density } = useTheme();
   const compact = screenWidth < 360 || density === 'compact';
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
+  const stretch = useSharedValue(1);
   const inset = 3;
   const segment = width > 0 ? (width - inset * 2) / options.length : 0;
 
@@ -44,13 +45,18 @@ export function SegmentedControl<T extends string>({
     const target = index * segment;
     if (reduceMotion) {
       offset.value = target;
+      stretch.value = 1;
     } else {
       offset.value = withSpring(target, motion.softSpring);
+      stretch.value = withSequence(
+        withSpring(1.07, { damping: 14, stiffness: 320 }),
+        withSpring(1, { damping: 18, stiffness: 260 }),
+      );
     }
-  }, [index, segment, offset, reduceMotion]);
+  }, [index, segment, offset, stretch, reduceMotion]);
 
   const indicator = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value }],
+    transform: [{ translateX: offset.value }, { scaleX: stretch.value }],
     width: segment,
   }));
 
@@ -63,8 +69,6 @@ export function SegmentedControl<T extends string>({
         styles.track,
         {
           backgroundColor: colors.surfaceStrong,
-          borderWidth: 1,
-          borderColor: colors.border,
           height: dense ? (compact ? 35 : 38) : (compact ? 42 : 46),
           padding: inset,
         },
@@ -75,7 +79,8 @@ export function SegmentedControl<T extends string>({
           pointerEvents="none"
           style={[
             styles.indicator,
-            { backgroundColor: colors.card, borderColor: colors.border },
+            { backgroundColor: colors.card },
+            shadow(1),
             indicator,
           ]}
         />
@@ -125,7 +130,7 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     alignItems: 'center',
     overflow: 'hidden',
   },
@@ -134,8 +139,7 @@ const styles = StyleSheet.create({
     top: 3,
     bottom: 3,
     left: 3,
-    borderRadius: radius.xs + 2,
-    borderWidth: 1,
+    borderRadius: radius.pill,
   },
   segment: {
     flex: 1,

@@ -57,8 +57,8 @@ import {
   type McpTokenCreated,
 } from '../hooks/useMcp';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { FIELD_HELP } from '@/lib/page-help';
 import { calendarDay } from '@/lib/utils';
 
 type Panel = 'keys' | 'drafts' | 'activity';
@@ -514,15 +514,26 @@ export function ConnectAiTab() {
       <SectionHeading
         eyebrow="AI access"
         title="Connect AI"
-        description="Hand your ledger to Claude, Cursor or any MCP client. Edit key permissions anytime, control logging to save DB space, and revoke or delete keys in one tap."
+        description="Connect Claude, Cursor or any MCP client using OAuth 2.1 (Password or Google Sign-In) or a Personal Access Token."
         action={
-          <Button onClick={openCreate} className="gap-2">
-            <Plus className="h-4 w-4" /> New key
-          </Button>
+          <div className="flex items-center gap-2">
+            <PageHelpButton pageKey="connect-ai" label="Connect AI (MCP)" />
+            <Button onClick={openCreate} className="gap-2">
+              <Plus className="h-4 w-4" /> New key
+            </Button>
+          </div>
         }
       />
 
-      <PageGuide {...PAGE_HELP['connect-ai']} />
+      <div className="panel flex items-center justify-between gap-3 px-4 py-3">
+        <span className="text-xs text-muted-foreground">
+          Supports MCP OAuth 2.1 (Password or Google) &amp; PATs with Draft/Direct safety modes.
+        </span>
+        <InfoButton
+          label={FIELD_HELP.mcpAuth.label}
+          summary={FIELD_HELP.mcpAuth.summary}
+        />
+      </div>
 
       {createdKey && <KeyReadyCard created={createdKey} onDismiss={() => setCreatedKey(null)} />}
 

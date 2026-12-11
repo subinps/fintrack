@@ -11,6 +11,7 @@ import {
   EmptyState,
   ErrorState,
   IconButton,
+  InfoButton,
   ListItem,
   Money,
   Screen,
@@ -950,6 +951,7 @@ export default function SplitGroupScreen() {
                   <>
                     <SectionHeader
                       title="Cross-net settlement & adjustments"
+                      info="crossNet"
                       hint={
                         group.data.crossNet?.needsAdjustment
                           ? 'Offset calculation & adjustment entries ready'
@@ -1124,6 +1126,7 @@ export default function SplitGroupScreen() {
               <View style={{ gap: space.md }}>
                 <SectionHeader
                   title="Members & book accounts"
+                  info="myPostingAccount"
                   hint="Link each member to an account in your personal ledger"
                 />
                 <Card padding={space.lg} style={{ gap: space.md }}>
@@ -1269,9 +1272,12 @@ export default function SplitGroupScreen() {
                 {isOwner ? (
                   <Card padding={space.lg} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="label">Group settings & posting</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                        <Text variant="label">Group settings & posting</Text>
+                        <InfoButton topic="splitGroupDeleteAndInvites" size="xs" />
+                      </View>
                       <Text variant="caption" tone="muted">
-                        {group.data.postingMode === 'AUTO' ? 'Auto-post' : 'Manual/Approval'} ·{' '}
+                        {group.data.postingMode === 'AUTO' ? 'Auto-post' : group.data.postingMode === 'APPROVE' ? 'Approve first' : 'Draft'} ·{' '}
                         {group.data.crossNetEnabled ? 'Cross-net on' : 'Direct settle'}
                       </Text>
                     </View>
@@ -1332,9 +1338,12 @@ export default function SplitGroupScreen() {
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
           <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              ENTRY TYPE
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                ENTRY TYPE
+              </Text>
+              <InfoButton topic="splitEntryTypes" size="xs" />
+            </View>
             <SegmentedControl<SplitEntryType>
               value={entryType}
               onChange={(next) => {
@@ -2087,9 +2096,12 @@ export default function SplitGroupScreen() {
             maxLength={8}
           />
           <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              POSTING MODE
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                POSTING MODE
+              </Text>
+              <InfoButton topic="postingMode" size="xs" />
+            </View>
             <SegmentedControl<SplitPostingMode>
               value={editGroupMode}
               onChange={setEditGroupMode}
@@ -2109,18 +2121,18 @@ export default function SplitGroupScreen() {
             </Text>
           </View>
           <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              CROSS-NET SETTLEMENT
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                CROSS-NET SETTLEMENT
+              </Text>
+              <InfoButton topic="crossNet" size="xs" />
+            </View>
             <Chip
               label={editGroupCrossNet ? 'Cross-net enabled' : 'Enable cross-net settlement'}
               icon="git-compare-outline"
               selected={editGroupCrossNet}
               onPress={() => setEditGroupCrossNet((prev) => !prev)}
             />
-            <Text variant="caption" tone="muted">
-              Simplifies chains (e.g. A owes B ₹100 and B owes C ₹200 → A pays C ₹100 and B pays C ₹100), shows the step-by-step calculation, and posts balanced counterparty adjustment entries to your ledger.
-            </Text>
           </View>
         </View>
       </Sheet>

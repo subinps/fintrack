@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   Fab,
+  InfoButton,
   Screen,
   SegmentedControl,
   Sheet,
@@ -272,6 +273,7 @@ function ActivityScreenContent() {
             label="Trash"
             onPress={() => router.push('/trash')}
           />
+          <InfoButton topic="transactions" size="xs" />
         </>
       }
       contentStyle={{ flex: 1, gap: space.sm }}

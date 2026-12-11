@@ -6,6 +6,7 @@ import {
   EmptyState,
   ErrorState,
   Fab,
+  InfoButton,
   ListItem,
   Money,
   ScreenList,
@@ -106,9 +107,12 @@ function AccountsScreenContent() {
             />
           ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              TOTAL LIQUIDITY
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text variant="eyebrow" tone="muted">
+                TOTAL LIQUIDITY
+              </Text>
+              <InfoButton topic="wealthAndAccounts" size="xs" />
+            </View>
             <Money value={liquidity} size="display" animate />
             <Text variant="caption" tone="muted">
               {accounts?.length ?? 0} {(accounts?.length ?? 0) === 1 ? 'account' : 'accounts'} across {groups.length}{' '}

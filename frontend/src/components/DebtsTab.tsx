@@ -26,9 +26,8 @@ import {
 
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { liabilityCycle, describeCycle } from '../lib/liability-due';
-import { PageGuide } from '@/components/system/PageGuide';
+import { PageHelpButton } from '@/components/system/PageGuide';
 import { DatePicker } from '@/components/system/DatePicker';
-import { PAGE_HELP } from '@/lib/page-help';
 import { LoansPanel } from './LoansPanel';
 
 export function DebtsTab() {
@@ -307,7 +306,10 @@ export function DebtsTab() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow mb-2.5">Commitments</p>
-          <h1 className="text-display-sm">Debts &amp; receivables</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-display-sm">Debts &amp; receivables</h1>
+            <PageHelpButton pageKey="debts" label="Debts & receivables" />
+          </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Loans and obligations on one side, money owed to you on the other.</p>
         </div>
         <Dialog open={open} onOpenChange={handleDialogClose}>
@@ -446,8 +448,6 @@ export function DebtsTab() {
           </DialogContent>
         </Dialog>
       </div>
-
-      <PageGuide {...PAGE_HELP.debts} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="glass-card border-0">

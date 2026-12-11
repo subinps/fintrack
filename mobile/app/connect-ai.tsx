@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  InfoButton,
   ListItem,
   NeedsServer,
   Screen,
@@ -222,13 +223,17 @@ export default function ConnectAiScreen() {
     <Screen
       title="Connect AI"
       eyebrow="MCP access"
-      right={<Button label="New token" variant="tonal" size="sm" icon="add" onPress={openCreate} />}
+      right={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <InfoButton topic="connectAi" size="xs" />
+          <Button label="New token" variant="tonal" size="sm" icon="add" onPress={openCreate} />
+        </View>
+      }
     >
       <Card padding={space.lg} style={{ gap: space.sm }}>
         <Text variant="title">Let an agent read your books</Text>
         <Text variant="body" tone="muted">
-          Personal access tokens let Claude Desktop, Claude Code or any MCP client read — and with write access,
-          draft — transactions in this account. Edit permissions any time, or delete unused keys.
+          Connect Claude Desktop, Cursor, or any MCP client via OAuth 2.1 (Password or Google Sign-In) or a Personal Access Token.
         </Text>
         {setup.data ? (
           <View style={{ gap: space.xs }}>
@@ -243,7 +248,7 @@ export default function ConnectAiScreen() {
               onPress={() => void share(setup.data!.url, 'MCP endpoint')}
             />
             <Text variant="caption" tone="muted">
-              {setup.data.tools.length} tools exposed · Bearer token or ChatGPT OAuth (leave Client ID/Secret blank &amp; sign in with FinTrack)
+              {setup.data.tools.length} tools exposed · OAuth 2.1 (Password or Google) or Bearer PAT
             </Text>
           </View>
         ) : null}

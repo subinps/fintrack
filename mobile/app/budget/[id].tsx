@@ -8,8 +8,10 @@ import {
   Card,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   IconButton,
+  InfoButton,
   ListItem,
   MeterRow,
   Money,
@@ -240,11 +242,19 @@ export default function BudgetDetailScreen() {
       refreshing={budgets.isRefetching}
       onRefresh={() => void budgets.refetch()}
     >
-      <Card padding={space.xl} style={{ gap: space.md, borderColor: budget.pace === 'OVER' ? tone : colors.border }}>
+      <Card
+        entering
+        padding={space.xl}
+        accent={budget.pace === 'OVER' ? tone : undefined}
+        style={{ gap: space.lg }}
+      >
         <View style={styles.head}>
-          <Text variant="eyebrow" tone="muted">
-            SPENT OF LIMIT
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+            <Text variant="eyebrow" tone="muted">
+              SPENT OF LIMIT
+            </Text>
+            <InfoButton topic="budgetPlans" size="xs" />
+          </View>
           <Chip
             label={budget.pace.replace('_', ' ').toLowerCase()}
             tone={budget.pace === 'OVER' ? colors.expense : colors.primary}
@@ -259,19 +269,19 @@ export default function BudgetDetailScreen() {
         </View>
         <ProgressBar value={budget.percentUsed / 100} tone={tone} height={10} />
         <View style={styles.statRow}>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
             <Text variant="caption" tone="muted">
               Left
             </Text>
             <Money value={remaining < 0n ? 0n : remaining} size="title" color={remaining < 0n ? colors.expense : colors.income} />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
             <Text variant="caption" tone="muted">
-              Per day left
+              Per day
             </Text>
             <Money value={perDay} size="title" />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
             <Text variant="caption" tone="muted">
               Days left
             </Text>
@@ -289,7 +299,9 @@ export default function BudgetDetailScreen() {
 
       <SectionHeader
         title="Categories"
-        hint="Tap any category to edit its account, tag or limit"
+        icon="layers-outline"
+        iconTone={colors.primary}
+        hint="Tap any category to edit its limit"
         action={
           otherBudgets.length > 0 ? (
             <Chip label="Copy from…" compact icon="copy-outline" onPress={() => setCopySheetOpen(true)} />
@@ -306,35 +318,37 @@ export default function BudgetDetailScreen() {
           onAction={openAddItem}
         />
       ) : (
-        <Card padding={space.lg} style={{ gap: space.md }}>
-          {budget.items.map((item) => {
+        <Card entering padding={space.lg} style={{ gap: space.md + 2 }}>
+          {budget.items.map((item, idx) => {
             const itemLimit = minor(item.limitPaise);
             const itemSpent = minor(item.spentPaise);
             return (
-              <Pressable
-                key={item.id}
-                onPress={() => openEditItem(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${item.name}`}
-                style={({ pressed }) => [{ opacity: pressed ? 0.65 : 1 }]}
-                android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-              >
-                <View style={{ gap: space.xs }}>
-                  <MeterRow
-                    label={item.name}
-                    valueLabel={`${fmt(itemSpent)} / ${fmt(itemLimit)}`}
-                    value={itemLimit === 0n ? 0 : Math.min(1, Number(itemSpent) / Number(itemLimit))}
-                    tone={paceColor(colors, item.pace)}
-                  />
-                  <Text variant="caption" tone="muted">
-                    {item.accountName
-                      ? `Tracks ${item.accountName}`
-                      : item.tag
-                        ? `Tracks #${item.tag}`
-                        : 'No category or tag linked yet — tap to link'}
-                  </Text>
-                </View>
-              </Pressable>
+              <React.Fragment key={item.id}>
+                <Pressable
+                  onPress={() => openEditItem(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${item.name}`}
+                  style={({ pressed }) => [{ opacity: pressed ? 0.65 : 1 }]}
+                  android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+                >
+                  <View style={{ gap: space.xs }}>
+                    <MeterRow
+                      label={item.name}
+                      valueLabel={`${fmt(itemSpent)} / ${fmt(itemLimit)}`}
+                      value={itemLimit === 0n ? 0 : Math.min(1, Number(itemSpent) / Number(itemLimit))}
+                      tone={paceColor(colors, item.pace)}
+                    />
+                    <Text variant="caption" tone="muted">
+                      {item.accountName
+                        ? `Tracks ${item.accountName}`
+                        : item.tag
+                          ? `Tracks #${item.tag}`
+                          : 'No category or tag linked yet — tap to link'}
+                    </Text>
+                  </View>
+                </Pressable>
+                {idx < budget.items.length - 1 ? <Divider /> : null}
+              </React.Fragment>
             );
           })}
         </Card>
@@ -602,7 +616,15 @@ export default function BudgetDetailScreen() {
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  statRow: { flexDirection: 'row', gap: space.md, paddingTop: space.xs },
+  statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingTop: space.xs },
+  statTile: {
+    flex: 1,
+    minWidth: 92,
+    borderRadius: radius.md,
+    paddingVertical: space.sm + 2,
+    paddingHorizontal: space.md,
+    gap: space.xxs,
+  },
   accountBtn: {
     flexDirection: 'row',
     alignItems: 'center',
