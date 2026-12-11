@@ -1087,7 +1087,7 @@ export default function RecurringScreen() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   statGrid: { gap: space.sm },
-  statRow: { flexDirection: 'row', gap: space.sm },
-  statCard: { flex: 1, minHeight: 92, justifyContent: 'space-between', gap: 4 },
+  statRow: { flexDirection: 'row', alignItems: 'stretch', gap: space.sm },
+  statCard: { flex: 1, minWidth: 0, minHeight: 96, justifyContent: 'space-between', gap: 4 },
   filterRow: { flexDirection: 'row', gap: space.xs },
 });

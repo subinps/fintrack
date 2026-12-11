@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   Cloud,
   Download,
@@ -502,6 +503,7 @@ export function TransactionAttachmentsPanel({
   compact?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const { data: attachments = [], isLoading } = useTransactionAttachments(transactionId);
   const uploadAttachment = useUploadAttachment();
   const updateAttachment = useUpdateAttachment();
@@ -594,12 +596,34 @@ export function TransactionAttachmentsPanel({
             variant="outline"
             className="h-7 px-2.5 text-xs"
             disabled={uploadAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
+            onClick={() => cameraInputRef.current?.click()}
+          >
+            <Camera className="size-3.5" />
+            Take photo
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={uploadAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
             onClick={() => inputRef.current?.click()}
           >
             {uploadAttachment.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
             Attach
           </Button>
         </div>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            void uploadFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
         <input
           ref={inputRef}
           type="file"
@@ -697,6 +721,7 @@ export function PendingAttachmentsPicker({
   onLinkedChange?: (next: TransactionAttachment[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const previews = useMemo(
     () =>
@@ -745,11 +770,32 @@ export function PendingAttachmentsPicker({
             variant="outline"
             className="h-7 px-2.5 text-xs"
             disabled={totalCount >= MAX_CLIENT_FILES_PER_TX}
+            onClick={() => cameraInputRef.current?.click()}
+          >
+            <Camera className="size-3" /> Take photo
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={totalCount >= MAX_CLIENT_FILES_PER_TX}
             onClick={() => inputRef.current?.click()}
           >
             <Upload className="size-3" /> Add file
           </Button>
         </div>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
         <input
           ref={inputRef}
           type="file"
@@ -928,6 +974,7 @@ export function ReceiptsVaultView({
   onCreateTransaction?: (attachment: TransactionAttachment) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const { data: attachments = [], isLoading } = useAllAttachments(true);
   const { data: usage } = useAttachmentUsage(true);
   const uploadAttachment = useUploadAttachment();
@@ -1016,12 +1063,33 @@ export function ReceiptsVaultView({
               <Button
                 type="button"
                 size="sm"
+                variant="outline"
+                disabled={uploadAttachment.isPending}
+                onClick={() => cameraInputRef.current?.click()}
+              >
+                <Camera className="size-4" />
+                Take photo
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 disabled={uploadAttachment.isPending}
                 onClick={() => inputRef.current?.click()}
               >
                 {uploadAttachment.isPending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
                 Upload receipt
               </Button>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  void uploadStandalone(e.target.files);
+                  e.target.value = '';
+                }}
+              />
               <input
                 ref={inputRef}
                 type="file"

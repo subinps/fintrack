@@ -29,6 +29,7 @@ import {
   type TransactionAttachment,
 } from '../src/hooks/useQueries';
 import {
+  captureReceiptPhoto,
   downloadAttachmentToCache,
   filenameToDescription,
   formatFileBytes,
@@ -71,9 +72,10 @@ export default function ReceiptsVaultScreen() {
   const loading = filter === 'unlinked' ? unlinkedQuery.isLoading : allQuery.isLoading;
   const usage = usageQuery.data;
 
-  const handleUpload = async () => {
+  const handleUpload = async (source: 'files' | 'camera' = 'files') => {
     try {
-      const { files, rejectedReason } = await pickReceiptFiles(true);
+      const { files, rejectedReason } =
+        source === 'camera' ? await captureReceiptPhoto() : await pickReceiptFiles(true);
       if (rejectedReason) notifyError(rejectedReason);
       if (files.length === 0) return;
 
@@ -82,7 +84,7 @@ export default function ReceiptsVaultScreen() {
       }
       notifySuccess(files.length === 1 ? 'Receipt uploaded' : `${files.length} receipts uploaded`);
     } catch (error) {
-      notifyError(errorMessage(error, 'Could not upload receipt'));
+      notifyError(errorMessage(error, source === 'camera' ? 'Could not capture receipt photo' : 'Could not upload receipt'));
     }
   };
 
@@ -146,13 +148,20 @@ export default function ReceiptsVaultScreen() {
       eyebrow="RECEIPT VAULT"
       right={
         !isLocalMode ? (
-          <Button
-            label={uploadAttachment.isPending ? 'Uploading…' : 'Upload'}
-            size="sm"
-            icon="cloud-upload-outline"
-            loading={uploadAttachment.isPending}
-            onPress={() => void handleUpload()}
-          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            <IconButton
+              icon="camera-outline"
+              label="Take photo"
+              onPress={() => void handleUpload('camera')}
+            />
+            <Button
+              label={uploadAttachment.isPending ? 'Uploading…' : 'Upload'}
+              size="sm"
+              icon="cloud-upload-outline"
+              loading={uploadAttachment.isPending}
+              onPress={() => void handleUpload('files')}
+            />
+          </View>
         ) : undefined
       }
     >

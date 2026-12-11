@@ -58,7 +58,14 @@ export function EmptyState({
         ) : null}
       </View>
       {actionLabel && onAction ? (
-        <Button label={actionLabel} onPress={onAction} variant="tonal" icon="add" size="sm" />
+        <Button
+          label={actionLabel}
+          onPress={onAction}
+          variant="tonal"
+          icon="add"
+          size="sm"
+          style={{ alignSelf: 'center' }}
+        />
       ) : null}
       {hint ? (
         <Text variant="caption" tone="muted" align="center" style={{ maxWidth: 300 }}>
@@ -108,7 +115,16 @@ export function ErrorState({
           {message ?? 'Check your connection — your data is safe and nothing was changed.'}
         </Text>
       </View>
-      {onRetry ? <Button label="Try again" variant="outline" size="sm" icon="refresh" onPress={onRetry} /> : null}
+      {onRetry ? (
+        <Button
+          label="Try again"
+          variant="outline"
+          size="sm"
+          icon="refresh"
+          onPress={onRetry}
+          style={{ alignSelf: 'center' }}
+        />
+      ) : null}
     </Animated.View>
   );
 }

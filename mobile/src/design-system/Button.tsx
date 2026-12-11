@@ -82,8 +82,16 @@ export function Button({
     danger: { bg: colors.expense, fg: colors.onExpense, border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
   }[variant];
 
+  const flatStyle = (StyleSheet.flatten(style) ?? {}) as ViewStyle;
+  const resolvedAlignSelf = fullWidth ? 'stretch' : (flatStyle.alignSelf ?? 'flex-start');
+  const fillsParent =
+    fullWidth ||
+    flatStyle.flex !== undefined ||
+    flatStyle.flexGrow !== undefined ||
+    flatStyle.width !== undefined;
+
   return (
-    <Animated.View style={[{ alignSelf: fullWidth ? 'stretch' : 'flex-start', minWidth: 0, maxWidth: '100%' }, style, animStyle]}>
+    <Animated.View style={[{ alignSelf: resolvedAlignSelf, minWidth: 0, maxWidth: '100%' }, style, animStyle]}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: !!isDisabled, busy: loading }}
@@ -111,10 +119,10 @@ export function Button({
             borderWidth: variant === 'outline' || variant === 'tonal' ? 1 : 0,
             paddingHorizontal: padX,
             opacity: isDisabled ? 0.45 : pressed ? 0.92 : 1,
-            alignSelf: fullWidth ? 'stretch' : 'flex-start',
+            alignSelf: resolvedAlignSelf,
             maxWidth: '100%',
           },
-          style ? { width: '100%' } : null,
+          fillsParent ? { width: '100%' } : null,
         ]}
         {...rest}
       >

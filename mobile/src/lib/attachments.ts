@@ -85,6 +85,103 @@ export async function pickReceiptFiles(multiple = true): Promise<{
   };
 }
 
+/**
+ * Launch the device camera to capture a receipt image and return it normalized for upload.
+ * Guards gracefully when running on an older native build that has not bundled expo-image-picker yet.
+ */
+export async function captureReceiptPhoto(): Promise<{
+  files: MobilePickedFile[];
+  rejectedReason?: string;
+}> {
+  let ImagePicker: typeof import('expo-image-picker') | null = null;
+  try {
+    ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
+  } catch {
+    return {
+      files: [],
+      rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
+    };
+  }
+
+  if (
+    !ImagePicker ||
+    typeof ImagePicker.requestCameraPermissionsAsync !== 'function' ||
+    typeof ImagePicker.launchCameraAsync !== 'function'
+  ) {
+    return {
+      files: [],
+      rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
+    };
+  }
+
+  try {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      return {
+        files: [],
+        rejectedReason: 'Camera permission is needed to take a receipt photo.',
+      };
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+      exif: false,
+      allowsEditing: false,
+    });
+
+    if (result.canceled || !result.assets?.length) {
+      return { files: [] };
+    }
+
+    const asset = result.assets[0];
+    let size = typeof asset.fileSize === 'number' ? asset.fileSize : undefined;
+    if (size === undefined && Platform.OS !== 'web') {
+      try {
+        const info = await FileSystem.getInfoAsync(asset.uri);
+        if (info.exists && typeof info.size === 'number') {
+          size = info.size;
+        }
+      } catch {
+        // Leave size optional if FileSystem check is unavailable
+      }
+    }
+
+    if (typeof size === 'number' && size > MAX_ATTACHMENT_BYTES) {
+      return {
+        files: [],
+        rejectedReason: 'Captured photo exceeded the 5 MB limit.',
+      };
+    }
+
+    const rawName = asset.fileName?.trim() || '';
+    const extMatch = rawName.match(/\.[a-z0-9]+$/i) || asset.uri.match(/\.[a-z0-9]+$/i);
+    const ext = extMatch ? extMatch[0].toLowerCase() : '.jpg';
+    const name = rawName || `receipt-${Date.now()}${ext}`;
+    const mimeType = inferMimeType(name, asset.mimeType || 'image/jpeg');
+
+    return {
+      files: [
+        {
+          uri: asset.uri,
+          name,
+          mimeType,
+          size,
+        },
+      ],
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '';
+    if (msg.toLowerCase().includes('native module') || msg.toLowerCase().includes('cannot find')) {
+      return {
+        files: [],
+        rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
+      };
+    }
+    throw error;
+  }
+}
+
 export async function downloadAttachmentToCache(
   attachment: Pick<TransactionAttachment, 'id' | 'filename'>,
 ): Promise<string> {

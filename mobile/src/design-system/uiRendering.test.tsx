@@ -24,9 +24,11 @@ import CustomAlert from '../components/CustomAlert';
 import { COLORS, space } from './tokens';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
+import { Card } from './Card';
 import { InfoButton } from './InfoButton';
 import { PortalHost } from './Portal';
 import { SectionHeader } from './SectionHeader';
+import { EmptyState } from './States';
 import { SourceBadge } from '../components/SourceBadge';
 import api from '../lib/api';
 
@@ -547,5 +549,42 @@ describe('UI rendering and native interaction components', () => {
     fireEvent.press(getByRole('button', { name: 'About My posting account' }));
     await waitFor(() => expect(getByText('My posting account')).toBeTruthy());
     expect(getByText(/Expense, Asset, Liability, and Income category accounts differ per entry/)).toBeTruthy();
+  });
+
+  it('propagates flex layout onto Pressable Card wrapper and centers EmptyState CTA', async () => {
+    const { getByTestId, getByRole } = wrap(
+      <>
+        <View testID="row" style={{ flexDirection: 'row' }}>
+          <Card onPress={() => {}} style={{ flex: 1 }}>
+            <View />
+          </Card>
+          <Card onPress={() => {}} style={{ flex: 1 }}>
+            <View />
+          </Card>
+        </View>
+        <EmptyState title="Empty" actionLabel="Create rule" onAction={() => {}} />
+      </>,
+    );
+
+    await waitFor(() => {
+      const row = getByTestId('row');
+      const cardWrappers = row.children as any[];
+      expect(cardWrappers).toHaveLength(2);
+      expect(StyleSheet.flatten(cardWrappers[0].props.style).flex).toBe(1);
+      expect(StyleSheet.flatten(cardWrappers[1].props.style).flex).toBe(1);
+
+      const ctaBtn = getByRole('button', { name: 'Create rule' });
+      let node: any = ctaBtn.parent;
+      let alignSelf: string | undefined;
+      while (node) {
+        const flat = StyleSheet.flatten(node.props?.style);
+        if (flat?.alignSelf) {
+          alignSelf = flat.alignSelf;
+          break;
+        }
+        node = node.parent;
+      }
+      expect(alignSelf).toBe('center');
+    });
   });
 });

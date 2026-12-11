@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   BookOpen,
+  Camera,
   Check,
   Clock3,
   Download,
@@ -623,6 +624,7 @@ function GroupExpenseDialog({
   const uploadAttachment = useUploadAttachment();
   const { data: accounts } = useGetAccounts();
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const receiptCameraRef = useRef<HTMLInputElement | null>(null);
   const members = useMemo(() => group.members.filter((member) => member.status === 'ACTIVE'), [group.members]);
   const me = members.find((member) => member.id === group.myMemberId) ?? members.find((member) => member.isMe);
   const isMine = (memberId: string) => memberId === me?.id;
@@ -1094,17 +1096,44 @@ function GroupExpenseDialog({
               <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
                 Receipts (visible to group &amp; linked on books)
               </Label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1.5 text-xs"
-                onClick={() => receiptInputRef.current?.click()}
-                disabled={receiptFiles.length >= 10}
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Attach receipt
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => receiptCameraRef.current?.click()}
+                  disabled={receiptFiles.length >= 10}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Take photo
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => receiptInputRef.current?.click()}
+                  disabled={receiptFiles.length >= 10}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Attach receipt
+                </Button>
+              </div>
+              <input
+                ref={receiptCameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(event) => {
+                  const chosen = Array.from(event.target.files ?? []);
+                  if (chosen.length === 0) return;
+                  const remaining = 10 - receiptFiles.length;
+                  setReceiptFiles((prev) => [...prev, ...chosen.slice(0, remaining)]);
+                  event.target.value = '';
+                }}
+              />
               <input
                 ref={receiptInputRef}
                 type="file"

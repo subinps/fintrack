@@ -30,6 +30,7 @@ import {
 } from '../../hooks/useQueries';
 import * as SecureStore from '../../lib/secureStore';
 import {
+  captureReceiptPhoto,
   downloadAttachmentToCache,
   formatFileBytes,
   isImageAttachment,
@@ -116,7 +117,7 @@ export function TransactionAttachmentsSection({
       ? attachedItems.length
       : pendingFiles.length + pendingLinkedIds.length;
 
-  const handlePickFiles = async () => {
+  const addResolvedFiles = async (picker: () => Promise<{ files: MobilePickedFile[]; rejectedReason?: string }>, fallbackErr: string) => {
     try {
       const remaining = MAX_ATTACHMENTS_PER_TX - totalCount;
       if (remaining <= 0) {
@@ -124,7 +125,7 @@ export function TransactionAttachmentsSection({
         return;
       }
 
-      const { files, rejectedReason } = await pickReceiptFiles(true);
+      const { files, rejectedReason } = await picker();
       if (rejectedReason) notifyError(rejectedReason);
       if (files.length === 0) return;
 
@@ -142,9 +143,12 @@ export function TransactionAttachmentsSection({
         onAddPendingFiles(slice);
       }
     } catch (error) {
-      notifyError(errorMessage(error, 'Could not pick that document or image'));
+      notifyError(errorMessage(error, fallbackErr));
     }
   };
+
+  const handlePickFiles = () => addResolvedFiles(() => pickReceiptFiles(true), 'Could not pick that document or image');
+  const handleTakePhoto = () => addResolvedFiles(() => captureReceiptPhoto(), 'Could not capture receipt photo');
 
   const handleOpenAttachment = async (attachment: TransactionAttachment) => {
     setOpeningId(attachment.id);
@@ -217,9 +221,18 @@ export function TransactionAttachmentsSection({
         </Text>
       ) : (
         <>
-          <View style={styles.actionRow}>
+          <View style={[styles.actionRow, { flexWrap: 'wrap' }]}>
             <Button
-              label={uploadAttachment.isPending ? 'Uploading…' : 'Attach photo / PDF'}
+              label="Take photo"
+              variant="outline"
+              size="sm"
+              icon="camera-outline"
+              loading={uploadAttachment.isPending}
+              disabled={uploadAttachment.isPending || totalCount >= MAX_ATTACHMENTS_PER_TX}
+              onPress={() => void handleTakePhoto()}
+            />
+            <Button
+              label={uploadAttachment.isPending ? 'Uploading…' : 'Photo / PDF'}
               variant="outline"
               size="sm"
               icon="attach-outline"
@@ -229,7 +242,7 @@ export function TransactionAttachmentsSection({
               style={styles.flex}
             />
             <Button
-              label="Link receipt"
+              label="Link"
               variant="tonal"
               size="sm"
               icon="link-outline"

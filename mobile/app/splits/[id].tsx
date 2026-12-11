@@ -58,6 +58,7 @@ import {
   useUpdateSplitMember,
 } from '../../src/hooks/useSplits';
 import {
+  captureReceiptPhoto,
   downloadAttachmentToCache,
   formatFileBytes,
   isImageAttachment,
@@ -424,9 +425,10 @@ export default function SplitGroupScreen() {
     setShareExisting(initial.length > 0);
   }
 
-  async function handlePickExpenseReceipts(targetExpenseId?: string) {
+  async function handlePickExpenseReceipts(targetExpenseId?: string, source: 'files' | 'camera' = 'files') {
     try {
-      const { files, rejectedReason } = await pickReceiptFiles(true);
+      const { files, rejectedReason } =
+        source === 'camera' ? await captureReceiptPhoto() : await pickReceiptFiles(true);
       if (rejectedReason) notify(rejectedReason);
       if (files.length === 0) return;
 
@@ -1526,16 +1528,24 @@ export default function SplitGroupScreen() {
             </View>
           )}
           <View style={{ gap: space.sm }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
               <Text variant="label" tone="muted">
                 Receipts (shared with group &amp; books)
               </Text>
-              <Chip
-                label="Attach photo / PDF"
-                icon="attach-outline"
-                compact
-                onPress={() => void handlePickExpenseReceipts()}
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                <Chip
+                  label="Camera"
+                  icon="camera-outline"
+                  compact
+                  onPress={() => void handlePickExpenseReceipts(undefined, 'camera')}
+                />
+                <Chip
+                  label="Photo / PDF"
+                  icon="attach-outline"
+                  compact
+                  onPress={() => void handlePickExpenseReceipts()}
+                />
+              </View>
             </View>
             {pendingReceipts.length > 0 ? (
               <View style={styles.chips}>
@@ -2556,17 +2566,25 @@ export default function SplitGroupScreen() {
               ) : null}
 
               <View style={{ gap: space.xs }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.xs }}>
                   <Text variant="eyebrow" tone="muted">
                     RECEIPTS ({liveExpense.attachments?.length ?? 0})
                   </Text>
                   {(liveExpense.attachments?.length ?? 0) < 10 ? (
-                    <Chip
-                      label="Attach receipt"
-                      icon="attach-outline"
-                      compact
-                      onPress={() => void handlePickExpenseReceipts(liveExpense.id)}
-                    />
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                      <Chip
+                        label="Camera"
+                        icon="camera-outline"
+                        compact
+                        onPress={() => void handlePickExpenseReceipts(liveExpense.id, 'camera')}
+                      />
+                      <Chip
+                        label="Attach"
+                        icon="attach-outline"
+                        compact
+                        onPress={() => void handlePickExpenseReceipts(liveExpense.id)}
+                      />
+                    </View>
                   ) : null}
                 </View>
                 {(liveExpense.attachments?.length ?? 0) > 0 ? (
@@ -2651,13 +2669,25 @@ export default function SplitGroupScreen() {
             description="Visible to everyone in the group and automatically linked to members' posted transactions."
             footer={
               sheetExpense && (sheetExpense.attachments?.length ?? 0) < 10 ? (
-                <Button
-                  label={busy || uploadAttachment.isPending || attachReceipts.isPending ? 'Uploading…' : 'Attach receipt (Photo / PDF)'}
-                  icon="attach-outline"
-                  loading={busy || uploadAttachment.isPending || attachReceipts.isPending}
-                  onPress={() => void handlePickExpenseReceipts(sheetExpense.id)}
-                  size="lg"
-                />
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  <Button
+                    label="Take photo"
+                    variant="outline"
+                    icon="camera-outline"
+                    disabled={busy || uploadAttachment.isPending || attachReceipts.isPending}
+                    onPress={() => void handlePickExpenseReceipts(sheetExpense.id, 'camera')}
+                    size="lg"
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label={busy || uploadAttachment.isPending || attachReceipts.isPending ? 'Uploading…' : 'Photo / PDF'}
+                    icon="attach-outline"
+                    loading={busy || uploadAttachment.isPending || attachReceipts.isPending}
+                    onPress={() => void handlePickExpenseReceipts(sheetExpense.id)}
+                    size="lg"
+                    style={{ flex: 1 }}
+                  />
+                </View>
               ) : undefined
             }
           >

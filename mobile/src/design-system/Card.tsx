@@ -23,10 +23,14 @@ function PressableCard({
   children,
   accessibilityLabel,
   onPress,
+  outerStyle,
+  fillsParent,
 }: {
   children: React.ReactNode;
   accessibilityLabel?: string;
   onPress: () => void;
+  outerStyle?: ViewStyle;
+  fillsParent?: boolean;
 }) {
   const { colors, reduceMotion } = useTheme();
   const scale = useSharedValue(1);
@@ -35,7 +39,7 @@ function PressableCard({
   }));
 
   return (
-    <Animated.View style={pressAnim}>
+    <Animated.View style={[outerStyle, pressAnim]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -51,7 +55,7 @@ function PressableCard({
           void selectionHaptic();
           onPress();
         }}
-        style={({ pressed }) => [{ opacity: pressed ? 0.94 : 1 }]}
+        style={({ pressed }) => [fillsParent ? { flex: 1 } : null, { opacity: pressed ? 0.94 : 1 }]}
       >
         {children}
       </Pressable>
@@ -88,6 +92,47 @@ export const Card = React.memo(function Card({
     outline: 'transparent',
     flat: colors.surface,
   }[variant];
+  const flatStyle = (StyleSheet.flatten(style) ?? {}) as ViewStyle;
+  const {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    width,
+    minWidth,
+    maxWidth,
+    height,
+    alignSelf,
+    margin,
+    marginHorizontal,
+    marginVertical,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    ...innerCardStyle
+  } = flatStyle;
+  const hasWrapper = Boolean(onPress || (entering && !reduceMotion));
+  const fillsParent = flex !== undefined || flexGrow !== undefined || height !== undefined;
+  const outerLayoutStyle: ViewStyle = {
+    ...(flex !== undefined ? { flex } : null),
+    ...(flexGrow !== undefined ? { flexGrow } : null),
+    ...(flexShrink !== undefined ? { flexShrink } : null),
+    ...(flexBasis !== undefined ? { flexBasis } : null),
+    ...(width !== undefined ? { width } : null),
+    ...(minWidth !== undefined ? { minWidth } : null),
+    ...(maxWidth !== undefined ? { maxWidth } : null),
+    ...(height !== undefined ? { height } : null),
+    ...(alignSelf !== undefined ? { alignSelf } : null),
+    ...(margin !== undefined ? { margin } : null),
+    ...(marginHorizontal !== undefined ? { marginHorizontal } : null),
+    ...(marginVertical !== undefined ? { marginVertical } : null),
+    ...(marginTop !== undefined ? { marginTop } : null),
+    ...(marginBottom !== undefined ? { marginBottom } : null),
+    ...(marginLeft !== undefined ? { marginLeft } : null),
+    ...(marginRight !== undefined ? { marginRight } : null),
+  };
+
   const body = (
     <View
       style={[
@@ -100,7 +145,9 @@ export const Card = React.memo(function Card({
           padding: effectivePadding,
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },
-        style,
+        hasWrapper
+          ? [innerCardStyle, fillsParent ? { flex: 1 } : null]
+          : style,
       ]}
     >
       {accent ? (
@@ -111,11 +158,22 @@ export const Card = React.memo(function Card({
   );
 
   if (!onPress) {
-    return entering && !reduceMotion ? <Animated.View entering={FadeInDown.duration(240)}>{body}</Animated.View> : body;
+    return entering && !reduceMotion ? (
+      <Animated.View style={outerLayoutStyle} entering={FadeInDown.duration(240)}>
+        {body}
+      </Animated.View>
+    ) : (
+      body
+    );
   }
 
   return (
-    <PressableCard onPress={onPress} accessibilityLabel={accessibilityLabel}>
+    <PressableCard
+      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+      outerStyle={outerLayoutStyle}
+      fillsParent={fillsParent}
+    >
       {body}
     </PressableCard>
   );
