@@ -33,16 +33,28 @@ import { useAuth } from '../src/context/AuthContext';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import {
   useAddAccount,
+  useAddCategory,
   useApproveTransaction,
   useGetAccounts,
+  useGetCategories,
   type Account,
+  type AccountInputPayload,
+  type Category,
 } from '../src/hooks/useQueries';
+import { accountCategoryKind, defaultCategoryRows } from '../src/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from '../src/components/CategoryAccountFields';
 import { getActiveAiParserInfo, type ActiveAiParserInfo } from '../src/services/aiParser';
 import {
   applyMobileMemoryMutations,
   getActiveAiConfig,
   getAiMemories,
   saveAiMemories,
+  syncAiSettingsFromServer,
   type AiEngineConfig,
 } from '../src/services/aiProviders';
 import {
@@ -161,13 +173,17 @@ interface MobileActionCardProps {
 const ACCOUNT_TYPE_OPTIONS: SelectOption<MobileSuggestedAccountSpec['type']>[] = [
   { value: 'EXPENSE', label: 'Expense category', icon: 'pricetag-outline' },
   { value: 'INCOME', label: 'Income source', icon: 'trending-up-outline' },
-  { value: 'ASSET', label: 'Asset (Bank / Cash)', icon: 'wallet-outline' },
+  { value: 'ASSET', label: 'Asset (Bank / Cash / Investment)', icon: 'wallet-outline' },
   { value: 'LIABILITY', label: 'Liability (Card / Loan)', icon: 'card-outline' },
+  { value: 'EQUITY', label: 'Equity', icon: 'layers-outline' },
 ];
+
+const DEFAULT_CATEGORY_ROWS = defaultCategoryRows();
 
 function MobileSuggestedAccountsCard({
   action,
   existingAccountNames,
+  dynamicCategories,
   writeMode,
   done,
   skipped,
@@ -175,12 +191,14 @@ function MobileSuggestedAccountsCard({
   disabled,
   paymentAccounts,
   expenseAccounts,
+  onCreateCategory,
   onCreateAccount,
   onRunFollowUp,
   onSkip,
 }: {
   action: MobilePendingAction;
   existingAccountNames: Set<string>;
+  dynamicCategories: Category[];
   writeMode: 'DRAFT' | 'DIRECT';
   done: boolean;
   skipped: boolean;
@@ -188,7 +206,8 @@ function MobileSuggestedAccountsCard({
   disabled: boolean;
   paymentAccounts: Account[];
   expenseAccounts: Account[];
-  onCreateAccount: (spec: MobileSuggestedAccountSpec) => Promise<void>;
+  onCreateCategory: (name: string, type: string) => Promise<void>;
+  onCreateAccount: (spec: MobileSuggestedAccountSpec, extraPayload?: Partial<AccountInputPayload>) => Promise<void>;
   onRunFollowUp: (
     followUp: NonNullable<MobilePendingAction['followUpAction']>,
     finalAction: MobilePendingAction,
@@ -200,6 +219,24 @@ function MobileSuggestedAccountsCard({
   const [specs, setSpecs] = useState<MobileSuggestedAccountSpec[]>(action.suggestedAccounts ?? []);
   const [createdNames, setCreatedNames] = useState<string[]>([]);
   const [creatingIdx, setCreatingIdx] = useState<number | null>(null);
+  const [termsByIdx, setTermsByIdx] = useState<Record<number, CategoryAccountTerms>>({});
+  const [newCategoryIdx, setNewCategoryIdx] = useState<number | null>(null);
+  const [newCategoryDraft, setNewCategoryDraft] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  const categoriesForType = useCallback(
+    (type: MobileSuggestedAccountSpec['type'], currentSubType?: string) => {
+      const defaults = DEFAULT_CATEGORY_ROWS.filter((c) => c.type === type).map((c) => c.name);
+      const dynamic = dynamicCategories.filter((c) => c.type === type).map((c) => c.name);
+      const list = Array.from(new Set([...defaults, ...dynamic])).sort((a, b) => a.localeCompare(b));
+      const trimmed = currentSubType?.trim();
+      if (trimmed && !list.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+        list.unshift(trimmed);
+      }
+      return list;
+    },
+    [dynamicCategories],
+  );
 
   const allCreated =
     specs.length > 0 &&
@@ -240,6 +277,28 @@ function MobileSuggestedAccountsCard({
         const isCreated =
           createdNames.includes(spec.name.toLowerCase()) ||
           existingAccountNames.has(spec.name.toLowerCase());
+        const availableCategories = categoriesForType(spec.type, spec.subType);
+        const categoryOptions: SelectOption<string>[] = [
+          ...availableCategories.map((cat) => ({
+            value: cat,
+            label: cat,
+            icon: 'pricetags-outline' as const,
+          })),
+          {
+            value: '__create_new__',
+            label: '+ Create new category…',
+            subtitle: `Add a custom ${spec.type.toLowerCase()} category`,
+            icon: 'add-circle-outline' as const,
+          },
+        ];
+        const resolvedSubType = spec.subType?.trim() || availableCategories[0] || '';
+        const terms = termsByIdx[idx] ?? EMPTY_CATEGORY_TERMS;
+        const kind = accountCategoryKind(spec.type, resolvedSubType);
+        const openingStr =
+          spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
+            ? String(spec.openingBalance)
+            : '';
+
         return (
           <View
             key={idx}
@@ -260,30 +319,109 @@ function MobileSuggestedAccountsCard({
               onChangeText={(val) => updateSpec(idx, { name: val })}
             />
             <SelectField
-              label="Type"
+              label="Account type"
               value={spec.type}
               options={ACCOUNT_TYPE_OPTIONS}
               sheetTitle="Select account type"
               disabled={isCreated}
-              onChange={(val) => updateSpec(idx, { type: val })}
+              onChange={(nextType) => {
+                const nextCats = categoriesForType(nextType);
+                updateSpec(idx, {
+                  type: nextType,
+                  subType: nextCats[0] ?? '',
+                });
+                setTermsByIdx((prev) => ({ ...prev, [idx]: EMPTY_CATEGORY_TERMS }));
+                if (newCategoryIdx === idx) setNewCategoryIdx(null);
+              }}
             />
-            <TextField
-              label="Category / Sub-type"
-              placeholder={spec.type === 'ASSET' ? 'Bank' : spec.type === 'INCOME' ? 'Salary' : 'General'}
-              value={spec.subType ?? ''}
-              editable={!isCreated}
-              onChangeText={(val) => updateSpec(idx, { subType: val })}
+            <SelectField
+              label="Category"
+              placeholder="Choose category…"
+              value={resolvedSubType}
+              options={categoryOptions}
+              searchable={categoryOptions.length > 6}
+              sheetTitle={`${spec.type} category`}
+              disabled={isCreated}
+              onChange={(val) => {
+                if (val === '__create_new__') {
+                  setNewCategoryIdx(idx);
+                  setNewCategoryDraft('');
+                  return;
+                }
+                updateSpec(idx, { subType: val });
+                if (newCategoryIdx === idx) setNewCategoryIdx(null);
+              }}
             />
+
+            {!isCreated && newCategoryIdx === idx ? (
+              <View style={styles.newCategoryBox}>
+                <TextField
+                  label={`New ${spec.type.toLowerCase()} category`}
+                  placeholder="e.g. Pet Care, Cloud Hosting"
+                  value={newCategoryDraft}
+                  onChangeText={setNewCategoryDraft}
+                  autoFocus
+                />
+                <View style={styles.pendingButtons}>
+                  <Button
+                    label="Save category"
+                    size="sm"
+                    icon="checkmark"
+                    loading={savingCategory}
+                    disabled={!newCategoryDraft.trim() || savingCategory}
+                    onPress={async () => {
+                      const clean = newCategoryDraft.trim();
+                      if (!clean) return;
+                      setSavingCategory(true);
+                      try {
+                        await onCreateCategory(clean, spec.type);
+                        updateSpec(idx, { subType: clean });
+                        setNewCategoryIdx(null);
+                        setNewCategoryDraft('');
+                      } finally {
+                        setSavingCategory(false);
+                      }
+                    }}
+                  />
+                  <Button
+                    label="Cancel"
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => {
+                      setNewCategoryIdx(null);
+                      setNewCategoryDraft('');
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null}
+
             {spec.type === 'ASSET' || spec.type === 'LIABILITY' || spec.openingBalance !== undefined ? (
               <TextField
                 label="Opening balance (₹)"
-                placeholder="0"
+                placeholder="0.00"
                 keyboardType="decimal-pad"
-                value={spec.openingBalance !== undefined ? String(spec.openingBalance) : ''}
+                amount
+                value={openingStr}
                 editable={!isCreated}
                 onChangeText={(val) =>
                   updateSpec(idx, {
                     openingBalance: val.trim() === '' ? undefined : Number(val),
+                  })
+                }
+              />
+            ) : null}
+
+            {!isCreated && kind ? (
+              <CategoryAccountFields
+                type={spec.type}
+                subType={resolvedSubType}
+                terms={terms}
+                onChange={(nextTerms) => setTermsByIdx((prev) => ({ ...prev, [idx]: nextTerms }))}
+                openingBalance={openingStr}
+                onOpeningBalanceChange={(nextVal) =>
+                  updateSpec(idx, {
+                    openingBalance: nextVal.trim() === '' ? undefined : Number(nextVal),
                   })
                 }
               />
@@ -301,7 +439,13 @@ function MobileSuggestedAccountsCard({
                 onPress={async () => {
                   setCreatingIdx(idx);
                   try {
-                    await onCreateAccount(spec);
+                    const extraPayload = termsToAccountPayload(kind, terms, {
+                      openingBalance: openingStr,
+                    });
+                    await onCreateAccount(
+                      { ...spec, subType: resolvedSubType || spec.subType },
+                      extraPayload,
+                    );
                     setCreatedNames((prev) => [...prev, spec.name.toLowerCase()]);
                   } finally {
                     setCreatingIdx(null);
@@ -671,7 +815,9 @@ export default function AiAgentScreen() {
   const scrollRef = useRef<ScrollView>(null);
 
   const { data: accounts = [] } = useGetAccounts();
+  const { data: dynamicCategories = [] } = useGetCategories();
   const addAccount = useAddAccount();
+  const addCategory = useAddCategory();
   const approveTx = useApproveTransaction();
   const paymentAccounts = useMemo(
     () => accounts.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY'),
@@ -707,15 +853,16 @@ export default function AiAgentScreen() {
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
 
   const refreshEngineAndMemories = useCallback(() => {
-    void Promise.all([
-      getActiveAiParserInfo(),
-      getActiveAiConfig(),
-      getAiMemories(),
-    ]).then(([info, cfg, savedMems]) => {
-      setEngineInfo(info);
-      setEngineConfig(cfg);
-      setMemories(savedMems);
-    });
+    void syncAiSettingsFromServer()
+      .catch(() => undefined)
+      .then(() =>
+        Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]),
+      )
+      .then(([info, cfg, savedMems]) => {
+        setEngineInfo(info);
+        setEngineConfig(cfg);
+        setMemories(savedMems);
+      });
   }, []);
 
   useFocusEffect(
@@ -875,7 +1022,20 @@ export default function AiAgentScreen() {
     }
   };
 
-  const handleCreateSuggestedAccount = async (spec: MobileSuggestedAccountSpec) => {
+  const handleCreateCategory = async (name: string, type: string) => {
+    try {
+      await addCategory.mutateAsync({ name: name.trim(), type });
+      snackbar.show({ message: `Category "${name.trim()}" created`, tone: 'income' });
+    } catch (error) {
+      snackbar.show({ message: errorMessage(error, 'Could not create category'), tone: 'expense' });
+      throw error;
+    }
+  };
+
+  const handleCreateSuggestedAccount = async (
+    spec: MobileSuggestedAccountSpec,
+    extraPayload?: Partial<AccountInputPayload>,
+  ) => {
     try {
       await addAccount.mutateAsync({
         name: spec.name.trim(),
@@ -885,6 +1045,7 @@ export default function AiAgentScreen() {
           spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
             ? String(spec.openingBalance)
             : undefined,
+        ...(extraPayload ?? {}),
       });
       invalidateLedger();
       snackbar.show({ message: `Created ${spec.name.trim()} (${spec.type})`, tone: 'income' });
@@ -1127,6 +1288,7 @@ export default function AiAgentScreen() {
                         key={action.id}
                         action={action}
                         existingAccountNames={existingAccountNames}
+                        dynamicCategories={dynamicCategories}
                         writeMode={engineConfig?.writeMode ?? 'DRAFT'}
                         done={Boolean(msg.resolvedActionIds?.includes(action.id))}
                         skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
@@ -1134,6 +1296,7 @@ export default function AiAgentScreen() {
                         disabled={Boolean(runningActionId)}
                         paymentAccounts={paymentAccounts}
                         expenseAccounts={expenseAccounts}
+                        onCreateCategory={handleCreateCategory}
                         onCreateAccount={handleCreateSuggestedAccount}
                         onRunFollowUp={(followUp, finalAction, rememberAccountName) =>
                           void handleApproveAction(
@@ -1514,5 +1677,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: space.sm,
     gap: space.xs,
+  },
+  newCategoryBox: {
+    gap: space.xs,
+    paddingTop: space.xs,
   },
 });

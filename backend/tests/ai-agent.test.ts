@@ -6,6 +6,7 @@ import {
     validateProviderBaseUrl,
 } from '../src/services/llm-providers';
 import { describeToolActivity, parseNotificationsWithByok } from '../src/services/ai-agent';
+import { decryptSecrets, encryptSecrets } from '../src/services/automation';
 
 test('validateProviderBaseUrl accepts valid https/localhost URLs and rejects metadata SSRF hosts', () => {
     assert.equal(validateProviderBaseUrl('https://openrouter.ai/api/v1/'), 'https://openrouter.ai/api/v1');
@@ -202,4 +203,31 @@ test('describeToolActivity returns human-readable live status and completion lab
     assert.equal(describeToolActivity('save_memory', {}, true), 'Saved memory');
     assert.equal(describeToolActivity('suggest_create_account', {}, false), 'Preparing account suggestion…');
     assert.equal(describeToolActivity('suggest_create_account', {}, true), 'Suggest create account');
+});
+
+test('encryptSecrets and decryptSecrets roundtrip preserves multi-provider AI settings and memories', () => {
+    const payload = {
+        provider: 'openai',
+        writePolicy: 'ask_always',
+        writeMode: 'draft',
+        memories: ['Use HDFC Bank for UPI payments', 'Default to Dining Out for Zomato'],
+        entries: {
+            gemini: { apiKey: 'gm-secret-key-123', model: 'gemini-2.5-flash' },
+            openai: { apiKey: 'sk-proj-secret-456', model: 'gpt-4o-mini' },
+            anthropic: { apiKey: '', model: 'claude-3-5-sonnet-latest' },
+            openai_compatible: {
+                apiKey: 'local-secret',
+                model: 'llama-3.3-70b',
+                baseUrl: 'https://openrouter.ai/api/v1',
+            },
+        },
+    };
+
+    const { encryptedSecrets, secretsIv } = encryptSecrets(payload as unknown as Record<string, string>);
+    assert.ok(encryptedSecrets.length > 0);
+    assert.ok(secretsIv.length > 0);
+    assert.equal(encryptedSecrets.includes('sk-proj-secret-456'), false);
+
+    const decrypted = decryptSecrets(encryptedSecrets, secretsIv) as unknown as typeof payload;
+    assert.deepEqual(decrypted, payload);
 });

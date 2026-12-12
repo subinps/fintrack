@@ -35,7 +35,7 @@ export interface ExecutedToolTrace {
 
 export interface SuggestedAccountSpec {
   name: string;
-  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY';
+  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY' | 'EQUITY';
   subType?: string;
   openingBalance?: number;
   reason?: string;
@@ -81,6 +81,11 @@ export interface StoredAiAgentConfig {
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
   entries: Record<WebLlmProviderId, StoredProviderEntry>;
+}
+
+export interface SyncedAiSettings extends StoredAiAgentConfig {
+  memories: string[];
+  updatedAt?: string;
 }
 
 const STORAGE_KEY = 'fintrack_ai_agent_config';
@@ -273,6 +278,36 @@ export function useAiProviders() {
     },
     initialData: DEFAULT_WEB_PROVIDERS,
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useSyncedAiSettings() {
+  return useQuery<SyncedAiSettings | null>({
+    queryKey: ['ai', 'settings'],
+    queryFn: async () => {
+      const res = await api.get<{ data: SyncedAiSettings | null }>('/ai/settings');
+      return res.data.data ?? null;
+    },
+    staleTime: 60_000,
+  });
+}
+
+export function useSaveSyncedAiSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: SyncedAiSettings) => {
+      const res = await api.put<{ data: SyncedAiSettings }>('/ai/settings', {
+        provider: input.provider,
+        writePolicy: input.writePolicy,
+        writeMode: input.writeMode,
+        entries: input.entries,
+        memories: input.memories,
+      });
+      return res.data.data;
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(['ai', 'settings'], data);
+    },
   });
 }
 

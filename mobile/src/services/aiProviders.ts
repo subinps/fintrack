@@ -1,3 +1,4 @@
+import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
 export type CloudProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
@@ -92,6 +93,7 @@ export interface AgentChatTurnMessage {
 }
 
 const PROVIDER_STORAGE_KEY = 'ai_parser_mode';
+const CLOUD_PROVIDER_STORAGE_KEY = 'ai_cloud_provider';
 const WRITE_POLICY_KEY = 'ai_write_policy';
 const WRITE_MODE_KEY = 'ai_write_mode';
 const MEMORIES_KEY = 'ai_memories';
@@ -103,6 +105,7 @@ const baseUrlForProvider = (provider: CloudProviderId) => `ai_base_url_${provide
 
 export const ALL_AI_SECURE_KEYS = [
   PROVIDER_STORAGE_KEY,
+  CLOUD_PROVIDER_STORAGE_KEY,
   WRITE_POLICY_KEY,
   WRITE_MODE_KEY,
   MEMORIES_KEY,
@@ -135,7 +138,10 @@ export async function getAiMemories(): Promise<string[]> {
   }
 }
 
-export async function saveAiMemories(memories: string[]): Promise<string[]> {
+export async function saveAiMemories(
+  memories: string[],
+  options?: { skipSync?: boolean },
+): Promise<string[]> {
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const raw of memories) {
@@ -148,6 +154,9 @@ export async function saveAiMemories(memories: string[]): Promise<string[]> {
     if (unique.length >= 40) break;
   }
   await SecureStore.setItemAsync(MEMORIES_KEY, JSON.stringify(unique));
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
   return unique;
 }
 
@@ -204,8 +213,17 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   return 'gemini';
 }
 
-export async function setActiveAiEngine(provider: AiEngineId): Promise<void> {
+export async function setActiveAiEngine(
+  provider: AiEngineId,
+  options?: { skipSync?: boolean },
+): Promise<void> {
   await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, provider);
+  if (provider !== 'local') {
+    await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, provider);
+    if (!options?.skipSync) {
+      void pushAiSettingsToServer();
+    }
+  }
 }
 
 export async function getProviderCredentials(provider: CloudProviderId): Promise<{
@@ -228,7 +246,7 @@ export async function getProviderCredentials(provider: CloudProviderId): Promise
   };
 }
 
-export async function saveProviderCredentials(
+async function writeProviderCredentialsLocal(
   provider: CloudProviderId,
   values: { apiKey?: string; model?: string; baseUrl?: string },
 ): Promise<void> {
@@ -255,6 +273,17 @@ export async function saveProviderCredentials(
   await Promise.all(ops);
 }
 
+export async function saveProviderCredentials(
+  provider: CloudProviderId,
+  values: { apiKey?: string; model?: string; baseUrl?: string },
+  options?: { skipSync?: boolean },
+): Promise<void> {
+  await writeProviderCredentialsLocal(provider, values);
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
+}
+
 export async function getAiAgentPreferences(): Promise<{
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
@@ -269,14 +298,133 @@ export async function getAiAgentPreferences(): Promise<{
   };
 }
 
-export async function setAiAgentPreferences(prefs: {
-  writePolicy?: AiWritePolicy;
-  writeMode?: AiWriteMode;
-}): Promise<void> {
+export async function setAiAgentPreferences(
+  prefs: {
+    writePolicy?: AiWritePolicy;
+    writeMode?: AiWriteMode;
+  },
+  options?: { skipSync?: boolean },
+): Promise<void> {
   const ops: Promise<void>[] = [];
   if (prefs.writePolicy) ops.push(SecureStore.setItemAsync(WRITE_POLICY_KEY, prefs.writePolicy));
   if (prefs.writeMode) ops.push(SecureStore.setItemAsync(WRITE_MODE_KEY, prefs.writeMode));
   await Promise.all(ops);
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
+}
+
+export interface SyncedAiSettingsPayload {
+  provider: CloudProviderId;
+  writePolicy: AiWritePolicy;
+  writeMode: AiWriteMode;
+  entries: Record<CloudProviderId, { apiKey: string; model: string; baseUrl: string }>;
+  memories: string[];
+  updatedAt?: string;
+}
+
+const CLOUD_PROVIDERS: readonly CloudProviderId[] = [
+  'gemini',
+  'openai',
+  'anthropic',
+  'openai_compatible',
+];
+
+async function isSyncSupported(): Promise<boolean> {
+  const mode = await SecureStore.getItemAsync('app_mode');
+  if (mode === 'local') return false;
+  const token = await SecureStore.getItemAsync('accessToken');
+  return Boolean(token);
+}
+
+async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
+  const [activeEngine, savedCloud, prefs, memories, gemini, openai, anthropic, openaiCompatible] =
+    await Promise.all([
+      getActiveAiEngine(),
+      SecureStore.getItemAsync(CLOUD_PROVIDER_STORAGE_KEY),
+      getAiAgentPreferences(),
+      getAiMemories(),
+      getProviderCredentials('gemini'),
+      getProviderCredentials('openai'),
+      getProviderCredentials('anthropic'),
+      getProviderCredentials('openai_compatible'),
+    ]);
+
+  const provider: CloudProviderId =
+    activeEngine !== 'local'
+      ? activeEngine
+      : savedCloud === 'openai' ||
+          savedCloud === 'anthropic' ||
+          savedCloud === 'openai_compatible'
+        ? savedCloud
+        : 'gemini';
+
+  return {
+    provider,
+    writePolicy: prefs.writePolicy,
+    writeMode: prefs.writeMode,
+    entries: {
+      gemini,
+      openai,
+      anthropic,
+      openai_compatible: openaiCompatible,
+    },
+    memories,
+  };
+}
+
+/** Upload local BYOK keys, models, safety rules & memories to encrypted server storage (when signed in). */
+export async function pushAiSettingsToServer(): Promise<void> {
+  try {
+    if (!(await isSyncSupported())) return;
+    const payload = await collectLocalCloudSettings();
+    await api.put('/ai/settings', payload);
+  } catch {
+    // Best-effort sync; local SecureStore remains valid if offline
+  }
+}
+
+/** Pull encrypted AI settings from the FinTrack server into local SecureStore (or seed server on first sync). */
+export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
+  try {
+    if (!(await isSyncSupported())) return { synced: false };
+    const res = await api.get<{ data: SyncedAiSettingsPayload | null }>('/ai/settings');
+    const remote = res.data?.data ?? null;
+
+    if (!remote) {
+      const local = await collectLocalCloudSettings();
+      const hasLocal =
+        local.memories.length > 0 ||
+        Object.values(local.entries).some((entry) => Boolean(entry.apiKey.trim()));
+      if (hasLocal) {
+        await api.put('/ai/settings', local);
+      }
+      return { synced: false };
+    }
+
+    const currentEngine = await getActiveAiEngine();
+    for (const p of CLOUD_PROVIDERS) {
+      const entry = remote.entries?.[p];
+      if (entry) {
+        await writeProviderCredentialsLocal(p, entry);
+      }
+    }
+    await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, remote.provider);
+    if (currentEngine !== 'local') {
+      await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, remote.provider);
+    }
+    await setAiAgentPreferences(
+      {
+        writePolicy: remote.writePolicy,
+        writeMode: remote.writeMode,
+      },
+      { skipSync: true },
+    );
+    await saveAiMemories(remote.memories ?? [], { skipSync: true });
+    return { synced: true };
+  } catch {
+    return { synced: false };
+  }
 }
 
 export async function getActiveAiConfig(): Promise<AiEngineConfig> {

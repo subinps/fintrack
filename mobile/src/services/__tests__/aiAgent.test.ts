@@ -17,10 +17,13 @@ import {
   getActiveAiConfig,
   getAiMemories,
   getProviderCredentials,
+  pushAiSettingsToServer,
   saveProviderCredentials,
   setActiveAiEngine,
   setAiAgentPreferences,
+  syncAiSettingsFromServer,
 } from '../aiProviders';
+import api from '../../lib/api';
 import { handleRequest } from '../local/router';
 import { useTestBackend } from '../local/store';
 import { seedLocalData } from '../local/extra';
@@ -399,5 +402,87 @@ describe('Mobile AI agent & BYOK providers', () => {
       keywords: [],
       keywordFilterEnabled: false,
     });
+  });
+
+  it('syncs AI keys, provider, preferences, and memories from server while preserving local GGUF engine', async () => {
+    mockStoreMap.set('accessToken', 'jwt-token-1');
+    const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({
+      data: {
+        data: {
+          provider: 'openai',
+          writePolicy: 'AUTO',
+          writeMode: 'DRAFT',
+          memories: ['Use HDFC Savings for UPI'],
+          entries: {
+            openai: { apiKey: 'sk-synced-key', model: 'gpt-4o-mini', baseUrl: '' },
+            gemini: { apiKey: 'gm-synced-key', model: 'gemini-2.5-flash', baseUrl: '' },
+          },
+          updatedAt: '2026-12-12T10:00:00.000Z',
+        },
+      },
+    } as never);
+    const putSpy = jest.spyOn(api, 'put').mockResolvedValue({ data: { data: {} } } as never);
+
+    try {
+      // Simulate device already preferring on-device local LLM before sync runs
+      await setActiveAiEngine('local', { skipSync: true });
+      const pulled = await syncAiSettingsFromServer();
+      expect(pulled).toEqual({ synced: true });
+
+      // Device stays on local GGUF engine, while cloud creds/prefs/memories hydrate from server
+      const activeCfg = await getActiveAiConfig();
+      expect(activeCfg.provider).toBe('local');
+      expect(activeCfg.writePolicy).toBe('AUTO');
+      expect(activeCfg.writeMode).toBe('DRAFT');
+      expect(await getProviderCredentials('openai')).toEqual({
+        apiKey: 'sk-synced-key',
+        model: 'gpt-4o-mini',
+        baseUrl: '',
+      });
+      expect(await getAiMemories()).toEqual(['Use HDFC Savings for UPI']);
+
+      // Switching away from local switches to synced cloud provider
+      await setActiveAiEngine('openai', { skipSync: true });
+      expect((await getActiveAiConfig()).provider).toBe('openai');
+      expect(putSpy).not.toHaveBeenCalled();
+    } finally {
+      getSpy.mockRestore();
+      putSpy.mockRestore();
+    }
+  });
+
+  it('pushes existing local AI settings when server has none yet and skips sync in offline local ledger mode', async () => {
+    mockStoreMap.set('accessToken', 'jwt-token-2');
+    await saveProviderCredentials('gemini', { apiKey: 'gm-local-only', model: 'gemini-2.5-flash' }, { skipSync: true });
+    await setActiveAiEngine('gemini', { skipSync: true });
+
+    const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { data: null } } as never);
+    const putSpy = jest.spyOn(api, 'put').mockResolvedValue({ data: { data: {} } } as never);
+
+    try {
+      const result = await syncAiSettingsFromServer();
+      expect(result).toEqual({ synced: false });
+      expect(putSpy).toHaveBeenCalledWith(
+        '/ai/settings',
+        expect.objectContaining({
+          provider: 'gemini',
+          entries: expect.objectContaining({
+            gemini: { apiKey: 'gm-local-only', model: 'gemini-2.5-flash', baseUrl: '' },
+          }),
+        }),
+      );
+
+      // When app_mode === 'local', neither pull nor push calls the server
+      getSpy.mockClear();
+      putSpy.mockClear();
+      mockStoreMap.set('app_mode', 'local');
+      expect(await syncAiSettingsFromServer()).toEqual({ synced: false });
+      await pushAiSettingsToServer();
+      expect(getSpy).not.toHaveBeenCalled();
+      expect(putSpy).not.toHaveBeenCalled();
+    } finally {
+      getSpy.mockRestore();
+      putSpy.mockRestore();
+    }
   });
 });

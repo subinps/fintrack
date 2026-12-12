@@ -29,6 +29,9 @@ model User {
   mcpAuditEnabled         Boolean   @default(true)
   /// Per-category push preferences JSON: { splits, recurring, billsDue, budgets, automation }
   pushPrefs               Json?
+  /// AES-256-GCM encrypted AI Agent BYOK keys, model choices, safety rules & memories
+  aiConfigEncrypted       String?
+  aiConfigIv              String?
 
   sessions           Session[]
   accounts           Account[]

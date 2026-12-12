@@ -34,6 +34,7 @@ import {
   saveProviderCredentials,
   setActiveAiEngine,
   setAiAgentPreferences,
+  syncAiSettingsFromServer,
   testCloudProviderConnection,
   type AiEngineId,
   type AiWriteMode,
@@ -146,6 +147,7 @@ export default function AutomationSettingsScreen() {
 
   const loadData = useCallback(async () => {
     try {
+      await syncAiSettingsFromServer().catch(() => undefined);
       const [apps, filterSettings, savedMode, agentPrefs, autoEnabled] = await Promise.all([
         NotificationStore.getWhitelistedApps(),
         loadNotificationFilterSettings(),
@@ -632,7 +634,7 @@ export default function AutomationSettingsScreen() {
                     secureTextEntry={!showApiKey}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    hint="Encrypted on this device only — never sent to FinTrack servers."
+                    hint="Encrypted on this device & synced across your signed-in devices."
                     trailing={
                       <IconButton
                         icon={showApiKey ? 'eye-off-outline' : 'eye-outline'}

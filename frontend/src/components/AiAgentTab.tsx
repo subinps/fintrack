@@ -25,7 +25,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { ChatMarkdown } from './ChatMarkdown';
-import { useAddAccount, useApproveTransaction, useGetAccounts } from '../hooks/useQueries';
+import {
+  useAddAccount,
+  useAddCategory,
+  useApproveTransaction,
+  useGetAccounts,
+  useGetCategories,
+  type AccountInputPayload,
+  type Category,
+} from '../hooks/useQueries';
+import { accountCategoryKind, defaultCategoryNames, type CategoryType } from '@/lib/categories';
+import {
+  CategoryAccountFields,
+  EMPTY_CATEGORY_TERMS,
+  termsToAccountPayload,
+  type CategoryAccountTerms,
+} from './CategoryAccountFields';
 import {
   applyMemoryMutations,
   INITIAL_AI_MESSAGES,
@@ -39,6 +54,8 @@ import {
   useAiTools,
   useExecuteAiTool,
   useRunAiAgent,
+  useSaveSyncedAiSettings,
+  useSyncedAiSettings,
   useTestAiProvider,
   type AiChatItem,
   type AiWriteMode,
@@ -90,25 +107,29 @@ function extractDraftTransactions(tools?: ExecutedToolTrace[]): DraftedTxInfo[] 
 function SuggestedAccountsCard({
   action,
   existingAccountNames,
+  dynamicCategories,
   writeMode,
   paymentAccounts,
   expenseAccounts,
   resolved,
   skipped,
   busy,
+  onCreateCategory,
   onCreateAccount,
   onRunFollowUp,
   onSkip,
 }: {
   action: PendingWriteAction;
   existingAccountNames: Set<string>;
+  dynamicCategories: Category[];
   writeMode: AiWriteMode;
   paymentAccounts: Array<{ id: number; name: string; type: string }>;
   expenseAccounts: Array<{ id: number; name: string }>;
   resolved?: boolean;
   skipped?: boolean;
   busy: boolean;
-  onCreateAccount: (spec: SuggestedAccountSpec) => Promise<void>;
+  onCreateCategory: (name: string, type: string) => Promise<void>;
+  onCreateAccount: (spec: SuggestedAccountSpec, extraPayload?: Partial<AccountInputPayload>) => Promise<void>;
   onRunFollowUp: (
     followUp: NonNullable<PendingWriteAction['followUpAction']>,
     editedArgs: Record<string, unknown>,
@@ -120,6 +141,21 @@ function SuggestedAccountsCard({
   const [specs, setSpecs] = useState<SuggestedAccountSpec[]>(initialSpecs);
   const [createdNames, setCreatedNames] = useState<string[]>([]);
   const [creatingIdx, setCreatingIdx] = useState<number | null>(null);
+  const [termsByIdx, setTermsByIdx] = useState<Record<number, CategoryAccountTerms>>({});
+  const [newCategoryIdx, setNewCategoryIdx] = useState<number | null>(null);
+  const [newCategoryDraft, setNewCategoryDraft] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  const categoriesForType = (type: SuggestedAccountSpec['type'], currentSubType?: string) => {
+    const defaults = defaultCategoryNames(type as CategoryType);
+    const dynamic = dynamicCategories.filter((c) => c.type === type).map((c) => c.name);
+    const list = Array.from(new Set([...defaults, ...dynamic])).sort((a, b) => a.localeCompare(b));
+    const trimmed = currentSubType?.trim();
+    if (trimmed && !list.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+      list.unshift(trimmed);
+    }
+    return list;
+  };
 
   const allCreated =
     specs.length > 0 &&
@@ -155,6 +191,15 @@ function SuggestedAccountsCard({
           const isCreated =
             createdNames.includes(spec.name.toLowerCase()) ||
             existingAccountNames.has(spec.name.toLowerCase());
+          const availableCategories = categoriesForType(spec.type, spec.subType);
+          const resolvedSubType = spec.subType?.trim() || availableCategories[0] || '';
+          const terms = termsByIdx[idx] ?? EMPTY_CATEGORY_TERMS;
+          const kind = accountCategoryKind(spec.type, resolvedSubType);
+          const openingStr =
+            spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
+              ? String(spec.openingBalance)
+              : '';
+
           return (
             <div key={idx} className="space-y-2 rounded-lg border border-border bg-background/85 p-2.5">
               {spec.reason ? (
@@ -175,9 +220,13 @@ function SuggestedAccountsCard({
                   <Select
                     value={spec.type}
                     disabled={isCreated}
-                    onValueChange={(val) =>
-                      updateSpec(idx, { type: val as SuggestedAccountSpec['type'] })
-                    }
+                    onValueChange={(val) => {
+                      const nextType = val as SuggestedAccountSpec['type'];
+                      const nextCats = categoriesForType(nextType);
+                      updateSpec(idx, { type: nextType, subType: nextCats[0] ?? '' });
+                      setTermsByIdx((prev) => ({ ...prev, [idx]: EMPTY_CATEGORY_TERMS }));
+                      if (newCategoryIdx === idx) setNewCategoryIdx(null);
+                    }}
                   >
                     <SelectTrigger className="h-8 text-[12px]">
                       <SelectValue />
@@ -187,20 +236,39 @@ function SuggestedAccountsCard({
                       <SelectItem value="INCOME">Income</SelectItem>
                       <SelectItem value="ASSET">Asset (Bank/Cash)</SelectItem>
                       <SelectItem value="LIABILITY">Liability (Card/Loan)</SelectItem>
+                      <SelectItem value="EQUITY">Equity</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Category / Sub-type
+                    Category
                   </Label>
-                  <Input
-                    value={spec.subType ?? ''}
+                  <Select
+                    value={resolvedSubType}
                     disabled={isCreated}
-                    placeholder={spec.type === 'ASSET' ? 'Bank' : spec.type === 'INCOME' ? 'Salary' : 'General'}
-                    onChange={(e) => updateSpec(idx, { subType: e.target.value })}
-                    className="h-8 text-[12px]"
-                  />
+                    onValueChange={(val) => {
+                      if (val === '__create_new__') {
+                        setNewCategoryIdx(idx);
+                        setNewCategoryDraft('');
+                        return;
+                      }
+                      updateSpec(idx, { subType: val });
+                      if (newCategoryIdx === idx) setNewCategoryIdx(null);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 text-[12px]">
+                      <SelectValue placeholder="Choose category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableCategories.map((cat) => (
+                        <SelectItem key={cat} value={cat}>
+                          {cat}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="__create_new__">+ Create new category…</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 {(spec.type === 'ASSET' || spec.type === 'LIABILITY' || spec.openingBalance !== undefined) ? (
                   <div className="space-y-1">
@@ -223,6 +291,67 @@ function SuggestedAccountsCard({
                 ) : null}
               </div>
 
+              {!isCreated && newCategoryIdx === idx ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface/60 p-2">
+                  <Input
+                    value={newCategoryDraft}
+                    placeholder={`New ${spec.type.toLowerCase()} category name…`}
+                    onChange={(e) => setNewCategoryDraft(e.target.value)}
+                    className="h-8 flex-1 text-[12px]"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 text-[11px]"
+                    disabled={!newCategoryDraft.trim() || savingCategory}
+                    onClick={async () => {
+                      const clean = newCategoryDraft.trim();
+                      if (!clean) return;
+                      setSavingCategory(true);
+                      try {
+                        await onCreateCategory(clean, spec.type);
+                        updateSpec(idx, { subType: clean });
+                        setNewCategoryIdx(null);
+                        setNewCategoryDraft('');
+                      } finally {
+                        setSavingCategory(false);
+                      }
+                    }}
+                  >
+                    {savingCategory ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+                    Save category
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-[11px]"
+                    onClick={() => {
+                      setNewCategoryIdx(null);
+                      setNewCategoryDraft('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
+
+              {!isCreated && kind ? (
+                <CategoryAccountFields
+                  type={spec.type}
+                  subType={resolvedSubType}
+                  terms={terms}
+                  onChange={(nextTerms) => setTermsByIdx((prev) => ({ ...prev, [idx]: nextTerms }))}
+                  openingBalance={openingStr}
+                  onOpeningBalanceChange={(nextVal) =>
+                    updateSpec(idx, {
+                      openingBalance: nextVal.trim() === '' ? undefined : Number(nextVal),
+                    })
+                  }
+                  idPrefix={`ai-suggest-${idx}`}
+                />
+              ) : null}
+
               <div className="flex items-center justify-between gap-2 pt-0.5">
                 {isCreated ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
@@ -238,7 +367,13 @@ function SuggestedAccountsCard({
                     onClick={async () => {
                       setCreatingIdx(idx);
                       try {
-                        await onCreateAccount(spec);
+                        const extraPayload = termsToAccountPayload(kind, terms, {
+                          openingBalance: openingStr,
+                        });
+                        await onCreateAccount(
+                          { ...spec, subType: resolvedSubType || spec.subType },
+                          extraPayload,
+                        );
                         setCreatedNames((prev) => [...prev, spec.name.toLowerCase()]);
                       } finally {
                         setCreatingIdx(null);
@@ -609,8 +744,12 @@ export function AiAgentWorkspace({
   onExpandToTab?: () => void;
 }) {
   const providersQuery = useAiProviders();
+  const syncedSettingsQuery = useSyncedAiSettings();
+  const saveSyncedSettings = useSaveSyncedAiSettings();
   const accountsQuery = useGetAccounts();
+  const categoriesQuery = useGetCategories();
   const addAccount = useAddAccount();
+  const addCategory = useAddCategory();
   const approveTx = useApproveTransaction();
   const testProvider = useTestAiProvider();
   const runAgent = useRunAiAgent();
@@ -626,6 +765,7 @@ export function AiAgentWorkspace({
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const hydratedSyncRef = useRef(false);
 
   const providers = providersQuery.data ?? [];
   const activePreset = useMemo(
@@ -664,6 +804,56 @@ export function AiAgentWorkspace({
   useEffect(() => {
     saveStoredAiConfig(config);
   }, [config]);
+
+  useEffect(() => {
+    if (hydratedSyncRef.current || syncedSettingsQuery.isLoading) return;
+    const remote = syncedSettingsQuery.data;
+    if (remote === undefined) return;
+    hydratedSyncRef.current = true;
+
+    if (remote) {
+      const nextConfig: StoredAiAgentConfig = {
+        provider: remote.provider,
+        writePolicy: remote.writePolicy,
+        writeMode: remote.writeMode,
+        entries: {
+          ...config.entries,
+          ...remote.entries,
+        },
+      };
+      setConfig(nextConfig);
+      saveStoredAiConfig(nextConfig);
+      const syncedMemories = saveStoredMemories(remote.memories ?? []);
+      setMemories(syncedMemories);
+      const entry = nextConfig.entries[nextConfig.provider];
+      const hasReadyCreds =
+        nextConfig.provider === 'openai_compatible'
+          ? Boolean(entry?.baseUrl?.trim())
+          : Boolean(entry?.apiKey?.trim());
+      if (hasReadyCreds) {
+        setView((prev) => (prev === 'setup' ? 'chat' : prev));
+      }
+      return;
+    }
+
+    // First-time migration: push existing local Web config/memories to encrypted server storage
+    const hasLocalConfig =
+      memories.length > 0 ||
+      Object.values(config.entries).some((entry) => Boolean(entry.apiKey.trim()));
+    if (hasLocalConfig) {
+      saveSyncedSettings.mutate({ ...config, memories });
+    }
+  }, [config, memories, saveSyncedSettings, syncedSettingsQuery.data, syncedSettingsQuery.isLoading]);
+
+  const syncSettingsToServer = (
+    nextConfig: StoredAiAgentConfig = config,
+    nextMemories: string[] = memories,
+  ) => {
+    saveSyncedSettings.mutate({
+      ...nextConfig,
+      memories: nextMemories,
+    });
+  };
 
   useEffect(() => {
     saveAiThread(messages);
@@ -712,8 +902,9 @@ export function AiAgentWorkspace({
       );
       return;
     }
+    syncSettingsToServer(config, memories);
     setView('chat');
-    toast.success('AI settings updated');
+    toast.success('AI settings saved & synced across devices');
   };
 
   const handleAddMemory = (textOverride?: string) => {
@@ -721,6 +912,7 @@ export function AiAgentWorkspace({
     if (!clean) return;
     const updated = applyMemoryMutations(memories, [{ action: 'save', text: clean }]);
     setMemories(updated);
+    syncSettingsToServer(config, updated);
     if (!textOverride) setNewMemoryDraft('');
     toast.success('Saved to AI memories');
   };
@@ -728,6 +920,7 @@ export function AiAgentWorkspace({
   const handleRemoveMemory = (idx: number) => {
     const next = saveStoredMemories(memories.filter((_, i) => i !== idx));
     setMemories(next);
+    syncSettingsToServer(config, next);
   };
 
   const handleSend = async (overrideText?: string) => {
@@ -761,7 +954,9 @@ export function AiAgentWorkspace({
       });
 
       if (result.memoryOperations?.length) {
-        setMemories((prev) => applyMemoryMutations(prev, result.memoryOperations));
+        const nextMemories = applyMemoryMutations(memories, result.memoryOperations);
+        setMemories(nextMemories);
+        syncSettingsToServer(config, nextMemories);
       }
 
       setMessages((prev) => [
@@ -807,11 +1002,11 @@ export function AiAgentWorkspace({
         toast.error(`Could not save: ${JSON.stringify(executed.result)}`);
       } else {
         if (rememberDefaultAccount) {
-          setMemories((prev) =>
-            applyMemoryMutations(prev, [
-              { action: 'save', text: `Default paying account: ${rememberDefaultAccount}` },
-            ]),
-          );
+          const nextMemories = applyMemoryMutations(memories, [
+            { action: 'save', text: `Default paying account: ${rememberDefaultAccount}` },
+          ]);
+          setMemories(nextMemories);
+          syncSettingsToServer(config, nextMemories);
         }
         toast.success(
           rememberDefaultAccount
@@ -838,7 +1033,21 @@ export function AiAgentWorkspace({
     }
   };
 
-  const handleCreateSuggestedAccount = async (spec: SuggestedAccountSpec) => {
+  const handleCreateCategory = async (name: string, type: string) => {
+    try {
+      await addCategory.mutateAsync({ name: name.trim(), type });
+      toast.success(`Category "${name.trim()}" created`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Could not create category';
+      toast.error(msg);
+      throw error;
+    }
+  };
+
+  const handleCreateSuggestedAccount = async (
+    spec: SuggestedAccountSpec,
+    extraPayload?: Partial<AccountInputPayload>,
+  ) => {
     try {
       await addAccount.mutateAsync({
         name: spec.name.trim(),
@@ -848,6 +1057,7 @@ export function AiAgentWorkspace({
           spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
             ? String(spec.openingBalance)
             : undefined,
+        ...(extraPayload ?? {}),
       });
       toast.success(`Created ${spec.name.trim()} (${spec.type})`);
     } catch (error) {
@@ -1066,9 +1276,15 @@ export function AiAgentWorkspace({
       ) : view === 'setup' ? (
         <div className="flex-1 overflow-y-auto p-5">
           <div className="mx-auto max-w-md space-y-4">
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-primary" />
-              <h2 className="text-[15px] font-semibold text-foreground">AI Provider (BYOK)</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-primary" />
+                <h2 className="text-[15px] font-semibold text-foreground">AI Provider (BYOK)</h2>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-muted-foreground">
+                <ShieldCheck className="h-3 w-3 text-primary" />
+                Synced & encrypted
+              </span>
             </div>
 
             <div className="space-y-1.5">
@@ -1329,12 +1545,14 @@ export function AiAgentWorkspace({
                           key={action.id}
                           action={action}
                           existingAccountNames={existingAccountNames}
+                          dynamicCategories={categoriesQuery.data ?? []}
                           writeMode={config.writeMode}
                           paymentAccounts={paymentAccounts}
                           expenseAccounts={expenseAccounts}
                           resolved={item.resolvedIds?.includes(action.id)}
                           skipped={item.skippedIds?.includes(action.id)}
                           busy={runningActionId === action.id}
+                          onCreateCategory={handleCreateCategory}
                           onCreateAccount={handleCreateSuggestedAccount}
                           onRunFollowUp={async (followUp, editedArgs, rememberDefaultAccount) =>
                             handleApproveAction(

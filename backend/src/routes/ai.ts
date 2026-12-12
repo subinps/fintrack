@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
+import { prisma } from '../lib/prisma';
+import { decryptSecrets, encryptSecrets } from '../services/automation';
 import { callProviderTurn, PROVIDER_PRESETS } from '../services/llm-providers';
 import {
     executeUserMcpTool,
@@ -57,6 +59,79 @@ const parseNotificationsSchema = providerConfigSchema.extend({
         )
         .max(100),
     accountNames: z.array(z.string()).max(100).default([]),
+});
+
+const providerEntrySchema = z.object({
+    apiKey: z.string().max(500).default(''),
+    model: z.string().max(120).default(''),
+    baseUrl: z.string().max(400).default(''),
+});
+
+const syncedAiSettingsSchema = z.object({
+    provider: providerEnum.default('gemini'),
+    writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
+    writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
+    entries: z.object({
+        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', baseUrl: '' }),
+        openai: providerEntrySchema.default({ apiKey: '', model: 'gpt-4o-mini', baseUrl: '' }),
+        anthropic: providerEntrySchema.default({ apiKey: '', model: 'claude-sonnet-4-20250514', baseUrl: '' }),
+        openai_compatible: providerEntrySchema.default({
+            apiKey: '',
+            model: 'llama-3.3-70b-versatile',
+            baseUrl: 'https://openrouter.ai/api/v1',
+        }),
+    }),
+    memories: z.array(z.string().trim().min(1).max(300)).max(40).default([]),
+});
+
+router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
+    try {
+        const user = await prisma.user.findUnique({
+            where: { id: req.user!.id },
+            select: { aiConfigEncrypted: true, aiConfigIv: true },
+        });
+        if (!user?.aiConfigEncrypted || !user?.aiConfigIv) {
+            return res.json({ data: null });
+        }
+        const raw = decryptSecrets(user.aiConfigEncrypted, user.aiConfigIv) as Record<string, unknown>;
+        const parsed = syncedAiSettingsSchema.safeParse(raw);
+        if (!parsed.success) {
+            return res.json({ data: null });
+        }
+        res.json({
+            data: {
+                ...parsed.data,
+                updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+            },
+        });
+    } catch (error) {
+        res.status(500).json({ error: error instanceof Error ? error.message : 'Could not load AI settings' });
+    }
+});
+
+router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(syncedAiSettingsSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    try {
+        const payload = {
+            ...parsed.data,
+            updatedAt: new Date().toISOString(),
+        };
+        const { encryptedSecrets, secretsIv } = encryptSecrets(
+            payload as unknown as Record<string, string>,
+        );
+        await prisma.user.update({
+            where: { id: req.user!.id },
+            data: {
+                aiConfigEncrypted: encryptedSecrets,
+                aiConfigIv: secretsIv,
+            },
+        });
+        res.json({ data: payload });
+    } catch (error) {
+        res.status(500).json({ error: error instanceof Error ? error.message : 'Could not save AI settings' });
+    }
 });
 
 router.get('/providers', readLimiter, (_req, res) => {

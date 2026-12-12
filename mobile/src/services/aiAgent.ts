@@ -34,7 +34,7 @@ export interface MobileExecutedTool {
 
 export interface MobileSuggestedAccountSpec {
   name: string;
-  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY';
+  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY' | 'EQUITY';
   subType?: string;
   openingBalance?: number;
   reason?: string;
