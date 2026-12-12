@@ -34,6 +34,9 @@ yarn-error.log*
 
 # Local
 .gemini
+.agents
+.claude
+
 
 #Keys
 *.keystore

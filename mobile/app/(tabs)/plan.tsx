@@ -28,7 +28,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { radius, space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useGetAccounts } from '../../src/hooks/useQueries';
 import {
   type BudgetStatus,
@@ -364,13 +364,31 @@ function PlanScreenContent() {
                     </View>
 
                     <View style={styles.statGrid}>
-                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                      <View
+                        style={[
+                          styles.statTile,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: alpha(colors.foreground, 0.06),
+                            borderWidth: StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                      >
                         <Text variant="caption" tone="muted" numberOfLines={1}>
                           Income
                         </Text>
                         <Money value={minor(activePlan.incomePaise)} size="body" />
                       </View>
-                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                      <View
+                        style={[
+                          styles.statTile,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: alpha(colors.foreground, 0.06),
+                            borderWidth: StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                      >
                         <Text variant="caption" tone="muted" numberOfLines={1}>
                           Remaining
                         </Text>
@@ -380,7 +398,16 @@ function PlanScreenContent() {
                           color={minor(activePlan.totalRemainingPaise) < 0n ? colors.expense : colors.income}
                         />
                       </View>
-                      <View style={[styles.statTile, { backgroundColor: colors.surface }]}>
+                      <View
+                        style={[
+                          styles.statTile,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: alpha(colors.foreground, 0.06),
+                            borderWidth: StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                      >
                         <Text variant="caption" tone="muted" numberOfLines={1}>
                           {activePlan.mode !== 'FIXED' ? `${activePlan.totalPercent}% split` : `${activePlan.daysLeft}d left`}
                         </Text>

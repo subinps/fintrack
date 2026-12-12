@@ -76,6 +76,8 @@ function HomeScreenContent() {
   const snackbar = useSnackbar();
   const {
     colors,
+    dark,
+    shadow,
     privacy,
     togglePrivacy,
     currency,
@@ -166,10 +168,12 @@ function HomeScreenContent() {
           styles.hero,
           {
             backgroundColor: colors.card,
-            borderColor: colors.border,
+            borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+            borderWidth: StyleSheet.hairlineWidth,
             padding: compact ? space.lg : space.xl,
             gap: compact ? space.md : space.lg,
           },
+          shadow(1),
         ]}
       >
         <View style={styles.heroTop}>
@@ -253,24 +257,28 @@ function HomeScreenContent() {
       primary: true,
       onPress: () => router.push('/add-transaction'),
     },
-    ...(enabledModules.splits
-      ? [
-          {
-            id: 'split',
-            label: 'Split bill',
-            icon: 'people-outline' as const,
-            tone: colors.investments,
-            onPress: () => router.push('/splits?quickAdd=1'),
-          },
-        ]
-      : []),
     {
-      id: 'wealth',
-      label: enabledModules.budgets ? 'Budgets' : 'Accounts',
-      icon: enabledModules.budgets ? 'compass-outline' : 'wallet-outline',
-      tone: colors.income,
-      onPress: () => router.navigate(enabledModules.budgets ? '/(tabs)/plan' : '/(tabs)/accounts'),
+      id: 'ai',
+      label: 'Ask AI',
+      icon: 'sparkles-outline',
+      tone: colors.equity,
+      onPress: () => router.push('/ai-agent'),
     },
+    enabledModules.splits
+      ? {
+          id: 'split',
+          label: 'Split bill',
+          icon: 'people-outline',
+          tone: colors.investments,
+          onPress: () => router.push('/splits?quickAdd=1'),
+        }
+      : {
+          id: 'wealth',
+          label: enabledModules.budgets ? 'Budgets' : 'Accounts',
+          icon: enabledModules.budgets ? 'compass-outline' : 'wallet-outline',
+          tone: colors.income,
+          onPress: () => router.navigate(enabledModules.budgets ? '/(tabs)/plan' : '/(tabs)/accounts'),
+        },
     {
       id: 'customise',
       label: 'Customise',
@@ -297,10 +305,14 @@ function HomeScreenContent() {
               styles.quickTile,
               {
                 backgroundColor: item.primary ? colors.primarySoft : colors.card,
-                borderColor: item.primary ? alpha(colors.primary, 0.35) : colors.border,
+                borderColor: item.primary
+                  ? alpha(colors.primary, 0.32)
+                  : alpha(colors.foreground, dark ? 0.08 : 0.05),
+                borderWidth: item.primary ? 1 : StyleSheet.hairlineWidth,
                 opacity: pressed ? 0.78 : 1,
-                paddingVertical: compact ? space.sm : space.md,
+                paddingVertical: compact ? space.sm + 2 : space.md,
               },
+              item.primary ? undefined : shadow(1),
             ]}
           >
             <View
@@ -963,8 +975,8 @@ function HomeScreenContent() {
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: 18,
-    borderWidth: 1,
+    borderRadius: 20,
+    borderCurve: 'continuous',
     padding: space.xl,
     gap: space.lg,
   },

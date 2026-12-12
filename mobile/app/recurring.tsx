@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   CalendarSheet,
@@ -25,7 +26,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import {
   RecurringRule,
   RecurringSuggestion,
@@ -330,9 +331,14 @@ export default function RecurringScreen() {
       <View style={styles.statGrid}>
         <View style={styles.statRow}>
           <Card padding={space.md} onPress={() => setStatView('active')} style={styles.statCard}>
-            <Text variant="eyebrow" tone="muted">
-              ACTIVE RULES
-            </Text>
+            <View style={styles.statHead}>
+              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
+                ACTIVE RULES
+              </Text>
+              <View style={[styles.statIcon, { backgroundColor: alpha(colors.primary, 0.14) }]}>
+                <Ionicons name="repeat-outline" size={14} color={colors.primaryStrong} />
+              </View>
+            </View>
             <Text variant="h2" tabular numberOfLines={1}>
               {activeRules.length}
             </Text>
@@ -341,13 +347,18 @@ export default function RecurringScreen() {
             </Text>
           </Card>
           <Card padding={space.md} onPress={() => setStatView('commitment')} style={styles.statCard}>
-            <Text variant="eyebrow" tone="muted">
-              {monthlyIncome > 0n && monthlyExpense > 0n
-                ? 'MONTHLY NET'
-                : monthlyIncome > 0n
-                  ? 'MONTHLY INFLOW'
-                  : 'MONTHLY OUTFLOW'}
-            </Text>
+            <View style={styles.statHead}>
+              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
+                {monthlyIncome > 0n && monthlyExpense > 0n
+                  ? 'MONTHLY NET'
+                  : monthlyIncome > 0n
+                    ? 'MONTHLY INFLOW'
+                    : 'MONTHLY OUTFLOW'}
+              </Text>
+              <View style={[styles.statIcon, { backgroundColor: alpha(colors.income, 0.14) }]}>
+                <Ionicons name="swap-vertical-outline" size={14} color={colors.income} />
+              </View>
+            </View>
             <Money
               value={monthlyIncome > 0n ? (monthlyExpense > 0n ? monthlyNet : monthlyIncome) : monthlyExpense}
               signed={monthlyIncome > 0n}
@@ -368,9 +379,14 @@ export default function RecurringScreen() {
         </View>
         <View style={styles.statRow}>
           <Card padding={space.md} onPress={() => setStatView('next')} style={styles.statCard}>
-            <Text variant="eyebrow" tone="muted">
-              NEXT RUN
-            </Text>
+            <View style={styles.statHead}>
+              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
+                NEXT RUN
+              </Text>
+              <View style={[styles.statIcon, { backgroundColor: alpha(colors.warning, 0.14) }]}>
+                <Ionicons name="time-outline" size={14} color={colors.warning} />
+              </View>
+            </View>
             <Text variant="title" numberOfLines={1}>
               {nextRule ? nextRule.name : 'None'}
             </Text>
@@ -381,9 +397,14 @@ export default function RecurringScreen() {
             </Text>
           </Card>
           <Card padding={space.md} onPress={() => setStatView('balance')} style={styles.statCard}>
-            <Text variant="eyebrow" tone="muted">
-              30D CLOSING
-            </Text>
+            <View style={styles.statHead}>
+              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
+                30D CLOSING
+              </Text>
+              <View style={[styles.statIcon, { backgroundColor: alpha(colors.investments, 0.14) }]}>
+                <Ionicons name="wallet-outline" size={14} color={colors.investments} />
+              </View>
+            </View>
             <Money
               value={forecastSummary.closing}
               size="h2"
@@ -1086,8 +1107,10 @@ export default function RecurringScreen() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  statGrid: { gap: space.sm },
-  statRow: { flexDirection: 'row', alignItems: 'stretch', gap: space.sm },
-  statCard: { flex: 1, minWidth: 0, minHeight: 96, justifyContent: 'space-between', gap: 4 },
+  statGrid: { width: '100%', gap: space.sm },
+  statRow: { width: '100%', flexDirection: 'row', alignItems: 'stretch', gap: space.sm },
+  statCard: { flex: 1, minWidth: 0, minHeight: 104, justifyContent: 'space-between', gap: 6 },
+  statHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.xs },
+  statIcon: { width: 24, height: 24, borderRadius: radius.xs, alignItems: 'center', justifyContent: 'center' },
   filterRow: { flexDirection: 'row', gap: space.xs },
 });

@@ -114,10 +114,19 @@ describe('Mobile AI agent & BYOK providers', () => {
     const snakeAdded = await executeLocalTool(
       'quick_add_expense',
       { amount: 90, description: 'Metro', paid_from: 'HDFC', category: 'Food' },
-      'DIRECT',
+      'DRAFT',
     );
     expect(snakeAdded.isError).toBe(false);
     expect((snakeAdded.result as { paidFrom: string }).paidFrom).toBe('HDFC Savings');
+    expect((snakeAdded.result as { status: string }).status).toBe('DRAFT');
+    expect(typeof (snakeAdded.result as { id: number }).id).toBe('number');
+
+    const missingCategory = await executeLocalTool(
+      'quick_add_expense',
+      { amount: 90, description: 'Dog treats', paid_from: 'HDFC', category: 'Pet Care' },
+      'DRAFT',
+    );
+    expect(missingCategory.isError).toBe(true);
 
     const missingAccount = await executeLocalTool(
       'quick_add_expense',
@@ -146,5 +155,8 @@ describe('Mobile AI agent & BYOK providers', () => {
     expect(
       describeMobileToolActivity('quick_add_expense', { amount: 240, description: 'Coffee' }, false),
     ).toBe('Preparing ₹240 Coffee expense…');
+    expect(describeMobileToolActivity('suggest_create_account', {}, true)).toBe(
+      'Suggested creating missing account',
+    );
   });
 });

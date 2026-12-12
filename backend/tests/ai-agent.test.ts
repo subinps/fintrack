@@ -200,4 +200,6 @@ test('describeToolActivity returns human-readable live status and completion lab
     );
     assert.equal(describeToolActivity('save_memory', {}, false), 'Saving preference to memory…');
     assert.equal(describeToolActivity('save_memory', {}, true), 'Saved memory');
+    assert.equal(describeToolActivity('suggest_create_account', {}, false), 'Preparing account suggestion…');
+    assert.equal(describeToolActivity('suggest_create_account', {}, true), 'Suggest create account');
 });

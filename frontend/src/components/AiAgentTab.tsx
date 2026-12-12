@@ -24,7 +24,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { PageHelpButton } from '@/components/system/PageGuide';
-import { useGetAccounts } from '../hooks/useQueries';
+import { ChatMarkdown } from './ChatMarkdown';
+import { useAddAccount, useApproveTransaction, useGetAccounts } from '../hooks/useQueries';
 import {
   applyMemoryMutations,
   INITIAL_AI_MESSAGES,
@@ -42,8 +43,10 @@ import {
   type AiChatItem,
   type AiWriteMode,
   type AiWritePolicy,
+  type ExecutedToolTrace,
   type PendingWriteAction,
   type StoredAiAgentConfig,
+  type SuggestedAccountSpec,
   type WebLlmProviderId,
 } from '../hooks/useAiAgent';
 
@@ -55,6 +58,238 @@ const QUICK_PROMPTS = [
 ] as const;
 
 type WorkspaceView = 'chat' | 'setup' | 'memories';
+
+interface DraftedTxInfo {
+  id: number;
+  description: string;
+}
+
+function extractDraftTransactions(tools?: ExecutedToolTrace[]): DraftedTxInfo[] {
+  if (!tools?.length) return [];
+  const out: DraftedTxInfo[] = [];
+  const seen = new Set<number>();
+  for (const tool of tools) {
+    if (tool.isError || tool.access !== 'write:transactions' || !tool.result || typeof tool.result !== 'object') {
+      continue;
+    }
+    const res = tool.result as Record<string, unknown>;
+    const createdObj =
+      res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+    const status = String(res.status ?? createdObj?.status ?? '').toUpperCase();
+    const rawId = Number(res.id ?? createdObj?.id);
+    if (status !== 'DRAFT' || !Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const description = String(
+      res.description ?? createdObj?.description ?? tool.arguments?.description ?? tool.label ?? 'Draft entry',
+    );
+    out.push({ id: rawId, description });
+  }
+  return out;
+}
+
+function SuggestedAccountsCard({
+  action,
+  existingAccountNames,
+  writeMode,
+  paymentAccounts,
+  expenseAccounts,
+  resolved,
+  skipped,
+  busy,
+  onCreateAccount,
+  onRunFollowUp,
+  onSkip,
+}: {
+  action: PendingWriteAction;
+  existingAccountNames: Set<string>;
+  writeMode: AiWriteMode;
+  paymentAccounts: Array<{ id: number; name: string; type: string }>;
+  expenseAccounts: Array<{ id: number; name: string }>;
+  resolved?: boolean;
+  skipped?: boolean;
+  busy: boolean;
+  onCreateAccount: (spec: SuggestedAccountSpec) => Promise<void>;
+  onRunFollowUp: (
+    followUp: NonNullable<PendingWriteAction['followUpAction']>,
+    editedArgs: Record<string, unknown>,
+    rememberDefaultAccount?: string,
+  ) => Promise<void>;
+  onSkip: () => void;
+}) {
+  const initialSpecs = action.suggestedAccounts ?? [];
+  const [specs, setSpecs] = useState<SuggestedAccountSpec[]>(initialSpecs);
+  const [createdNames, setCreatedNames] = useState<string[]>([]);
+  const [creatingIdx, setCreatingIdx] = useState<number | null>(null);
+
+  const allCreated =
+    specs.length > 0 &&
+    specs.every(
+      (s) =>
+        createdNames.includes(s.name.toLowerCase()) ||
+        existingAccountNames.has(s.name.toLowerCase()),
+    );
+
+  const updateSpec = (idx: number, patch: Partial<SuggestedAccountSpec>) => {
+    setSpecs((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+
+  if (skipped) {
+    return (
+      <div className="rounded-xl border border-border bg-background/60 p-3 text-[12px] text-muted-foreground">
+        Skipped account creation
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-primary/30 bg-primary-soft/20 p-3 text-[12px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-foreground">Create missing account</span>
+        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-medium text-primary-strong">
+          Prefilled
+        </span>
+      </div>
+
+      <div className="space-y-2.5">
+        {specs.map((spec, idx) => {
+          const isCreated =
+            createdNames.includes(spec.name.toLowerCase()) ||
+            existingAccountNames.has(spec.name.toLowerCase());
+          return (
+            <div key={idx} className="space-y-2 rounded-lg border border-border bg-background/85 p-2.5">
+              {spec.reason ? (
+                <p className="text-[11px] text-muted-foreground">{spec.reason}</p>
+              ) : null}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Name</Label>
+                  <Input
+                    value={spec.name}
+                    disabled={isCreated}
+                    onChange={(e) => updateSpec(idx, { name: e.target.value })}
+                    className="h-8 text-[12px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">Type</Label>
+                  <Select
+                    value={spec.type}
+                    disabled={isCreated}
+                    onValueChange={(val) =>
+                      updateSpec(idx, { type: val as SuggestedAccountSpec['type'] })
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-[12px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="EXPENSE">Expense</SelectItem>
+                      <SelectItem value="INCOME">Income</SelectItem>
+                      <SelectItem value="ASSET">Asset (Bank/Cash)</SelectItem>
+                      <SelectItem value="LIABILITY">Liability (Card/Loan)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Category / Sub-type
+                  </Label>
+                  <Input
+                    value={spec.subType ?? ''}
+                    disabled={isCreated}
+                    placeholder={spec.type === 'ASSET' ? 'Bank' : spec.type === 'INCOME' ? 'Salary' : 'General'}
+                    onChange={(e) => updateSpec(idx, { subType: e.target.value })}
+                    className="h-8 text-[12px]"
+                  />
+                </div>
+                {(spec.type === 'ASSET' || spec.type === 'LIABILITY' || spec.openingBalance !== undefined) ? (
+                  <div className="space-y-1">
+                    <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Opening balance (₹)
+                    </Label>
+                    <Input
+                      type="number"
+                      value={spec.openingBalance ?? ''}
+                      disabled={isCreated}
+                      placeholder="0"
+                      onChange={(e) =>
+                        updateSpec(idx, {
+                          openingBalance: e.target.value === '' ? undefined : Number(e.target.value),
+                        })
+                      }
+                      className="h-8 text-[12px]"
+                    />
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                {isCreated ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {spec.name} created
+                  </span>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 gap-1.5"
+                    disabled={creatingIdx !== null || !spec.name.trim()}
+                    onClick={async () => {
+                      setCreatingIdx(idx);
+                      try {
+                        await onCreateAccount(spec);
+                        setCreatedNames((prev) => [...prev, spec.name.toLowerCase()]);
+                      } finally {
+                        setCreatingIdx(null);
+                      }
+                    }}
+                  >
+                    {creatingIdx === idx ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Create {spec.name || 'Account'} ({spec.type})
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {action.followUpAction && allCreated ? (
+        <ActionApprovalCard
+          action={{
+            id: `${action.id}-followup`,
+            tool: action.followUpAction.tool,
+            label: action.followUpAction.label,
+            arguments: action.followUpAction.arguments,
+          }}
+          writeMode={writeMode}
+          paymentAccounts={paymentAccounts}
+          expenseAccounts={expenseAccounts}
+          resolved={resolved}
+          skipped={false}
+          busy={busy}
+          onApprove={(editedArgs, rememberDefault) => {
+            if (action.followUpAction) {
+              void onRunFollowUp(action.followUpAction, editedArgs, rememberDefault);
+            }
+          }}
+          onSkip={onSkip}
+        />
+      ) : !allCreated ? (
+        <div className="flex justify-end">
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-[11px]" onClick={onSkip}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function matchAccountByName<T extends { name: string }>(accounts: T[], query: string): string {
   const clean = query.trim().toLowerCase();
@@ -74,6 +309,7 @@ function ActionApprovalCard({
   resolved,
   skipped,
   busy,
+  onQuickCreateAccount,
   onApprove,
   onSkip,
 }: {
@@ -84,6 +320,7 @@ function ActionApprovalCard({
   resolved?: boolean;
   skipped?: boolean;
   busy: boolean;
+  onQuickCreateAccount?: (spec: SuggestedAccountSpec) => Promise<void>;
   onApprove: (editedArgs: Record<string, unknown>, rememberDefaultAccount?: string) => void;
   onSkip: () => void;
 }) {
@@ -105,6 +342,7 @@ function ActionApprovalCard({
   const [editingAccount, setEditingAccount] = useState(false);
   const [editingCategory, setEditingCategory] = useState(false);
   const [rememberAccount, setRememberAccount] = useState(false);
+  const [creatingMissing, setCreatingMissing] = useState<'paid' | 'cat' | null>(null);
 
   useEffect(() => {
     if (matchedPaid && (!selectedAccount || selectedAccount === initialPaid)) {
@@ -181,6 +419,32 @@ function ActionApprovalCard({
                   ))}
                 </SelectContent>
               </Select>
+              {initialPaid && !matchedPaid && onQuickCreateAccount ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-[11px]"
+                  disabled={creatingMissing !== null}
+                  onClick={async () => {
+                    setCreatingMissing('paid');
+                    try {
+                      await onQuickCreateAccount({
+                        name: initialPaid,
+                        type: /card|loan/i.test(initialPaid) ? 'LIABILITY' : 'ASSET',
+                        subType: /card/i.test(initialPaid) ? 'Credit Card' : /cash/i.test(initialPaid) ? 'Cash' : 'Bank',
+                      });
+                      setSelectedAccount(initialPaid);
+                      setEditingAccount(false);
+                    } finally {
+                      setCreatingMissing(null);
+                    }
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  Create “{initialPaid}” account
+                </Button>
+              ) : null}
               {selectedAccount ? (
                 <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
                   <input
@@ -244,6 +508,32 @@ function ActionApprovalCard({
                   ))}
                 </SelectContent>
               </Select>
+              {initialCategory && !matchedCat && onQuickCreateAccount ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-[11px]"
+                  disabled={creatingMissing !== null}
+                  onClick={async () => {
+                    setCreatingMissing('cat');
+                    try {
+                      await onQuickCreateAccount({
+                        name: initialCategory,
+                        type: 'EXPENSE',
+                        subType: initialCategory,
+                      });
+                      setSelectedCategory(initialCategory);
+                      setEditingCategory(false);
+                    } finally {
+                      setCreatingMissing(null);
+                    }
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  Create “{initialCategory}” expense category
+                </Button>
+              ) : null}
             </div>
           ) : selectedCategory ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
@@ -320,6 +610,8 @@ export function AiAgentWorkspace({
 }) {
   const providersQuery = useAiProviders();
   const accountsQuery = useGetAccounts();
+  const addAccount = useAddAccount();
+  const approveTx = useApproveTransaction();
   const testProvider = useTestAiProvider();
   const runAgent = useRunAiAgent();
   const executeTool = useExecuteAiTool();
@@ -332,6 +624,7 @@ export function AiAgentWorkspace({
   const [draft, setDraft] = useState('');
   const [liveStatus, setLiveStatus] = useState('Understanding your request…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
+  const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const providers = providersQuery.data ?? [];
@@ -361,6 +654,10 @@ export function AiAgentWorkspace({
   );
   const expenseAccounts = useMemo(
     () => (accountsQuery.data ?? []).filter((a) => a.type === 'EXPENSE'),
+    [accountsQuery.data],
+  );
+  const existingAccountNames = useMemo(
+    () => new Set((accountsQuery.data ?? []).map((a) => a.name.toLowerCase())),
     [accountsQuery.data],
   );
 
@@ -538,6 +835,46 @@ export function AiAgentWorkspace({
       toast.error(msg);
     } finally {
       setRunningActionId(null);
+    }
+  };
+
+  const handleCreateSuggestedAccount = async (spec: SuggestedAccountSpec) => {
+    try {
+      await addAccount.mutateAsync({
+        name: spec.name.trim(),
+        type: spec.type,
+        subType: spec.subType?.trim() || undefined,
+        openingBalance:
+          spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
+            ? String(spec.openingBalance)
+            : undefined,
+      });
+      toast.success(`Created ${spec.name.trim()} (${spec.type})`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Could not create account';
+      toast.error(msg);
+      throw error;
+    }
+  };
+
+  const handlePostDraft = async (msgId: string, txId: number) => {
+    if (postingDraftId !== null) return;
+    setPostingDraftId(txId);
+    try {
+      await approveTx.mutateAsync(txId);
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === msgId
+            ? { ...item, postedDraftIds: [...(item.postedDraftIds ?? []), txId] }
+            : item,
+        ),
+      );
+      toast.success('Draft posted to main ledger');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Could not post draft';
+      toast.error(msg);
+    } finally {
+      setPostingDraftId(null);
     }
   };
 
@@ -921,7 +1258,7 @@ export function AiAgentWorkspace({
                         : 'border border-border bg-surface text-foreground',
                     )}
                   >
-                    <p className="whitespace-pre-wrap">{item.content}</p>
+                    <ChatMarkdown content={item.content} inverse={isUser} />
 
                     {item.executedTools && item.executedTools.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">
@@ -946,22 +1283,87 @@ export function AiAgentWorkspace({
                       </div>
                     ) : null}
 
-                    {item.pendingActions?.map((action) => (
-                      <ActionApprovalCard
-                        key={action.id}
-                        action={action}
-                        writeMode={config.writeMode}
-                        paymentAccounts={paymentAccounts}
-                        expenseAccounts={expenseAccounts}
-                        resolved={item.resolvedIds?.includes(action.id)}
-                        skipped={item.skippedIds?.includes(action.id)}
-                        busy={runningActionId === action.id}
-                        onApprove={(editedArgs, rememberDefaultAccount) =>
-                          void handleApproveAction(item.id, action, editedArgs, rememberDefaultAccount)
-                        }
-                        onSkip={() => handleSkipAction(item.id, action.id)}
-                      />
-                    ))}
+                    {extractDraftTransactions(item.executedTools).map((draftTx) => {
+                      const posted = item.postedDraftIds?.includes(draftTx.id);
+                      return (
+                        <div
+                          key={`draft-${draftTx.id}`}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary-soft/20 px-3 py-2 text-[12px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-foreground">
+                              {draftTx.description}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts — ready to post'}
+                            </div>
+                          </div>
+                          {posted ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Posted
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 shrink-0 gap-1 px-2.5 text-[11px]"
+                              disabled={postingDraftId === draftTx.id}
+                              onClick={() => void handlePostDraft(item.id, draftTx.id)}
+                            >
+                              {postingDraftId === draftTx.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Check className="h-3 w-3" />
+                              )}
+                              Post to Ledger
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {item.pendingActions?.map((action) =>
+                      action.tool === 'suggest_create_account' ? (
+                        <SuggestedAccountsCard
+                          key={action.id}
+                          action={action}
+                          existingAccountNames={existingAccountNames}
+                          writeMode={config.writeMode}
+                          paymentAccounts={paymentAccounts}
+                          expenseAccounts={expenseAccounts}
+                          resolved={item.resolvedIds?.includes(action.id)}
+                          skipped={item.skippedIds?.includes(action.id)}
+                          busy={runningActionId === action.id}
+                          onCreateAccount={handleCreateSuggestedAccount}
+                          onRunFollowUp={async (followUp, editedArgs, rememberDefaultAccount) =>
+                            handleApproveAction(
+                              item.id,
+                              { ...action, tool: followUp.tool, arguments: followUp.arguments },
+                              editedArgs,
+                              rememberDefaultAccount,
+                            )
+                          }
+                          onSkip={() => handleSkipAction(item.id, action.id)}
+                        />
+                      ) : (
+                        <ActionApprovalCard
+                          key={action.id}
+                          action={action}
+                          writeMode={config.writeMode}
+                          paymentAccounts={paymentAccounts}
+                          expenseAccounts={expenseAccounts}
+                          resolved={item.resolvedIds?.includes(action.id)}
+                          skipped={item.skippedIds?.includes(action.id)}
+                          busy={runningActionId === action.id}
+                          onQuickCreateAccount={handleCreateSuggestedAccount}
+                          onApprove={(editedArgs, rememberDefaultAccount) =>
+                            void handleApproveAction(item.id, action, editedArgs, rememberDefaultAccount)
+                          }
+                          onSkip={() => handleSkipAction(item.id, action.id)}
+                        />
+                      ),
+                    )}
                   </div>
                 </div>
               );

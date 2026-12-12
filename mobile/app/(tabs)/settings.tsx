@@ -1034,6 +1034,16 @@ function SettingsScreenContent() {
         </SubTabScene>
       ) : activeTab === 'TOOLS' ? (
         <SubTabScene tabKey="TOOLS" direction={tabDir} style={{ gap: space.xl }}>
+          <ChoiceCard
+            title="FinTrack AI Assistant"
+            subtitle="Record expenses naturally, check budgets & save account defaults"
+            icon="sparkles-outline"
+            tone={colors.equity}
+            badge="AI"
+            onPress={() => router.push('/ai-agent')}
+            trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
+          />
+
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
               <Chip

@@ -24,6 +24,14 @@ export interface ExecutedToolTrace {
     isError: boolean;
 }
 
+export interface SuggestedAccountSpec {
+    name: string;
+    type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY';
+    subType?: string;
+    openingBalance?: number;
+    reason?: string;
+}
+
 export interface PendingWriteAction {
     id: string;
     tool: string;
@@ -31,6 +39,12 @@ export interface PendingWriteAction {
     arguments: Record<string, unknown>;
     description?: string;
     needsAccountSelection?: boolean;
+    suggestedAccounts?: SuggestedAccountSpec[];
+    followUpAction?: {
+        tool: string;
+        label: string;
+        arguments: Record<string, unknown>;
+    };
 }
 
 export interface MemoryMutation {
@@ -78,6 +92,44 @@ const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
                 question: { type: 'string', description: 'Short question asking only for the missing account(s)' },
             },
             required: ['amount', 'description'],
+        },
+    },
+    {
+        name: 'suggest_create_account',
+        description:
+            'Use when the user needs an EXPENSE, INCOME, ASSET, or LIABILITY account that does not exist yet in list_accounts. Pass prefilled account suggestion(s) (name, type, subType, optional openingBalance, reason) and optional pendingExpense so the user can create the account with one click in chat and immediately record their entry.',
+        access: 'read',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                accounts: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            name: { type: 'string', description: 'Suggested account name, e.g. Pet Care, Freelance, HDFC Savings' },
+                            type: { type: 'string', enum: ['EXPENSE', 'INCOME', 'ASSET', 'LIABILITY'] },
+                            subType: { type: 'string', description: 'Sub-category or account kind, e.g. Food, Salary, Bank, Credit Card' },
+                            openingBalance: { type: 'number', description: 'Optional opening balance in rupees for ASSET or LIABILITY' },
+                            reason: { type: 'string', description: 'Short reason why this account helps' },
+                        },
+                        required: ['name', 'type'],
+                    },
+                },
+                pendingExpense: {
+                    type: 'object',
+                    description: 'Optional expense to record right after creating the account',
+                    properties: {
+                        amount: { type: 'number' },
+                        description: { type: 'string' },
+                        category: { type: 'string' },
+                        paid_from: { type: 'string' },
+                        date: { type: 'string' },
+                    },
+                },
+                question: { type: 'string', description: 'Short friendly prompt introducing the suggested account button(s)' },
+            },
+            required: ['accounts'],
         },
     },
     {
@@ -131,6 +183,7 @@ const TOOL_ACTIVITY_MAP: Record<string, { active: string; done: string }> = {
     list_recurring: { active: 'Checking recurring rules…', done: 'Checked recurring rules' },
     financial_insights: { active: 'Gathering financial insights…', done: 'Financial insights' },
     ask_account_choice: { active: 'Asking you to choose an account…', done: 'Account selection' },
+    suggest_create_account: { active: 'Preparing account suggestion…', done: 'Suggest create account' },
     save_memory: { active: 'Saving preference to memory…', done: 'Saved memory' },
     delete_memory: { active: 'Updating saved memories…', done: 'Forgot memory' },
 };
@@ -275,10 +328,11 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
         '1. Always call `list_accounts` first before preparing a transaction so you see the exact real accounts (ASSET, LIABILITY, EXPENSE, INCOME).',
         '2. Smart account matching: Semantically match merchants and keywords to the user’s existing accounts. For example, "zomato order 400" should match an EXPENSE account like Food, Zomato, Dining, Dinner, or Restaurants if one exists; "uber 150" should match Travel/Transport/Cab.',
         '3. Ask ONLY when identification fails: If you identified the expense category (e.g. Food & Dining) but the user did NOT mention how they paid (no bank/cash/card mentioned AND no Saved Memory sets a default paying account), call `ask_account_choice` WITH `category` filled in and omit `paid_from` so the chat prompts ONLY for the paying account. Conversely, if `paid_from` is known/remembered but NO matching expense category exists, call `ask_account_choice` WITH `paid_from` filled in and omit `category`. Never silently invent an unmentioned bank or cash account.',
-        '4. When ALL details are identified (amount, description, category, and paid_from — from the message or Saved Memories), immediately call `quick_add_expense` (or `post_transaction`) with all fields filled so the chat displays the drafted transaction with a Post button. Do not ask extra confirmation questions in text.',
-        '5. When the user asks to remember a preference (e.g. "Remember to use HDFC if nothing is specified", "Always categorize Swiggy as Food"), call `save_memory` with a concise memory statement. If they ask to forget one, call `delete_memory`.',
-        '6. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
-        '7. Keep replies concise, warm, and clear.',
+        '4. Missing account creation suggestions: If `list_accounts` has NO related EXPENSE, INCOME, ASSET, or LIABILITY account for what the user wants to record (for instance "pet food 600", "freelance income 5000", or "open Axis Bank"), call `suggest_create_account` with smart prefilled `name`, `type`, `subType` (and `pendingExpense` when recording an expense) so the user can create it in 1 click directly inside chat!',
+        '5. When ALL details are identified (amount, description, category, and paid_from — from the message or Saved Memories), immediately call `quick_add_expense` (or `create_transaction` for income/transfers) with all fields filled so the chat drafts it cleanly with a Post button. Do not ask extra confirmation questions in text.',
+        '6. When the user asks to remember a preference (e.g. "Remember to use HDFC if nothing is specified", "Always categorize Swiggy as Food"), call `save_memory` with a concise memory statement. If they ask to forget one, call `delete_memory`.',
+        '7. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
+        '8. Keep replies concise, warm, and clear.',
     ].join('\n');
 }
 
@@ -336,6 +390,72 @@ export async function runInHouseAgentTurn(params: {
                         model: lastModel,
                         executedTools,
                         pendingActions: [],
+                        memoryOperations,
+                    };
+                }
+
+                // Handle virtual suggest_create_account call immediately as interactive create-account button(s)
+                const suggestCreateCall = turn.toolCalls.find((call) => call.name === 'suggest_create_account');
+                if (suggestCreateCall) {
+                    const args = suggestCreateCall.arguments ?? {};
+                    const rawList = Array.isArray(args.accounts) ? args.accounts : [];
+                    const suggestedAccounts: SuggestedAccountSpec[] = rawList
+                        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+                        .map((entry) => {
+                            const rawType = String(entry.type ?? 'EXPENSE').toUpperCase();
+                            const type: SuggestedAccountSpec['type'] =
+                                rawType === 'INCOME' || rawType === 'ASSET' || rawType === 'LIABILITY'
+                                    ? rawType
+                                    : 'EXPENSE';
+                            return {
+                                name: String(entry.name ?? '').trim() || 'New Account',
+                                type,
+                                ...(typeof entry.subType === 'string' && entry.subType.trim()
+                                    ? { subType: entry.subType.trim() }
+                                    : {}),
+                                ...(typeof entry.openingBalance === 'number' && Number.isFinite(entry.openingBalance)
+                                    ? { openingBalance: entry.openingBalance }
+                                    : {}),
+                                ...(typeof entry.reason === 'string' && entry.reason.trim()
+                                    ? { reason: entry.reason.trim() }
+                                    : {}),
+                            };
+                        });
+
+                    const pendingExpense =
+                        args.pendingExpense && typeof args.pendingExpense === 'object'
+                            ? (args.pendingExpense as Record<string, unknown>)
+                            : null;
+
+                    const namesSummary = suggestedAccounts.map((a) => `${a.name} (${a.type})`).join(', ');
+                    const question =
+                        (typeof args.question === 'string' && args.question.trim()) ||
+                        turn.text ||
+                        `I could not find ${namesSummary} in your accounts yet. Create ${suggestedAccounts.length > 1 ? 'them' : 'it'} below with one tap:`;
+
+                    const pendingAction: PendingWriteAction = {
+                        id: suggestCreateCall.id,
+                        tool: 'suggest_create_account',
+                        label: describeToolActivity('suggest_create_account', args, true),
+                        arguments: args,
+                        suggestedAccounts,
+                        ...(pendingExpense && pendingExpense.amount && pendingExpense.description
+                            ? {
+                                  followUpAction: {
+                                      tool: 'quick_add_expense',
+                                      label: describeToolActivity('quick_add_expense', pendingExpense, true),
+                                      arguments: pendingExpense,
+                                  },
+                              }
+                            : {}),
+                    };
+
+                    return {
+                        reply: question,
+                        provider: lastProvider,
+                        model: lastModel,
+                        executedTools,
+                        pendingActions: [pendingAction],
                         memoryOperations,
                     };
                 }

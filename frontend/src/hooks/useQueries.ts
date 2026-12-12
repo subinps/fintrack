@@ -361,6 +361,23 @@ export function useRestoreTransaction() {
   });
 }
 
+export function useApproveTransaction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const res = await api.put(`/transactions/${id}/approve`);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      queryClient.invalidateQueries({ queryKey: ['goals'] });
+      queryClient.invalidateQueries({ queryKey: ['networth'] });
+    },
+  });
+}
+
 export function useGetTrash() {
   return useQuery<{ data: Transaction[]; pagination: { total: number } }>({
     queryKey: ['trash'],

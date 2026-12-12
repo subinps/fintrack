@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
-import { Colors, radius, space } from './tokens';
+import { alpha, Colors, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export type CardVariant = 'solid' | 'tonal' | 'outline' | 'flat';
@@ -55,7 +55,7 @@ function PressableCard({
           void selectionHaptic();
           onPress();
         }}
-        style={({ pressed }) => [fillsParent ? { flex: 1 } : null, { opacity: pressed ? 0.94 : 1 }]}
+        style={({ pressed }) => [fillsParent ? { flexGrow: 1, alignSelf: 'stretch' } : null, { opacity: pressed ? 0.94 : 1 }]}
       >
         {children}
       </Pressable>
@@ -73,7 +73,7 @@ export const Card = React.memo(function Card({
   accessibilityLabel,
   entering,
 }: CardProps) {
-  const { colors, shadow, density, screenWidth, wide, reduceMotion } = useTheme();
+  const { colors, shadow, density, screenWidth, wide, reduceMotion, dark } = useTheme();
   const isNarrow = screenWidth < 360;
   const cardRadius = isNarrow ? radius.md : wide ? radius.lg : radius.md + 2;
   const effectivePadding =
@@ -133,6 +133,17 @@ export const Card = React.memo(function Card({
     ...(marginRight !== undefined ? { marginRight } : null),
   };
 
+  const surfaceBorderColor =
+    variant === 'outline'
+      ? alpha(colors.foreground, dark ? 0.14 : 0.10)
+      : variant === 'solid' || variant === 'tonal'
+        ? accent
+          ? alpha(accent, 0.28)
+          : alpha(colors.foreground, dark ? 0.08 : 0.05)
+        : 'transparent';
+  const surfaceBorderWidth =
+    variant === 'outline' ? 1 : variant === 'solid' || variant === 'tonal' ? StyleSheet.hairlineWidth : 0;
+
   const body = (
     <View
       style={[
@@ -140,13 +151,13 @@ export const Card = React.memo(function Card({
         {
           borderRadius: cardRadius,
           backgroundColor: background,
-          borderColor: variant === 'outline' ? colors.borderStrong : 'transparent',
-          borderWidth: variant === 'outline' ? 1 : 0,
+          borderColor: surfaceBorderColor,
+          borderWidth: surfaceBorderWidth,
           padding: effectivePadding,
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },
         hasWrapper
-          ? [innerCardStyle, fillsParent ? { flex: 1 } : null]
+          ? [innerCardStyle, fillsParent ? { flexGrow: 1 } : null]
           : style,
       ]}
     >

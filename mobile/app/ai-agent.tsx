@@ -28,7 +28,13 @@ import {
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
 import { useAuth } from '../src/context/AuthContext';
-import { useGetAccounts, type Account } from '../src/hooks/useQueries';
+import { ChatMarkdown } from '../src/components/ChatMarkdown';
+import {
+  useAddAccount,
+  useApproveTransaction,
+  useGetAccounts,
+  type Account,
+} from '../src/hooks/useQueries';
 import { getActiveAiParserInfo, type ActiveAiParserInfo } from '../src/services/aiParser';
 import {
   applyMobileMemoryMutations,
@@ -42,6 +48,7 @@ import {
   runMobileAgentTurn,
   type MobileExecutedTool,
   type MobilePendingAction,
+  type MobileSuggestedAccountSpec,
 } from '../src/services/aiAgent';
 import { describeMobileToolActivity } from '../src/services/localAiTools';
 import { errorMessage } from '../src/lib/notify';
@@ -54,6 +61,40 @@ interface ChatBubble {
   pendingActions?: MobilePendingAction[];
   resolvedActionIds?: string[];
   skippedActionIds?: string[];
+  postedDraftIds?: number[];
+}
+
+interface DraftedTxInfo {
+  id: number;
+  description: string;
+}
+
+function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[] {
+  if (!tools?.length) return [];
+  const out: DraftedTxInfo[] = [];
+  const seen = new Set<number>();
+  for (const tool of tools) {
+    if (
+      tool.isError ||
+      tool.access !== 'write:transactions' ||
+      !tool.result ||
+      typeof tool.result !== 'object'
+    ) {
+      continue;
+    }
+    const res = tool.result as Record<string, unknown>;
+    const createdObj =
+      res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+    const status = String(res.status ?? createdObj?.status ?? '').toUpperCase();
+    const rawId = Number(res.id ?? createdObj?.id);
+    if (status !== 'DRAFT' || !Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const description = String(
+      res.description ?? createdObj?.description ?? tool.arguments?.description ?? tool.label ?? 'Draft entry',
+    );
+    out.push({ id: rawId, description });
+  }
+  return out;
 }
 
 const STARTER_PROMPTS = [
@@ -87,11 +128,196 @@ interface MobileActionCardProps {
   disabled: boolean;
   paymentAccounts: Account[];
   expenseAccounts: Account[];
+  onQuickCreateAccount?: (spec: MobileSuggestedAccountSpec) => Promise<void>;
   onApprove: (
     finalAction: MobilePendingAction,
     rememberAccountName?: string,
   ) => void;
   onSkip: () => void;
+}
+
+const ACCOUNT_TYPE_OPTIONS: SelectOption<MobileSuggestedAccountSpec['type']>[] = [
+  { value: 'EXPENSE', label: 'Expense category', icon: 'pricetag-outline' },
+  { value: 'INCOME', label: 'Income source', icon: 'trending-up-outline' },
+  { value: 'ASSET', label: 'Asset (Bank / Cash)', icon: 'wallet-outline' },
+  { value: 'LIABILITY', label: 'Liability (Card / Loan)', icon: 'card-outline' },
+];
+
+function MobileSuggestedAccountsCard({
+  action,
+  existingAccountNames,
+  writeMode,
+  done,
+  skipped,
+  loading,
+  disabled,
+  paymentAccounts,
+  expenseAccounts,
+  onCreateAccount,
+  onRunFollowUp,
+  onSkip,
+}: {
+  action: MobilePendingAction;
+  existingAccountNames: Set<string>;
+  writeMode: 'DRAFT' | 'DIRECT';
+  done: boolean;
+  skipped: boolean;
+  loading: boolean;
+  disabled: boolean;
+  paymentAccounts: Account[];
+  expenseAccounts: Account[];
+  onCreateAccount: (spec: MobileSuggestedAccountSpec) => Promise<void>;
+  onRunFollowUp: (
+    followUp: NonNullable<MobilePendingAction['followUpAction']>,
+    finalAction: MobilePendingAction,
+    rememberAccountName?: string,
+  ) => void;
+  onSkip: () => void;
+}) {
+  const { colors } = useTheme();
+  const [specs, setSpecs] = useState<MobileSuggestedAccountSpec[]>(action.suggestedAccounts ?? []);
+  const [createdNames, setCreatedNames] = useState<string[]>([]);
+  const [creatingIdx, setCreatingIdx] = useState<number | null>(null);
+
+  const allCreated =
+    specs.length > 0 &&
+    specs.every(
+      (s) =>
+        createdNames.includes(s.name.toLowerCase()) ||
+        existingAccountNames.has(s.name.toLowerCase()),
+    );
+
+  const updateSpec = (idx: number, patch: Partial<MobileSuggestedAccountSpec>) => {
+    setSpecs((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  };
+
+  if (skipped) {
+    return (
+      <Text variant="caption" tone="muted">
+        Skipped account creation
+      </Text>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.pendingBox,
+        {
+          backgroundColor: alpha(colors.primary, 0.08),
+          borderColor: alpha(colors.primary, 0.3),
+        },
+      ]}
+    >
+      <View style={styles.inlineRowBetween}>
+        <Text variant="label">Create missing account</Text>
+        <Chip label="Prefilled" compact selected />
+      </View>
+
+      {specs.map((spec, idx) => {
+        const isCreated =
+          createdNames.includes(spec.name.toLowerCase()) ||
+          existingAccountNames.has(spec.name.toLowerCase());
+        return (
+          <View
+            key={idx}
+            style={[
+              styles.suggestItemCard,
+              { backgroundColor: alpha(colors.card, 0.85), borderColor: colors.border },
+            ]}
+          >
+            {spec.reason ? (
+              <Text variant="caption" tone="muted">
+                {spec.reason}
+              </Text>
+            ) : null}
+            <TextField
+              label="Account name"
+              value={spec.name}
+              editable={!isCreated}
+              onChangeText={(val) => updateSpec(idx, { name: val })}
+            />
+            <SelectField
+              label="Type"
+              value={spec.type}
+              options={ACCOUNT_TYPE_OPTIONS}
+              sheetTitle="Select account type"
+              disabled={isCreated}
+              onChange={(val) => updateSpec(idx, { type: val })}
+            />
+            <TextField
+              label="Category / Sub-type"
+              placeholder={spec.type === 'ASSET' ? 'Bank' : spec.type === 'INCOME' ? 'Salary' : 'General'}
+              value={spec.subType ?? ''}
+              editable={!isCreated}
+              onChangeText={(val) => updateSpec(idx, { subType: val })}
+            />
+            {spec.type === 'ASSET' || spec.type === 'LIABILITY' || spec.openingBalance !== undefined ? (
+              <TextField
+                label="Opening balance (₹)"
+                placeholder="0"
+                keyboardType="decimal-pad"
+                value={spec.openingBalance !== undefined ? String(spec.openingBalance) : ''}
+                editable={!isCreated}
+                onChangeText={(val) =>
+                  updateSpec(idx, {
+                    openingBalance: val.trim() === '' ? undefined : Number(val),
+                  })
+                }
+              />
+            ) : null}
+
+            {isCreated ? (
+              <Chip label={`${spec.name} created`} icon="checkmark-circle" compact selected />
+            ) : (
+              <Button
+                label={`Create ${spec.name || 'Account'} (${spec.type})`}
+                size="sm"
+                icon="add"
+                loading={creatingIdx === idx}
+                disabled={creatingIdx !== null || !spec.name.trim()}
+                onPress={async () => {
+                  setCreatingIdx(idx);
+                  try {
+                    await onCreateAccount(spec);
+                    setCreatedNames((prev) => [...prev, spec.name.toLowerCase()]);
+                  } finally {
+                    setCreatingIdx(null);
+                  }
+                }}
+              />
+            )}
+          </View>
+        );
+      })}
+
+      {action.followUpAction && allCreated ? (
+        <MobileActionCard
+          action={{
+            id: `${action.id}-followup`,
+            tool: action.followUpAction.tool,
+            label: action.followUpAction.label,
+            arguments: action.followUpAction.arguments,
+          }}
+          writeMode={writeMode}
+          done={done}
+          skipped={false}
+          loading={loading}
+          disabled={disabled}
+          paymentAccounts={paymentAccounts}
+          expenseAccounts={expenseAccounts}
+          onApprove={(finalAction, rememberAccountName) =>
+            onRunFollowUp(action.followUpAction!, finalAction, rememberAccountName)
+          }
+          onSkip={onSkip}
+        />
+      ) : !allCreated ? (
+        <View style={{ alignItems: 'flex-end' }}>
+          <Button label="Dismiss" size="sm" variant="ghost" onPress={onSkip} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 function MobileActionCard({
@@ -103,6 +329,7 @@ function MobileActionCard({
   disabled,
   paymentAccounts,
   expenseAccounts,
+  onQuickCreateAccount,
   onApprove,
   onSkip,
 }: MobileActionCardProps) {
@@ -111,16 +338,25 @@ function MobileActionCard({
   const args = action.arguments ?? {};
   const initialPaid = String(args.paid_from ?? args.paidFrom ?? '').trim();
   const initialCategory = String(args.category ?? '').trim();
+  const matchedInitialPaid = useMemo(
+    () => matchAccountName(paymentAccounts, initialPaid),
+    [paymentAccounts, initialPaid],
+  );
+  const matchedInitialCategory = useMemo(
+    () => matchAccountName(expenseAccounts, initialCategory),
+    [expenseAccounts, initialCategory],
+  );
 
   const [paidFrom, setPaidFrom] = useState<string>(
-    () => matchAccountName(paymentAccounts, initialPaid) || initialPaid,
+    () => matchedInitialPaid || initialPaid,
   );
   const [category, setCategory] = useState<string>(
-    () => matchAccountName(expenseAccounts, initialCategory) || initialCategory,
+    () => matchedInitialCategory || initialCategory,
   );
   const [editingPaid, setEditingPaid] = useState(false);
   const [editingCategory, setEditingCategory] = useState(false);
   const [rememberDefault, setRememberDefault] = useState(false);
+  const [creatingMissing, setCreatingMissing] = useState<'paid' | 'cat' | null>(null);
 
   useEffect(() => {
     if (initialPaid) {
@@ -206,6 +442,34 @@ function MobileActionCard({
                 }}
                 disabled={loading || disabled}
               />
+              {initialPaid && !matchedInitialPaid && onQuickCreateAccount ? (
+                <Button
+                  label={`Create "${initialPaid}" account`}
+                  size="sm"
+                  variant="tonal"
+                  icon="add"
+                  loading={creatingMissing === 'paid'}
+                  disabled={creatingMissing !== null}
+                  onPress={async () => {
+                    setCreatingMissing('paid');
+                    try {
+                      await onQuickCreateAccount({
+                        name: initialPaid,
+                        type: /card|loan/i.test(initialPaid) ? 'LIABILITY' : 'ASSET',
+                        subType: /card/i.test(initialPaid)
+                          ? 'Credit Card'
+                          : /cash/i.test(initialPaid)
+                            ? 'Cash'
+                            : 'Bank',
+                      });
+                      setPaidFrom(initialPaid);
+                      setEditingPaid(false);
+                    } finally {
+                      setCreatingMissing(null);
+                    }
+                  }}
+                />
+              ) : null}
               {paidFrom.trim() ? (
                 <View style={styles.inlineRowBetween}>
                   <Chip
@@ -260,6 +524,30 @@ function MobileActionCard({
                 }}
                 disabled={loading || disabled}
               />
+              {initialCategory && !matchedInitialCategory && onQuickCreateAccount ? (
+                <Button
+                  label={`Create "${initialCategory}" category`}
+                  size="sm"
+                  variant="tonal"
+                  icon="add"
+                  loading={creatingMissing === 'cat'}
+                  disabled={creatingMissing !== null}
+                  onPress={async () => {
+                    setCreatingMissing('cat');
+                    try {
+                      await onQuickCreateAccount({
+                        name: initialCategory,
+                        type: 'EXPENSE',
+                        subType: initialCategory,
+                      });
+                      setCategory(initialCategory);
+                      setEditingCategory(false);
+                    } finally {
+                      setCreatingMissing(null);
+                    }
+                  }}
+                />
+              ) : null}
               {editingCategory && !missingCategory ? (
                 <View style={{ alignItems: 'flex-end' }}>
                   <Button
@@ -361,12 +649,18 @@ export default function AiAgentScreen() {
   const scrollRef = useRef<ScrollView>(null);
 
   const { data: accounts = [] } = useGetAccounts();
+  const addAccount = useAddAccount();
+  const approveTx = useApproveTransaction();
   const paymentAccounts = useMemo(
     () => accounts.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY'),
     [accounts],
   );
   const expenseAccounts = useMemo(
     () => accounts.filter((a) => a.type === 'EXPENSE'),
+    [accounts],
+  );
+  const existingAccountNames = useMemo(
+    () => new Set(accounts.map((a) => a.name.toLowerCase())),
     [accounts],
   );
 
@@ -388,6 +682,7 @@ export default function AiAgentScreen() {
   const [sending, setSending] = useState(false);
   const [statusText, setStatusText] = useState('Thinking…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
+  const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
 
   const refreshEngineAndMemories = useCallback(() => {
     void Promise.all([
@@ -558,6 +853,46 @@ export default function AiAgentScreen() {
     }
   };
 
+  const handleCreateSuggestedAccount = async (spec: MobileSuggestedAccountSpec) => {
+    try {
+      await addAccount.mutateAsync({
+        name: spec.name.trim(),
+        type: spec.type,
+        subType: spec.subType?.trim() || undefined,
+        openingBalance:
+          spec.openingBalance !== undefined && Number.isFinite(spec.openingBalance)
+            ? String(spec.openingBalance)
+            : undefined,
+      });
+      invalidateLedger();
+      snackbar.show({ message: `Created ${spec.name.trim()} (${spec.type})`, tone: 'income' });
+    } catch (error) {
+      snackbar.show({ message: errorMessage(error, 'Could not create account'), tone: 'expense' });
+      throw error;
+    }
+  };
+
+  const handlePostDraft = async (bubbleId: string, txId: number) => {
+    if (postingDraftId !== null) return;
+    setPostingDraftId(txId);
+    try {
+      await approveTx.mutateAsync(txId);
+      invalidateLedger();
+      setMessages((prev) =>
+        prev.map((bubble) =>
+          bubble.id === bubbleId
+            ? { ...bubble, postedDraftIds: [...(bubble.postedDraftIds ?? []), txId] }
+            : bubble,
+        ),
+      );
+      snackbar.show({ message: 'Posted to main ledger', tone: 'income' });
+    } catch (error) {
+      snackbar.show({ message: errorMessage(error, 'Could not post draft'), tone: 'expense' });
+    } finally {
+      setPostingDraftId(null);
+    }
+  };
+
   const handleSkipAction = (bubbleId: string, actionId: string) => {
     setMessages((prev) =>
       prev.map((bubble) =>
@@ -690,12 +1025,7 @@ export default function AiAgentScreen() {
                     },
                   ]}
                 >
-                  <Text
-                    variant="body"
-                    color={isUser ? colors.onPrimary : colors.foreground}
-                  >
-                    {msg.content}
-                  </Text>
+                  <ChatMarkdown content={msg.content} inverse={isUser} />
 
                   {msg.executedTools && msg.executedTools.length > 0 ? (
                     <View style={styles.toolChips}>
@@ -714,23 +1044,85 @@ export default function AiAgentScreen() {
                     </View>
                   ) : null}
 
-                  {msg.pendingActions?.map((action) => (
-                    <MobileActionCard
-                      key={action.id}
-                      action={action}
-                      writeMode={engineConfig?.writeMode ?? 'DRAFT'}
-                      done={Boolean(msg.resolvedActionIds?.includes(action.id))}
-                      skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
-                      loading={runningActionId === action.id}
-                      disabled={Boolean(runningActionId)}
-                      paymentAccounts={paymentAccounts}
-                      expenseAccounts={expenseAccounts}
-                      onApprove={(updatedAction, rememberAccountName) =>
-                        void handleApproveAction(msg.id, updatedAction, rememberAccountName)
-                      }
-                      onSkip={() => handleSkipAction(msg.id, action.id)}
-                    />
-                  ))}
+                  {extractDraftTransactions(msg.executedTools).map((draftTx) => {
+                    const posted = Boolean(msg.postedDraftIds?.includes(draftTx.id));
+                    return (
+                      <View
+                        key={`draft-${draftTx.id}`}
+                        style={[
+                          styles.draftBanner,
+                          {
+                            backgroundColor: alpha(colors.primary, 0.08),
+                            borderColor: alpha(colors.primary, 0.28),
+                          },
+                        ]}
+                      >
+                        <View style={styles.flex}>
+                          <Text variant="label" numberOfLines={1}>
+                            {draftTx.description}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts — ready to post'}
+                          </Text>
+                        </View>
+                        {posted ? (
+                          <Chip label="Posted" icon="checkmark-circle" compact selected />
+                        ) : (
+                          <Button
+                            label="Post to Ledger"
+                            size="sm"
+                            icon="checkmark"
+                            loading={postingDraftId === draftTx.id}
+                            disabled={postingDraftId !== null}
+                            onPress={() => void handlePostDraft(msg.id, draftTx.id)}
+                          />
+                        )}
+                      </View>
+                    );
+                  })}
+
+                  {msg.pendingActions?.map((action) =>
+                    action.tool === 'suggest_create_account' ? (
+                      <MobileSuggestedAccountsCard
+                        key={action.id}
+                        action={action}
+                        existingAccountNames={existingAccountNames}
+                        writeMode={engineConfig?.writeMode ?? 'DRAFT'}
+                        done={Boolean(msg.resolvedActionIds?.includes(action.id))}
+                        skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
+                        loading={runningActionId === action.id}
+                        disabled={Boolean(runningActionId)}
+                        paymentAccounts={paymentAccounts}
+                        expenseAccounts={expenseAccounts}
+                        onCreateAccount={handleCreateSuggestedAccount}
+                        onRunFollowUp={(followUp, finalAction, rememberAccountName) =>
+                          void handleApproveAction(
+                            msg.id,
+                            { ...action, tool: followUp.tool, arguments: finalAction.arguments },
+                            rememberAccountName,
+                          )
+                        }
+                        onSkip={() => handleSkipAction(msg.id, action.id)}
+                      />
+                    ) : (
+                      <MobileActionCard
+                        key={action.id}
+                        action={action}
+                        writeMode={engineConfig?.writeMode ?? 'DRAFT'}
+                        done={Boolean(msg.resolvedActionIds?.includes(action.id))}
+                        skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
+                        loading={runningActionId === action.id}
+                        disabled={Boolean(runningActionId)}
+                        paymentAccounts={paymentAccounts}
+                        expenseAccounts={expenseAccounts}
+                        onQuickCreateAccount={handleCreateSuggestedAccount}
+                        onApprove={(updatedAction, rememberAccountName) =>
+                          void handleApproveAction(msg.id, updatedAction, rememberAccountName)
+                        }
+                        onSkip={() => handleSkipAction(msg.id, action.id)}
+                      />
+                    ),
+                  )}
                 </Card>
               </View>
             );
@@ -954,6 +1346,23 @@ const styles = StyleSheet.create({
   memoryAddRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
+    gap: space.xs,
+  },
+  draftBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs + 2,
+    marginTop: space.xs,
+  },
+  suggestItemCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+    padding: space.sm,
     gap: space.xs,
   },
 });

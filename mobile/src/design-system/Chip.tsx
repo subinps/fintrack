@@ -4,7 +4,7 @@ import { TouchableOpacity } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { radius, space } from './tokens';
+import { alpha, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface ChipProps {
@@ -40,15 +40,15 @@ export const Chip = React.memo(function Chip({
   trailing,
   accessibilityLabel,
 }: ChipProps) {
-  const { colors, screenWidth } = useTheme();
+  const { colors, screenWidth, dark } = useTheme();
   const isCompactPhone = screenWidth < 360;
 
   const bg = field ? colors.card : selected ? tone ?? colors.primarySoft : colors.surfaceStrong;
   const border = field
-    ? colors.borderStrong
+    ? alpha(colors.foreground, dark ? 0.16 : 0.14)
     : selected
-      ? tone ?? colors.primary
-      : colors.borderStrong;
+      ? tone ?? alpha(colors.primary, 0.5)
+      : alpha(colors.foreground, dark ? 0.11 : 0.09);
   const fg = field
     ? colors.foreground
     : selected
@@ -62,6 +62,7 @@ export const Chip = React.memo(function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled: !!disabled }}
       disabled={disabled}
+      hitSlop={compact ? { top: 6, bottom: 6, left: 4, right: 4 } : { top: 2, bottom: 2 }}
       activeOpacity={0.78}
       onPress={() => {
         void selectionHaptic();

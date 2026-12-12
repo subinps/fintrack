@@ -89,6 +89,7 @@ export function Button({
     flatStyle.flex !== undefined ||
     flatStyle.flexGrow !== undefined ||
     flatStyle.width !== undefined;
+  const autoHitSlop = rest.hitSlop ?? (minHeight < 44 ? { top: 6, bottom: 6, left: 4, right: 4 } : undefined);
 
   return (
     <Animated.View style={[{ alignSelf: resolvedAlignSelf, minWidth: 0, maxWidth: '100%' }, style, animStyle]}>
@@ -97,6 +98,7 @@ export function Button({
         accessibilityState={{ disabled: !!isDisabled, busy: loading }}
         accessibilityLabel={label}
         disabled={isDisabled}
+        hitSlop={autoHitSlop}
         unstable_pressDelay={0}
         android_ripple={{ color: palette.ripple }}
         onPressIn={() => {
@@ -115,8 +117,16 @@ export function Button({
             minHeight,
             paddingVertical: size === 'sm' ? space.xs + 2 : space.sm,
             backgroundColor: palette.bg,
-            borderColor: palette.border,
-            borderWidth: variant === 'outline' || variant === 'tonal' ? 1 : 0,
+            borderColor:
+              variant === 'filled' || variant === 'danger'
+                ? 'rgba(255,255,255,0.16)'
+                : palette.border,
+            borderWidth:
+              variant === 'outline' || variant === 'tonal'
+                ? 1
+                : variant === 'filled' || variant === 'danger'
+                  ? StyleSheet.hairlineWidth
+                  : 0,
             paddingHorizontal: padX,
             opacity: isDisabled ? 0.45 : pressed ? 0.92 : 1,
             alignSelf: resolvedAlignSelf,
@@ -178,12 +188,14 @@ export function IconButton({
     variant === 'solid' ? colors.primarySolid : variant === 'tonal' ? colors.headerIcon : 'transparent';
   const iconColor = color ?? (variant === 'solid' ? colors.onPrimary : colors.foreground);
 
+  const iconHitSlop = rest.hitSlop ?? (size < 44 ? Math.ceil((44 - size) / 2) : 6);
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       unstable_pressDelay={0}
-      hitSlop={6}
+      hitSlop={iconHitSlop}
       android_ripple={{ color: colors.borderStrong, borderless: true, radius: size / 2 }}
       onPress={(event) => {
         void selectionHaptic();

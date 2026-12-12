@@ -37,7 +37,7 @@ import {
   useKeyboardScrollHost,
   useTheme,
 } from '../../design-system';
-import { radius, space } from '../../design-system/tokens';
+import { alpha, radius, space } from '../../design-system/tokens';
 import {
   useAddAccount,
   useAddTransaction,
@@ -901,7 +901,13 @@ export function EntryScreen({
                 onPress={() => setDeleteOpen(true)}
               />
             </>
-          ) : undefined
+          ) : (
+            <AppBarAction
+              icon="sparkles-outline"
+              label="Record with FinTrack AI"
+              onPress={() => router.replace('/ai-agent')}
+            />
+          )
         }
       />
 
@@ -1697,7 +1703,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
           styles.trigger,
           {
             backgroundColor: colors.surfaceStrong,
-            borderColor: account ? colors.borderStrong : colors.border,
+            borderColor: alpha(colors.foreground, account ? 0.14 : 0.08),
             opacity: pressed ? 0.85 : 1,
           },
         ]}
@@ -1733,7 +1739,7 @@ const styles = StyleSheet.create({
   fields: { gap: space.sm },
   flex: { flex: 1, minWidth: 0 },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  transferStack: { gap: space.xs },
+  transferStack: { gap: space.sm },
   swapRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.xxs },
   swapLine: { flex: 1, height: StyleSheet.hairlineWidth },
   swapPill: {

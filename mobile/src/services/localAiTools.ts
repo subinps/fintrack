@@ -170,18 +170,26 @@ export async function executeLocalTool(
           };
         }
 
-        let categoryAccount =
-          (categoryQuery
-            ? expenseCandidates.find(
-                (a) =>
-                  a.name.toLowerCase() === categoryQuery ||
-                  a.name.toLowerCase().includes(categoryQuery),
-              )
-            : null) ?? expenseCandidates[0];
+        let categoryAccount = categoryQuery
+          ? expenseCandidates.find(
+              (a) =>
+                a.name.toLowerCase() === categoryQuery ||
+                a.name.toLowerCase().includes(categoryQuery),
+            )
+          : expenseCandidates[0];
+
+        if (!categoryAccount && categoryQuery) {
+          return {
+            isError: true,
+            result: {
+              error: `No expense category matched "${String(args.category)}". Available categories: ${expenseCandidates.map((a) => a.name).join(', ') || 'none'}`,
+            },
+          };
+        }
 
         if (!categoryAccount) {
           categoryAccount = await ledger.createAccount({
-            name: typeof args.category === 'string' && args.category.trim() ? args.category.trim() : 'General Expense',
+            name: 'General Expense',
             type: 'EXPENSE',
           });
         }
@@ -200,6 +208,8 @@ export async function executeLocalTool(
         return {
           isError: false,
           result: {
+            id: created.id,
+            description: created.description,
             created,
             status: writeMode === 'DIRECT' ? 'COMPLETED' : 'DRAFT',
             paidFrom: sourceAccount.name,
@@ -282,6 +292,8 @@ export function describeMobileToolActivity(
         : `Preparing "${desc || 'ledger entry'}"…`;
     case 'ask_account_choice':
       return done ? 'Asked which account paid' : 'Checking which account you paid from…';
+    case 'suggest_create_account':
+      return done ? 'Suggested creating missing account' : 'Preparing account suggestion…';
     case 'save_memory':
       return done ? 'Saved preference to memory' : 'Saving preference to memory…';
     case 'delete_memory':

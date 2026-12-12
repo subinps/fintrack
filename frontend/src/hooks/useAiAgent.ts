@@ -33,6 +33,14 @@ export interface ExecutedToolTrace {
   isError: boolean;
 }
 
+export interface SuggestedAccountSpec {
+  name: string;
+  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY';
+  subType?: string;
+  openingBalance?: number;
+  reason?: string;
+}
+
 export interface PendingWriteAction {
   id: string;
   tool: string;
@@ -40,6 +48,12 @@ export interface PendingWriteAction {
   arguments: Record<string, unknown>;
   description?: string;
   needsAccountSelection?: boolean;
+  suggestedAccounts?: SuggestedAccountSpec[];
+  followUpAction?: {
+    tool: string;
+    label: string;
+    arguments: Record<string, unknown>;
+  };
 }
 
 export interface MemoryMutation {
@@ -82,6 +96,7 @@ export interface AiChatItem {
   memoryOperations?: MemoryMutation[];
   resolvedIds?: string[];
   skippedIds?: string[];
+  postedDraftIds?: number[];
 }
 
 export const INITIAL_AI_MESSAGES: AiChatItem[] = [

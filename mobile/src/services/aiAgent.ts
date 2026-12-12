@@ -32,6 +32,14 @@ export interface MobileExecutedTool {
   isError: boolean;
 }
 
+export interface MobileSuggestedAccountSpec {
+  name: string;
+  type: 'EXPENSE' | 'INCOME' | 'ASSET' | 'LIABILITY';
+  subType?: string;
+  openingBalance?: number;
+  reason?: string;
+}
+
 export interface MobilePendingAction {
   id: string;
   tool: string;
@@ -39,6 +47,12 @@ export interface MobilePendingAction {
   arguments: Record<string, unknown>;
   description?: string;
   needsAccountSelection?: boolean;
+  suggestedAccounts?: MobileSuggestedAccountSpec[];
+  followUpAction?: {
+    tool: string;
+    label: string;
+    arguments: Record<string, unknown>;
+  };
 }
 
 export interface MobileAgentTurnResult {
@@ -70,6 +84,43 @@ const VIRTUAL_TOOLS: AgentToolDef[] = [
         },
       },
       required: ['amount', 'description'],
+    },
+  },
+  {
+    name: 'suggest_create_account',
+    description:
+      'Use when no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts matches what the user needs. Pass prefilled account suggestion(s) and optional pendingExpense so the user can create the account with one tap in chat.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accounts: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              type: { type: 'string', enum: ['EXPENSE', 'INCOME', 'ASSET', 'LIABILITY'] },
+              subType: { type: 'string' },
+              openingBalance: { type: 'number' },
+              reason: { type: 'string' },
+            },
+            required: ['name', 'type'],
+          },
+        },
+        pendingExpense: {
+          type: 'object',
+          properties: {
+            amount: { type: 'number' },
+            description: { type: 'string' },
+            category: { type: 'string' },
+            paid_from: { type: 'string' },
+            date: { type: 'string' },
+          },
+        },
+        question: { type: 'string' },
+      },
+      required: ['accounts'],
     },
   },
   {
@@ -111,6 +162,7 @@ const COMPACT_LOCAL_LLM_TOOL_NAMES = new Set([
   'net_worth_breakdown',
   'list_shared_groups',
   'ask_account_choice',
+  'suggest_create_account',
   'save_memory',
   'delete_memory',
 ]);
@@ -222,6 +274,72 @@ function handleVirtualToolCall(params: {
     return { toolResultPayload: ok };
   }
 
+  if (name === 'suggest_create_account') {
+    const rawList = Array.isArray(args.accounts) ? args.accounts : [];
+    const suggestedAccounts: MobileSuggestedAccountSpec[] = rawList
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+      .map((entry) => {
+        const rawType = String(entry.type ?? 'EXPENSE').toUpperCase();
+        const type: MobileSuggestedAccountSpec['type'] =
+          rawType === 'INCOME' || rawType === 'ASSET' || rawType === 'LIABILITY'
+            ? rawType
+            : 'EXPENSE';
+        return {
+          name: String(entry.name ?? '').trim() || 'New Account',
+          type,
+          ...(typeof entry.subType === 'string' && entry.subType.trim()
+            ? { subType: entry.subType.trim() }
+            : {}),
+          ...(typeof entry.openingBalance === 'number' && Number.isFinite(entry.openingBalance)
+            ? { openingBalance: entry.openingBalance }
+            : {}),
+          ...(typeof entry.reason === 'string' && entry.reason.trim()
+            ? { reason: entry.reason.trim() }
+            : {}),
+        };
+      });
+
+    const pendingExpense =
+      args.pendingExpense && typeof args.pendingExpense === 'object'
+        ? (args.pendingExpense as Record<string, unknown>)
+        : null;
+
+    executedTools.push({
+      id,
+      tool: name,
+      label: describeMobileToolActivity(name, args, true),
+      access: 'read',
+      arguments: args,
+      result: { prompted: true },
+      isError: false,
+    });
+
+    const summary = suggestedAccounts.map((a) => `${a.name} (${a.type})`).join(', ');
+    return {
+      askAccountPending: {
+        id: `${id}_create`,
+        tool: 'suggest_create_account',
+        label: describeMobileToolActivity(name, args, true),
+        arguments: args,
+        suggestedAccounts,
+        description:
+          typeof args.question === 'string' && args.question.trim()
+            ? args.question.trim()
+            : `I could not find ${summary}. Create it below with one tap:`,
+        ...(pendingExpense && pendingExpense.amount && pendingExpense.description
+          ? {
+              followUpAction: {
+                tool: 'quick_add_expense',
+                label: describeMobileToolActivity('quick_add_expense', pendingExpense, true),
+                arguments: pendingExpense,
+              },
+            }
+          : {}),
+      },
+      toolResultPayload: { prompted: true },
+    };
+  }
+
   // ask_account_choice
   const paidFrom =
     typeof args.paid_from === 'string' && args.paid_from.trim()
@@ -321,7 +439,8 @@ async function runOnDeviceLlamaLoop(params: {
     buildMemoryBlock(workingMemories),
     'Rule 1: Call list_accounts first to inspect real account names and match related categories semantically (e.g. "zomato order 400" -> Food, Zomato, Dinner, or Dining category).',
     'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
-    'Rule 3: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
+    'Rule 3: If list_accounts has NO matching EXPENSE, INCOME, ASSET, or LIABILITY account, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so user can create it in 1 tap.',
+    'Rule 4: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
     'Rule 4: If the user asks you to remember a preference, call save_memory.',
     'Available tools:',
     toolSummary,
@@ -503,6 +622,7 @@ async function runOfflineCloudLoop(params: {
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
         'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
+        'MISSING ACCOUNT CREATION: When no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts fits the user request, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so the user can create it with one tap inside chat.',
         'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
       ].join('\n\n'),
     },
@@ -537,7 +657,9 @@ async function runOfflineCloudLoop(params: {
       };
     }
 
-    const askCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
+    const askCall = turn.toolCalls.find(
+      (call) => call.name === 'ask_account_choice' || call.name === 'suggest_create_account',
+    );
     const isIncompleteExpenseCall = (call: { name: string; arguments?: Record<string, unknown> }) =>
       call.name === 'quick_add_expense' &&
       (!String(call.arguments?.paid_from ?? call.arguments?.paidFrom ?? '').trim() ||

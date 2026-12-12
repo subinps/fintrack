@@ -29,7 +29,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { fontFamily, radius, space } from '../../src/design-system/tokens';
+import { alpha, fontFamily, radius, space } from '../../src/design-system/tokens';
 import {
   type Transaction,
   transactionAmount,
@@ -81,7 +81,7 @@ function shortIso(iso: string, locale: string) {
 
 function ActivityScreenContent() {
   const router = useRouter();
-  const { colors, currency, locale, screenWidth } = useTheme();
+  const { colors, dark, shadow, currency, locale, screenWidth } = useTheme();
   const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
@@ -386,7 +386,17 @@ function ActivityScreenContent() {
         ) : null}
       </ScrollView>
 
-      <View style={[styles.summary, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
+      <View
+        style={[
+          styles.summary,
+          {
+            backgroundColor: colors.card,
+            borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+            borderWidth: StyleSheet.hairlineWidth,
+          },
+          shadow(1),
+        ]}
+      >
         <Stat label="IN" value={flow.income} tone={colors.income} />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <Stat label="OUT" value={flow.expense} tone={colors.expense} />
@@ -505,9 +515,16 @@ function ActivityScreenContent() {
                         <SourceBadge source={entry.source} />
                       </View>
                       <Text variant="caption" tone="muted" numberOfLines={2} style={styles.legs}>
-                        {debits.length > 0 ? `DR ${debits.map((s) => s.account?.name).join(', ')}` : ''}
-                        {debits.length > 0 && credits.length > 0 ? '  ·  ' : ''}
-                        {credits.length > 0 ? `CR ${credits.map((s) => s.account?.name).join(', ')}` : ''}
+                        {debits.length === 1 && credits.length === 1
+                          ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
+                          : entry.splits.length > 2
+                            ? `Split across ${entry.splits.length} accounts`
+                            : [
+                                credits.map((s) => s.account?.name).filter(Boolean).join(', '),
+                                debits.map((s) => s.account?.name).filter(Boolean).join(', '),
+                              ]
+                                .filter(Boolean)
+                                .join(' → ')}
                       </Text>
                     </View>
                     <View style={styles.rowRight}>
@@ -547,7 +564,7 @@ function ActivityScreenContent() {
       <Fab
         label="Add"
         onPress={() => router.push('/add-transaction')}
-        style={{ position: 'absolute', right: space.lg, bottom: space.xl }}
+        style={{ position: 'absolute', right: space.lg, bottom: space.lg }}
       />
 
       <Sheet

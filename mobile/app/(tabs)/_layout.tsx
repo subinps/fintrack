@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
-import { radius, space, motion } from '../../src/design-system/tokens';
+import { alpha, radius, space, motion } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { useAuth } from '../../src/context/AuthContext';
@@ -183,6 +183,8 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
           styles.bar,
           {
             backgroundColor: colors.card,
+            borderColor: alpha(colors.foreground, 0.08),
+            borderWidth: StyleSheet.hairlineWidth,
           },
           shadow(2),
         ]}
@@ -196,7 +198,11 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
               pointerEvents="none"
               style={[
                 styles.floatingBubble,
-                { backgroundColor: colors.primarySoft },
+                {
+                  backgroundColor: colors.primarySoft,
+                  borderColor: alpha(colors.primary, 0.18),
+                  borderWidth: StyleSheet.hairlineWidth,
+                },
                 bubbleStyle,
               ]}
             />
@@ -294,10 +300,10 @@ const styles = StyleSheet.create({
   },
   floatingBubble: {
     position: 'absolute',
-    top: 4,
-    bottom: 4,
+    top: 2,
+    bottom: 2,
     left: 0,
-    borderRadius: radius.pill,
+    borderRadius: radius.lg,
   },
   badge: {
     position: 'absolute',
