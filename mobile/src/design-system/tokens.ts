@@ -542,8 +542,10 @@ export const motion = {
   quick: 120,
   base: 220,
   layout: 320,
+  easeOut: [0.23, 1, 0.32, 1] as const,
   spring: { damping: 18, stiffness: 220, mass: 0.9 },
   softSpring: { damping: 22, stiffness: 160, mass: 1 },
+  pressSpring: { damping: 24, stiffness: 420, mass: 0.7 },
 } as const;
 
 export const hit = {

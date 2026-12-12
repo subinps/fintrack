@@ -1,9 +1,11 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
-import { alpha, Colors, radius, space } from './tokens';
+import { alpha, Colors, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
+
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 
 export type CardVariant = 'solid' | 'tonal' | 'outline' | 'flat';
 
@@ -46,10 +48,10 @@ function PressableCard({
         unstable_pressDelay={0}
         android_ripple={{ color: colors.borderStrong }}
         onPressIn={() => {
-          if (!reduceMotion) scale.value = withSpring(0.985, { damping: 26, stiffness: 420 });
+          if (!reduceMotion) scale.value = withSpring(0.985, motion.pressSpring);
         }}
         onPressOut={() => {
-          if (!reduceMotion) scale.value = withSpring(1, { damping: 26, stiffness: 420 });
+          if (!reduceMotion) scale.value = withSpring(1, motion.pressSpring);
         }}
         onPress={() => {
           void selectionHaptic();
@@ -170,7 +172,7 @@ export const Card = React.memo(function Card({
 
   if (!onPress) {
     return entering && !reduceMotion ? (
-      <Animated.View style={outerLayoutStyle} entering={FadeInDown.duration(240)}>
+      <Animated.View style={outerLayoutStyle} entering={FadeInDown.duration(220).easing(EASE_OUT_FN)}>
         {body}
       </Animated.View>
     ) : (

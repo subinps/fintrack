@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
+  Easing,
   FadeInDown,
   useAnimatedStyle,
   useSharedValue,
@@ -12,6 +13,8 @@ import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { alpha, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
+
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 
 export interface ChoiceCardProps {
   title: string;
@@ -190,10 +193,10 @@ export const ChoiceCard = React.memo(function ChoiceCard({
         android_ripple={{ color: colors.borderStrong }}
         style={hasFlex ? { flex: 1 } : undefined}
         onPressIn={() => {
-          if (!reduceMotion && !disabled) pressScale.value = withSpring(0.98, { damping: 24, stiffness: 380 });
+          if (!reduceMotion && !disabled) pressScale.value = withSpring(0.98, motion.pressSpring);
         }}
         onPressOut={() => {
-          if (!reduceMotion) pressScale.value = withSpring(1, { damping: 24, stiffness: 380 });
+          if (!reduceMotion) pressScale.value = withSpring(1, motion.pressSpring);
         }}
         onPress={() => {
           void selectionHaptic();
@@ -308,9 +311,9 @@ export function StaggerView({
   if (reduceMotion) {
     return <View style={style}>{children}</View>;
   }
-  const delay = Math.min(index, 6) * 40;
+  const delay = Math.min(index, 6) * 35;
   return (
-    <Animated.View entering={FadeInDown.delay(delay).duration(240)} style={style}>
+    <Animated.View entering={FadeInDown.delay(delay).duration(210).easing(EASE_OUT_FN)} style={style}>
       {children}
     </Animated.View>
   );

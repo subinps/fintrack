@@ -18,6 +18,7 @@ import {
   DeltaChip,
   EmptyState,
   ErrorState,
+  IconButton,
   InfoButton,
   ListItem,
   Money,
@@ -296,6 +297,8 @@ function HomeScreenContent() {
             key={item.id}
             accessibilityRole="button"
             accessibilityLabel={item.label}
+            unstable_pressDelay={0}
+            pressRetentionOffset={8}
             android_ripple={{ color: colors.borderStrong }}
             onPress={() => {
               void selectionHaptic();
@@ -941,17 +944,19 @@ function HomeScreenContent() {
                   divider={idx < arr.length - 1}
                   trailing={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      <Button
-                        label="↑"
+                      <IconButton
+                        icon="arrow-up"
+                        label={`Move ${meta.title} up`}
                         variant="ghost"
-                        size="sm"
+                        size={36}
                         disabled={idx === 0}
                         onPress={() => setOverviewLayout((prev) => moveOverviewCard(prev, cardId, -1))}
                       />
-                      <Button
-                        label="↓"
+                      <IconButton
+                        icon="arrow-down"
+                        label={`Move ${meta.title} down`}
                         variant="ghost"
-                        size="sm"
+                        size={36}
                         disabled={idx === arr.length - 1}
                         onPress={() => setOverviewLayout((prev) => moveOverviewCard(prev, cardId, 1))}
                       />
@@ -995,11 +1000,13 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderRadius: radius.md,
+    borderCurve: 'continuous',
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.xs,
     gap: 5,
+    overflow: 'hidden',
   },
   quickTileIcon: {
     width: 34,

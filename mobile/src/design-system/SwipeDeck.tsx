@@ -141,12 +141,13 @@ export function SubTabScene({
       opacity.value = 1;
       return;
     }
-    offset.value = direction === 'next' ? 28 : -28;
-    scale.value = 0.965;
-    opacity.value = 0.3;
-    offset.value = withSpring(0, motion.softSpring);
-    scale.value = withSpring(1, motion.spring);
-    opacity.value = withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
+    const easeOut = Easing.bezier(...motion.easeOut);
+    offset.value = direction === 'next' ? 24 : -24;
+    scale.value = 0.975;
+    opacity.value = 0.35;
+    offset.value = withTiming(0, { duration: 200, easing: easeOut });
+    scale.value = withTiming(1, { duration: 200, easing: easeOut });
+    opacity.value = withTiming(1, { duration: 190, easing: easeOut });
   }, [tabKey, direction, reduceMotion, offset, scale, opacity]);
 
   const animStyle = useAnimatedStyle(() => ({

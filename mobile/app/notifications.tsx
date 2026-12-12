@@ -1,9 +1,8 @@
 import React, { useMemo } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
-  Card,
   Chip,
   EmptyState,
   ListItem,
@@ -14,6 +13,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import { useGetNotifications, useMarkNotificationsRead, useClearNotifications, type AppNotification } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { routeFromNotificationData } from '../src/services/pushNotifications';
@@ -54,12 +54,21 @@ function relativeTime(iso: string) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
+type GroupPos = 'first' | 'middle' | 'last' | 'single';
+
 type Row =
   | { kind: 'section'; key: string; title: string; hint?: string; count?: number }
-  | { kind: 'item'; key: string; item: AppNotification; divider: boolean };
+  | { kind: 'item'; key: string; item: AppNotification; position: GroupPos };
+
+function groupPosition(index: number, total: number): GroupPos {
+  if (total <= 1) return 'single';
+  if (index === 0) return 'first';
+  if (index === total - 1) return 'last';
+  return 'middle';
+}
 
 export default function NotificationsScreen() {
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const router = useRouter();
   const snackbar = useSnackbar();
   const { data, isLoading, refetch, isRefetching } = useGetNotifications();
@@ -90,7 +99,12 @@ export default function NotificationsScreen() {
     if (unreadRows.length > 0) {
       next.push({ kind: 'section', key: 'section-new', title: 'New', hint: 'Tap to mark read', count: unreadRows.length });
       unreadRows.forEach((item, index) =>
-        next.push({ kind: 'item', key: `u-${item.id}`, item, divider: index < unreadRows.length - 1 }),
+        next.push({
+          kind: 'item',
+          key: `u-${item.id}`,
+          item,
+          position: groupPosition(index, unreadRows.length),
+        }),
       );
     }
     if (readRows.length > 0) {
@@ -100,7 +114,12 @@ export default function NotificationsScreen() {
         title: unreadRows.length > 0 ? 'Earlier' : 'All notifications',
       });
       readRows.forEach((item, index) =>
-        next.push({ kind: 'item', key: `r-${item.id}`, item, divider: index < readRows.length - 1 }),
+        next.push({
+          kind: 'item',
+          key: `r-${item.id}`,
+          item,
+          position: groupPosition(index, readRows.length),
+        }),
       );
     }
     return next;
@@ -167,18 +186,36 @@ export default function NotificationsScreen() {
             />
           );
         }
-        const { item, divider } = row;
+        const { item, position } = row;
         const group = groupOf(item.type);
         const isUnread = !item.readAt;
+        const topRound = position === 'first' || position === 'single';
+        const bottomRound = position === 'last' || position === 'single';
         return (
-          <Card padding={0}>
+          <View
+            style={{
+              backgroundColor: colors.card,
+              borderTopLeftRadius: topRound ? radius.lg : 0,
+              borderTopRightRadius: topRound ? radius.lg : 0,
+              borderBottomLeftRadius: bottomRound ? radius.lg : 0,
+              borderBottomRightRadius: bottomRound ? radius.lg : 0,
+              borderCurve: 'continuous',
+              borderLeftWidth: StyleSheet.hairlineWidth,
+              borderRightWidth: StyleSheet.hairlineWidth,
+              borderTopWidth: topRound ? StyleSheet.hairlineWidth : 0,
+              borderBottomWidth: bottomRound ? StyleSheet.hairlineWidth : 0,
+              borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+              marginBottom: bottomRound ? space.sm : 0,
+              overflow: 'hidden',
+            }}
+          >
             <ListItem
               title={item.title}
               subtitle={item.body}
               icon={group.icon as never}
               iconTone={isUnread ? colors.primary : colors.mutedForeground}
               meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
-              divider={divider}
+              divider={!bottomRound}
               onPress={() => {
                 if (isUnread) void markRead.mutateAsync();
                 const target = routeFromNotificationData({ type: item.type, href: item.href });
@@ -187,7 +224,7 @@ export default function NotificationsScreen() {
                 }
               }}
             />
-          </Card>
+          </View>
         );
       }}
     />

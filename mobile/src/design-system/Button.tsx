@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { hit, radius, space } from './tokens';
+import { hit, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export type ButtonVariant = 'filled' | 'tonal' | 'outline' | 'ghost' | 'danger';
@@ -100,12 +100,13 @@ export function Button({
         disabled={isDisabled}
         hitSlop={autoHitSlop}
         unstable_pressDelay={0}
+        pressRetentionOffset={8}
         android_ripple={{ color: palette.ripple }}
         onPressIn={() => {
-          if (!reduceMotion && !isDisabled) scale.value = withSpring(0.97, { damping: 26, stiffness: 420 });
+          if (!reduceMotion && !isDisabled) scale.value = withSpring(0.97, motion.pressSpring);
         }}
         onPressOut={() => {
-          if (!reduceMotion) scale.value = withSpring(1, { damping: 26, stiffness: 420 });
+          if (!reduceMotion) scale.value = withSpring(1, motion.pressSpring);
         }}
         onPress={(event) => {
           if (haptic) void selectionHaptic();

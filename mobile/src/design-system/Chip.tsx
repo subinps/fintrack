@@ -1,6 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -57,18 +56,20 @@ export const Chip = React.memo(function Chip({
   const check = selected && !icon && !field;
 
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled: !!disabled }}
       disabled={disabled}
       hitSlop={compact ? { top: 6, bottom: 6, left: 4, right: 4 } : { top: 2, bottom: 2 }}
-      activeOpacity={0.78}
+      unstable_pressDelay={0}
+      pressRetentionOffset={8}
+      android_ripple={{ color: alpha(colors.primary, 0.14) }}
       onPress={() => {
         void selectionHaptic();
         onPress?.();
       }}
-      style={[
+      style={({ pressed }) => [
         styles.chip,
         {
           borderRadius: field ? radius.sm : radius.pill,
@@ -76,7 +77,7 @@ export const Chip = React.memo(function Chip({
           borderColor: border,
           minHeight: compact ? (isCompactPhone ? 32 : 36) : 44,
           paddingHorizontal: compact ? (isCompactPhone ? space.sm + 2 : space.md) : (isCompactPhone ? space.md + 2 : space.lg),
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled ? 0.45 : pressed ? 0.84 : 1,
         },
       ]}
     >
@@ -103,7 +104,7 @@ export const Chip = React.memo(function Chip({
         </View>
       ) : null}
       {field ? <Ionicons name="chevron-down" size={15} color={colors.mutedForeground} /> : null}
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 

@@ -4,6 +4,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { Easing as RNEasing, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -12,6 +13,8 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, computeScaledFontMetrics, useTheme } from '../../src/design-system';
 import { alpha, space, motion } from '../../src/design-system/tokens';
+
+const EASE_OUT = Easing.bezier(...motion.easeOut);
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { useAuth } from '../../src/context/AuthContext';
@@ -52,13 +55,13 @@ const TabBarButton = React.memo(function TabBarButton({
       return;
     }
     if (focused) {
-      iconScale.value = withSpring(1.05, { damping: 16, stiffness: 320 });
-      pillScaleX.value = withSpring(1, { damping: 18, stiffness: 300, mass: 0.7 });
-      pillOpacity.value = withTiming(1, { duration: 140 });
+      iconScale.value = withSpring(1.05, motion.pressSpring);
+      pillScaleX.value = withTiming(1, { duration: 190, easing: EASE_OUT });
+      pillOpacity.value = withTiming(1, { duration: 150, easing: EASE_OUT });
     } else {
-      iconScale.value = withSpring(1, motion.softSpring);
-      pillScaleX.value = withTiming(0.45, { duration: 120 });
-      pillOpacity.value = withTiming(0, { duration: 110 });
+      iconScale.value = withSpring(1, motion.pressSpring);
+      pillScaleX.value = withTiming(0.45, { duration: 130, easing: EASE_OUT });
+      pillOpacity.value = withTiming(0, { duration: 110, easing: EASE_OUT });
     }
   }, [focused, reduceMotion, iconScale, pillScaleX, pillOpacity]);
 

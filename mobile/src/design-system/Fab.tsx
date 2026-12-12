@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeOutDown, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeOutDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { hit, radius, space } from './tokens';
+import { hit, motion, radius, space } from './tokens';
 import { impactHaptic, selectionHaptic } from '../lib/haptics';
+
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 
 export interface FabAction {
   label: string;
@@ -35,17 +44,19 @@ export function Fab({
   }));
 
   return (
-    <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(240)} style={style}>
+    <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(200).easing(EASE_OUT_FN)} style={style}>
       <Animated.View style={animStyle}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
+          unstable_pressDelay={0}
+          pressRetentionOffset={8}
           android_ripple={{ color: 'rgba(255,255,255,0.24)', foreground: true }}
           onPressIn={() => {
-            if (!reduceMotion) scale.value = withSpring(0.95, { damping: 18, stiffness: 320 });
+            if (!reduceMotion) scale.value = withSpring(0.96, motion.pressSpring);
           }}
           onPressOut={() => {
-            if (!reduceMotion) scale.value = withSpring(1, { damping: 18, stiffness: 320 });
+            if (!reduceMotion) scale.value = withSpring(1, motion.pressSpring);
           }}
           onPress={() => {
             void impactHaptic();
@@ -115,8 +126,8 @@ export function FabMenu({
             {actions.map((action, index) => (
               <Animated.View
                 key={action.label}
-                entering={reduceMotion ? undefined : FadeInDown.delay(index * 45).duration(200)}
-                exiting={reduceMotion ? undefined : FadeOutDown.duration(120)}
+                entering={reduceMotion ? undefined : FadeInDown.delay(index * 35).duration(180).easing(EASE_OUT_FN)}
+                exiting={reduceMotion ? undefined : FadeOutDown.duration(110).easing(EASE_OUT_FN)}
               >
                 <Pressable
                   accessibilityRole="button"
@@ -182,6 +193,7 @@ const styles = StyleSheet.create({
     minWidth: 56,
     paddingHorizontal: space.xl,
     borderRadius: radius.md,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

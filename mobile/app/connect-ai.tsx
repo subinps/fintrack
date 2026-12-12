@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Share, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -18,7 +18,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { radius, space } from '../src/design-system/tokens';
 import {
   useCreateMcpToken,
   useDeleteMcpToken,
@@ -235,13 +235,31 @@ export default function ConnectAiScreen() {
             <Text variant="caption" tone="muted">
               Endpoint
             </Text>
-            <Button
-              label={setup.data.url}
-              variant="outline"
-              size="sm"
-              icon="share-outline"
-              onPress={() => void share(setup.data!.url, 'MCP endpoint')}
-            />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space.sm,
+                paddingHorizontal: space.md,
+                paddingVertical: space.sm,
+                borderRadius: radius.sm,
+                borderCurve: 'continuous',
+                backgroundColor: colors.surfaceStrong,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              }}
+            >
+              <Text variant="caption" selectable style={{ flex: 1 }}>
+                {setup.data.url}
+              </Text>
+              <Button
+                label="Share"
+                variant="outline"
+                size="sm"
+                icon="share-outline"
+                onPress={() => void share(setup.data!.url, 'MCP endpoint')}
+              />
+            </View>
             <Text variant="caption" tone="muted">
               {setup.data.tools.length} tools exposed · OAuth 2.1 (Password or Google) or Bearer PAT
             </Text>

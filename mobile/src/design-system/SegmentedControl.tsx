@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { alpha, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
+
+const EASE_OUT = Easing.bezier(...motion.easeOut);
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -41,28 +43,22 @@ export function SegmentedControl<T extends string>({
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
-  const stretch = useSharedValue(1);
   const inset = isTabs ? 0 : 2;
   const segment = width > 0 ? (width - inset * 2) / Math.max(1, options.length) : 0;
+  const indicatorWidth = isTabs ? Math.max(24, segment * 0.56) : segment;
+  const indicatorInset = isTabs ? (segment - indicatorWidth) / 2 : 0;
 
   useEffect(() => {
     const target = index * segment;
     if (reduceMotion) {
       offset.value = target;
-      stretch.value = 1;
     } else {
-      offset.value = withSpring(target, motion.softSpring);
-      stretch.value = withSequence(
-        withSpring(isTabs ? 1.04 : 1.06, { damping: 16, stiffness: 340 }),
-        withSpring(1, { damping: 20, stiffness: 280 }),
-      );
+      offset.value = withTiming(target, { duration: 200, easing: EASE_OUT });
     }
-  }, [index, segment, offset, stretch, reduceMotion, isTabs]);
+  }, [index, segment, offset, reduceMotion]);
 
   const indicator = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value }, { scaleX: stretch.value }],
-    width: isTabs ? Math.max(24, segment * 0.56) : segment,
-    marginLeft: isTabs ? (segment - Math.max(24, segment * 0.56)) / 2 : 0,
+    transform: [{ translateX: offset.value }],
   }));
 
   return (
@@ -90,6 +86,10 @@ export function SegmentedControl<T extends string>({
           pointerEvents="none"
           style={[
             isTabs ? styles.tabIndicator : styles.indicator,
+            {
+              width: indicatorWidth,
+              marginLeft: indicatorInset,
+            },
             isTabs
               ? { backgroundColor: colors.primarySolid }
               : {
@@ -109,6 +109,8 @@ export function SegmentedControl<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={option.count !== undefined ? `${option.label}, ${option.count}` : option.label}
+            unstable_pressDelay={0}
+            pressRetentionOffset={8}
             android_ripple={{ color: alpha(colors.primary, 0.14) }}
             onPress={() => {
               if (!active) {
@@ -116,7 +118,11 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }
             }}
-            style={[styles.segment, compact ? { paddingHorizontal: 2, gap: 3 } : null]}
+            style={({ pressed }) => [
+              styles.segment,
+              compact ? { paddingHorizontal: 2, gap: 3 } : null,
+              !active && pressed ? { opacity: 0.72 } : null,
+            ]}
           >
             {option.icon ? (
               <Ionicons

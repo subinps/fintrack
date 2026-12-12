@@ -1,11 +1,20 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { Button } from './Button';
-import { radius, space } from './tokens';
+import { alpha, motion, radius, space } from './tokens';
+
+const EASE_OUT = Easing.bezier(...motion.easeOut);
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 
 export interface DialogAction {
   label: string;
@@ -36,15 +45,46 @@ export function Dialog({
   actions,
   children,
 }: DialogProps) {
-  const { colors, shadow, reduceMotion } = useTheme();
+  const { colors, dark, shadow, reduceMotion } = useTheme();
+  const scale = useSharedValue(reduceMotion ? 1 : 0.95);
+  const opacity = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reduceMotion) {
+      scale.value = 1;
+      opacity.value = 1;
+      return;
+    }
+    scale.value = 0.95;
+    opacity.value = 0;
+    scale.value = withTiming(1, { duration: 190, easing: EASE_OUT });
+    opacity.value = withTiming(1, { duration: 160, easing: EASE_OUT });
+  }, [visible, reduceMotion, scale, opacity]);
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)} style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.58)' }]}>
+      <Animated.View
+        entering={reduceMotion ? undefined : FadeIn.duration(160).easing(EASE_OUT_FN)}
+        style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.58)' }]}
+      >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss" />
         <Animated.View
-          entering={reduceMotion ? undefined : ZoomIn.duration(210)}
-          style={[styles.card, { backgroundColor: colors.card, ...shadow(2) }]}
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: alpha(colors.foreground, dark ? 0.1 : 0.06),
+              borderWidth: StyleSheet.hairlineWidth,
+              ...shadow(2),
+            },
+            cardAnimStyle,
+          ]}
         >
           {icon ? (
             <View style={[styles.icon, { backgroundColor: iconColor ? `${iconColor}22` : colors.surfaceStrong }]}>
@@ -84,6 +124,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     borderRadius: radius.xl,
+    borderCurve: 'continuous',
     padding: space.xl,
     gap: space.lg,
   },

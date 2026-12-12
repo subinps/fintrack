@@ -1,10 +1,20 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text, useTheme } from '../design-system';
-import { radius, space } from '../design-system/tokens';
+import { motion, radius, space } from '../design-system/tokens';
 import { selectionHaptic } from '../lib/haptics';
+
+const EASE_OUT = Easing.bezier(...motion.easeOut);
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 
 type AlertButton = {
   text: string;
@@ -26,7 +36,28 @@ type CustomAlertProps = {
  * rendered invisible on the dark theme.
  */
 export default function CustomAlert({ visible, title, message, buttons, onClose }: CustomAlertProps) {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const scale = useSharedValue(reduceMotion ? 1 : 0.95);
+  const opacity = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reduceMotion) {
+      scale.value = 1;
+      opacity.value = 1;
+      return;
+    }
+    scale.value = 0.95;
+    opacity.value = 0;
+    scale.value = withTiming(1, { duration: 170, easing: EASE_OUT });
+    opacity.value = withTiming(1, { duration: 150, easing: EASE_OUT });
+  }, [visible, reduceMotion, scale, opacity]);
+
+  const cardAnim = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
   if (!visible) return null;
 
   const lower = title.toLowerCase();
@@ -38,14 +69,14 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
 
   return (
     <Animated.View
-      entering={FadeIn.duration(120)}
-      exiting={FadeOut.duration(120)}
+      entering={reduceMotion ? undefined : FadeIn.duration(140).easing(EASE_OUT_FN)}
+      exiting={reduceMotion ? undefined : FadeOut.duration(120).easing(EASE_OUT_FN)}
       style={[StyleSheet.absoluteFillObject, styles.overlay]}
     >
       <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.66)' }]} />
-      <View
+      <Animated.View
         accessibilityViewIsModal
-        style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+        style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, cardAnim]}
       >
         <View style={styles.body}>
           <View style={[styles.icon, { backgroundColor: `${tone}22` }]}>
@@ -89,7 +120,7 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
             );
           })}
         </View>
-      </View>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -100,6 +131,7 @@ const styles = StyleSheet.create({
     width: '86%',
     maxWidth: 360,
     borderRadius: radius.lg,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },

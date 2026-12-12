@@ -9,8 +9,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './ThemeProvider';
 import { Button } from './Button';
 import { Chip } from './Chip';
+import { Dialog } from './Dialog';
+import { Fab } from './Fab';
 import { ListItem } from './ListItem';
 import { Money } from './Money';
+import { ProgressBar } from './Progress';
 import { CalendarSheet, toLocalIsoDate } from './CalendarSheet';
 import { SelectField } from './SelectField';
 import { TextField } from './TextField';
@@ -742,5 +745,40 @@ describe('UI rendering and native interaction components', () => {
     } finally {
       scaleSpy.mockRestore();
     }
+  });
+
+  it('renders ProgressBar, Fab, and Dialog with accessible roles and GPU-safe layout transitions', async () => {
+    const onFab = jest.fn();
+    const { getByRole } = wrap(
+      <>
+        <ProgressBar value={0.65} />
+        <Fab label="Quick add" onPress={onFab} />
+      </>,
+    );
+
+    await waitFor(() => {
+      const bar = getByRole('progressbar');
+      expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 65 });
+      fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 200, height: 8 } } });
+      expect(bar.props.accessibilityValue.now).toBe(65);
+    });
+
+    fireEvent.press(getByRole('button', { name: 'Quick add' }));
+    expect(onFab).toHaveBeenCalledTimes(1);
+
+    const onDialogAction = jest.fn();
+    const dialogTree = wrap(
+      <Dialog
+        visible
+        title="Confirm update"
+        message="Changes apply across devices."
+        onClose={() => {}}
+        actions={[{ label: 'Apply', variant: 'filled', onPress: onDialogAction }]}
+      />,
+    );
+
+    await waitFor(() => expect(dialogTree.getByText('Confirm update')).toBeTruthy());
+    fireEvent.press(dialogTree.getByRole('button', { name: 'Apply' }));
+    expect(onDialogAction).toHaveBeenCalledTimes(1);
   });
 });

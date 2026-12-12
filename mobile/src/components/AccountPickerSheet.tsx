@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
-import { ScrollView, TouchableOpacity } from 'react-native-gesture-handler';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -78,16 +78,25 @@ const AccountRow = React.memo(function AccountRow({
   onSelect: (account: Account) => void;
 }) {
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={account.name}
-      activeOpacity={0.78}
-      onPress={() => onSelect(account)}
-      style={[
+      unstable_pressDelay={0}
+      pressRetentionOffset={8}
+      android_ripple={{ color: colors.borderStrong }}
+      onPress={() => {
+        void selectionHaptic();
+        onSelect(account);
+      }}
+      style={({ pressed }) => [
         styles.item,
         {
           borderColor: active ? colors.primary : colors.border,
-          backgroundColor: active ? colors.primarySoft : colors.surface,
+          backgroundColor: pressed
+            ? colors.surfaceStrong
+            : active
+              ? colors.primarySoft
+              : colors.surface,
         },
       ]}
     >
@@ -117,7 +126,7 @@ const AccountRow = React.memo(function AccountRow({
       <Text variant="caption" tabular monoSize="caption" tone="muted">
         {balanceLabel}
       </Text>
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
@@ -410,20 +419,23 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
               <Text variant="caption" tone="muted">
                 Category
               </Text>
-              <TouchableOpacity
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Category, ${newSubType}`}
-                activeOpacity={0.8}
+                unstable_pressDelay={0}
+                pressRetentionOffset={8}
+                android_ripple={{ color: colors.borderStrong }}
                 onPress={() => {
                   Keyboard.dismiss();
+                  void selectionHaptic();
                   setCatQuery('');
                   setStep('category');
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.catTrigger,
                   {
                     borderColor: colors.border,
-                    backgroundColor: colors.surface,
+                    backgroundColor: pressed ? colors.surfaceStrong : colors.surface,
                   },
                 ]}
               >
@@ -432,7 +444,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
                   {newSubType || 'Choose category'}
                 </Text>
                 <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-              </TouchableOpacity>
+              </Pressable>
             </View>
             <View style={styles.createActions}>
               <Button label="Back" variant="outline" onPress={() => setStep('list')} />
@@ -577,6 +589,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
     borderRadius: radius.sm,
+    borderCurve: 'continuous',
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -600,6 +613,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     borderWidth: 1,
     borderRadius: radius.sm,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
   },
   createActions: { flexDirection: 'row', gap: space.sm, justifyContent: 'flex-end', marginTop: space.sm },
 });

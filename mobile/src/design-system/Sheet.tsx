@@ -73,8 +73,9 @@ export function Sheet({
   });
 
   const translateY = useSharedValue(reduceMotion ? 0 : 280);
-  const panelScale = useSharedValue(reduceMotion ? 1 : 0.98);
+  const panelScale = useSharedValue(reduceMotion ? 1 : 0.96);
   const scrimOpacity = useSharedValue(visible ? 0.58 : 0);
+  const dismissDetentHit = useRef(false);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -97,34 +98,36 @@ export function Sheet({
 
   useEffect(() => {
     if (visible) {
-      void selectionHaptic();
       setMounted(true);
       return;
     }
     setAndroidKeyboardLift((prev) => (prev === 0 ? prev : 0));
     setAndroidMaxHeight((prev) => (prev === null ? prev : null));
     if (!mounted) return;
-    const dur = reduceMotion ? 0 : 140;
-    translateY.value = withTiming(240, { duration: dur, easing: Easing.in(Easing.cubic) });
-    panelScale.value = withTiming(0.985, { duration: dur });
-    scrimOpacity.value = withTiming(0, { duration: dur });
+    const dur = reduceMotion ? 0 : 150;
+    const easeOut = Easing.bezier(...motion.easeOut);
+    translateY.value = withTiming(240, { duration: dur, easing: easeOut });
+    panelScale.value = withTiming(0.97, { duration: dur, easing: easeOut });
+    scrimOpacity.value = withTiming(0, { duration: dur, easing: easeOut });
     const timer = setTimeout(() => setMounted(false), Math.max(dur, 16));
     return () => clearTimeout(timer);
   }, [visible, mounted, reduceMotion, translateY, panelScale, scrimOpacity]);
 
   useEffect(() => {
     if (!mounted || !visible) return;
+    dismissDetentHit.current = false;
     if (reduceMotion) {
       translateY.value = 0;
       panelScale.value = 1;
       scrimOpacity.value = 0.58;
     } else {
-      translateY.value = 160;
-      panelScale.value = 0.98;
+      const easeOut = Easing.bezier(...motion.easeOut);
+      translateY.value = 140;
+      panelScale.value = 0.965;
       scrimOpacity.value = 0;
-      translateY.value = withSpring(0, { damping: 24, stiffness: 320, mass: 0.85 });
-      panelScale.value = withSpring(1, motion.spring);
-      scrimOpacity.value = withTiming(0.58, { duration: 180, easing: Easing.out(Easing.cubic) });
+      translateY.value = withTiming(0, { duration: 240, easing: easeOut });
+      panelScale.value = withTiming(1, { duration: 240, easing: easeOut });
+      scrimOpacity.value = withTiming(0.58, { duration: 180, easing: easeOut });
     }
   }, [mounted, visible, reduceMotion, translateY, panelScale, scrimOpacity]);
 
@@ -151,8 +154,19 @@ export function Sheet({
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_, gs) => Math.abs(gs.dy) > 6 && Math.abs(gs.dy) > Math.abs(gs.dx),
+        onPanResponderGrant: () => {
+          dismissDetentHit.current = false;
+        },
         onPanResponderMove: (_, gs) => {
-          translateY.value = Math.max(0, gs.dy);
+          const dy = Math.max(0, gs.dy);
+          translateY.value = dy;
+          const pastThreshold = dy > 96;
+          if (pastThreshold && !dismissDetentHit.current) {
+            dismissDetentHit.current = true;
+            void selectionHaptic();
+          } else if (!pastThreshold && dismissDetentHit.current) {
+            dismissDetentHit.current = false;
+          }
         },
         onPanResponderRelease: (_, gs) => {
           if (gs.dy > 96 || gs.vy > 0.85) {
@@ -160,15 +174,16 @@ export function Sheet({
               closeRef.current();
               return;
             }
-            translateY.value = withTiming(360, { duration: motion.quick }, () => {
+            const easeOut = Easing.bezier(...motion.easeOut);
+            translateY.value = withTiming(360, { duration: 150, easing: easeOut }, () => {
               runOnJS(closeRef.current)();
             });
           } else {
-            translateY.value = withSpring(0, motion.softSpring);
+            translateY.value = withSpring(0, motion.pressSpring);
           }
         },
         onPanResponderTerminate: () => {
-          translateY.value = withSpring(0, motion.softSpring);
+          translateY.value = withSpring(0, motion.pressSpring);
         },
       }),
     [reduceMotion, translateY],
@@ -284,6 +299,7 @@ const styles = StyleSheet.create({
   panel: {
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingTop: space.sm,

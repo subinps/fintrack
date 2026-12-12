@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import React, { useEffect, useState } from 'react';
+import { LayoutChangeEvent, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { motion, radius, space } from './tokens';
+
+const EASE_OUT = Easing.bezier(...motion.easeOut);
 
 export type Pace = 'ON_TRACK' | 'WATCH' | 'OVER' | 'NEUTRAL';
 
@@ -14,7 +16,7 @@ export function paceColor(colors: ReturnType<typeof useTheme>['colors'], pace: P
   return colors.primary;
 }
 
-/** Rounded bar that animates on the UI thread; used for budgets, goals and category shares. */
+/** Rounded bar that animates on the UI thread via GPU transform; used for budgets, goals and category shares. */
 export function ProgressBar({
   value,
   tone,
@@ -29,19 +31,35 @@ export function ProgressBar({
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors, reduceMotion } = useTheme();
+  const [trackWidth, setTrackWidth] = useState(0);
   const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
-  const progress = useSharedValue(0);
+  const progress = useSharedValue(clamped);
 
   useEffect(() => {
-    progress.value = reduceMotion ? clamped : withTiming(clamped, { duration: motion.layout });
+    progress.value = reduceMotion
+      ? clamped
+      : withTiming(clamped, { duration: motion.layout, easing: EASE_OUT });
   }, [clamped, progress, reduceMotion]);
 
-  const animated = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
+  const animated = useAnimatedStyle(() => {
+    if (trackWidth <= 0) {
+      return { width: `${clamped * 100}%` };
+    }
+    return {
+      width: '100%',
+      transform: [{ translateX: -(1 - progress.value) * trackWidth }],
+    };
+  }, [trackWidth, clamped]);
 
   return (
     <View
+      accessible
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
+      onLayout={(event: LayoutChangeEvent) => {
+        const w = event.nativeEvent.layout.width;
+        if (w > 0 && w !== trackWidth) setTrackWidth(w);
+      }}
       style={[
         { height, borderRadius: radius.pill, backgroundColor: track ?? colors.surfaceStrong, overflow: 'hidden' },
         style,
