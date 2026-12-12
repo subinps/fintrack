@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,6 +30,7 @@ import {
 } from '../src/hooks/useQueries';
 import {
   captureReceiptPhoto,
+  consumePendingReceiptPhoto,
   downloadAttachmentToCache,
   filenameToDescription,
   formatFileBytes,
@@ -64,6 +65,7 @@ export default function ReceiptsVaultScreen() {
   const [linkTarget, setLinkTarget] = useState<TransactionAttachment | null>(null);
   const [previewImage, setPreviewImage] = useState<{ uri: string; title: string; attachment: TransactionAttachment } | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [capturingCamera, setCapturingCamera] = useState(false);
 
   const items = useMemo(
     () => (filter === 'unlinked' ? unlinkedQuery.data ?? [] : allQuery.data ?? []),
@@ -72,19 +74,46 @@ export default function ReceiptsVaultScreen() {
   const loading = filter === 'unlinked' ? unlinkedQuery.isLoading : allQuery.isLoading;
   const usage = usageQuery.data;
 
+  const uploadPickedFiles = async (files: Parameters<typeof uploadAttachment.mutateAsync>[0]['file'][]) => {
+    for (const file of files) {
+      await uploadAttachment.mutateAsync({ file, transactionId: null });
+    }
+    notifySuccess(files.length === 1 ? 'Receipt uploaded' : `${files.length} receipts uploaded`);
+  };
+
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void consumePendingReceiptPhoto().then(async ({ files, rejectedReason }) => {
+      if (!active) return;
+      if (rejectedReason) notifyError(rejectedReason);
+      if (files.length === 0) return;
+      try {
+        await uploadPickedFiles(files);
+      } catch (error) {
+        notifyError(errorMessage(error, 'Could not upload captured receipt'));
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
+
   const handleUpload = async (source: 'files' | 'camera' = 'files') => {
+    if (source === 'camera' && capturingCamera) return;
+    if (source === 'camera') setCapturingCamera(true);
     try {
       const { files, rejectedReason } =
         source === 'camera' ? await captureReceiptPhoto() : await pickReceiptFiles(true);
       if (rejectedReason) notifyError(rejectedReason);
       if (files.length === 0) return;
 
-      for (const file of files) {
-        await uploadAttachment.mutateAsync({ file, transactionId: null });
-      }
-      notifySuccess(files.length === 1 ? 'Receipt uploaded' : `${files.length} receipts uploaded`);
+      await uploadPickedFiles(files);
     } catch (error) {
       notifyError(errorMessage(error, source === 'camera' ? 'Could not capture receipt photo' : 'Could not upload receipt'));
+    } finally {
+      if (source === 'camera') setCapturingCamera(false);
     }
   };
 

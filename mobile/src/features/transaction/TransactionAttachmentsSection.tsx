@@ -31,6 +31,7 @@ import {
 import * as SecureStore from '../../lib/secureStore';
 import {
   captureReceiptPhoto,
+  consumePendingReceiptPhoto,
   downloadAttachmentToCache,
   formatFileBytes,
   isImageAttachment,
@@ -100,6 +101,7 @@ export function TransactionAttachmentsSection({
   const [deleteTarget, setDeleteTarget] = useState<TransactionAttachment | null>(null);
   const [previewImage, setPreviewImage] = useState<{ uri: string; title: string; attachment?: TransactionAttachment } | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [capturingCamera, setCapturingCamera] = useState(false);
 
   const attachedItems = attachmentsQuery.data ?? [];
   const unlinkedItems = unlinkedQuery.data ?? [];
@@ -147,8 +149,41 @@ export function TransactionAttachmentsSection({
     }
   };
 
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void consumePendingReceiptPhoto().then(({ files, rejectedReason }) => {
+      if (!active) return;
+      if (rejectedReason) notifyError(rejectedReason);
+      if (files.length === 0) return;
+      if (mode === 'edit' && transactionId) {
+        void (async () => {
+          for (const file of files) {
+            await uploadAttachment.mutateAsync({ file, transactionId });
+          }
+          notifySuccess('Receipt attached');
+        })();
+      } else {
+        onAddPendingFiles(files);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // Run once once server mode is known so Android camera activity restarts recover the photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
+
   const handlePickFiles = () => addResolvedFiles(() => pickReceiptFiles(true), 'Could not pick that document or image');
-  const handleTakePhoto = () => addResolvedFiles(() => captureReceiptPhoto(), 'Could not capture receipt photo');
+  const handleTakePhoto = async () => {
+    if (capturingCamera) return;
+    setCapturingCamera(true);
+    try {
+      await addResolvedFiles(() => captureReceiptPhoto(), 'Could not capture receipt photo');
+    } finally {
+      setCapturingCamera(false);
+    }
+  };
 
   const handleOpenAttachment = async (attachment: TransactionAttachment) => {
     setOpeningId(attachment.id);
@@ -227,8 +262,8 @@ export function TransactionAttachmentsSection({
               variant="outline"
               size="sm"
               icon="camera-outline"
-              loading={uploadAttachment.isPending}
-              disabled={uploadAttachment.isPending || totalCount >= MAX_ATTACHMENTS_PER_TX}
+              loading={capturingCamera || uploadAttachment.isPending}
+              disabled={capturingCamera || uploadAttachment.isPending || totalCount >= MAX_ATTACHMENTS_PER_TX}
               onPress={() => void handleTakePhoto()}
             />
             <Button

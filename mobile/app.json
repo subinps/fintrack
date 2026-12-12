@@ -73,7 +73,9 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow FinTrack to take receipt photos."
+          "cameraPermission": "Allow FinTrack to take receipt photos.",
+          "photosPermission": false,
+          "microphonePermission": false
         }
       ],
       [

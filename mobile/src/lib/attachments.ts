@@ -85,56 +85,59 @@ export async function pickReceiptFiles(multiple = true): Promise<{
   };
 }
 
-/**
- * Launch the device camera to capture a receipt image and return it normalized for upload.
- * Guards gracefully when running on an older native build that has not bundled expo-image-picker yet.
- */
-export async function captureReceiptPhoto(): Promise<{
-  files: MobilePickedFile[];
-  rejectedReason?: string;
-}> {
-  let ImagePicker: typeof import('expo-image-picker') | null = null;
-  try {
-    ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
-  } catch {
-    return {
-      files: [],
-      rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
-    };
-  }
+type ImagePickerModule = typeof import('expo-image-picker');
+type ImagePickerAssetLike = {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+};
 
-  if (
-    !ImagePicker ||
-    typeof ImagePicker.requestCameraPermissionsAsync !== 'function' ||
-    typeof ImagePicker.launchCameraAsync !== 'function'
-  ) {
-    return {
-      files: [],
-      rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
-    };
-  }
+let captureInFlight: Promise<{ files: MobilePickedFile[]; rejectedReason?: string }> | null = null;
 
+const MISSING_CAMERA_BUILD_MSG =
+  'Camera capture requires an updated mobile app build (rebuild the APK with expo-image-picker). You can still attach photos from files.';
+
+function loadImagePicker(): ImagePickerModule | null {
   try {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      return {
-        files: [],
-        rejectedReason: 'Camera permission is needed to take a receipt photo.',
+    if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
+      const core = require('expo-modules-core') as {
+        requireOptionalNativeModule?: (name: string) => unknown;
       };
+      if (
+        typeof core?.requireOptionalNativeModule === 'function' &&
+        (globalThis as { expo?: { modules?: Record<string, unknown> } }).expo?.modules &&
+        !core.requireOptionalNativeModule('ExponentImagePicker')
+      ) {
+        return null;
+      }
     }
-
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-      exif: false,
-      allowsEditing: false,
-    });
-
-    if (result.canceled || !result.assets?.length) {
-      return { files: [] };
+    const mod = require('expo-image-picker') as ImagePickerModule;
+    if (
+      !mod ||
+      typeof mod.requestCameraPermissionsAsync !== 'function' ||
+      typeof mod.launchCameraAsync !== 'function'
+    ) {
+      return null;
     }
+    return mod;
+  } catch {
+    return null;
+  }
+}
 
-    const asset = result.assets[0];
+async function normalizeCapturedAssets(
+  assets: ImagePickerAssetLike[] | null | undefined,
+): Promise<{ files: MobilePickedFile[]; rejectedReason?: string }> {
+  if (!assets?.length) {
+    return { files: [] };
+  }
+
+  const accepted: MobilePickedFile[] = [];
+  let oversizedCount = 0;
+
+  for (const asset of assets) {
+    if (!asset?.uri) continue;
     let size = typeof asset.fileSize === 'number' ? asset.fileSize : undefined;
     if (size === undefined && Platform.OS !== 'web') {
       try {
@@ -148,10 +151,8 @@ export async function captureReceiptPhoto(): Promise<{
     }
 
     if (typeof size === 'number' && size > MAX_ATTACHMENT_BYTES) {
-      return {
-        files: [],
-        rejectedReason: 'Captured photo exceeded the 5 MB limit.',
-      };
+      oversizedCount += 1;
+      continue;
     }
 
     const rawName = asset.fileName?.trim() || '';
@@ -160,25 +161,149 @@ export async function captureReceiptPhoto(): Promise<{
     const name = rawName || `receipt-${Date.now()}${ext}`;
     const mimeType = inferMimeType(name, asset.mimeType || 'image/jpeg');
 
-    return {
-      files: [
-        {
-          uri: asset.uri,
-          name,
-          mimeType,
-          size,
-        },
-      ],
-    };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : '';
-    if (msg.toLowerCase().includes('native module') || msg.toLowerCase().includes('cannot find')) {
+    accepted.push({
+      uri: asset.uri,
+      name,
+      mimeType,
+      size,
+    });
+  }
+
+  return {
+    files: accepted,
+    rejectedReason:
+      oversizedCount > 0 && accepted.length === 0
+        ? 'Captured photo exceeded the 5 MB limit.'
+        : undefined,
+  };
+}
+
+/**
+ * Launch the device camera to capture a receipt image and return it normalized for upload.
+ * Guards against missing native modules, concurrent invocations, and Android Glide OOM crashes.
+ */
+export async function captureReceiptPhoto(): Promise<{
+  files: MobilePickedFile[];
+  rejectedReason?: string;
+}> {
+  if (captureInFlight) {
+    return captureInFlight;
+  }
+
+  const run = async (): Promise<{ files: MobilePickedFile[]; rejectedReason?: string }> => {
+    const ImagePicker = loadImagePicker();
+    if (!ImagePicker) {
       return {
         files: [],
-        rejectedReason: 'Camera capture requires the updated mobile app build. You can still attach photos from files.',
+        rejectedReason: MISSING_CAMERA_BUILD_MSG,
       };
     }
-    throw error;
+
+    try {
+      let granted = false;
+      let canAskAgain = true;
+
+      if (typeof ImagePicker.getCameraPermissionsAsync === 'function') {
+        const current = await ImagePicker.getCameraPermissionsAsync();
+        granted = Boolean(current?.granted);
+        canAskAgain = current?.canAskAgain !== false;
+      }
+
+      if (!granted) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        granted = Boolean(permission?.granted);
+        canAskAgain = permission?.canAskAgain !== false;
+      }
+
+      if (!granted) {
+        return {
+          files: [],
+          rejectedReason: canAskAgain
+            ? 'Camera permission is needed to take a receipt photo.'
+            : 'Camera permission is blocked. Enable Camera for FinTrack in your device Settings.',
+        };
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        // quality: 1 uses RawImageExporter on Android, bypassing Glide full-resolution Bitmap decode OOMs.
+        quality: Platform.OS === 'android' ? 1 : 0.85,
+        exif: false,
+        allowsEditing: false,
+      });
+
+      if (result?.canceled || !result?.assets?.length) {
+        return { files: [] };
+      }
+
+      return await normalizeCapturedAssets(result.assets.slice(0, 1));
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error ?? '');
+      const lower = msg.toLowerCase();
+      if (lower.includes('native module') || lower.includes('cannot find') || lower.includes('not available')) {
+        return {
+          files: [],
+          rejectedReason: MISSING_CAMERA_BUILD_MSG,
+        };
+      }
+      if (lower.includes('permission')) {
+        return {
+          files: [],
+          rejectedReason: 'Camera permission is needed to take a receipt photo.',
+        };
+      }
+      if (lower.includes('resolve activity') || lower.includes('no camera')) {
+        return {
+          files: [],
+          rejectedReason: 'No camera app is available on this device. You can attach photos from files instead.',
+        };
+      }
+      return {
+        files: [],
+        rejectedReason: msg || 'Could not capture receipt photo. Try attaching from files instead.',
+      };
+    }
+  };
+
+  captureInFlight = run().finally(() => {
+    captureInFlight = null;
+  });
+  return captureInFlight;
+}
+
+/**
+ * Recover a camera capture if Android killed MainActivity while the camera intent was open.
+ */
+export async function consumePendingReceiptPhoto(): Promise<{
+  files: MobilePickedFile[];
+  rejectedReason?: string;
+}> {
+  if (Platform.OS !== 'android') {
+    return { files: [] };
+  }
+  const ImagePicker = loadImagePicker();
+  if (!ImagePicker || typeof ImagePicker.getPendingResultAsync !== 'function') {
+    return { files: [] };
+  }
+  try {
+    const pending: unknown = await ImagePicker.getPendingResultAsync();
+    if (!pending) return { files: [] };
+    const entries = Array.isArray(pending) ? pending : [pending];
+    const assets: ImagePickerAssetLike[] = [];
+    for (const item of entries) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        !('canceled' in item && Boolean((item as { canceled?: unknown }).canceled)) &&
+        'assets' in item &&
+        Array.isArray((item as { assets?: unknown }).assets)
+      ) {
+        assets.push(...((item as { assets: ImagePickerAssetLike[] }).assets));
+      }
+    }
+    return await normalizeCapturedAssets(assets);
+  } catch {
+    return { files: [] };
   }
 }
 

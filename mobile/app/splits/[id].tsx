@@ -59,6 +59,7 @@ import {
 } from '../../src/hooks/useSplits';
 import {
   captureReceiptPhoto,
+  consumePendingReceiptPhoto,
   downloadAttachmentToCache,
   formatFileBytes,
   isImageAttachment,
@@ -424,6 +425,20 @@ export default function SplitGroupScreen() {
     setSelectedShareExpenseIds(initial);
     setShareExisting(initial.length > 0);
   }
+
+  useEffect(() => {
+    let active = true;
+    void consumePendingReceiptPhoto().then(({ files, rejectedReason }) => {
+      if (!active) return;
+      if (rejectedReason) notify(rejectedReason);
+      if (files.length > 0) {
+        setPendingReceipts((prev) => [...prev, ...files].slice(0, 10));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handlePickExpenseReceipts(targetExpenseId?: string, source: 'files' | 'camera' = 'files') {
     try {
