@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Share, Switch, View } from 'react-native';
+import { Share, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -20,15 +20,12 @@ import {
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import {
-  useClearMcpAudit,
   useCreateMcpToken,
   useDeleteMcpToken,
-  useMcpAudit,
   useMcpSettings,
   useMcpSetup,
   useMcpTokens,
   useRevokeMcpToken,
-  useUpdateMcpSettings,
   useUpdateMcpToken,
   type McpScope,
   type McpToken,
@@ -51,7 +48,6 @@ export default function ConnectAiScreen() {
 
   const tokens = useMcpTokens(online);
   const setup = useMcpSetup(online);
-  const audit = useMcpAudit(10, online);
   const settings = useMcpSettings(online);
   const accounts = useGetAccounts();
 
@@ -59,8 +55,6 @@ export default function ConnectAiScreen() {
   const updateToken = useUpdateMcpToken();
   const revokeToken = useRevokeMcpToken();
   const deleteToken = useDeleteMcpToken();
-  const updateSettings = useUpdateMcpSettings();
-  const clearAudit = useClearMcpAudit();
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<McpToken | null>(null);
@@ -153,44 +147,9 @@ export default function ConnectAiScreen() {
     ]);
   };
 
-  const confirmClearLogs = () => {
-    const count = settings.data?.auditCount ?? audit.data?.length ?? 0;
-    showAlert('Clear MCP logs', `Delete all ${count} stored MCP activity log${count === 1 ? '' : 's'} from your database?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear logs',
-        style: 'destructive',
-        onPress: () => {
-          clearAudit.mutate(undefined, {
-            onSuccess: (res) =>
-              snackbar.show({
-                message: `Cleared ${res.deletedCount} log${res.deletedCount === 1 ? '' : 's'}`,
-                tone: 'income',
-              }),
-            onError: () => snackbar.show({ message: 'Could not clear MCP logs', tone: 'expense' }),
-          });
-        },
-      },
-    ]);
-  };
-
-  const toggleLogging = (next: boolean) => {
-    updateSettings.mutate(
-      { auditEnabled: next },
-      {
-        onSuccess: () =>
-          snackbar.show({
-            message: next ? 'MCP logging enabled' : 'MCP logging disabled',
-            tone: 'income',
-          }),
-        onError: () => snackbar.show({ message: 'Could not update logging setting', tone: 'expense' }),
-      },
-    );
-  };
-
   const rows = tokens.data ?? [];
   const auditEnabled = settings.data?.auditEnabled ?? true;
-  const auditCount = settings.data?.auditCount ?? audit.data?.length ?? 0;
+  const auditCount = settings.data?.auditCount ?? 0;
 
   if (isLocalMode) {
     return (
@@ -380,56 +339,21 @@ export default function ConnectAiScreen() {
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Recent calls" hint="Control logging to save DB space" />
-        <Card padding={space.md} style={{ gap: space.sm }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
-            <View style={{ flex: 1 }}>
-              <Text variant="body">Log MCP tool calls</Text>
-              <Text variant="caption" tone="muted">
-                {auditEnabled
-                  ? `${auditCount} log${auditCount === 1 ? '' : 's'} stored in DB`
-                  : `Paused · ${auditCount} stored in DB`}
-              </Text>
-            </View>
-            <Switch
-              value={auditEnabled}
-              onValueChange={toggleLogging}
-              disabled={settings.isLoading || updateSettings.isPending}
-              trackColor={{ false: colors.surfaceStrong, true: colors.primary }}
-            />
-          </View>
-          <Button
-            label={auditCount > 0 ? `Clear all logs (${auditCount})` : 'Clear all logs'}
-            variant="outline"
-            size="sm"
-            icon="trash-outline"
-            accent={colors.expense}
-            disabled={auditCount === 0 || clearAudit.isPending}
-            onPress={confirmClearLogs}
+        <SectionHeader title="Audit & activity" hint="Inspect recent calls & control DB logging" />
+        <Card padding={0}>
+          <ListItem
+            title="MCP tool call audit log"
+            subtitle={
+              auditEnabled
+                ? `${auditCount} log${auditCount === 1 ? '' : 's'} recorded · Logging active`
+                : `Logging paused · ${auditCount} stored`
+            }
+            icon="terminal-outline"
+            iconTone={auditEnabled ? colors.primary : colors.mutedForeground}
+            chevron
+            onPress={() => router.push('/settings/mcp-audit')}
           />
         </Card>
-
-        {audit.isLoading ? (
-          <SkeletonList rows={3} />
-        ) : (audit.data ?? []).length === 0 ? (
-          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            {auditEnabled ? 'No tool calls recorded yet.' : 'Logging is paused — new tool calls are not saved.'}
-          </Text>
-        ) : (
-          <Card padding={0}>
-            {(audit.data ?? []).map((entry, index) => (
-              <ListItem
-                key={entry.id}
-                title={entry.tool}
-                subtitle={entry.summary ?? entry.error ?? '—'}
-                meta={`${new Date(entry.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} · ${entry.durationMs ?? 0} ms`}
-                icon={entry.status === 'OK' ? 'checkmark-circle-outline' : entry.status === 'DENIED' ? 'lock-closed-outline' : 'alert-circle-outline'}
-                iconTone={entry.status === 'OK' ? colors.income : entry.status === 'DENIED' ? colors.mutedForeground : colors.expense}
-                divider={index < (audit.data ?? []).length - 1}
-              />
-            ))}
-          </Card>
-        )}
       </View>
 
       <Sheet

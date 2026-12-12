@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -659,6 +659,7 @@ export default function AiAgentScreen() {
   const { colors, fonts } = useTheme();
   const inputMetrics = useScaledTextMetrics('body');
   const router = useRouter();
+  const routeParams = useLocalSearchParams<{ memories?: string }>();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
@@ -704,17 +705,32 @@ export default function AiAgentScreen() {
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
 
   const refreshEngineAndMemories = useCallback(() => {
-    void syncAiSettingsFromServer()
-      .catch(() => undefined)
-      .then(() =>
-        Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]),
-      )
-      .then(([info, cfg, savedMems]) => {
+    void Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]).then(
+      ([info, cfg, savedMems]) => {
         setEngineInfo(info);
         setEngineConfig(cfg);
         setMemories(savedMems);
-      });
+      },
+    );
+    void syncAiSettingsFromServer()
+      .then((res) => {
+        if (!res.synced) return;
+        return Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]).then(
+          ([info, cfg, savedMems]) => {
+            setEngineInfo(info);
+            setEngineConfig(cfg);
+            setMemories(savedMems);
+          },
+        );
+      })
+      .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (routeParams.memories === '1') {
+      setMemoriesOpen(true);
+    }
+  }, [routeParams.memories]);
 
   useFocusEffect(
     useCallback(() => {

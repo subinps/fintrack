@@ -214,6 +214,7 @@ export default function ReceiptsVaultScreen() {
           ) : null}
 
           <SegmentedControl<VaultFilter>
+            variant="tabs"
             value={filter}
             onChange={setFilter}
             options={[

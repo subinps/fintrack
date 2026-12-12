@@ -82,6 +82,7 @@ export default function DesignGallery() {
       }
     >
       <SegmentedControl
+        variant="tabs"
         options={[
           { value: 'tokens', label: 'Colour' },
           { value: 'type', label: 'Type' },

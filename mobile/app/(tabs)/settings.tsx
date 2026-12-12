@@ -235,6 +235,15 @@ function SettingsScreenContent() {
             onPress={() => router.push('/settings/account')}
           />
           <ListItem
+            title="AI engine & alert capture"
+            subtitle="Cloud API / Offline AI, safety mode, monitored apps & keywords"
+            icon="sparkles-outline"
+            iconTone={colors.equity}
+            chevron
+            divider
+            onPress={() => router.push('/automation/settings')}
+          />
+          <ListItem
             title="Modules & navigation"
             subtitle={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active · Customize tabs & Home`}
             icon="apps-outline"

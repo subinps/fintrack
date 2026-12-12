@@ -81,6 +81,7 @@ export default function ReportsScreen() {
       onRefresh={() => void active.refetch()}
     >
       <SegmentedControl
+        variant="tabs"
         options={[
           { value: 'PNL', label: 'P&L' },
           { value: 'BALANCE', label: 'Balance' },

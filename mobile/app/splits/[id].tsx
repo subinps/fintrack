@@ -722,6 +722,7 @@ export default function SplitGroupScreen() {
 
             {/* Grouped Navigation */}
             <SegmentedControl<GroupViewTab>
+              variant="tabs"
               value={groupTab}
               onChange={setGroupTab}
               dense

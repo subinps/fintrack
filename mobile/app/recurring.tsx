@@ -8,7 +8,6 @@ import {
   Card,
   ChartLine,
   Chip,
-  Dialog,
   Divider,
   EmptyState,
   ErrorState,
@@ -32,13 +31,9 @@ import {
   RecurringSuggestion,
   useCreateRecurringRule,
   useCreateRuleFromTransaction,
-  useDeleteRecurringRule,
-  useRecurringAction,
   useRecurringForecast,
-  useRecurringOccurrences,
   useRecurringRules,
   useRecurringSuggestions,
-  useUpdateRecurringRule,
 } from '../src/hooks/useRecurring';
 import { transactionAmount, transactionKind, useGetAccounts, useGetTransaction } from '../src/hooks/useQueries';
 import { decimalToMinor, minor, Paise } from '../src/lib/money';
@@ -125,9 +120,6 @@ export default function RecurringScreen() {
   const [tab, setTab] = useState<Tab>('RULES');
   const [ruleFilter, setRuleFilter] = useState<RuleFilter>('ALL');
   const [statView, setStatView] = useState<StatModalKind>(null);
-  const [selected, setSelected] = useState<RecurringRule | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
-  const [historyRule, setHistoryRule] = useState<RecurringRule | null>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
@@ -146,10 +138,6 @@ export default function RecurringScreen() {
   const rules = useRecurringRules();
   const forecast = useRecurringForecast(30);
   const suggestions = useRecurringSuggestions();
-  const occurrencesQuery = useRecurringOccurrences(historyRule?.id ?? null);
-  const action = useRecurringAction();
-  const update = useUpdateRecurringRule();
-  const remove = useDeleteRecurringRule();
   const create = useCreateRecurringRule();
   const createFromTransaction = useCreateRuleFromTransaction();
 
@@ -267,26 +255,6 @@ export default function RecurringScreen() {
       scheduledOut,
     };
   }, [points]);
-
-  async function runRule(rule: RecurringRule, next: 'pause' | 'resume' | 'skip-next' | 'run-now') {
-    try {
-      await action.mutateAsync({ id: rule.id, action: next });
-      snackbar.show({
-        message:
-          next === 'run-now'
-            ? `${rule.name} posted`
-            : next === 'skip-next'
-              ? `Next ${rule.name} skipped`
-              : next === 'pause'
-                ? `${rule.name} paused`
-                : `${rule.name} resumed`,
-        tone: next === 'pause' ? 'expense' : 'income',
-      });
-      setSelected(null);
-    } catch (cause) {
-      notify(errorMessage(cause, 'That action did not go through'));
-    }
-  }
 
   async function acceptSuggestion(suggestionId: string) {
     const suggestion = suggestions.data?.find((item) => item.id === suggestionId);
@@ -419,6 +387,7 @@ export default function RecurringScreen() {
       </View>
 
       <SegmentedControl
+        variant="tabs"
         options={[
           { value: 'RULES', label: 'Rules', count: activeRules.length },
           { value: 'UPCOMING', label: 'Upcoming' },
@@ -627,7 +596,7 @@ export default function RecurringScreen() {
                             />
                           )
                         }
-                        onPress={() => setSelected(rule)}
+                        onPress={() => router.push(`/recurring/${rule.id}`)}
                         chevron
                       />
                     );
@@ -728,7 +697,7 @@ export default function RecurringScreen() {
                   trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="body" />}
                   onPress={() => {
                     setStatView(null);
-                    setSelected(rule);
+                    router.push(`/recurring/${rule.id}`);
                   }}
                 />
               ))
@@ -807,7 +776,7 @@ export default function RecurringScreen() {
                   trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="body" />}
                   onPress={() => {
                     setStatView(null);
-                    setSelected(rule);
+                    router.push(`/recurring/${rule.id}`);
                   }}
                 />
               ))
@@ -839,136 +808,6 @@ export default function RecurringScreen() {
               />
             </>
           ) : null}
-        </View>
-      </Sheet>
-
-      {/* Selected Rule Actions Sheet */}
-      <Sheet
-        visible={selected !== null}
-        onClose={() => setSelected(null)}
-        title={selected?.name}
-        description={
-          selected
-            ? `${friendlyRule(selected)} · ${selected.runCount} runs · ${
-                selected.mode === 'AUTO_POST' ? 'posts automatically' : 'asks you first'
-              }`
-            : undefined
-        }
-      >
-        <View style={{ gap: space.sm, paddingBottom: space.xl }}>
-          <Button
-            label="Edit schedule & splits"
-            variant="tonal"
-            icon="create-outline"
-            onPress={() => {
-              const target = selected;
-              setSelected(null);
-              if (target) {
-                setSeedSuggestion(null);
-                setEditingRule(target);
-                setEditorOpen(true);
-              }
-            }}
-          />
-          <Button
-            label="Run history"
-            variant="tonal"
-            icon="time-outline"
-            onPress={() => {
-              const target = selected;
-              setSelected(null);
-              if (target) setHistoryRule(target);
-            }}
-          />
-          <Button
-            label="Post the next one now"
-            variant="tonal"
-            icon="play"
-            onPress={() => selected && void runRule(selected, 'run-now')}
-          />
-          <Button
-            label="Skip the next one"
-            variant="tonal"
-            icon="play-skip-forward"
-            onPress={() => selected && void runRule(selected, 'skip-next')}
-          />
-          <Button
-            label={selected?.isActive ? 'Pause this rule' : 'Resume this rule'}
-            variant="tonal"
-            icon={selected?.isActive ? 'pause' : 'play'}
-            onPress={() => selected && void runRule(selected, selected.isActive ? 'pause' : 'resume')}
-          />
-          <Button
-            label={selected?.mode === 'AUTO_POST' ? 'Switch to: Ask me first' : 'Switch to: Post automatically'}
-            variant="ghost"
-            icon="swap-horizontal"
-            onPress={async () => {
-              if (!selected) return;
-              try {
-                await update.mutateAsync({
-                  id: selected.id,
-                  mode: selected.mode === 'AUTO_POST' ? 'CONFIRM' : 'AUTO_POST',
-                });
-                snackbar.show({ message: 'Updated how this rule posts', tone: 'income' });
-                setSelected(null);
-              } catch (cause) {
-                notify(errorMessage(cause, 'Could not change that'));
-              }
-            }}
-          />
-          <Button
-            label="Delete this rule"
-            variant="danger"
-            icon="trash-outline"
-            onPress={() => {
-              setConfirmDelete(selected);
-              setSelected(null);
-            }}
-          />
-        </View>
-      </Sheet>
-
-      {/* Run History Sheet */}
-      <Sheet
-        visible={historyRule !== null}
-        onClose={() => setHistoryRule(null)}
-        title={historyRule ? `${historyRule.name} history` : 'Run history'}
-        description="Every scheduled occurrence generated for this rule."
-      >
-        <View style={{ paddingBottom: space.xl }}>
-          {occurrencesQuery.isLoading ? (
-            <SkeletonList rows={3} />
-          ) : (occurrencesQuery.data?.length ?? 0) === 0 ? (
-            <Text variant="body" tone="muted" align="center" style={{ paddingVertical: space.lg }}>
-              Nothing has run for this rule yet.
-            </Text>
-          ) : (
-            <Card padding={0}>
-              {(occurrencesQuery.data ?? []).map((occ, idx, arr) => (
-                <ListItem
-                  key={occ.id}
-                  title={occ.dueDate.slice(0, 10)}
-                  subtitle={occ.error ?? occ.note ?? occ.status}
-                  icon={
-                    occ.status === 'POSTED'
-                      ? 'checkmark-circle'
-                      : occ.status === 'FAILED'
-                        ? 'alert-circle'
-                        : 'time-outline'
-                  }
-                  iconTone={
-                    occ.status === 'POSTED'
-                      ? colors.income
-                      : occ.status === 'FAILED'
-                        ? colors.expense
-                        : colors.mutedForeground
-                  }
-                  divider={idx < arr.length - 1}
-                  trailing={occ.amountPaise ? <Money value={minor(occ.amountPaise)} size="body" /> : <Chip label={occ.status} compact />}
-                />
-              ))}
-            </Card>
-          )}
         </View>
       </Sheet>
 
@@ -1075,31 +914,6 @@ export default function RecurringScreen() {
           setEditingRule(null);
           setSeedSuggestion(null);
         }}
-      />
-
-      <Dialog
-        visible={confirmDelete !== null}
-        onClose={() => setConfirmDelete(null)}
-        title="Delete this rule?"
-        message={`${confirmDelete?.name ?? 'This rule'} stops posting. Transactions it already created stay in the ledger.`}
-        actions={[
-          { label: 'Keep it', onPress: () => setConfirmDelete(null) },
-          {
-            label: 'Delete',
-            variant: 'danger',
-            onPress: async () => {
-              if (!confirmDelete) return;
-              try {
-                await remove.mutateAsync(confirmDelete.id);
-                snackbar.show({ message: `${confirmDelete.name} deleted`, tone: 'default' });
-              } catch (cause) {
-                notify(errorMessage(cause, 'Could not delete that rule'));
-              } finally {
-                setConfirmDelete(null);
-              }
-            },
-          },
-        ]}
       />
     </Screen>
   );

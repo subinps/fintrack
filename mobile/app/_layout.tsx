@@ -282,6 +282,7 @@ function Shell() {
           <Stack.Screen name="reports" />
           <Stack.Screen name="tax" />
           <Stack.Screen name="recurring" />
+          <Stack.Screen name="recurring/[id]" />
           <Stack.Screen name="splits" />
           <Stack.Screen name="splits/[id]" />
           <Stack.Screen name="budget/[id]" />
@@ -292,6 +293,11 @@ function Shell() {
           <Stack.Screen name="ledger/[id]" />
           <Stack.Screen name="automation/index" />
           <Stack.Screen name="automation/settings" />
+          <Stack.Screen name="automation/engine-cloud" />
+          <Stack.Screen name="automation/engine-local" />
+          <Stack.Screen name="automation/safety" />
+          <Stack.Screen name="automation/alert-apps" />
+          <Stack.Screen name="automation/keywords" />
           <Stack.Screen name="automations/index" />
           <Stack.Screen name="automations/[id]" />
           <Stack.Screen name="settings/automation-history" />
@@ -300,9 +306,16 @@ function Shell() {
           <Stack.Screen name="settings/appearance" />
           <Stack.Screen name="settings/preferences" />
           <Stack.Screen name="settings/notifications" />
+          <Stack.Screen name="settings/push-channels" />
           <Stack.Screen name="settings/account" />
+          <Stack.Screen name="settings/data-backup" />
+          <Stack.Screen name="settings/mcp-audit" />
           <Stack.Screen name="setup-modules" />
           <Stack.Screen name="customize-navigation" />
+          <Stack.Screen name="customize/modules" />
+          <Stack.Screen name="customize/tabs" />
+          <Stack.Screen name="customize/hub" />
+          <Stack.Screen name="customize/home" />
           <Stack.Screen name="widgets" />
           <Stack.Screen name="search" options={fadeBottomOptions} />
           <Stack.Screen name="receipts" />
