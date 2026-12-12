@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { captureReceiptPhoto, consumePendingReceiptPhoto, MAX_ATTACHMENT_BYTES } from './attachments';
 
 const mockGetCameraPermissionsAsync = jest.fn();
@@ -105,28 +106,34 @@ describe('captureReceiptPhoto', () => {
   });
 
   it('recovers pending photo result after Android activity destruction', async () => {
-    mockGetPendingResultAsync.mockResolvedValueOnce([
-      {
-        canceled: false,
-        assets: [
-          {
-            uri: 'file:///tmp/recovered.jpg',
-            fileName: 'recovered.jpg',
-            mimeType: 'image/jpeg',
-            fileSize: 25_000,
-          },
-        ],
-      },
-    ]);
+    const originalOs = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      mockGetPendingResultAsync.mockResolvedValueOnce([
+        {
+          canceled: false,
+          assets: [
+            {
+              uri: 'file:///tmp/recovered.jpg',
+              fileName: 'recovered.jpg',
+              mimeType: 'image/jpeg',
+              fileSize: 25_000,
+            },
+          ],
+        },
+      ]);
 
-    const res = await consumePendingReceiptPhoto();
-    expect(res.files).toEqual([
-      {
-        uri: 'file:///tmp/recovered.jpg',
-        name: 'recovered.jpg',
-        mimeType: 'image/jpeg',
-        size: 25_000,
-      },
-    ]);
+      const res = await consumePendingReceiptPhoto();
+      expect(res.files).toEqual([
+        {
+          uri: 'file:///tmp/recovered.jpg',
+          name: 'recovered.jpg',
+          mimeType: 'image/jpeg',
+          size: 25_000,
+        },
+      ]);
+    } finally {
+      Platform.OS = originalOs;
+    }
   });
 });
