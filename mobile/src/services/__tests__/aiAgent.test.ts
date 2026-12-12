@@ -2,6 +2,12 @@ import { parseLocalAgentStep } from '../localAiParser';
 import { describeMobileToolActivity, executeLocalTool } from '../localAiTools';
 import { getLocalAiRuntimeStatus, runSafeLlamaCompletion } from '../localAi';
 import {
+  getAutoProcessNotificationsEnabled,
+  processNotificationsWithAgenticAi,
+  setAutoProcessNotificationsEnabled,
+} from '../aiParser';
+import * as aiProviders from '../aiProviders';
+import {
   applyMobileMemoryMutations,
   getActiveAiConfig,
   getAiMemories,
@@ -220,6 +226,88 @@ describe('Mobile AI agent & BYOK providers', () => {
       expect(formatted.has_media).toBe(false);
     } finally {
       nativeMod.default = prevDefault;
+    }
+  });
+
+  it('auto-drafts captured notifications via agentic AI + MCP/local tools', async () => {
+    useTestBackend();
+    await seedLocalData();
+    await handleRequest('post', '/accounts', {
+      name: 'HDFC Savings',
+      type: 'ASSET',
+      subType: 'Bank',
+      openingBalance: '5000.00',
+    });
+    await handleRequest('post', '/accounts', {
+      name: 'Food & Dining',
+      type: 'EXPENSE',
+      subType: 'Food',
+    });
+
+    // Fallback account resolution allows autonomous notification drafting even if bank name is vague
+    const fallbackRes = await executeLocalTool(
+      'quick_add_expense',
+      { amount: 180, description: 'UPI tea stall' },
+      'DRAFT',
+      { allowFallbackAccounts: true },
+    );
+    expect(fallbackRes.isError).toBe(false);
+    expect((fallbackRes.result as { status: string }).status).toBe('DRAFT');
+
+    expect(await getAutoProcessNotificationsEnabled()).toBe(true);
+    await setAutoProcessNotificationsEnabled(false);
+    expect(await getAutoProcessNotificationsEnabled()).toBe(false);
+    await setAutoProcessNotificationsEnabled(true);
+
+    // Offline local mode + Cloud BYOK end-to-end tool loop drafting a bank notification
+    await saveProviderCredentials('openai', { apiKey: 'sk-test-123', model: 'gpt-4o-mini' });
+    await setActiveAiEngine('openai');
+    mockStoreMap.set('app_mode', 'local');
+
+    const providerSpy = jest
+      .spyOn(aiProviders, 'callCloudProviderDirect')
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gpt-4o-mini',
+        toolCalls: [{ id: 'tc1', name: 'list_accounts', arguments: {} }],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gpt-4o-mini',
+        toolCalls: [
+          {
+            id: 'tc2',
+            name: 'quick_add_expense',
+            arguments: {
+              amount: 349,
+              description: 'Zomato order',
+              paid_from: 'HDFC Savings',
+              category: 'Food & Dining',
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Drafted ₹349 Zomato order from HDFC Savings under Food & Dining.',
+        model: 'gpt-4o-mini',
+        toolCalls: [],
+      });
+
+    try {
+      const result = await processNotificationsWithAgenticAi([
+        {
+          id: 'notif-1',
+          appName: 'Google Pay',
+          title: 'Paid ₹349',
+          text: 'Debited ₹349 from HDFC Bank towards Zomato',
+          timestamp: '2026-12-12T10:30:00.000Z',
+        },
+      ]);
+      expect(result.draftedCount).toBe(1);
+      expect(result.createdTransactionIds.length).toBe(1);
+      expect(result.mode).toBe('openai');
+    } finally {
+      providerSpy.mockRestore();
     }
   });
 });

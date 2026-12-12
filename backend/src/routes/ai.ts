@@ -35,6 +35,7 @@ const agentSchema = providerConfigSchema.extend({
     memories: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
+    autonomous: z.boolean().optional(),
 });
 
 const executeToolSchema = z.object({
@@ -110,6 +111,7 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
             memories: parsed.data.memories,
             writePolicy: parsed.data.writePolicy,
             writeMode: parsed.data.writeMode,
+            autonomous: parsed.data.autonomous,
             ip: req.ip,
         });
         res.json({ data: result });
@@ -146,6 +148,7 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
             memories: parsed.data.memories,
             writePolicy: parsed.data.writePolicy,
             writeMode: parsed.data.writeMode,
+            autonomous: parsed.data.autonomous,
             ip: req.ip,
             onProgress: (event) => writeLine(event),
         });

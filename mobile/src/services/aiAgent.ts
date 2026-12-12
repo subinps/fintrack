@@ -395,6 +395,7 @@ async function runOnDeviceLlamaLoop(params: {
   executeTool: (tool: string, args: Record<string, unknown>) => Promise<MobileExecutedTool>;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+  autonomous?: boolean;
   onStatus?: (text: string) => void;
 }): Promise<MobileAgentTurnResult> {
   if (Platform.OS === 'web') {
@@ -409,7 +410,9 @@ async function runOnDeviceLlamaLoop(params: {
 
   const mergedTools = [
     ...params.tools,
-    ...VIRTUAL_TOOLS.filter((vt) => !params.tools.some((t) => t.name === vt.name)),
+    ...(params.autonomous
+      ? VIRTUAL_TOOLS.filter((vt) => vt.name === 'save_memory' || vt.name === 'delete_memory')
+      : VIRTUAL_TOOLS.filter((vt) => !params.tools.some((t) => t.name === vt.name))),
   ];
   const compactTools = mergedTools.filter((t) => COMPACT_LOCAL_LLM_TOOL_NAMES.has(t.name));
   const activeTools = compactTools.length > 0 ? compactTools : mergedTools.slice(0, 10);
@@ -429,8 +432,12 @@ async function runOnDeviceLlamaLoop(params: {
     'Respond ONLY as JSON matching {"action":"tool_call"|"final","tool":string|null,"argumentsJson":string|null,"reply":string}.',
     buildMemoryBlock(workingMemories),
     'Rule 1: Call list_accounts first to inspect real account names and match related categories semantically (e.g. "zomato order 400" -> Food, Zomato, Dinner, or Dining category).',
-    'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
-    'Rule 3: If list_accounts has NO matching EXPENSE, INCOME, ASSET, or LIABILITY account, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so user can create it in 1 tap.',
+    params.autonomous
+      ? 'Rule 2: AUTONOMOUS NOTIFICATION DRAFTING MODE: Never ask questions or pause. Match paying account and category from list_accounts (or pick closest fallback) and call quick_add_expense or post_transaction immediately to save every real transaction as a DRAFT.'
+      : 'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
+    params.autonomous
+      ? 'Rule 3: Skip OTPs, promos, balance checks, and failed/declined alerts. Merge duplicate alerts and use post_transaction for transfers or income.'
+      : 'Rule 3: If list_accounts has NO matching EXPENSE, INCOME, ASSET, or LIABILITY account, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so user can create it in 1 tap.',
     'Rule 4: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
     'Rule 5: If the user asks you to remember a preference, call save_memory.',
     'Available tools:',
@@ -482,7 +489,7 @@ async function runOnDeviceLlamaLoop(params: {
         };
       }
 
-      if (VIRTUAL_TOOL_NAMES.has(parsed.tool)) {
+      if (VIRTUAL_TOOL_NAMES.has(parsed.tool) && !params.autonomous) {
         params.onStatus?.(describeMobileToolActivity(parsed.tool, parsed.arguments, false));
         const handled = handleVirtualToolCall({
           id: `vtool_${Date.now()}_${step}`,
@@ -522,6 +529,7 @@ async function runOnDeviceLlamaLoop(params: {
 
       const access = accessMap.get(parsed.tool) ?? 'read';
       const incompleteExpense =
+        !params.autonomous &&
         parsed.tool === 'quick_add_expense' &&
         (!String(parsed.arguments.paid_from ?? parsed.arguments.paidFrom ?? '').trim() ||
           !String(parsed.arguments.category ?? '').trim());
@@ -594,9 +602,15 @@ async function runOfflineCloudLoop(params: {
   memories: string[];
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+  autonomous?: boolean;
   onStatus?: (text: string) => void;
 }): Promise<MobileAgentTurnResult> {
-  const allTools = [...LOCAL_TOOL_DEFINITIONS, ...VIRTUAL_TOOLS];
+  const allTools = params.autonomous
+    ? [
+        ...LOCAL_TOOL_DEFINITIONS,
+        ...VIRTUAL_TOOLS.filter((t) => t.name === 'save_memory' || t.name === 'delete_memory'),
+      ]
+    : [...LOCAL_TOOL_DEFINITIONS, ...VIRTUAL_TOOLS];
   const accessMap = new Map(allTools.map((t) => [t.name, t.access]));
   const descMap = new Map(allTools.map((t) => [t.name, t.description]));
   const executedTools: MobileExecutedTool[] = [];
@@ -612,8 +626,12 @@ async function runOfflineCloudLoop(params: {
         'Amounts in tool inputs are rupees. Always call list_accounts before preparing a transaction.',
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
-        'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
-        'MISSING ACCOUNT CREATION: When no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts fits the user request, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so the user can create it with one tap inside chat.',
+        params.autonomous
+          ? 'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts and list_transactions first to inspect accounts and avoid duplicates, match accounts semantically (or pick closest fallback), skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save every real transaction as a DRAFT.'
+          : 'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
+        params.autonomous
+          ? 'INCOME & TRANSFERS: Use post_transaction with balanced positive/negative rupee splits for income or between-account transfers.'
+          : 'MISSING ACCOUNT CREATION: When no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts fits the user request, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so the user can create it with one tap inside chat.',
         'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
       ].join('\n\n'),
     },
@@ -648,10 +666,13 @@ async function runOfflineCloudLoop(params: {
       };
     }
 
-    const askCall = turn.toolCalls.find(
-      (call) => call.name === 'ask_account_choice' || call.name === 'suggest_create_account',
-    );
+    const askCall = !params.autonomous
+      ? turn.toolCalls.find(
+          (call) => call.name === 'ask_account_choice' || call.name === 'suggest_create_account',
+        )
+      : undefined;
     const isIncompleteExpenseCall = (call: { name: string; arguments?: Record<string, unknown> }) =>
+      !params.autonomous &&
       call.name === 'quick_add_expense' &&
       (!String(call.arguments?.paid_from ?? call.arguments?.paidFrom ?? '').trim() ||
         !String(call.arguments?.category ?? '').trim());
@@ -782,7 +803,9 @@ async function runOfflineCloudLoop(params: {
 
       const access = accessMap.get(call.name) ?? 'read';
       params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
-      const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
+      const out = await executeLocalTool(call.name, call.arguments, params.writeMode, {
+        allowFallbackAccounts: params.autonomous,
+      });
       executedTools.push({
         id: call.id,
         tool: call.name,
@@ -813,6 +836,11 @@ async function runOfflineCloudLoop(params: {
 export async function runMobileAgentTurn(
   messages: Array<{ role: 'user' | 'assistant'; content: string }>,
   onStatus?: (text: string) => void,
+  options?: {
+    writePolicy?: AiWritePolicy;
+    writeMode?: AiWriteMode;
+    autonomous?: boolean;
+  },
 ): Promise<MobileAgentTurnResult> {
   onStatus?.('Understanding your request…');
   const [config, offline, memories] = await Promise.all([
@@ -821,12 +849,16 @@ export async function runMobileAgentTurn(
     getAiMemories(),
   ]);
 
+  const effectiveWritePolicy = options?.writePolicy ?? config.writePolicy;
+  const effectiveWriteMode = options?.writeMode ?? config.writeMode;
+  const autonomous = Boolean(options?.autonomous);
+
   let result: MobileAgentTurnResult;
 
   if (!offline && config.provider !== 'local') {
     const preset = getCloudProviderPreset(config.provider);
     if (preset.requiresApiKey && !config.apiKey) {
-      throw new Error(`Add your ${preset.label} API key in Automation & AI settings.`);
+      throw new Error(`Add your ${preset.label} API key in AI Settings.`);
     }
     onStatus?.(`Asking ${preset.shortLabel} & checking FinTrack tools…`);
     const res = await api.post<{ data: MobileAgentTurnResult }>('/ai/agent', {
@@ -836,8 +868,9 @@ export async function runMobileAgentTurn(
       baseUrl: config.baseUrl,
       messages,
       memories,
-      writePolicy: config.writePolicy,
-      writeMode: config.writeMode,
+      writePolicy: effectiveWritePolicy,
+      writeMode: effectiveWriteMode,
+      ...(autonomous ? { autonomous: true } : {}),
     });
     result = res.data.data;
   } else if (config.provider === 'local') {
@@ -846,11 +879,14 @@ export async function runMobileAgentTurn(
         messages,
         tools: LOCAL_TOOL_DEFINITIONS,
         memories,
-        writePolicy: config.writePolicy,
-        writeMode: config.writeMode,
+        writePolicy: effectiveWritePolicy,
+        writeMode: effectiveWriteMode,
+        autonomous,
         onStatus,
         executeTool: async (tool, args) => {
-          const out = await executeLocalTool(tool, args, config.writeMode);
+          const out = await executeLocalTool(tool, args, effectiveWriteMode, {
+            allowFallbackAccounts: autonomous,
+          });
           return {
             id: `ltool_${Date.now()}`,
             tool,
@@ -868,10 +904,11 @@ export async function runMobileAgentTurn(
         messages,
         tools: serverTools,
         memories,
-        writePolicy: config.writePolicy,
-        writeMode: config.writeMode,
+        writePolicy: effectiveWritePolicy,
+        writeMode: effectiveWriteMode,
+        autonomous,
         onStatus,
-        executeTool: (tool, args) => executeServerTool(tool, args, config.writeMode),
+        executeTool: (tool, args) => executeServerTool(tool, args, effectiveWriteMode),
       });
     }
   } else {
@@ -883,8 +920,9 @@ export async function runMobileAgentTurn(
       baseUrl: config.baseUrl,
       messages,
       memories,
-      writePolicy: config.writePolicy,
-      writeMode: config.writeMode,
+      writePolicy: effectiveWritePolicy,
+      writeMode: effectiveWriteMode,
+      autonomous,
       onStatus,
     });
   }

@@ -100,6 +100,7 @@ export async function executeLocalTool(
   toolName: string,
   args: Record<string, unknown>,
   writeMode: AiWriteMode,
+  options?: { allowFallbackAccounts?: boolean },
 ): Promise<{ result: unknown; isError: boolean }> {
   try {
     switch (toolName) {
@@ -149,18 +150,24 @@ export async function executeLocalTool(
         if (!paymentCandidates.length) {
           return { isError: true, result: { error: 'Create a bank, cash, or card account first.' } };
         }
-        if (!paidFromQuery) {
+        if (!paidFromQuery && !options?.allowFallbackAccounts) {
           return {
             isError: true,
             result: { error: 'Missing paying account (paid_from). Please choose which account you paid from.' },
           };
         }
 
-        const sourceAccount = paymentCandidates.find(
-          (a) =>
-            a.name.toLowerCase() === paidFromQuery ||
-            a.name.toLowerCase().includes(paidFromQuery),
-        );
+        let sourceAccount = paidFromQuery
+          ? paymentCandidates.find(
+              (a) =>
+                a.name.toLowerCase() === paidFromQuery ||
+                a.name.toLowerCase().includes(paidFromQuery),
+            )
+          : undefined;
+        if (!sourceAccount && options?.allowFallbackAccounts) {
+          sourceAccount =
+            paymentCandidates.find((a) => a.type === 'ASSET') ?? paymentCandidates[0];
+        }
         if (!sourceAccount) {
           return {
             isError: true,
@@ -179,12 +186,18 @@ export async function executeLocalTool(
           : expenseCandidates[0];
 
         if (!categoryAccount && categoryQuery) {
-          return {
-            isError: true,
-            result: {
-              error: `No expense category matched "${String(args.category)}". Available categories: ${expenseCandidates.map((a) => a.name).join(', ') || 'none'}`,
-            },
-          };
+          if (options?.allowFallbackAccounts) {
+            categoryAccount =
+              expenseCandidates.find((a) => a.name.toLowerCase().includes('general')) ??
+              expenseCandidates[0];
+          } else {
+            return {
+              isError: true,
+              result: {
+                error: `No expense category matched "${String(args.category)}". Available categories: ${expenseCandidates.map((a) => a.name).join(', ') || 'none'}`,
+              },
+            };
+          }
         }
 
         if (!categoryAccount) {

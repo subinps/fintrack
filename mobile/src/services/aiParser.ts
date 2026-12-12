@@ -1,11 +1,16 @@
+import * as SecureStore from '../lib/secureStore';
 import {
   getActiveAiConfig,
   getCloudProviderPreset,
   type AiEngineId,
 } from './aiProviders';
-import { processBatchNotifications } from './gemini';
-import { getReadyLocalModel, processBatchWithLocalAi } from './localAi';
-import { type NotificationInput, type ParsedTransactionDraft } from './localAiParser';
+import { runMobileAgentTurn, type MobileExecutedTool } from './aiAgent';
+import { getLocalAiRuntimeStatus, getReadyLocalModel } from './localAi';
+import { type NotificationInput } from './localAiParser';
+import { NotificationStore } from './notificationStore';
+import { AutomationHistoryService } from './automationHistory';
+
+export const AUTO_PROCESS_KEY = 'auto_process_notifications';
 
 export interface ActiveAiParserInfo {
   mode: AiEngineId;
@@ -14,9 +19,43 @@ export interface ActiveAiParserInfo {
   setupHint: string;
 }
 
+export interface AgenticNotificationResult {
+  mode: AiEngineId;
+  model: string;
+  reply: string;
+  draftedCount: number;
+  createdTransactionIds: number[];
+  executedTools: MobileExecutedTool[];
+}
+
+export interface QueueAutoRunResult {
+  processedCount: number;
+  draftedCount: number;
+  createdTransactionIds: number[];
+  reply: string;
+}
+
+export async function getAutoProcessNotificationsEnabled(): Promise<boolean> {
+  const raw = await SecureStore.getItemAsync(AUTO_PROCESS_KEY);
+  return raw !== 'false';
+}
+
+export async function setAutoProcessNotificationsEnabled(enabled: boolean): Promise<void> {
+  await SecureStore.setItemAsync(AUTO_PROCESS_KEY, enabled ? 'true' : 'false');
+}
+
 export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
   const config = await getActiveAiConfig();
   if (config.provider === 'local') {
+    const runtime = getLocalAiRuntimeStatus();
+    if (!runtime.available) {
+      return {
+        mode: 'local',
+        ready: false,
+        label: 'Local AI · Native build needed',
+        setupHint: runtime.reason || 'Install a compiled 64-bit build or switch to Cloud API.',
+      };
+    }
     const model = await getReadyLocalModel();
     return model
       ? {
@@ -29,7 +68,7 @@ export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
           mode: 'local',
           ready: false,
           label: 'Local AI · No model',
-          setupHint: 'Download a Local AI model in Automation settings.',
+          setupHint: 'Download a Local AI model in AI Settings.',
         };
   }
 
@@ -46,29 +85,171 @@ export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
         mode: config.provider,
         ready: false,
         label: `${preset.shortLabel} · Setup needed`,
-        setupHint: `Configure ${preset.label} in AI & Automation settings.`,
+        setupHint: `Configure ${preset.label} in AI Settings.`,
       };
 }
 
-export async function processNotificationsWithActiveAi(
+function extractCreatedTransactionIds(executedTools: MobileExecutedTool[]): number[] {
+  const ids: number[] = [];
+  const seen = new Set<number>();
+
+  for (const tool of executedTools) {
+    if (tool.isError || tool.access !== 'write:transactions') continue;
+    const res = tool.result as Record<string, unknown> | null | undefined;
+    if (!res || typeof res !== 'object') continue;
+    const createdObj =
+      res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+    const rawId = Number(res.id ?? createdObj?.id);
+    if (Number.isFinite(rawId) && rawId > 0 && !seen.has(rawId)) {
+      seen.add(rawId);
+      ids.push(rawId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Processes captured bank/payment notifications autonomously through the FinTrack AI agent
+ * and MCP/local ledger tools, creating DRAFT transactions ready for user review & approval.
+ */
+export async function processNotificationsWithAgenticAi(
   notifications: NotificationInput[],
-  accountNames: string[],
-  onProgress?: (completed: number, total: number) => void,
-): Promise<{ mode: AiEngineId; transactions: ParsedTransactionDraft[] }> {
-  const config = await getActiveAiConfig();
-  if (config.provider === 'local') {
-    const transactions = await processBatchWithLocalAi(notifications, accountNames, onProgress);
-    return { mode: 'local', transactions };
+  onStatus?: (status: string) => void,
+): Promise<AgenticNotificationResult> {
+  if (notifications.length === 0) {
+    const info = await getActiveAiParserInfo();
+    return {
+      mode: info.mode,
+      model: '',
+      reply: 'No notifications to process.',
+      draftedCount: 0,
+      createdTransactionIds: [],
+      executedTools: [],
+    };
   }
 
-  const preset = getCloudProviderPreset(config.provider);
-  if (preset.requiresApiKey && !config.apiKey) {
-    throw new Error(`Add your ${preset.label} API key in Automation settings`);
+  const info = await getActiveAiParserInfo();
+  if (!info.ready) {
+    throw new Error(info.setupHint);
   }
-  const transactions = (await processBatchNotifications(notifications, config.apiKey, accountNames, {
-    provider: config.provider,
-    model: config.model,
-    baseUrl: config.baseUrl,
-  })) as ParsedTransactionDraft[];
-  return { mode: config.provider, transactions };
+
+  const formattedList = notifications
+    .map((n, idx) =>
+      [
+        `#${idx + 1} (ID: ${n.id})`,
+        `App: ${n.appName || 'Unknown'}`,
+        n.title ? `Title: ${n.title}` : null,
+        `Time: ${n.timestamp}`,
+        `Message: "${n.text}"`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .join('\n\n---\n\n');
+
+  const prompt = [
+    `Process these ${notifications.length} captured device notification(s) using your MCP/ledger tools and save every valid financial transaction as a DRAFT for me to review and approve.`,
+    'Steps:',
+    '1. Call list_accounts (and list_transactions if needed to avoid duplicating an alert already recorded).',
+    '2. Skip OTPs, promos, balance checks, or failed/declined alerts.',
+    '3. Match bank/wallet names and merchants semantically to existing accounts (for example HDFC -> HDFC Savings, Zomato -> Food & Dining).',
+    '4. Merge duplicate alerts for the same payment, and pair debit+credit transfers with post_transaction.',
+    '5. Call quick_add_expense for expenses or post_transaction for income/transfers so every valid entry is saved as a DRAFT immediately.',
+    '',
+    'Captured notifications:',
+    formattedList,
+  ].join('\n');
+
+  const turn = await runMobileAgentTurn(
+    [{ role: 'user', content: prompt }],
+    onStatus,
+    {
+      writePolicy: 'AUTO',
+      writeMode: 'DRAFT',
+      autonomous: true,
+    },
+  );
+
+  const createdTransactionIds = extractCreatedTransactionIds(turn.executedTools);
+  return {
+    mode: turn.provider,
+    model: turn.model,
+    reply: turn.reply,
+    draftedCount: createdTransactionIds.length,
+    createdTransactionIds,
+    executedTools: turn.executedTools,
+  };
+}
+
+let queuePromise: Promise<QueueAutoRunResult> | null = null;
+
+/**
+ * Single-flight runner that inspects pending notifications (or a selected subset),
+ * drafts transactions via the AI agent MCP tools, clears processed items, and logs runs.
+ */
+export async function runAgenticQueueProcessing(options?: {
+  notificationIds?: string[];
+  onStatus?: (status: string) => void;
+}): Promise<QueueAutoRunResult> {
+  if (queuePromise) return queuePromise;
+
+  const task = (async (): Promise<QueueAutoRunResult> => {
+    const allPending = await NotificationStore.getPending();
+    const idFilter = options?.notificationIds ? new Set(options.notificationIds) : null;
+    const toProcess = idFilter
+      ? allPending.filter((entry) => idFilter.has(entry.id))
+      : allPending;
+
+    if (toProcess.length === 0) {
+      return {
+        processedCount: 0,
+        draftedCount: 0,
+        createdTransactionIds: [],
+        reply: 'No pending notifications.',
+      };
+    }
+
+    const result = await processNotificationsWithAgenticAi(
+      toProcess.map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        text: entry.text,
+        timestamp: entry.timestamp,
+        appName: entry.appName,
+      })),
+      options?.onStatus,
+    );
+
+    await AutomationHistoryService.addLog({
+      notificationText:
+        toProcess.length === 1
+          ? `${toProcess[0].title || toProcess[0].appName}: ${toProcess[0].text}`
+          : `${toProcess.length} notifications (${toProcess.map((n) => n.appName).slice(0, 3).join(', ')})`,
+      status: result.draftedCount > 0 ? 'SUCCESS' : 'IGNORED',
+      result:
+        result.draftedCount > 0
+          ? `Agent drafted ${result.draftedCount} transaction(s) via MCP tools for review.`
+          : result.reply || 'No financial transactions found in alerts.',
+      transactionIds: result.createdTransactionIds,
+      details: {
+        engine: result.mode,
+        model: result.model,
+        batchSize: toProcess.length,
+      },
+    });
+
+    await NotificationStore.removePending(toProcess.map((n) => n.id));
+
+    return {
+      processedCount: toProcess.length,
+      draftedCount: result.draftedCount,
+      createdTransactionIds: result.createdTransactionIds,
+      reply: result.reply,
+    };
+  })();
+
+  queuePromise = task.finally(() => {
+    queuePromise = null;
+  });
+  return queuePromise;
 }

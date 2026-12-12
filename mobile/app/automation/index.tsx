@@ -18,13 +18,12 @@ import {
 import { space } from '../../src/design-system/tokens';
 import { NotificationStore, type PendingNotification } from '../../src/services/notificationStore';
 import { AutomationHistoryService, type AutomationLog } from '../../src/services/automationHistory';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   getActiveAiParserInfo,
-  processNotificationsWithActiveAi,
+  runAgenticQueueProcessing,
   type ActiveAiParserInfo,
 } from '../../src/services/aiParser';
-import api from '../../src/lib/api';
-import { majorToMinor } from '../../src/lib/money';
 import { useAlert } from '../../src/context/AlertContext';
 
 type Tab = 'PENDING' | 'HISTORY';
@@ -37,7 +36,8 @@ const STATUS_TONE: Record<string, 'income' | 'expense' | 'muted'> = {
 
 export default function AutomationHubScreen() {
   const router = useRouter();
-  const { colors, currency } = useTheme();
+  const queryClient = useQueryClient();
+  const { colors } = useTheme();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
 
@@ -93,7 +93,7 @@ export default function AutomationHubScreen() {
       return;
     }
     setProcessing(true);
-    setProgressLabel(null);
+    setProgressLabel('Starting FinTrack AI agent…');
     try {
       const activeAi = await getActiveAiParserInfo();
       setParserInfo(activeAi);
@@ -102,104 +102,31 @@ export default function AutomationHubScreen() {
         return;
       }
 
-      const accountsRes = await api.get('/accounts');
-      const accounts: { id: number; name: string }[] = accountsRes.data;
-      const accountNames = accounts.map((account) => account.name);
+      const result = await runAgenticQueueProcessing({
+        notificationIds: Array.from(selected),
+        onStatus: (status) => setProgressLabel(status),
+      });
 
-      let suspense = accounts.find((account) => account.name.toLowerCase() === 'suspense');
-      if (!suspense) {
-        const created = await api.post('/accounts', { name: 'Suspense', type: 'ASSET', subType: 'Other' });
-        suspense = created.data;
-        accounts.push(suspense as { id: number; name: string });
-      }
-      const suspenseId = suspense!.id;
-
-      const toProcess = pending.filter((entry) => selected.has(entry.id));
-      const { transactions: parsed } = await processNotificationsWithActiveAi(
-        toProcess.map((entry) => ({
-          id: entry.id,
-          title: entry.title,
-          text: entry.text,
-          timestamp: entry.timestamp,
-          appName: entry.appName,
-        })),
-        accountNames,
-        (completed, total) => {
-          setProgressLabel(
-            completed < total ? `Parsing ${completed + 1}/${total} on device…` : 'Finalizing drafts…',
-          );
-        },
-      );
-
-      if (parsed.length === 0) {
-        snackbar.show({ message: 'The parser found no transactions in those notifications', tone: 'expense' });
-        return;
-      }
-
-      let createdCount = 0;
-      let failedCount = 0;
-      const notifToTx = new Map<string, number[]>();
-
-      for (const tx of parsed) {
-        const resolveId = (name: string | null) => {
-          if (!name) return suspenseId;
-          const account = accounts.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
-          return account ? account.id : suspenseId;
-        };
-        const sourceId = resolveId(tx.sourceAccount);
-        const destId = resolveId(tx.destinationAccount);
-        try {
-          const res = await api.post('/transactions', {
-            description: tx.description || 'Auto-Draft',
-            date: tx.date || new Date().toISOString(),
-            splits: [
-              {
-                accountId: tx.type === 'INCOME' ? destId : sourceId,
-                amount: majorToMinor(Math.abs(tx.amount), currency).toString(),
-              },
-              {
-                accountId: tx.type === 'INCOME' ? sourceId : destId,
-                amount: (-majorToMinor(Math.abs(tx.amount), currency)).toString(),
-              },
-            ],
-            status: 'DRAFT',
-          });
-          createdCount += 1;
-          if (res.data?.id && Array.isArray(tx.notificationIds)) {
-            tx.notificationIds.forEach((notificationId: string) => {
-              notifToTx.set(notificationId, [...(notifToTx.get(notificationId) ?? []), res.data.id]);
-            });
-          }
-        } catch (error) {
-          failedCount += 1;
-        }
-      }
-
-      for (const notification of toProcess) {
-        await AutomationHistoryService.addLog({
-          notificationText: `${notification.title}: ${notification.text}`,
-          status: failedCount > 0 ? 'PARTIAL' : 'SUCCESS',
-          result: `Batch processed. Created: ${createdCount}, Failed: ${failedCount}`,
-          transactionIds: notifToTx.get(notification.id) ?? [],
-          details: { batchSize: toProcess.length },
+      setSelected(new Set());
+      if (result.draftedCount > 0) {
+        void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['networth'] });
+        snackbar.show({
+          message: `Agent drafted ${result.draftedCount} transaction${result.draftedCount > 1 ? 's' : ''} in Drafts`,
+          tone: 'income',
+        });
+      } else {
+        snackbar.show({
+          message: result.reply || 'No financial transactions found in those alerts',
         });
       }
-
-      await NotificationStore.removePending(Array.from(selected));
-      setSelected(new Set());
-      snackbar.show({
-        message:
-          failedCount > 0
-            ? `${createdCount} drafts created, ${failedCount} could not be mapped`
-            : `${createdCount} draft transactions created`,
-        tone: failedCount > 0 ? 'expense' : 'default',
-      });
       await loadData();
     } catch (error) {
       const message =
         error instanceof Error && error.message
           ? error.message
-          : 'Processing failed. Check AI parser settings.';
+          : 'Processing failed. Check AI Settings.';
       snackbar.show({ message, tone: 'expense' });
     } finally {
       setProcessing(false);
@@ -317,11 +244,11 @@ export default function AutomationHubScreen() {
       ) : tab === 'PENDING' ? (
         pendingCount === 0 ? (
           <EmptyState
-            icon="notifications-outline"
-            title="Nothing captured"
-            body="Bank and wallet notifications land here once notification access is on and the app is whitelisted."
-            actionLabel="Choose apps"
-            onAction={() => router.push('/automation/settings')}
+            icon="sparkles-outline"
+            title="Queue is clear"
+            body="Captured payment alerts automatically run through FinTrack AI using your ledger tools and appear as Drafts in Activity."
+            actionLabel="Review Drafts in Activity"
+            onAction={() => router.push('/(tabs)/transactions')}
           />
         ) : (
           <View style={{ gap: space.sm }}>
@@ -349,7 +276,7 @@ export default function AutomationHubScreen() {
               ))}
             </Card>
             <Button
-              label={processing ? (progressLabel ?? 'Parsing…') : `Create drafts from ${selected.size || 0}`}
+              label={processing ? (progressLabel ?? 'Running AI agent…') : `Draft ${selected.size || 0} with AI Agent`}
               fullWidth
               size="lg"
               icon="sparkles-outline"
@@ -387,8 +314,15 @@ export default function AutomationHubScreen() {
               />
             ))}
           </Card>
+          <Button
+            label="Review & Approve Drafts"
+            variant="tonal"
+            icon="checkmark-done-outline"
+            fullWidth
+            onPress={() => router.push('/(tabs)/transactions')}
+          />
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Drafts wait in the Activity tab until you confirm them.
+            Tap any run above to edit its draft, or review all pending Drafts in Activity.
           </Text>
         </View>
       )}

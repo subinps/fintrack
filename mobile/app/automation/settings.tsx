@@ -13,6 +13,7 @@ import {
   Screen,
   SectionHeader,
   SegmentedControl,
+  Sheet,
   SkeletonList,
   SubTabScene,
   Text,
@@ -49,13 +50,28 @@ import {
   type DownloadProgress,
   type InstalledModelInfo,
 } from '../../src/services/localAi';
+import {
+  getAutoProcessNotificationsEnabled,
+  setAutoProcessNotificationsEnabled,
+} from '../../src/services/aiParser';
 import { formatBytes } from '../../src/services/localAiParser';
 import { useTransactionAutomation } from '../../src/hooks/useTransactionAutomation';
 import { useInstalledApps, type InstalledApp } from '../../src/hooks/useInstalledApps';
 import { useAlert } from '../../src/context/AlertContext';
 
 type SettingsTab = 'ENGINE' | 'SAFETY' | 'ALERTS';
+type AppFilterTab = 'PAYMENT' | 'SELECTED' | 'ALL';
 const TAB_ORDER: readonly SettingsTab[] = ['ENGINE', 'SAFETY', 'ALERTS'];
+
+const DEFAULT_KEYWORDS_TEXT =
+  'spent, debited, credited, bank, acct, txn, payment, sent, received, purchase, paid, upi';
+
+const PAYMENT_APP_REGEX =
+  /gpay|google\.android\.apps\.nbu\.paisa|phonepe|paytm|bhim|cred|upi|amazon\.mShop|hdfc|icici|sbi|axis|kotak|indus|idfc|yesbank|bob|canara|union|federal|jupiter|fi\.|slice|niyo|navi|mobikwik|freecharge|paypal|wallet|bank|pay|sms|messaging|messages/i;
+
+function isPaymentOrBankApp(app: { appName: string; packageName: string }): boolean {
+  return PAYMENT_APP_REGEX.test(`${app.appName} ${app.packageName}`);
+}
 
 export default function AutomationSettingsScreen() {
   const { colors, screenWidth } = useTheme();
@@ -73,6 +89,9 @@ export default function AutomationSettingsScreen() {
 
   const [whitelisted, setWhitelisted] = useState<AppInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [appsPickerOpen, setAppsPickerOpen] = useState(false);
+  const [appFilter, setAppFilter] = useState<AppFilterTab>('PAYMENT');
+  const [autoProcess, setAutoProcess] = useState(true);
   const [engineMode, setEngineMode] = useState<AiEngineId>('gemini');
   const [activeCloudProvider, setActiveCloudProvider] = useState<CloudProviderId>('gemini');
   const [activeModelId, setActiveModelId] = useState('qwen2.5-0.5b');
@@ -117,14 +136,16 @@ export default function AutomationSettingsScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [apps, savedKeywords, savedMode, agentPrefs] = await Promise.all([
+      const [apps, savedKeywords, savedMode, agentPrefs, autoEnabled] = await Promise.all([
         NotificationStore.getWhitelistedApps(),
         SecureStore.getItemAsync('notification_keywords'),
         getActiveAiEngine(),
         getAiAgentPreferences(),
+        getAutoProcessNotificationsEnabled(),
       ]);
       setWhitelisted(apps);
-      if (savedKeywords) setKeywords(savedKeywords);
+      setKeywords(savedKeywords || DEFAULT_KEYWORDS_TEXT);
+      setAutoProcess(autoEnabled);
       setEngineMode(savedMode);
       const initialCloud: CloudProviderId = savedMode === 'local' ? 'gemini' : savedMode;
       setActiveCloudProvider(initialCloud);
@@ -319,6 +340,47 @@ export default function AutomationSettingsScreen() {
     setWhitelisted(await NotificationStore.getWhitelistedApps());
   };
 
+  const handleToggleAutoProcess = async (enabled: boolean) => {
+    setAutoProcess(enabled);
+    await setAutoProcessNotificationsEnabled(enabled);
+    snackbar.show({
+      message: enabled
+        ? 'AI agent will auto-draft captured alerts for your review'
+        : 'Alerts will wait in queue until you process them',
+    });
+  };
+
+  const whitelistedSet = useMemo(
+    () => new Set(whitelisted.map((entry) => entry.packageName)),
+    [whitelisted],
+  );
+
+  const detectedPaymentApps = useMemo(
+    () => installedApps.filter((app) => isPaymentOrBankApp(app)),
+    [installedApps],
+  );
+
+  const unselectedPaymentApps = useMemo(
+    () => detectedPaymentApps.filter((app) => !whitelistedSet.has(app.packageName)),
+    [detectedPaymentApps, whitelistedSet],
+  );
+
+  const enableDetectedPaymentApps = async () => {
+    if (unselectedPaymentApps.length === 0) return;
+    for (const app of unselectedPaymentApps) {
+      await NotificationStore.addWhitelistedApp({
+        packageName: app.packageName,
+        appName: app.appName,
+        lastSeen: new Date().toISOString(),
+      });
+    }
+    setWhitelisted(await NotificationStore.getWhitelistedApps());
+    snackbar.show({
+      message: `Added ${unselectedPaymentApps.length} payment & bank app${unselectedPaymentApps.length > 1 ? 's' : ''}`,
+      tone: 'income',
+    });
+  };
+
   const cloudPreset = getCloudProviderPreset(activeCloudProvider);
   const installedActiveModel = localModels.find((m) => m.installed && m.id === activeModelId) ?? localModels.find((m) => m.installed);
 
@@ -336,10 +398,38 @@ export default function AutomationSettingsScreen() {
         : 'Offline AI · Download a model'
       : `${cloudPreset.shortLabel} · ${providerModel || cloudPreset.defaultModel}`;
 
-  const filteredApps = installedApps.filter(
-    (app) =>
-      app.appName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      app.packageName.toLowerCase().includes(searchQuery.toLowerCase()),
+  const pickerApps = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const base =
+      appFilter === 'SELECTED'
+        ? whitelisted.map((w) => ({ appName: w.appName, packageName: w.packageName }))
+        : appFilter === 'PAYMENT'
+          ? detectedPaymentApps
+          : installedApps;
+
+    const searched = query
+      ? base.filter(
+          (app) =>
+            app.appName.toLowerCase().includes(query) ||
+            app.packageName.toLowerCase().includes(query),
+        )
+      : base;
+
+    return [...searched].sort((a, b) => {
+      const aOn = whitelistedSet.has(a.packageName) ? 0 : 1;
+      const bOn = whitelistedSet.has(b.packageName) ? 0 : 1;
+      if (aOn !== bOn) return aOn - bOn;
+      return a.appName.localeCompare(b.appName);
+    });
+  }, [appFilter, detectedPaymentApps, installedApps, searchQuery, whitelisted, whitelistedSet]);
+
+  const parsedKeywordList = useMemo(
+    () =>
+      keywords
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean),
+    [keywords],
   );
 
   return (
@@ -777,22 +867,40 @@ export default function AutomationSettingsScreen() {
               <Card padding={space.md} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
                 <Ionicons name="information-circle-outline" size={20} color={colors.mutedForeground} />
                 <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-                  Automatic bank notification capture is available on Android devices. You can still record expenses via FinTrack AI Chat anytime.
+                  Automatic notification capture is Android-only. You can still log entries anytime in FinTrack AI Chat.
                 </Text>
               </Card>
             ) : null}
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="1. Device permission" />
+              <SectionHeader
+                title="1. Auto-draft with AI"
+                hint="Agent processes alerts with MCP tools & saves Drafts for your approval"
+              />
               <Card padding={0}>
                 <ListItem
-                  title="Notification listener"
-                  subtitle={hasPermission ? 'Reading alerts from chosen apps' : 'Required to capture bank & UPI alerts'}
+                  title="Auto-draft captured alerts"
+                  subtitle="Skip OTPs & promos; draft real spends automatically"
+                  icon="sparkles-outline"
+                  iconTone={autoProcess ? colors.income : colors.mutedForeground}
+                  divider
+                  trailing={
+                    <Switch
+                      value={autoProcess}
+                      onValueChange={(val) => void handleToggleAutoProcess(val)}
+                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                      thumbColor={colors.onPrimary}
+                    />
+                  }
+                />
+                <ListItem
+                  title="Notification listener permission"
+                  subtitle={hasPermission ? 'Active · listening to selected apps' : 'Required to read bank & UPI alerts'}
                   icon="notifications-outline"
                   iconTone={hasPermission ? colors.income : colors.warning}
                   trailing={
                     isProcessing ? (
-                      <Chip label="Checking" compact />
+                      <Chip label="Running" compact />
                     ) : hasPermission ? (
                       <Chip label="On" compact selected tone={colors.income} toneText={colors.surface} />
                     ) : (
@@ -804,104 +912,214 @@ export default function AutomationSettingsScreen() {
             </View>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="2. Trigger keywords" hint="Alerts must include at least one word" />
+              <SectionHeader
+                title="2. Monitored apps"
+                hint={`${whitelisted.length} selected`}
+              />
               <Card padding={space.lg} style={{ gap: space.md }}>
-                <TextField
-                  label="Keywords (comma separated)"
-                  value={keywords}
-                  onChangeText={setKeywords}
-                  placeholder="spent, debited, credited, paid, upi…"
-                  multiline
-                  numberOfLines={3}
-                />
-                <Button
-                  label="Save keywords"
-                  variant="tonal"
-                  icon="checkmark"
-                  loading={isSaving}
-                  onPress={() => void saveKeywords()}
-                />
+                {whitelisted.length === 0 ? (
+                  <Text variant="caption" tone="muted">
+                    No apps chosen yet. Pick your UPI, bank, or SMS apps — or add detected payment apps in one tap.
+                  </Text>
+                ) : (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {whitelisted.map((app) => (
+                      <Chip
+                        key={app.packageName}
+                        label={app.appName === app.packageName ? app.packageName.split('.').slice(-1)[0] || app.appName : app.appName}
+                        icon="close-circle-outline"
+                        selected
+                        compact
+                        onPress={() => void toggleWhitelist(app, false)}
+                      />
+                    ))}
+                  </View>
+                )}
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                  <Button
+                    label={whitelisted.length > 0 ? `Edit Apps (${whitelisted.length})` : 'Choose Apps'}
+                    variant="tonal"
+                    icon="apps-outline"
+                    onPress={() => setAppsPickerOpen(true)}
+                    style={{ flex: 1 }}
+                  />
+                  {unselectedPaymentApps.length > 0 ? (
+                    <Button
+                      label={`+ Payment Apps (${unselectedPaymentApps.length})`}
+                      variant="outline"
+                      icon="card-outline"
+                      onPress={() => void enableDetectedPaymentApps()}
+                      style={{ flex: 1 }}
+                    />
+                  ) : null}
+                </View>
               </Card>
             </View>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader
-                title="3. Monitored apps"
-                hint={`${whitelisted.length} selected`}
-              />
+              <SectionHeader title="3. Trigger keywords" hint="Alerts must include at least one" />
               <Card padding={space.lg} style={{ gap: space.md }}>
+                {parsedKeywordList.length > 0 ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {parsedKeywordList.slice(0, 12).map((kw) => (
+                      <Chip key={kw} label={kw} compact />
+                    ))}
+                  </View>
+                ) : null}
                 <TextField
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search bank or UPI apps…"
-                  icon="search"
+                  label="Keywords (comma separated)"
+                  value={keywords}
+                  onChangeText={setKeywords}
+                  placeholder={DEFAULT_KEYWORDS_TEXT}
+                  multiline
+                  numberOfLines={2}
                 />
-                <ListItem
-                  title="Show system apps"
-                  subtitle="Include pre-installed messaging/SMS apps"
-                  icon="layers-outline"
-                  iconTone={colors.mutedForeground}
-                  padded={false}
-                  trailing={
-                    <Switch
-                      value={showSystemApps}
-                      onValueChange={setShowSystemApps}
-                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                      thumbColor={colors.onPrimary}
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  <Button
+                    label="Reset defaults"
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => setKeywords(DEFAULT_KEYWORDS_TEXT)}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      label="Save keywords"
+                      variant="tonal"
+                      icon="checkmark"
+                      loading={isSaving}
+                      onPress={() => void saveKeywords()}
                     />
-                  }
-                />
+                  </View>
+                </View>
               </Card>
+            </View>
 
-              {isLoadingApps ? (
-                <SkeletonList rows={5} />
-              ) : filteredApps.length === 0 ? (
-                <EmptyState
-                  icon="apps-outline"
-                  title={searchQuery ? 'No matching app' : 'No apps listed'}
-                  body={
-                    searchQuery
-                      ? 'Try a shorter search term.'
-                      : 'Allow Notification listener access on Android so FinTrack can list installed payment apps.'
-                  }
-                />
-              ) : (
-                <Card padding={0}>
-                  {filteredApps.map((app, index) => {
-                    const enabled = whitelisted.some((entry) => entry.packageName === app.packageName);
-                    return (
-                      <ListItem
-                        key={app.packageName}
-                        title={app.appName}
-                        subtitle={app.packageName}
-                        icon="cube-outline"
-                        iconTone={enabled ? colors.income : colors.mutedForeground}
-                        divider={index < filteredApps.length - 1}
-                        trailing={
-                          <Switch
-                            value={enabled}
-                            onValueChange={(value) => void toggleWhitelist(app, value)}
-                            trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                            thumbColor={colors.onPrimary}
-                          />
-                        }
-                      />
-                    );
-                  })}
-                </Card>
-              )}
-
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
               <Button
-                label="Open Captured Queue & History"
+                label="Alert Queue & Runs"
                 variant="outline"
                 icon="list-outline"
-                fullWidth
                 onPress={() => router.push('/automation')}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label="Review Drafts"
+                variant="tonal"
+                icon="checkmark-done-outline"
+                onPress={() => router.push('/(tabs)/transactions')}
+                style={{ flex: 1 }}
               />
             </View>
           </View>
         )}
       </SubTabScene>
+
+      <Sheet
+        visible={appsPickerOpen}
+        onClose={() => setAppsPickerOpen(false)}
+        title="Choose Monitored Apps"
+        description="Enable payment, bank, or SMS apps that FinTrack AI should turn into draft transactions."
+        height="84%"
+        scroll
+        footer={
+          <Button
+            label={`Done (${whitelisted.length} selected)`}
+            fullWidth
+            onPress={() => setAppsPickerOpen(false)}
+          />
+        }
+      >
+        <View style={{ gap: space.md, paddingBottom: space.md }}>
+          <TextField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search GPay, HDFC, Paytm, SMS…"
+            icon="search"
+          />
+
+          <SegmentedControl<AppFilterTab>
+            value={appFilter}
+            onChange={setAppFilter}
+            dense
+            options={[
+              { value: 'PAYMENT', label: 'Payment', count: detectedPaymentApps.length },
+              { value: 'SELECTED', label: 'Selected', count: whitelisted.length },
+              { value: 'ALL', label: 'All Apps' },
+            ]}
+          />
+
+          {appFilter === 'ALL' ? (
+            <ListItem
+              title="Include system apps"
+              subtitle="Show pre-installed SMS & carrier apps"
+              icon="layers-outline"
+              iconTone={colors.mutedForeground}
+              padded={false}
+              trailing={
+                <Switch
+                  value={showSystemApps}
+                  onValueChange={setShowSystemApps}
+                  trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                  thumbColor={colors.onPrimary}
+                />
+              }
+            />
+          ) : null}
+
+          {unselectedPaymentApps.length > 0 && appFilter === 'PAYMENT' ? (
+            <Button
+              label={`Enable all ${unselectedPaymentApps.length} detected payment apps`}
+              variant="tonal"
+              size="sm"
+              icon="checkmark-circle-outline"
+              onPress={() => void enableDetectedPaymentApps()}
+            />
+          ) : null}
+
+          {isLoadingApps && appFilter !== 'SELECTED' ? (
+            <SkeletonList rows={5} />
+          ) : pickerApps.length === 0 ? (
+            <EmptyState
+              icon="apps-outline"
+              title={searchQuery ? 'No matching app' : appFilter === 'SELECTED' ? 'None selected yet' : 'No payment apps detected'}
+              body={
+                searchQuery
+                  ? 'Try searching in "All Apps" or shorten your search term.'
+                  : appFilter === 'PAYMENT'
+                    ? 'Switch to "All Apps" above to browse every app on this phone.'
+                    : 'Allow Notification listener permission on Android to list installed apps.'
+              }
+            />
+          ) : (
+            <Card padding={0}>
+              {pickerApps.map((app, index) => {
+                const enabled = whitelistedSet.has(app.packageName);
+                const shortSub = app.packageName === app.appName ? undefined : app.packageName;
+                return (
+                  <ListItem
+                    key={app.packageName}
+                    title={app.appName}
+                    subtitle={shortSub}
+                    icon={enabled ? 'checkmark-circle' : 'apps-outline'}
+                    iconTone={enabled ? colors.income : colors.mutedForeground}
+                    divider={index < pickerApps.length - 1}
+                    onPress={() => void toggleWhitelist(app, !enabled)}
+                    trailing={
+                      <Switch
+                        value={enabled}
+                        onValueChange={(value) => void toggleWhitelist(app, value)}
+                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                        thumbColor={colors.onPrimary}
+                      />
+                    }
+                  />
+                );
+              })}
+            </Card>
+          )}
+        </View>
+      </Sheet>
     </Screen>
   );
 }

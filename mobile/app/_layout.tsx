@@ -55,6 +55,7 @@ import {
   syncHomeWidgets,
 } from '../src/services/widgets';
 import { useGetAccounts, useTransactionFeed } from '../src/hooks/useQueries';
+import { useTransactionAutomation } from '../src/hooks/useTransactionAutomation';
 import { useSafeToSpend } from '../src/hooks/useBudgets';
 import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
@@ -228,6 +229,17 @@ function WidgetBridgeSync() {
   return <WidgetBridgeSyncInner />;
 }
 
+function AutomationBridgeInner() {
+  useTransactionAutomation();
+  return null;
+}
+
+function AutomationBridge() {
+  const { token, isLocalMode } = useAuth();
+  if (!(token || isLocalMode) || Platform.OS !== 'android') return null;
+  return <AutomationBridgeInner />;
+}
+
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
@@ -251,6 +263,7 @@ function Shell() {
       <StatusBar style={dark ? 'light' : 'dark'} />
       <PushNotificationBridge />
       <WidgetBridgeSync />
+      <AutomationBridge />
       <AppErrorBoundary onGoHome={() => router.replace('/(tabs)')}>
         <Stack
           screenOptions={{

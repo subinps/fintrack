@@ -1,27 +1,67 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Alert } from 'react-native';
-import { parseSMSWithGemini, getGeminiApiKey } from '../services/gemini';
-import { useAddTransaction, useGetAccounts, useAddAccount } from './useQueries';
+import { AppState } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNotificationListener } from './useNotificationListener';
-import * as Notifications from 'expo-notifications';
-import * as SecureStore from '../lib/secureStore';
-import { AutomationHistoryService } from '../services/automationHistory';
+import {
+  getActiveAiParserInfo,
+  getAutoProcessNotificationsEnabled,
+  runAgenticQueueProcessing,
+} from '../services/aiParser';
+import { NotificationStore } from '../services/notificationStore';
 
 export const useTransactionAutomation = () => {
-    const [isProcessing, setIsProcessing] = useState(false);
-    const addTransaction = useAddTransaction();
-    const { data: accounts } = useGetAccounts();
-    const addAccount = useAddAccount();
+  const [isProcessing, setIsProcessing] = useState(false);
+  const queryClient = useQueryClient();
 
-    const handleNotification = useCallback(async (notification: any) => {
-        // We rely on the Headless Task to handle everything now to avoid duplicates.
-    }, []);
+  const invalidateLedger = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    void queryClient.invalidateQueries({ queryKey: ['networth'] });
+  }, [queryClient]);
 
-    const { hasPermission, requestPermission } = useNotificationListener(handleNotification);
+  const flushPendingWithAgent = useCallback(async () => {
+    try {
+      const [autoEnabled, aiInfo, pending] = await Promise.all([
+        getAutoProcessNotificationsEnabled(),
+        getActiveAiParserInfo(),
+        NotificationStore.getPending(),
+      ]);
+      if (!autoEnabled || !aiInfo.ready || pending.length === 0) return;
 
-    return {
-        hasPermission,
-        requestPermission,
-        isProcessing
-    };
+      setIsProcessing(true);
+      const res = await runAgenticQueueProcessing();
+      if (res.draftedCount > 0) {
+        invalidateLedger();
+      }
+    } catch {
+      // Queued alerts remain safe in NotificationStore if network/AI fails
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [invalidateLedger]);
+
+  const handleNotification = useCallback(async () => {
+    await flushPendingWithAgent();
+  }, [flushPendingWithAgent]);
+
+  const { hasPermission, requestPermission } = useNotificationListener(handleNotification);
+
+  useEffect(() => {
+    if (!hasPermission) return;
+    void flushPendingWithAgent();
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void flushPendingWithAgent();
+      }
+    });
+    return () => sub.remove();
+  }, [hasPermission, flushPendingWithAgent]);
+
+  return {
+    hasPermission,
+    requestPermission,
+    isProcessing,
+    flushPendingWithAgent,
+  };
 };

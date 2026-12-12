@@ -343,12 +343,14 @@ export async function runInHouseAgentTurn(params: {
     memories?: string[];
     writePolicy?: WritePolicy;
     writeMode?: WriteMode;
+    autonomous?: boolean;
     ip?: string;
     fetchImpl?: FetchLike;
     onProgress?: (event: AgentProgressEvent) => void;
 }): Promise<AgentTurnResult> {
-    const writePolicy: WritePolicy = params.writePolicy ?? 'CONFIRM';
-    const writeMode: WriteMode = params.writeMode ?? 'DRAFT';
+    const autonomous = Boolean(params.autonomous);
+    const writePolicy: WritePolicy = autonomous ? 'AUTO' : params.writePolicy ?? 'CONFIRM';
+    const writeMode: WriteMode = autonomous ? 'DRAFT' : params.writeMode ?? 'DRAFT';
     const memories = (params.memories ?? []).map((m) => m.trim()).filter(Boolean).slice(0, 30);
     const executedTools: ExecutedToolTrace[] = [];
     const memoryOperations: MemoryMutation[] = [];
@@ -358,11 +360,23 @@ export async function runInHouseAgentTurn(params: {
     return withUserMcpClient(
         { userId: params.userId, writeMode, ip: params.ip },
         async ({ client, tools }) => {
-            const accessByName = new Map(tools.map((tool) => [tool.name, tool.access]));
-            const descByName = new Map(tools.map((tool) => [tool.name, tool.description]));
+            const activeTools = autonomous
+                ? tools.filter(
+                      (tool) => tool.name !== 'ask_account_choice' && tool.name !== 'suggest_create_account',
+                  )
+                : tools;
+            const accessByName = new Map(activeTools.map((tool) => [tool.name, tool.access]));
+            const descByName = new Map(activeTools.map((tool) => [tool.name, tool.description]));
+
+            const autonomousHint = autonomous
+                ? '\nAUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause for chat selection. Use list_accounts and list_transactions to inspect existing accounts and avoid duplicates, match merchants/banks to real accounts (falling back to the closest expense/asset account if ambiguous), and call quick_add_expense or post_transaction directly to save every real transaction as a DRAFT.'
+                : '';
 
             const thread: AgentChatMessage[] = [
-                { role: 'system', content: buildAgentSystemPrompt(writePolicy, writeMode, memories) },
+                {
+                    role: 'system',
+                    content: `${buildAgentSystemPrompt(writePolicy, writeMode, memories)}${autonomousHint}`,
+                },
                 ...params.messages.map((msg) => ({ role: msg.role, content: msg.content })),
             ];
 
@@ -377,7 +391,7 @@ export async function runInHouseAgentTurn(params: {
                 const turn = await callProviderTurn({
                     config: params.config,
                     messages: thread,
-                    tools,
+                    tools: activeTools,
                     fetchImpl: params.fetchImpl,
                 });
                 lastProvider = turn.provider;
@@ -395,7 +409,9 @@ export async function runInHouseAgentTurn(params: {
                 }
 
                 // Handle virtual suggest_create_account call immediately as interactive create-account button(s)
-                const suggestCreateCall = turn.toolCalls.find((call) => call.name === 'suggest_create_account');
+                const suggestCreateCall = !autonomous
+                    ? turn.toolCalls.find((call) => call.name === 'suggest_create_account')
+                    : undefined;
                 if (suggestCreateCall) {
                     const args = suggestCreateCall.arguments ?? {};
                     const rawList = Array.isArray(args.accounts) ? args.accounts : [];
@@ -461,7 +477,9 @@ export async function runInHouseAgentTurn(params: {
                 }
 
                 // Handle virtual ask_account_choice call immediately as an interactive account-picker action
-                const askChoiceCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
+                const askChoiceCall = !autonomous
+                    ? turn.toolCalls.find((call) => call.name === 'ask_account_choice')
+                    : undefined;
                 if (askChoiceCall) {
                     const args = askChoiceCall.arguments ?? {};
                     const paidFrom = typeof args.paid_from === 'string' && args.paid_from.trim()
@@ -514,7 +532,7 @@ export async function runInHouseAgentTurn(params: {
                 const pendingWrites = turn.toolCalls.filter(
                     (call) =>
                         accessByName.get(call.name) === 'write:transactions' &&
-                        (writePolicy === 'CONFIRM' || isIncompleteExpenseCall(call)),
+                        (writePolicy === 'CONFIRM' || (!autonomous && isIncompleteExpenseCall(call))),
                 );
 
                 if (pendingWrites.length > 0) {
