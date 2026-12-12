@@ -199,6 +199,81 @@ export function deltaColor(colors: Colors, value: number | bigint): string {
   return colors.mutedForeground;
 }
 
+export type GroupPosition = 'first' | 'middle' | 'last' | 'single';
+
+export function groupPosition(index: number, total: number): GroupPosition {
+  if (total <= 1) return 'single';
+  if (index === 0) return 'first';
+  if (index === total - 1) return 'last';
+  return 'middle';
+}
+
+export function groupRadiusStyle(position: GroupPosition, cardRadius = radius.lg): ViewStyle {
+  const top = position === 'first' || position === 'single' ? cardRadius : 0;
+  const bottom = position === 'last' || position === 'single' ? cardRadius : 0;
+  return {
+    borderTopLeftRadius: top,
+    borderTopRightRadius: top,
+    borderBottomLeftRadius: bottom,
+    borderBottomRightRadius: bottom,
+    borderCurve: 'continuous',
+  };
+}
+
+/**
+ * Virtualised-list row shell that stitches consecutive items into a single rounded card
+ * with a crisp hairline frame and bottom spacing after the final item in a group.
+ */
+export const GroupedItem = React.memo(function GroupedItem({
+  position = 'single',
+  children,
+  divider,
+  gapAfter = space.sm,
+  style,
+}: {
+  position?: GroupPosition;
+  children: React.ReactNode;
+  divider?: boolean;
+  gapAfter?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors, dark } = useTheme();
+  const topRound = position === 'first' || position === 'single';
+  const bottomRound = position === 'last' || position === 'single';
+  const showDivider = divider ?? !bottomRound;
+
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: colors.card,
+          borderLeftWidth: StyleSheet.hairlineWidth,
+          borderRightWidth: StyleSheet.hairlineWidth,
+          borderTopWidth: topRound ? StyleSheet.hairlineWidth : 0,
+          borderBottomWidth: bottomRound ? StyleSheet.hairlineWidth : 0,
+          borderColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
+          marginBottom: bottomRound ? gapAfter : 0,
+          overflow: 'hidden',
+        },
+        groupRadiusStyle(position),
+        style,
+      ]}
+    >
+      {children}
+      {showDivider ? (
+        <View
+          pointerEvents="none"
+          style={{
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
+            marginLeft: space.lg,
+          }}
+        />
+      ) : null}
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
   card: {
     borderRadius: 18,

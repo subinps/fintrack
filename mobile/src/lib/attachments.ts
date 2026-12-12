@@ -349,3 +349,79 @@ export async function shareOrOpenAttachment(
     dialogTitle: attachment.filename,
   });
 }
+
+/**
+ * Pick one or more receipt/bill images from the device photo library.
+ * Falls back to the document picker if expo-image-picker is unavailable.
+ */
+export async function pickGalleryImages(limit = 3): Promise<{
+  files: MobilePickedFile[];
+  rejectedReason?: string;
+}> {
+  const ImagePicker = loadImagePicker();
+  if (!ImagePicker || typeof ImagePicker.launchImageLibraryAsync !== 'function') {
+    const fallback = await pickReceiptFiles(limit > 1);
+    return {
+      files: fallback.files.filter((f) => isImageAttachment(f.mimeType, f.name)).slice(0, limit),
+      rejectedReason: fallback.rejectedReason,
+    };
+  }
+
+  try {
+    const perm =
+      typeof ImagePicker.requestMediaLibraryPermissionsAsync === 'function'
+        ? await ImagePicker.requestMediaLibraryPermissionsAsync()
+        : { granted: true };
+    if (!perm?.granted) {
+      return {
+        files: [],
+        rejectedReason: 'Photo library permission is needed to attach images.',
+      };
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: limit > 1,
+      selectionLimit: limit,
+      quality: 0.82,
+      exif: false,
+    });
+    if (result?.canceled || !result?.assets?.length) {
+      return { files: [] };
+    }
+    return await normalizeCapturedAssets(result.assets.slice(0, limit));
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    return {
+      files: [],
+      rejectedReason: msg || 'Could not pick images from your photo library.',
+    };
+  }
+}
+
+/**
+ * Read a local image URI into base64 for multimodal AI vision requests.
+ */
+export async function readFileAsBase64(uri: string): Promise<string> {
+  if (!uri) throw new Error('Image URI is missing.');
+  if (uri.startsWith('data:')) {
+    const comma = uri.indexOf(',');
+    if (comma >= 0) return uri.slice(comma + 1);
+  }
+  if (Platform.OS === 'web') {
+    const res = await fetch(uri);
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const out = typeof reader.result === 'string' ? reader.result : '';
+        const comma = out.indexOf(',');
+        resolve(comma >= 0 ? out.slice(comma + 1) : out);
+      };
+      reader.onerror = () => reject(new Error('Failed to read image bytes.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  return await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+}

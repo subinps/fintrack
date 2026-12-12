@@ -5,7 +5,8 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTi
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { radius, space } from './tokens';
+import { groupRadiusStyle, type GroupPosition } from './Card';
+import { space } from './tokens';
 import { lockParentSwipe } from './swipeCoordinator';
 import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../lib/haptics';
 
@@ -25,12 +26,15 @@ export const SwipeableRow = React.memo(function SwipeableRow({
   actions,
   enabled = true,
   rowKey,
+  groupPosition = 'single',
 }: {
   children: React.ReactNode;
   actions: SwipeAction[];
   enabled?: boolean;
   /** Pass a stable item id inside FlashList/FlatList so recycled cells never inherit open swipe state. */
   rowKey?: string | number;
+  /** Matches surrounding GroupedItem corners so stacked rows have zero notched seams. */
+  groupPosition?: GroupPosition;
 }) {
   const { colors, reduceMotion } = useTheme();
   const actionWidth = 84;
@@ -100,7 +104,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
   if (!enabled || actions.length === 0) return <>{children}</>;
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, groupRadiusStyle(groupPosition)]}>
       {revealed ? (
         <View style={[styles.actions, { width }]} pointerEvents="box-none">
           {actions.map((action) => (
@@ -136,7 +140,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
 });
 
 const styles = StyleSheet.create({
-  wrap: { overflow: 'hidden', borderRadius: radius.md, borderCurve: 'continuous' },
+  wrap: { overflow: 'hidden' },
   actions: {
     position: 'absolute',
     right: 0,

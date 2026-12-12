@@ -242,7 +242,9 @@ export function useGetTransactions(
 export interface TransactionQuery {
   status?: 'COMPLETED' | 'DRAFT' | 'VOIDED' | 'ALL';
   tag?: string;
+  tags?: string[];
   source?: string | null;
+  sources?: string[];
   limit?: number;
   cursor?: string | null;
   /** Client-side (the API has no text search): payee, note, amount or account name. */
@@ -250,7 +252,9 @@ export interface TransactionQuery {
   from?: string;
   to?: string;
   accountId?: number | null;
+  accountIds?: number[];
   type?: 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'ALL';
+  types?: ('INCOME' | 'EXPENSE' | 'TRANSFER')[];
   minAmount?: Paise | null;
   maxAmount?: Paise | null;
   enabled?: boolean;
@@ -297,18 +301,39 @@ export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor'> = {})
   const items = useMemo(() => {
     const rows = request.data ?? [];
     const term = filters.search?.trim().toLowerCase() ?? '';
+    const accountIdFilter = filters.accountIds?.length
+      ? new Set(filters.accountIds)
+      : filters.accountId
+        ? new Set([filters.accountId])
+        : null;
+    const typeFilter = filters.types?.length
+      ? new Set(filters.types)
+      : filters.type && filters.type !== 'ALL'
+        ? new Set([filters.type])
+        : null;
+    const sourceFilter = filters.sources?.length
+      ? new Set(filters.sources.map((s) => normalizeTransactionSource(s)))
+      : filters.source
+        ? new Set([normalizeTransactionSource(filters.source)])
+        : null;
+    const tagFilter = filters.tags?.length
+      ? new Set(filters.tags.map((t) => t.toLowerCase()))
+      : filters.tag
+        ? new Set([filters.tag.toLowerCase()])
+        : null;
+
     return rows.filter((row) => {
-      if (filters.accountId) {
-        const matchesAccount = row.splits.some((split) => split.accountId === filters.accountId);
+      if (accountIdFilter) {
+        const matchesAccount = row.splits.some((split) => accountIdFilter.has(split.accountId));
         if (!matchesAccount) return false;
       }
       if (filters.from && new Date(row.date) < new Date(filters.from)) return false;
       if (filters.to && new Date(row.date) > new Date(`${filters.to}T23:59:59`)) return false;
-      if (filters.type && filters.type !== 'ALL' && transactionKind(row) !== filters.type) return false;
-      if (filters.source && normalizeTransactionSource(row.source) !== normalizeTransactionSource(filters.source)) {
+      if (typeFilter && !typeFilter.has(transactionKind(row))) return false;
+      if (sourceFilter && !sourceFilter.has(normalizeTransactionSource(row.source))) {
         return false;
       }
-      if (filters.tag && !(row.tags ?? []).some((t) => t.toLowerCase() === filters.tag!.toLowerCase())) {
+      if (tagFilter && !(row.tags ?? []).some((t) => tagFilter.has(t.toLowerCase()))) {
         return false;
       }
       const total = transactionAmount(row);
@@ -320,7 +345,22 @@ export function useTransactionFeed(query: Omit<TransactionQuery, 'cursor'> = {})
       }
       return true;
     });
-  }, [request.data, filters.search, filters.accountId, filters.from, filters.to, filters.type, filters.source, filters.tag, filters.minAmount, filters.maxAmount]);
+  }, [
+    request.data,
+    filters.search,
+    filters.accountId,
+    filters.accountIds,
+    filters.from,
+    filters.to,
+    filters.type,
+    filters.types,
+    filters.source,
+    filters.sources,
+    filters.tag,
+    filters.tags,
+    filters.minAmount,
+    filters.maxAmount,
+  ]);
 
   return { ...request, data: enabled ? items : [], all: request.data ?? [] };
 }

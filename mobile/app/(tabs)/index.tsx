@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   AppBarAction,
@@ -37,6 +38,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space, radius } from '../../src/design-system/tokens';
+import { SourceBadge } from '../../src/components/SourceBadge';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
@@ -169,7 +171,7 @@ function HomeScreenContent() {
           styles.hero,
           {
             backgroundColor: colors.card,
-            borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+            borderColor: alpha(colors.foreground, dark ? 0.09 : 0.06),
             borderWidth: StyleSheet.hairlineWidth,
             padding: compact ? space.lg : space.xl,
             gap: compact ? space.md : space.lg,
@@ -177,6 +179,13 @@ function HomeScreenContent() {
           shadow(1),
         ]}
       >
+        <LinearGradient
+          colors={[alpha(colors.primary, dark ? 0.16 : 0.08), 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.7 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
         <View style={styles.heroTop}>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
@@ -198,26 +207,24 @@ function HomeScreenContent() {
           />
         </View>
 
-        <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
+        <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null]}>
+          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
               Assets
             </Text>
-            <Money value={totals.assets} size="title" tone="assets" />
+            <Money value={totals.assets} size="title" tone="assets" compact />
           </View>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
+          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
               Liabilities
             </Text>
-            <Money value={totals.liabilities} size="title" tone="liabilities" />
+            <Money value={totals.liabilities} size="title" tone="liabilities" compact />
           </View>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
-            <Text variant="caption" tone="muted">
-              Cash on hand
+          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              Cash
             </Text>
-            <Money value={totals.liquid} size="title" tone="assets" />
+            <Money value={totals.liquid} size="title" tone="assets" compact />
           </View>
         </View>
 
@@ -739,32 +746,33 @@ function HomeScreenContent() {
             const debits = entry.splits
               .filter((split) => BigInt(split.amount) > 0n && split.account)
               .map((split) => split.account?.name)
-              .join(', ');
+              .filter(Boolean);
             const credits = entry.splits
               .filter((split) => BigInt(split.amount) < 0n && split.account)
               .map((split) => split.account?.name)
-              .join(', ');
+              .filter(Boolean);
+            const flow =
+              credits.length && debits.length
+                ? `${credits.join(', ')} → ${debits.join(', ')}`
+                : debits.join(', ') || credits.join(', ');
             return (
               <ListItem
                 key={entry.id}
                 title={entry.description || 'Untitled'}
-                subtitle={
-                  debits || credits
-                    ? `${debits ? `DR ${debits}` : ''}${debits && credits ? ' · ' : ''}${
-                        credits ? `CR ${credits}` : ''
-                      }`
-                    : relativeDay(entry.date)
-                }
-                icon={kind === 'INCOME' ? 'arrow-down-circle-outline' : kind === 'EXPENSE' ? 'cart-outline' : 'swap-horizontal-outline'}
+                subtitle={flow ? `${flow} · ${relativeDay(entry.date, locale)}` : relativeDay(entry.date, locale)}
+                icon={kind === 'INCOME' ? 'arrow-down' : kind === 'EXPENSE' ? 'arrow-up' : 'swap-horizontal'}
                 iconTone={kind === 'INCOME' ? colors.income : kind === 'EXPENSE' ? colors.expense : colors.primary}
                 divider={index !== recent.length - 1}
                 onPress={() => router.push(`/edit-transaction/${entry.id}`)}
                 trailing={
-                  <Money
-                    value={kind === 'EXPENSE' ? -amount : amount}
-                    signed
-                    tone={kind === 'INCOME' ? 'income' : kind === 'EXPENSE' ? 'expense' : 'default'}
-                  />
+                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                    <Money
+                      value={kind === 'EXPENSE' ? -amount : amount}
+                      signed
+                      tone={kind === 'INCOME' ? 'income' : kind === 'EXPENSE' ? 'expense' : 'default'}
+                    />
+                    <SourceBadge source={entry.source} />
+                  </View>
                 }
               />
             );
@@ -775,24 +783,34 @@ function HomeScreenContent() {
   );
 
   const topCategoriesCard = topCategories.length > 0 ? (
-    <Card variant="outline">
-      <Text variant="caption" tone="muted" style={styles.caps}>
-        Top categories this month
-      </Text>
-      <View style={{ gap: space.sm, marginTop: space.sm }}>
-        {topCategories.map((row) => (
-          <View key={row.account.id} style={styles.categoryRow}>
-            <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
-              {row.account.name}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {formatPercent(row.share * 100)}
-            </Text>
-            <Money value={row.total} size="caption" />
+    <View style={{ gap: space.md }}>
+      <SectionHeader
+        title="Top spending"
+        eyebrow="This month"
+        icon="flame-outline"
+        iconTone={colors.expense}
+      />
+      <Card style={{ gap: space.md }}>
+        {topCategories.map((row, idx) => (
+          <View key={row.account.id} style={{ gap: 5 }}>
+            <View style={styles.categoryRow}>
+              <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
+                {row.account.name}
+              </Text>
+              <Text variant="caption" tone="muted" tabular>
+                {formatPercent(row.share * 100)}
+              </Text>
+              <Money value={row.total} size="body" />
+            </View>
+            <ProgressBar
+              value={Math.max(0.04, Math.min(1, row.share))}
+              tone={colors.categories[idx % colors.categories.length]}
+              height={6}
+            />
           </View>
         ))}
-      </View>
-    </Card>
+      </Card>
+    </View>
   ) : null;
 
   const insightsCard = insightList.length > 0 ? (
@@ -980,15 +998,22 @@ function HomeScreenContent() {
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderCurve: 'continuous',
+    overflow: 'hidden',
     padding: space.xl,
     gap: space.lg,
   },
   heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
   flowLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, rowGap: 2 },
-  splitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  splitRow: { flexDirection: 'row', alignItems: 'stretch', gap: space.sm },
   splitCell: { flex: 1, minWidth: 0, gap: 2 },
+  splitTile: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
   rule: { width: 1, height: 28 },
   caps: { textTransform: 'uppercase' },
   safeRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },

@@ -57,14 +57,14 @@ export const FEATURE_HELP = {
     tip: 'Use Tags (like "travel", "80C", or "medical") to group Tax deductions and trips without cluttering Expense categories.',
   },
   entryKinds: {
-    title: 'Expense, Income & Move money',
-    summary: 'Choose how the entry affects your net worth and accounts:',
+    title: 'Expense, Income & Journal',
+    summary: 'Record money spending or receiving in seconds:',
     bullets: [
-      'Expense: Money leaving your accounts for food, rent, shopping, or bills.',
-      'Income: Money entering your accounts from salary, freelance, interest, or refunds.',
-      'Move money: Moving balances between your own accounts — e.g. paying a credit card bill, withdrawing cash from bank, repaying a loan, or funding savings.',
+      'Expense: Money spent from your bank, wallet, or card on food, rent, shopping, or bills.',
+      'Income: Money earned or received from salary, freelance, interest, or refunds.',
+      'Journal: Optional double-entry view for multi-category splits or balance adjustments.',
     ],
-    example: 'Paying ₹5,000 from HDFC Bank toward your Credit Card is "Move money", so it lowers both cash and card debt without double-counting an expense.',
+    tip: 'Most daily entries only need Expense or Income in Quick entry.',
   },
   wealthAndAccounts: {
     title: 'Accounts, Wealth & Debts',

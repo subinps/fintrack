@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -95,11 +96,21 @@ const TabBarButton = React.memo(function TabBarButton({
             styles.activePill,
             {
               width: pillW,
+              overflow: 'hidden',
               backgroundColor: colors.primarySoft,
+              borderColor: alpha(colors.primary, 0.2),
+              borderWidth: StyleSheet.hairlineWidth,
             },
             pillStyle,
           ]}
-        />
+        >
+          <LinearGradient
+            colors={[alpha(colors.primary, 0.22), alpha(colors.investments, 0.14)]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
         <Animated.View style={iconStyle}>
           <Ionicons
             name={focused ? icon : (`${icon}-outline` as keyof typeof Ionicons.glyphMap)}
@@ -201,7 +212,7 @@ export default function TabLayout() {
       tabBar={(props) => <FinTrackTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        lazy: false,
+        lazy: true,
         freezeOnBlur: true,
         animation: 'none',
         sceneStyle: { backgroundColor: colors.background },

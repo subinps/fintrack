@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
   Card,
@@ -212,7 +213,26 @@ function PlanScreenContent() {
       onSwipeLeft={swipeNextTab}
       onSwipeRight={swipePrevTab}
     >
-      <Card entering padding={space.xl} style={{ gap: space.lg + 2 }}>
+      <Card
+        entering
+        padding={space.xl}
+        style={{
+          gap: space.lg + 2,
+          overflow: 'hidden',
+          borderColor: alpha(colors.primary, 0.22),
+        }}
+      >
+        <LinearGradient
+          colors={[
+            alpha(colors.primary, 0.14),
+            alpha(colors.investments, 0.08),
+            'transparent',
+          ]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
         <View style={styles.heroHead}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
             <Text variant="eyebrow" tone="muted">
@@ -244,7 +264,14 @@ function PlanScreenContent() {
           ].map((cell) => (
             <View
               key={cell.label}
-              style={[styles.statTile, { backgroundColor: colors.surface }]}
+              style={[
+                styles.statTile,
+                {
+                  backgroundColor: alpha(cell.tone, 0.08),
+                  borderColor: alpha(cell.tone, 0.18),
+                  borderWidth: StyleSheet.hairlineWidth,
+                },
+              ]}
             >
               <Text variant="caption" tone="muted" numberOfLines={1}>
                 {cell.label}

@@ -115,9 +115,18 @@ export interface AgentToolCallItem {
   arguments: Record<string, unknown>;
 }
 
+export interface AgentImageAttachment {
+  uri: string;
+  mimeType: string;
+  base64: string;
+  name?: string;
+  size?: number;
+}
+
 export interface AgentChatTurnMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  images?: AgentImageAttachment[];
   toolCallId?: string;
   toolName?: string;
   toolCalls?: AgentToolCallItem[];
@@ -549,7 +558,19 @@ export async function callCloudProviderDirect(params: {
     for (const msg of params.messages) {
       if (msg.role === 'system') continue;
       if (msg.role === 'user') {
-        contents.push({ role: 'user', parts: [{ text: msg.content }] });
+        const userParts: Array<Record<string, unknown>> = [];
+        if (msg.content.trim()) userParts.push({ text: msg.content });
+        for (const img of msg.images ?? []) {
+          if (!img.base64) continue;
+          userParts.push({
+            inlineData: {
+              mimeType: img.mimeType || 'image/jpeg',
+              data: img.base64,
+            },
+          });
+        }
+        if (userParts.length === 0) userParts.push({ text: 'Inspect the attached image.' });
+        contents.push({ role: 'user', parts: userParts });
       } else if (msg.role === 'assistant') {
         const parts: Array<Record<string, unknown>> = [];
         if (msg.content) parts.push({ text: msg.content });
@@ -640,7 +661,27 @@ export async function callCloudProviderDirect(params: {
     for (const msg of params.messages) {
       if (msg.role === 'system') continue;
       if (msg.role === 'user') {
-        mapped.push({ role: 'user', content: msg.content });
+        if (msg.images?.length) {
+          const blocks: Array<Record<string, unknown>> = [];
+          for (const img of msg.images) {
+            if (!img.base64) continue;
+            blocks.push({
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: img.mimeType || 'image/jpeg',
+                data: img.base64,
+              },
+            });
+          }
+          blocks.push({
+            type: 'text',
+            text: msg.content.trim() || 'Inspect this image and extract any transaction details or ask clarifying questions.',
+          });
+          mapped.push({ role: 'user', content: blocks });
+        } else {
+          mapped.push({ role: 'user', content: msg.content });
+        }
       } else if (msg.role === 'assistant') {
         const blocks: Array<Record<string, unknown>> = [];
         if (msg.content) blocks.push({ type: 'text', text: msg.content });
@@ -711,6 +752,22 @@ export async function callCloudProviderDirect(params: {
     }
     if (msg.role === 'tool') {
       return { role: 'tool', tool_call_id: msg.toolCallId || 'tool', content: msg.content };
+    }
+    if (msg.role === 'user' && msg.images?.length) {
+      const parts: Array<Record<string, unknown>> = [
+        {
+          type: 'text',
+          text: msg.content.trim() || 'Inspect this image and extract any transaction details or ask clarifying questions.',
+        },
+      ];
+      for (const img of msg.images) {
+        if (!img.base64) continue;
+        parts.push({
+          type: 'image_url',
+          image_url: { url: `data:${img.mimeType || 'image/jpeg'};base64,${img.base64}` },
+        });
+      }
+      return { role: 'user', content: parts };
     }
     return { role: msg.role, content: msg.content };
   });

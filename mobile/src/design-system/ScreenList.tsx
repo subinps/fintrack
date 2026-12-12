@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, RefreshControl, View } from 'react-native';
+import { Platform, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
@@ -28,6 +28,7 @@ export interface ScreenListProps<T>
   empty?: React.ReactNode;
   extraData?: unknown;
   getItemType?: (item: T) => string | undefined;
+  overrideItemLayout?: (layout: { span?: number; size?: number }, item: T, index: number) => void;
   itemGap?: number;
   onEndReached?: () => void;
 }
@@ -53,6 +54,7 @@ export function ScreenList<T>({
   empty,
   extraData,
   getItemType,
+  overrideItemLayout,
   itemGap,
   onEndReached,
   refreshing,
@@ -64,6 +66,7 @@ export function ScreenList<T>({
   const router = useRouter();
   const insideTab = useIsInsideTab();
   const { colors, insets, wide, density, screenWidth, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const { height: windowHeight } = useWindowDimensions();
   const effectiveSwipeRight =
     onSwipeRight ??
     (Platform.OS !== 'android' && !insideTab && !disableSwipeBack && router.canGoBack()
@@ -85,14 +88,19 @@ export function ScreenList<T>({
         ruleStyle={ruleStyle}
       />
       <SwipeDeck onSwipeLeft={onSwipeLeft} onSwipeRight={effectiveSwipeRight}>
-        <View style={{ flex: 1, width: '100%', maxWidth, alignSelf: 'center' }}>
+        <View style={{ flex: 1, minHeight: 0, width: '100%', maxWidth, alignSelf: 'center' }}>
           <AnimatedFlashList
           data={data as unknown[]}
           renderItem={({ item, index }: { item: T; index: number }) => renderItem(item, index)}
           keyExtractor={(item: T, index: number) => keyExtractor(item, index)}
           estimatedItemSize={estimatedItemSize}
+          estimatedListSize={{
+            width: Math.max(280, (maxWidth ? Math.min(screenWidth, maxWidth) : screenWidth) - side * 2),
+            height: Math.max(320, windowHeight - insets.top - 120),
+          }}
           extraData={extraData}
           getItemType={getItemType ? (item: T) => getItemType(item) : undefined}
+          overrideItemLayout={overrideItemLayout}
           onScroll={handler}
           scrollEventThrottle={16}
           onEndReached={onEndReached}

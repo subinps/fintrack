@@ -1,20 +1,23 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
   Chip,
   EmptyState,
   ErrorState,
+  GroupedItem,
   ListItem,
   ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
+  groupPosition,
   useSnackbar,
   useTheme,
+  type GroupPosition,
 } from '../src/design-system';
-import { alpha, radius, space } from '../src/design-system/tokens';
+import { space } from '../src/design-system/tokens';
 import { useGetNotifications, useMarkNotificationsRead, useClearNotifications, type AppNotification } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { routeFromNotificationData } from '../src/services/pushNotifications';
@@ -55,21 +58,12 @@ function relativeTime(iso: string) {
   return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
-type GroupPos = 'first' | 'middle' | 'last' | 'single';
-
 type Row =
   | { kind: 'section'; key: string; title: string; hint?: string; count?: number }
-  | { kind: 'item'; key: string; item: AppNotification; position: GroupPos };
-
-function groupPosition(index: number, total: number): GroupPos {
-  if (total <= 1) return 'single';
-  if (index === 0) return 'first';
-  if (index === total - 1) return 'last';
-  return 'middle';
-}
+  | { kind: 'item'; key: string; item: AppNotification; position: GroupPosition };
 
 export default function NotificationsScreen() {
-  const { colors, dark } = useTheme();
+  const { colors } = useTheme();
   const router = useRouter();
   const snackbar = useSnackbar();
   const { data, isLoading, error, refetch, isRefetching } = useGetNotifications();
@@ -192,33 +186,14 @@ export default function NotificationsScreen() {
         const { item, position } = row;
         const group = groupOf(item.type);
         const isUnread = !item.readAt;
-        const topRound = position === 'first' || position === 'single';
-        const bottomRound = position === 'last' || position === 'single';
         return (
-          <View
-            style={{
-              backgroundColor: colors.card,
-              borderTopLeftRadius: topRound ? radius.lg : 0,
-              borderTopRightRadius: topRound ? radius.lg : 0,
-              borderBottomLeftRadius: bottomRound ? radius.lg : 0,
-              borderBottomRightRadius: bottomRound ? radius.lg : 0,
-              borderCurve: 'continuous',
-              borderLeftWidth: StyleSheet.hairlineWidth,
-              borderRightWidth: StyleSheet.hairlineWidth,
-              borderTopWidth: topRound ? StyleSheet.hairlineWidth : 0,
-              borderBottomWidth: bottomRound ? StyleSheet.hairlineWidth : 0,
-              borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
-              marginBottom: bottomRound ? space.sm : 0,
-              overflow: 'hidden',
-            }}
-          >
+          <GroupedItem position={position} gapAfter={space.sm}>
             <ListItem
               title={item.title}
               subtitle={item.body}
               icon={group.icon as never}
               iconTone={isUnread ? colors.primary : colors.mutedForeground}
               meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
-              divider={!bottomRound}
               onPress={() => {
                 if (isUnread) void markRead.mutateAsync();
                 const target = routeFromNotificationData({ type: item.type, href: item.href });
@@ -227,7 +202,7 @@ export default function NotificationsScreen() {
                 }
               }}
             />
-          </View>
+          </GroupedItem>
         );
       }}
     />

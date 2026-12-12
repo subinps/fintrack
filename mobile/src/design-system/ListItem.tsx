@@ -78,17 +78,21 @@ export const ListItem = React.memo(function ListItem({
         {leading ??
           (icon ? (
             <View
-              style={[
-                styles.icon,
-                {
-                  width: iconBoxSize,
-                  height: iconBoxSize,
-                  borderRadius: iconBoxSize / 2,
-                },
-                iconTone
-                  ? { backgroundColor: alpha(iconTone, 0.14) }
-                  : { backgroundColor: colors.surfaceStrong },
-              ]}
+                style={[
+                  styles.icon,
+                  {
+                    width: iconBoxSize,
+                    height: iconBoxSize,
+                    borderRadius: Math.round(iconBoxSize * 0.34),
+                  },
+                  iconTone
+                    ? {
+                        backgroundColor: alpha(iconTone, 0.13),
+                        borderColor: alpha(iconTone, 0.22),
+                        borderWidth: StyleSheet.hairlineWidth,
+                      }
+                    : { backgroundColor: colors.surfaceStrong },
+                ]}
             >
               <Ionicons name={icon} size={iconGlyphSize} color={iconTone ?? colors.primaryStrong} />
             </View>

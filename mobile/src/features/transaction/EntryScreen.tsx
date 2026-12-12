@@ -11,6 +11,7 @@ import {
 import { ScrollView } from 'react-native-gesture-handler';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -93,7 +94,7 @@ export interface EntryScreenProps {
 }
 
 type Tab = 'simple' | 'advanced';
-type EntryIntent = 'EXPENSE' | 'INCOME' | 'TRANSFER';
+type EntryIntent = 'EXPENSE' | 'INCOME';
 
 interface Row {
   key: string;
@@ -433,13 +434,15 @@ export function EntryScreen({
       const dr = curRows.find((r) => entryAmount(r.debit, currency) > 0n);
       const cr = curRows.find((r) => entryAmount(r.credit, currency) > 0n);
       if (dr && cr && entryAmount(dr.debit, currency) === entryAmount(cr.credit, currency)) {
-        setToId(dr.accountId);
-        setFromId(cr.accountId);
         const drAcc = dr.accountId !== null ? accountById.get(dr.accountId) : undefined;
         const crAcc = cr.accountId !== null ? accountById.get(cr.accountId) : undefined;
-        if (crAcc?.type === 'INCOME') setIntent('INCOME');
-        else if (drAcc?.type === 'EXPENSE') setIntent('EXPENSE');
-        else setIntent('TRANSFER');
+        if (crAcc?.type !== 'INCOME' && drAcc?.type !== 'EXPENSE') {
+          notifyError('Entries between balance accounts stay in Journal mode.');
+          return;
+        }
+        setToId(dr.accountId);
+        setFromId(cr.accountId);
+        setIntent(crAcc?.type === 'INCOME' ? 'INCOME' : 'EXPENSE');
         commitAmountNow(dr.debit);
         commitUnitsNow(dr.units || cr.units);
       }
@@ -489,7 +492,7 @@ export function EntryScreen({
             : quickAccountsFor(['EXPENSE'], recentToIds, nextFrom, 1)[0]?.id ?? null;
         setFromId(nextFrom);
         setToId(nextTo);
-      } else if (next === 'INCOME') {
+      } else {
         const nextTo =
           curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY')
             ? curTo.id
@@ -500,17 +503,6 @@ export function EntryScreen({
           curFrom && curFrom.type === 'INCOME'
             ? curFrom.id
             : quickAccountsFor(['INCOME'], recentFromIds, nextTo, 1)[0]?.id ?? null;
-        setFromId(nextFrom);
-        setToId(nextTo);
-      } else {
-        const nextFrom =
-          curFrom && (curFrom.type === 'ASSET' || curFrom.type === 'LIABILITY')
-            ? curFrom.id
-            : primaryAsset?.id ?? null;
-        const nextTo =
-          curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY') && curTo.id !== nextFrom
-            ? curTo.id
-            : quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, nextFrom, 1)[0]?.id ?? null;
         setFromId(nextFrom);
         setToId(nextTo);
       }
@@ -555,18 +547,10 @@ export function EntryScreen({
 
     if (tab === 'simple') {
       if (fromId === null) {
-        return intent === 'INCOME'
-          ? 'Pick the income source'
-          : intent === 'EXPENSE'
-            ? 'Pick which account paid'
-            : 'Pick the source account';
+        return intent === 'INCOME' ? 'Pick the income source' : 'Pick which account paid';
       }
       if (toId === null) {
-        return intent === 'EXPENSE'
-          ? 'Pick an expense category'
-          : intent === 'INCOME'
-            ? 'Pick which account received it'
-            : 'Pick the destination account';
+        return intent === 'EXPENSE' ? 'Pick an expense category' : 'Pick which account received it';
       }
       if (fromId === toId) return 'Both accounts must be different';
       if (liveAmountValue <= 0n) return 'Enter an amount above zero';
@@ -590,18 +574,10 @@ export function EntryScreen({
     if (!attempted) return null;
     if (tab === 'simple') {
       if (fromId === null) {
-        return intent === 'INCOME'
-          ? 'Pick the income source'
-          : intent === 'EXPENSE'
-            ? 'Pick which account paid'
-            : 'Pick the source account';
+        return intent === 'INCOME' ? 'Pick the income source' : 'Pick which account paid';
       }
       if (toId === null) {
-        return intent === 'EXPENSE'
-          ? 'Pick an expense category'
-          : intent === 'INCOME'
-            ? 'Pick which account received it'
-            : 'Pick the destination account';
+        return intent === 'EXPENSE' ? 'Pick an expense category' : 'Pick which account received it';
       }
       if (fromId === toId) return 'Both accounts must be different';
       if (amountValue <= 0n) return 'Enter an amount above zero';
@@ -672,11 +648,7 @@ export function EntryScreen({
       tab === 'simple'
         ? intent === 'EXPENSE'
           ? toAccount?.name || 'Expense'
-          : intent === 'INCOME'
-            ? fromAccount?.name || 'Income'
-            : fromAccount && toAccount
-              ? `${fromAccount.name} → ${toAccount.name}`
-              : 'Transfer'
+          : fromAccount?.name || 'Income'
         : 'Transaction';
 
     const body = {
@@ -758,14 +730,6 @@ export function EntryScreen({
     }
   };
 
-  const swapAccounts = () => {
-    void selectionHaptic();
-    const nextFrom = toId;
-    const nextTo = fromId;
-    setFromId(nextFrom);
-    setToId(nextTo);
-  };
-
   const suggestedTags = useMemo(
     () => (tagsQuery.data ?? []).map((t) => t.name).filter((name) => !tagList.includes(name)).slice(0, 8),
     [tagsQuery.data, tagList],
@@ -826,15 +790,6 @@ export function EntryScreen({
         quick: quickAccountsFor(['INCOME'], recentFromIds, toId, 4),
       };
     }
-    if (intent === 'TRANSFER') {
-      return {
-        eyebrow: 'FROM ACCOUNT',
-        placeholder: 'Pick source account',
-        pickerTitle: 'Move from account',
-        defaultFilter: 'ASSET',
-        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
-      };
-    }
     return {
       eyebrow: 'PAID WITH',
       placeholder: 'Bank, cash or card',
@@ -850,15 +805,6 @@ export function EntryScreen({
         eyebrow: 'INTO ACCOUNT',
         placeholder: 'Bank, cash or wallet',
         pickerTitle: 'Deposit into account',
-        defaultFilter: 'ASSET',
-        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
-      };
-    }
-    if (intent === 'TRANSFER') {
-      return {
-        eyebrow: 'TO ACCOUNT',
-        placeholder: 'Pick destination account',
-        pickerTitle: 'Move to account',
         defaultFilter: 'ASSET',
         quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
       };
@@ -954,13 +900,13 @@ export function EntryScreen({
             <View style={{ gap: space.xs }}>
               <SegmentedControl
                 options={[
-                  { value: 'simple', label: 'Quick entry', icon: 'swap-horizontal-outline' },
-                  { value: 'advanced', label: 'Advanced (splits)', icon: 'git-compare-outline' },
+                  { value: 'simple', label: 'Quick entry', icon: 'flash-outline' },
+                  { value: 'advanced', label: 'Journal', icon: 'git-compare-outline' },
                 ]}
                 value={tab}
                 onChange={(next) => {
                   if (next === 'simple' && !canUseSimple) {
-                    notifyError('This entry has more than two postings — keep it in Advanced mode.');
+                    notifyError('This entry has more than two postings — keep it in Journal mode.');
                     return;
                   }
                   switchMode(next);
@@ -969,22 +915,41 @@ export function EntryScreen({
               />
               {!canUseSimple ? (
                 <Text variant="caption" tone="warning">
-                  Three or more postings — Advanced mode only.
+                  Three or more postings — Journal mode only.
                 </Text>
               ) : null}
             </View>
 
             {tab === 'simple' ? (
               <Animated.View key="simple-panel" entering={reduceMotion ? undefined : FadeInDown.duration(180)}>
-                <Card padding={space.lg} style={styles.sectionCard}>
+                <Card
+                  padding={space.lg}
+                  style={[
+                    styles.sectionCard,
+                    {
+                      overflow: 'hidden',
+                      borderColor: alpha(intent === 'INCOME' ? colors.income : colors.expense, 0.24),
+                    },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={[
+                      alpha(intent === 'INCOME' ? colors.income : colors.expense, 0.14),
+                      alpha(colors.primary, 0.04),
+                      'transparent',
+                    ]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    pointerEvents="none"
+                    style={StyleSheet.absoluteFill}
+                  />
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                     <View style={{ flex: 1 }}>
                       <SegmentedControl<EntryIntent>
                         dense
                         options={[
-                          { value: 'EXPENSE', label: 'Expense' },
-                          { value: 'INCOME', label: 'Income' },
-                          { value: 'TRANSFER', label: 'Move money' },
+                          { value: 'EXPENSE', label: 'Expense', icon: 'arrow-up-circle-outline' },
+                          { value: 'INCOME', label: 'Income', icon: 'arrow-down-circle-outline' },
                         ]}
                         value={intent}
                         onChange={switchIntent}
@@ -1085,32 +1050,6 @@ export function EntryScreen({
                           />
                         ))}
                       </ScrollView>
-                    ) : null}
-
-                    {intent === 'TRANSFER' ? (
-                      <View style={styles.swapRow}>
-                        <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Swap From and To accounts"
-                          onPress={swapAccounts}
-                          android_ripple={{ color: colors.borderStrong }}
-                          style={({ pressed }) => [
-                            styles.swapPill,
-                            {
-                              backgroundColor: colors.surfaceStrong,
-                              borderColor: colors.borderStrong,
-                              opacity: pressed ? 0.75 : 1,
-                            },
-                          ]}
-                        >
-                          <Ionicons name="swap-vertical" size={16} color={colors.primaryStrong} />
-                          <Text variant="caption" color={colors.primaryStrong}>
-                            Swap
-                          </Text>
-                        </Pressable>
-                        <View style={[styles.swapLine, { backgroundColor: colors.border }]} />
-                      </View>
                     ) : null}
 
                     <AccountTrigger

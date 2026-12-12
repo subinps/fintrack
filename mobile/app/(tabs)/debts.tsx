@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Keyboard, Pressable, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -21,7 +22,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { radius, space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts, useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
 import { useAddSplitSettlement, useSplitPeople, type SplitPerson } from '../../src/hooks/useSplits';
@@ -173,7 +174,22 @@ function DebtsScreenContent() {
               { value: 'PEOPLE', label: 'People', count: peopleList.length },
             ]}
           />
-          <Card padding={space.xl} style={{ gap: space.xs }}>
+          <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.xs,
+              overflow: 'hidden',
+              borderColor: alpha(tone, 0.22),
+            }}
+          >
+            <LinearGradient
+              colors={[alpha(tone, 0.14), alpha(colors.primary, 0.05), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <Text variant="eyebrow" tone="muted">
               {isPeople ? 'NET ACROSS PEOPLE' : isDebt ? 'TOTAL OUTSTANDING' : 'TOTAL TO COLLECT'}
             </Text>

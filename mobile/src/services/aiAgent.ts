@@ -7,6 +7,7 @@ import {
   getAiMemories,
   getCloudProviderPreset,
   type AgentChatTurnMessage,
+  type AgentImageAttachment,
   type AgentToolDef,
   type AiEngineId,
   type AiWriteMode,
@@ -386,12 +387,13 @@ function handleVirtualToolCall(params: {
   };
 }
 
-async function runOfflineCloudLoop(params: {
+async function runDirectCloudLoop(params: {
   provider: AiEngineId;
   apiKey: string;
   model: string;
   baseUrl: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  offline: boolean;
+  messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>;
   memories: string[];
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
@@ -412,19 +414,32 @@ async function runOfflineCloudLoop(params: {
   const workingMemories = [...params.memories];
   const preset = getCloudProviderPreset(params.provider);
 
+  const runTool = async (
+    toolName: string,
+    toolArgs: Record<string, unknown>,
+    opts?: { allowFallbackAccounts?: boolean },
+  ): Promise<{ result: unknown; isError: boolean }> => {
+    if (params.offline) {
+      return executeLocalTool(toolName, toolArgs, params.writeMode, opts);
+    }
+    const serverOut = await executeServerTool(toolName, toolArgs, params.writeMode);
+    return { result: serverOut.result, isError: serverOut.isError };
+  };
+
   const thread: AgentChatTurnMessage[] = [
     {
       role: 'system',
       content: [
-        `You are FinTrack AI connected to the user's offline local SQLite ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
+        `You are FinTrack AI connected to the user's ${params.offline ? 'offline local SQLite' : 'cloud'} ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
         'Amounts in tool inputs are rupees. Always call list_accounts before preparing a transaction.',
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
+        'RECEIPT & IMAGE UNDERSTANDING: When the user uploads receipt, bill, invoice, or payment screenshot images, carefully read the merchant, line items, subtotal/tax/tip, total amount, date, and payment method. Call list_accounts and list_transactions (to check for duplicates) first. If the receipt shows ambiguity (unknown paying account, split items across categories, or unsure category), ask crisp clarifying questions or call ask_account_choice / suggest_create_account before finalizing. Once clear, draft the transaction cleanly using quick_add_expense or post_transaction.',
         params.autonomous
           ? 'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts, list_drafts, and list_transactions first to inspect accounts and avoid duplicating existing drafts or transactions, match accounts semantically, skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save valid transactions as DRAFTs.'
           : 'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
         params.autonomous
-          ? 'MISSING ACCOUNTS & TRANSFERS: Use post_transaction for income or transfers. If an alert clearly names a missing bank account, card, income source, or expense category NOT in list_accounts (instead of guessing an unrelated account), call suggest_create_account with prefilled accounts + pendingTransaction (kind, amount, description, paid_from, category, to_account, date) so both the new account and waiting transaction are staged together in Drafts.'
+          ? 'MISSING ACCOUNTS & BALANCES: Use post_transaction for income or multi-leg entries. If an alert clearly names a missing bank account, card, income source, or expense category NOT in list_accounts (instead of guessing an unrelated account), call suggest_create_account with prefilled accounts + pendingTransaction (kind, amount, description, paid_from, category, to_account, date) so both the new account and waiting transaction are staged together in Drafts.'
           : 'MISSING ACCOUNT CREATION: When no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts fits the user request, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so the user can create it with one tap inside chat.',
         'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
       ].join('\n\n'),
@@ -490,7 +505,7 @@ async function runOfflineCloudLoop(params: {
           });
         } else if (accessMap.get(call.name) === 'read') {
           params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
-          const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
+          const out = await runTool(call.name, call.arguments);
           executedTools.push({
             id: call.id,
             tool: call.name,
@@ -537,7 +552,7 @@ async function runOfflineCloudLoop(params: {
         }
         if (accessMap.get(call.name) !== 'read') continue;
         params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
-        const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
+        const out = await runTool(call.name, call.arguments);
         executedTools.push({
           id: call.id,
           tool: call.name,
@@ -600,7 +615,7 @@ async function runOfflineCloudLoop(params: {
 
       const access = accessMap.get(call.name) ?? 'read';
       params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
-      const out = await executeLocalTool(call.name, call.arguments, params.writeMode, {
+      const out = await runTool(call.name, call.arguments, {
         allowFallbackAccounts: params.autonomous,
       });
       executedTools.push({
@@ -631,7 +646,7 @@ async function runOfflineCloudLoop(params: {
 }
 
 export async function runMobileAgentTurn(
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>,
   onStatus?: (text: string) => void,
   options?: {
     writePolicy?: AiWritePolicy;
@@ -649,10 +664,11 @@ export async function runMobileAgentTurn(
   const effectiveWritePolicy = options?.writePolicy ?? config.writePolicy;
   const effectiveWriteMode = options?.writeMode ?? config.writeMode;
   const autonomous = Boolean(options?.autonomous);
+  const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
 
   let result: MobileAgentTurnResult;
 
-  if (!offline) {
+  if (!offline && !hasImages) {
     const preset = getCloudProviderPreset(config.provider);
     if (preset.requiresApiKey && !config.apiKey) {
       throw new Error(`Add your ${preset.label} API key in AI Settings.`);
@@ -671,12 +687,13 @@ export async function runMobileAgentTurn(
     });
     result = res.data.data;
   } else {
-    // Offline SQLite + Cloud BYOK
-    result = await runOfflineCloudLoop({
+    // Offline SQLite + Cloud BYOK, or Multimodal image chat routed direct to Cloud BYOK
+    result = await runDirectCloudLoop({
       provider: config.provider,
       apiKey: config.apiKey,
       model: config.model,
       baseUrl: config.baseUrl,
+      offline,
       messages,
       memories,
       writePolicy: effectiveWritePolicy,

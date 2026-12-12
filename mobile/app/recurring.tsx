@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -298,7 +299,21 @@ export default function RecurringScreen() {
     >
       <View style={styles.statGrid}>
         <View style={styles.statRow}>
-          <Card padding={space.md} onPress={() => setStatView('active')} style={styles.statCard}>
+          <Card
+            padding={space.md}
+            onPress={() => setStatView('active')}
+            style={[
+              styles.statCard,
+              { overflow: 'hidden', borderColor: alpha(colors.primary, 0.2) },
+            ]}
+          >
+            <LinearGradient
+              colors={[alpha(colors.primary, 0.12), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <View style={styles.statHead}>
               <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
                 ACTIVE RULES
@@ -314,7 +329,21 @@ export default function RecurringScreen() {
               {allRules.length} total
             </Text>
           </Card>
-          <Card padding={space.md} onPress={() => setStatView('commitment')} style={styles.statCard}>
+          <Card
+            padding={space.md}
+            onPress={() => setStatView('commitment')}
+            style={[
+              styles.statCard,
+              { overflow: 'hidden', borderColor: alpha(colors.income, 0.2) },
+            ]}
+          >
+            <LinearGradient
+              colors={[alpha(colors.income, 0.12), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <View style={styles.statHead}>
               <Text variant="eyebrow" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
                 {monthlyIncome > 0n && monthlyExpense > 0n
@@ -521,7 +550,6 @@ export default function RecurringScreen() {
                     { key: 'ALL', label: `All (${classifiedRules.length})` },
                     { key: 'EXPENSE', label: `Expenses (${classifiedRules.filter((r) => r.kind === 'EXPENSE').length})` },
                     { key: 'INCOME', label: `Income (${classifiedRules.filter((r) => r.kind === 'INCOME').length})` },
-                    { key: 'TRANSFER', label: `Transfers (${classifiedRules.filter((r) => r.kind === 'TRANSFER').length})` },
                   ] as const
                 ).map((chip) => (
                   <Chip
@@ -545,7 +573,7 @@ export default function RecurringScreen() {
                   {filteredRules.map(({ rule, kind }, index) => {
                     const amountPaise = primaryRuleAmountPaise(rule);
                     const signedAmount = kind === 'INCOME' ? amountPaise : kind === 'EXPENSE' ? -amountPaise : amountPaise;
-                    const kindLabel = kind === 'INCOME' ? 'Income' : kind === 'EXPENSE' ? 'Expense' : 'Transfer';
+                    const kindLabel = kind === 'INCOME' ? 'Income' : kind === 'EXPENSE' ? 'Expense' : 'Journal';
                     const nextDateLabel = new Date(rule.nextRunAt).toLocaleDateString(locale, {
                       day: 'numeric',
                       month: 'short',

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -123,17 +124,24 @@ export function FloatingAiButton() {
                 width: size,
                 height: size,
                 borderRadius: size / 2,
-                backgroundColor: colors.primarySoft,
-                borderColor: alpha(colors.primary, 0.34),
+                backgroundColor: colors.primarySolid,
+                borderColor: alpha('#FFFFFF', 0.25),
                 opacity: Platform.OS !== 'android' && pressed ? 0.88 : 1,
               },
               shadow(2),
             ]}
           >
+            <LinearGradient
+              colors={[colors.primarySolid, colors.investments]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <Ionicons
-              name="chatbubble-ellipses"
+              name="sparkles"
               size={screenWidth < 360 ? 20 : 22}
-              color={colors.primaryStrong}
+              color={colors.onPrimary}
             />
           </Pressable>
         </Animated.View>

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Keyboard, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { FlashList } from '@shopify/flash-list';
 import {
   AppBarAction,
@@ -13,18 +14,24 @@ import {
   EmptyState,
   ErrorState,
   Fab,
+  GroupedItem,
   InfoButton,
+  MultiSelectField,
   Screen,
   SegmentedControl,
+  SelectField,
   Sheet,
   SkeletonList,
   SwipeableRow,
   Text,
   TextField,
+  groupPosition,
   lockParentSwipe,
   parseLocalIsoDate,
   useSnackbar,
   useTheme,
+  type GroupPosition,
+  type SelectOption,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
@@ -32,7 +39,6 @@ import {
   type Transaction,
   transactionAmount,
   transactionKind,
-  useAddAccount,
   useDeleteTransaction,
   useGetAccounts,
   useRestoreTransaction,
@@ -46,32 +52,30 @@ import { currencySymbol, formatPaise, majorToMinor, sanitizeAmountInput } from '
 import { relativeDay } from '../../src/lib/format';
 import { errorMessage, notifyError } from '../../src/lib/notify';
 import { ImpactFeedbackStyle, impactHaptic } from '../../src/lib/haptics';
-import { transactionSourceLabel } from '../../src/lib/transactionSources';
-import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
+import { iconForAccount } from '../../src/components/AccountPickerSheet';
 import { SourceBadge } from '../../src/components/SourceBadge';
 import { DraftsInboxView } from '../../src/features/transaction/DraftsInboxView';
 import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
 type ActivityView = 'LEDGER' | 'DRAFTS';
-type Kind = 'ALL' | 'EXPENSE' | 'INCOME' | 'TRANSFER';
+type EntryTypeFilter = 'EXPENSE' | 'INCOME';
 type Period = 'MONTH' | 'DAYS30' | 'DAYS90' | 'ALL' | 'CUSTOM';
 
 type Row =
-  | { type: 'header'; key: string; label: string; total: bigint }
-  | { type: 'tx'; key: string; transaction: Transaction };
+  | { type: 'header'; key: string; label: string; count: number; total: bigint }
+  | { type: 'tx'; key: string; transaction: Transaction; position: GroupPosition };
 
-const KIND_OPTIONS: { value: Kind; label: string }[] = [
-  { value: 'ALL', label: 'All' },
-  { value: 'EXPENSE', label: 'Expense' },
-  { value: 'INCOME', label: 'Income' },
-  { value: 'TRANSFER', label: 'Move money' },
+const TYPE_OPTIONS: SelectOption<EntryTypeFilter>[] = [
+  { value: 'EXPENSE', label: 'Expense', subtitle: 'Spending, bills & purchases', icon: 'arrow-up-circle-outline' },
+  { value: 'INCOME', label: 'Income', subtitle: 'Salary, refunds & earnings', icon: 'arrow-down-circle-outline' },
 ];
 
-const PERIOD_OPTIONS: { value: Period; label: string }[] = [
-  { value: 'MONTH', label: 'This month' },
-  { value: 'DAYS30', label: '30 days' },
-  { value: 'DAYS90', label: '90 days' },
-  { value: 'ALL', label: 'All time' },
+const PERIOD_OPTIONS: SelectOption<Period>[] = [
+  { value: 'MONTH', label: 'This month', icon: 'calendar-outline' },
+  { value: 'DAYS30', label: 'Last 30 days', icon: 'time-outline' },
+  { value: 'DAYS90', label: 'Last 90 days', icon: 'layers-outline' },
+  { value: 'ALL', label: 'All time', icon: 'infinite-outline' },
+  { value: 'CUSTOM', label: 'Custom date range', icon: 'calendar-number-outline' },
 ];
 
 function shortIso(iso: string, locale: string) {
@@ -82,6 +86,7 @@ function ActivityScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const { colors, dark, shadow, currency, locale, screenWidth } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
@@ -96,20 +101,17 @@ function ActivityScreenContent() {
   }, [params.view]);
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [kind, setKind] = useState<Kind>('ALL');
-  const [source, setSource] = useState<string | null>(null);
+  const [selectedTypes, setSelectedTypes] = useState<EntryTypeFilter[]>([]);
+  const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [period, setPeriod] = useState<Period>('MONTH');
   const [customFrom, setCustomFrom] = useState<string>('');
   const [customTo, setCustomTo] = useState<string>('');
-  const [accountId, setAccountId] = useState<number | null>(null);
-  const [tag, setTag] = useState<string | null>(null);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
-  const [tagSheetOpen, setTagSheetOpen] = useState(false);
-  const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
   const [calendarTarget, setCalendarTarget] = useState<'from' | 'to' | null>(null);
 
   const accounts = useGetAccounts();
@@ -117,7 +119,50 @@ function ActivityScreenContent() {
   const sourcesQuery = useTransactionSources();
   const draftsQuery = useTransactionDrafts();
   const { count: accountProposalCount } = useDraftAccountProposals();
-  const addAccount = useAddAccount();
+
+  const accountFilterIds = useMemo(
+    () => selectedAccountIds.map(Number).filter((id) => Number.isFinite(id) && id > 0),
+    [selectedAccountIds],
+  );
+
+  const accountOptions = useMemo<SelectOption[]>(
+    () =>
+      (accounts.data ?? []).map((acc) => ({
+        value: String(acc.id),
+        label: acc.name,
+        subtitle: acc.subType ?? acc.type,
+        icon: iconForAccount(acc),
+        tone:
+          acc.type === 'EXPENSE'
+            ? colors.expense
+            : acc.type === 'INCOME'
+              ? colors.income
+              : colors.primary,
+      })),
+    [accounts.data, colors.expense, colors.income, colors.primary],
+  );
+
+  const tagOptions = useMemo<SelectOption[]>(
+    () =>
+      (tagsQuery.data ?? []).map((t) => ({
+        value: t.name,
+        label: `#${t.name}`,
+        subtitle: `${t.count} ${t.count === 1 ? 'entry' : 'entries'}`,
+        icon: 'pricetag-outline',
+      })),
+    [tagsQuery.data],
+  );
+
+  const sourceOptions = useMemo<SelectOption[]>(
+    () =>
+      (sourcesQuery.data ?? []).map((s) => ({
+        value: s.source,
+        label: s.label,
+        subtitle: `${s.count} ${s.count === 1 ? 'entry' : 'entries'}`,
+        icon: 'git-network-outline',
+      })),
+    [sourcesQuery.data],
+  );
 
   const fromDate = useMemo(() => {
     if (period === 'ALL') return undefined;
@@ -137,12 +182,12 @@ function ActivityScreenContent() {
 
   const feed = useTransactionFeed({
     search,
-    type: kind,
-    source,
-    tag: tag ?? undefined,
+    types: selectedTypes.length > 0 ? selectedTypes : undefined,
+    sources: selectedSources.length > 0 ? selectedSources : undefined,
+    tags: selectedTags.length > 0 ? selectedTags : undefined,
     from: fromDate ? fromDate.toISOString() : undefined,
     to: toDateStr,
-    accountId,
+    accountIds: accountFilterIds.length > 0 ? accountFilterIds : undefined,
     minAmount: minPaise,
     maxAmount: maxPaise,
     limit: 200,
@@ -178,11 +223,6 @@ function ActivityScreenContent() {
     />
   );
 
-  const selectedAccount = useMemo(
-    () => (accounts.data ?? []).find((a) => a.id === accountId) ?? null,
-    [accounts.data, accountId],
-  );
-
   const sections = useMemo<Row[]>(() => {
     const groups = new Map<string, Transaction[]>();
     for (const entry of rows) {
@@ -198,8 +238,15 @@ function ActivityScreenContent() {
         const entryKind = transactionKind(entry);
         return sum + (entryKind === 'EXPENSE' ? -amount : entryKind === 'INCOME' ? amount : 0n);
       }, 0n);
-      list.push({ type: 'header', key: `h-${label}`, label, total });
-      for (const entry of entries) list.push({ type: 'tx', key: `t-${entry.id}`, transaction: entry });
+      list.push({ type: 'header', key: `h-${label}`, label, count: entries.length, total });
+      entries.forEach((entry, index) =>
+        list.push({
+          type: 'tx',
+          key: `t-${entry.id}`,
+          transaction: entry,
+          position: groupPosition(index, entries.length),
+        }),
+      );
     }
     return list;
   }, [rows, locale]);
@@ -239,11 +286,12 @@ function ActivityScreenContent() {
   const renderLedgerItem = useCallback(
     ({ item }: { item: Row }) => {
       if (item.type === 'header') {
-        return <DayHeaderRow label={item.label} total={item.total} />;
+        return <DayHeaderRow label={item.label} count={item.count} total={item.total} />;
       }
       return (
         <TransactionRow
           entry={item.transaction}
+          position={item.position}
           compact={compact}
           onPress={openEditTx}
           onRecurring={openRecurringTx}
@@ -255,24 +303,24 @@ function ActivityScreenContent() {
   );
 
   const resetAllFilters = () => {
-    setKind('ALL');
-    setSource(null);
+    setSelectedTypes([]);
+    setSelectedSources([]);
     setPeriod('MONTH');
     setCustomFrom('');
     setCustomTo('');
-    setAccountId(null);
-    setTag(null);
+    setSelectedAccountIds([]);
+    setSelectedTags([]);
     setMinAmount('');
     setMaxAmount('');
     setSearch('');
   };
 
   const activeFilterCount =
-    (kind !== 'ALL' ? 1 : 0) +
-    (source !== null ? 1 : 0) +
+    (selectedTypes.length > 0 ? 1 : 0) +
+    (selectedSources.length > 0 ? 1 : 0) +
     (period !== 'MONTH' ? 1 : 0) +
-    (accountId !== null ? 1 : 0) +
-    (tag !== null ? 1 : 0) +
+    (selectedAccountIds.length > 0 ? 1 : 0) +
+    (selectedTags.length > 0 ? 1 : 0) +
     (minAmount || maxAmount ? 1 : 0);
 
   const periodLabel =
@@ -377,14 +425,23 @@ function ActivityScreenContent() {
           trailing={activeFilterCount > 0 ? String(activeFilterCount) : undefined}
           onPress={() => setFiltersOpen(true)}
         />
-        <Chip
-          label={kind === 'ALL' ? 'All types' : KIND_OPTIONS.find((k) => k.value === kind)?.label ?? kind}
-          compact
-          selected={kind !== 'ALL'}
-          onPress={() => {
-            const idx = KIND_OPTIONS.findIndex((k) => k.value === kind);
-            setKind(KIND_OPTIONS[(idx + 1) % KIND_OPTIONS.length].value);
-          }}
+        <MultiSelectField<EntryTypeFilter>
+          values={selectedTypes}
+          options={TYPE_OPTIONS}
+          onChange={setSelectedTypes}
+          searchable={false}
+          sheetTitle="Entry type"
+          sheetDescription="Filter by spending, income, or both."
+          renderTrigger={({ open, count, summary }) => (
+            <Chip
+              label={count === 0 ? 'All types' : summary}
+              icon="swap-vertical-outline"
+              compact
+              selected={count > 0}
+              trailing={count > 1 ? String(count) : undefined}
+              onPress={open}
+            />
+          )}
         />
         <Chip
           label={periodLabel}
@@ -393,42 +450,63 @@ function ActivityScreenContent() {
           selected={period !== 'MONTH'}
           onPress={() => setFiltersOpen(true)}
         />
-        {selectedAccount ? (
-          <Chip
-            label={selectedAccount.name}
-            icon="wallet-outline"
-            compact
-            selected
-            onPress={() => {
-              Keyboard.dismiss();
-              setAccountPickerOpen(true);
-            }}
-          />
-        ) : null}
-        {source ? (
-          <Chip
-            label={transactionSourceLabel(source)}
-            icon="git-network-outline"
-            compact
-            selected
-            onPress={() => {
-              Keyboard.dismiss();
-              setSourceSheetOpen(true);
-            }}
-          />
-        ) : null}
-        {tag ? (
-          <Chip
-            label={`#${tag}`}
-            icon="pricetag-outline"
-            compact
-            selected
-            onPress={() => {
-              Keyboard.dismiss();
-              setTagSheetOpen(true);
-            }}
-          />
-        ) : null}
+        <MultiSelectField
+          values={selectedAccountIds}
+          options={accountOptions}
+          onChange={setSelectedAccountIds}
+          placeholder="Accounts"
+          sheetTitle="Filter by accounts"
+          sheetDescription="Pick one or more accounts or categories."
+          emptyLabel="No accounts loaded yet"
+          renderTrigger={({ open, count, summary }) => (
+            <Chip
+              label={count === 0 ? 'Accounts' : summary}
+              icon="wallet-outline"
+              compact
+              selected={count > 0}
+              trailing={count > 1 ? String(count) : undefined}
+              onPress={open}
+            />
+          )}
+        />
+        <MultiSelectField
+          values={selectedTags}
+          options={tagOptions}
+          onChange={setSelectedTags}
+          placeholder="Tags"
+          sheetTitle="Filter by tags"
+          sheetDescription="Match entries containing any selected tag."
+          emptyLabel="No tags created yet"
+          renderTrigger={({ open, count, summary }) => (
+            <Chip
+              label={count === 0 ? 'Tags' : summary}
+              icon="pricetags-outline"
+              compact
+              selected={count > 0}
+              trailing={count > 1 ? String(count) : undefined}
+              onPress={open}
+            />
+          )}
+        />
+        <MultiSelectField
+          values={selectedSources}
+          options={sourceOptions}
+          onChange={setSelectedSources}
+          placeholder="Sources"
+          sheetTitle="Filter by source"
+          sheetDescription="See entries typed manually or detected by rules, imports, or AI."
+          emptyLabel="No sources yet"
+          renderTrigger={({ open, count, summary }) => (
+            <Chip
+              label={count === 0 ? 'Sources' : summary}
+              icon="git-network-outline"
+              compact
+              selected={count > 0}
+              trailing={count > 1 ? String(count) : undefined}
+              onPress={open}
+            />
+          )}
+        />
         {activeFilterCount > 0 || search ? (
           <Chip label="Clear" icon="close" compact onPress={resetAllFilters} />
         ) : null}
@@ -439,12 +517,24 @@ function ActivityScreenContent() {
           styles.summary,
           {
             backgroundColor: colors.card,
-            borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+            borderColor: alpha(colors.foreground, dark ? 0.1 : 0.06),
             borderWidth: StyleSheet.hairlineWidth,
+            overflow: 'hidden',
           },
           shadow(1),
         ]}
       >
+        <LinearGradient
+          colors={[
+            alpha(colors.income, dark ? 0.12 : 0.08),
+            alpha(colors.primary, dark ? 0.05 : 0.03),
+            alpha(colors.expense, dark ? 0.1 : 0.06),
+          ]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
         <Stat label="IN" value={flow.income} tone={colors.income} />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <Stat label="OUT" value={flow.expense} tone={colors.expense} />
@@ -485,17 +575,31 @@ function ActivityScreenContent() {
           </Card>
         </ScrollView>
       ) : (
-        <FlashList
-          data={sections}
-          extraData={`${currency}:${locale}:${compact ? 1 : 0}`}
-          keyExtractor={(item) => item.key}
-          getItemType={(item) => item.type}
-          estimatedItemSize={68}
-          keyboardShouldPersistTaps="always"
-          refreshControl={refreshControl}
-          contentContainerStyle={{ paddingBottom: 96 }}
-          renderItem={renderLedgerItem}
-        />
+        <View style={styles.listWrap}>
+          <FlashList
+            data={sections}
+            extraData={`${currency}:${locale}:${compact ? 1 : 0}`}
+            keyExtractor={(item) => item.key}
+            getItemType={(item) => item.type}
+            overrideItemLayout={(layout, item) => {
+              layout.size =
+                item.type === 'header'
+                  ? 42
+                  : item.position === 'last' || item.position === 'single'
+                    ? 80
+                    : 72;
+            }}
+            estimatedItemSize={72}
+            estimatedListSize={{
+              width: Math.max(280, screenWidth - space.lg * 2),
+              height: Math.max(320, windowHeight - 280),
+            }}
+            keyboardShouldPersistTaps="always"
+            refreshControl={refreshControl}
+            contentContainerStyle={{ paddingBottom: 104 }}
+            renderItem={renderLedgerItem}
+          />
+        </View>
       )}
         </>
       )}
@@ -510,43 +614,29 @@ function ActivityScreenContent() {
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         title="Filter activity"
-        description="Narrow your ledger by type, period, account, tag or amount."
+        description="Narrow your ledger with dropdowns and multi-select filters."
       >
         <View style={{ gap: space.lg }}>
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              TYPE
-            </Text>
-            <SegmentedControl
-              options={KIND_OPTIONS}
-              value={kind}
-              onChange={setKind}
-              dense
-            />
-          </View>
+          <MultiSelectField<EntryTypeFilter>
+            label="Entry types"
+            values={selectedTypes}
+            options={TYPE_OPTIONS}
+            onChange={setSelectedTypes}
+            placeholder="All types (Expense & Income)"
+            icon="swap-vertical-outline"
+            searchable={false}
+            sheetTitle="Filter by type"
+          />
 
           <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              DATE RANGE
-            </Text>
-            <View style={styles.wrapRow}>
-              {PERIOD_OPTIONS.map((option) => (
-                <Chip
-                  key={option.value}
-                  label={option.label}
-                  compact
-                  selected={period === option.value}
-                  onPress={() => setPeriod(option.value)}
-                />
-              ))}
-              <Chip
-                label="Custom"
-                icon="calendar-outline"
-                compact
-                selected={period === 'CUSTOM'}
-                onPress={() => setPeriod('CUSTOM')}
-              />
-            </View>
+            <SelectField<Period>
+              label="Date range"
+              value={period}
+              options={PERIOD_OPTIONS}
+              onChange={(nextPeriod) => setPeriod(nextPeriod)}
+              icon="calendar-outline"
+              sheetTitle="Choose period"
+            />
             {period === 'CUSTOM' ? (
               <View style={styles.dateRangeRow}>
                 <Chip
@@ -571,29 +661,20 @@ function ActivityScreenContent() {
             ) : null}
           </View>
 
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              ACCOUNT
-            </Text>
-            <View style={styles.wrapRow}>
-              <Chip
-                field
-                label={selectedAccount ? selectedAccount.name : 'All accounts'}
-                icon="wallet-outline"
-                onPress={() => {
-                  setFiltersOpen(false);
-                  setAccountPickerOpen(true);
-                }}
-              />
-              {accountId !== null ? (
-                <Chip label="Clear" icon="close" compact onPress={() => setAccountId(null)} />
-              ) : null}
-            </View>
-          </View>
+          <MultiSelectField
+            label="Accounts & categories"
+            values={selectedAccountIds}
+            options={accountOptions}
+            onChange={setSelectedAccountIds}
+            placeholder="All accounts"
+            icon="wallet-outline"
+            sheetTitle="Filter by accounts"
+            emptyLabel="No accounts loaded yet"
+          />
 
           <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              AMOUNT RANGE
+            <Text variant="caption" tone="muted">
+              Amount range
             </Text>
             <View style={styles.amountRangeRow}>
               <View style={{ flex: 1 }}>
@@ -619,125 +700,32 @@ function ActivityScreenContent() {
             </View>
           </View>
 
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              ENTERED BY
-            </Text>
-            <View style={styles.wrapRow}>
-              <Chip label="Any source" compact selected={source === null} onPress={() => setSource(null)} />
-              {(sourcesQuery.data ?? []).map((s) => (
-                <Chip
-                  key={s.source}
-                  label={s.label}
-                  trailing={String(s.count)}
-                  compact
-                  selected={source === s.source}
-                  onPress={() => setSource(source === s.source ? null : s.source)}
-                />
-              ))}
-            </View>
-          </View>
+          <MultiSelectField
+            label="Entered by"
+            values={selectedSources}
+            options={sourceOptions}
+            onChange={setSelectedSources}
+            placeholder="Any source"
+            icon="git-network-outline"
+            sheetTitle="Filter by source"
+            emptyLabel="No sources recorded yet"
+          />
 
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              TAG
-            </Text>
-            <View style={styles.wrapRow}>
-              <Chip label="All tags" compact selected={tag === null} onPress={() => setTag(null)} />
-              {(tagsQuery.data ?? []).map((t) => (
-                <Chip
-                  key={t.name}
-                  label={`#${t.name}`}
-                  trailing={String(t.count)}
-                  compact
-                  selected={tag === t.name}
-                  onPress={() => setTag(tag === t.name ? null : t.name)}
-                />
-              ))}
-            </View>
-          </View>
+          <MultiSelectField
+            label="Tags"
+            values={selectedTags}
+            options={tagOptions}
+            onChange={setSelectedTags}
+            placeholder="All tags"
+            icon="pricetags-outline"
+            sheetTitle="Filter by tags"
+            emptyLabel="No tags created yet"
+          />
 
           <View style={styles.filterActions}>
             <Button label="Reset all" variant="outline" onPress={resetAllFilters} />
             <Button label="Show results" onPress={() => setFiltersOpen(false)} style={{ flex: 1 }} />
           </View>
-        </View>
-      </Sheet>
-
-      <AccountPickerSheet
-        visible={accountPickerOpen}
-        accounts={accounts.data ?? []}
-        title="Filter by account"
-        selectedId={accountId}
-        onClose={() => setAccountPickerOpen(false)}
-        onPick={(acc) => {
-          setAccountId(acc.id);
-          setAccountPickerOpen(false);
-        }}
-        onCreate={async (input) => addAccount.mutateAsync({ ...input, subType: input.subType ?? 'category' })}
-      />
-
-      <Sheet
-        visible={tagSheetOpen}
-        onClose={() => setTagSheetOpen(false)}
-        title="Filter by tag"
-        description="Tap a tag to filter matching entries."
-      >
-        <View style={styles.wrapRow}>
-          <Chip
-            label="All tags"
-            compact
-            selected={tag === null}
-            onPress={() => {
-              setTag(null);
-              setTagSheetOpen(false);
-            }}
-          />
-          {(tagsQuery.data ?? []).map((t) => (
-            <Chip
-              key={t.name}
-              label={`#${t.name}`}
-              trailing={String(t.count)}
-              compact
-              selected={tag === t.name}
-              onPress={() => {
-                setTag(tag === t.name ? null : t.name);
-                setTagSheetOpen(false);
-              }}
-            />
-          ))}
-        </View>
-      </Sheet>
-
-      <Sheet
-        visible={sourceSheetOpen}
-        onClose={() => setSourceSheetOpen(false)}
-        title="Filter by source"
-        description="See entries typed manually or posted by rules, imports, and agents."
-      >
-        <View style={styles.wrapRow}>
-          <Chip
-            label="Any source"
-            compact
-            selected={source === null}
-            onPress={() => {
-              setSource(null);
-              setSourceSheetOpen(false);
-            }}
-          />
-          {(sourcesQuery.data ?? []).map((s) => (
-            <Chip
-              key={s.source}
-              label={s.label}
-              trailing={String(s.count)}
-              compact
-              selected={source === s.source}
-              onPress={() => {
-                setSource(source === s.source ? null : s.source);
-                setSourceSheetOpen(false);
-              }}
-            />
-          ))}
         </View>
       </Sheet>
 
@@ -770,21 +758,30 @@ export default function TransactionsScreen() {
 
 const DayHeaderRow = React.memo(function DayHeaderRow({
   label,
+  count,
   total,
 }: {
   label: string;
+  count: number;
   total: bigint;
 }) {
   const { colors, currency, locale } = useTheme();
   return (
     <View style={styles.dayHeader}>
-      <Text variant="eyebrow" tone="muted">
-        {label}
-      </Text>
+      <View style={styles.dayLeft}>
+        <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.7 }}>
+          {label}
+        </Text>
+        <View style={[styles.dayCount, { backgroundColor: colors.surfaceStrong }]}>
+          <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0 }}>
+            {count}
+          </Text>
+        </View>
+      </View>
       <Text
         variant="caption"
         tabular
-        color={total >= 0n ? colors.income : colors.mutedForeground}
+        color={total > 0n ? colors.income : total < 0n ? colors.mutedForeground : colors.mutedForeground}
       >
         {formatPaise(total, { currency, locale, signed: true })}
       </Text>
@@ -794,12 +791,14 @@ const DayHeaderRow = React.memo(function DayHeaderRow({
 
 const TransactionRow = React.memo(function TransactionRow({
   entry,
+  position,
   compact,
   onPress,
   onRecurring,
   onDelete,
 }: {
   entry: Transaction;
+  position: GroupPosition;
   compact: boolean;
   onPress: (id: number) => void;
   onRecurring: (id: number) => void;
@@ -812,6 +811,18 @@ const TransactionRow = React.memo(function TransactionRow({
   const credits = entry.splits.filter((split) => split.account && BigInt(split.amount) < 0n);
   const accent =
     entryKind === 'INCOME' ? colors.income : entryKind === 'EXPENSE' ? colors.expense : colors.primary;
+
+  const flowLabel =
+    debits.length === 1 && credits.length === 1
+      ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
+      : entry.splits.length > 2
+        ? `Split across ${entry.splits.length} accounts`
+        : [
+            credits.map((s) => s.account?.name).filter(Boolean).join(', '),
+            debits.map((s) => s.account?.name).filter(Boolean).join(', '),
+          ]
+            .filter(Boolean)
+            .join(' → ');
 
   const actions = useMemo(
     () => [
@@ -832,73 +843,79 @@ const TransactionRow = React.memo(function TransactionRow({
   );
 
   return (
-    <SwipeableRow rowKey={entry.id} actions={actions}>
-      <View style={{ backgroundColor: colors.card }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${entry.description || 'transaction'}, ${formatPaise(amount, { currency, locale })}`}
-          android_ripple={{ color: colors.borderStrong }}
-          onPress={() => onPress(entry.id)}
-          style={[styles.row, compact ? { paddingHorizontal: space.md, minHeight: 60, gap: space.sm + 2 } : null]}
-        >
-          <View style={[styles.rowIcon, { backgroundColor: `${accent}1F` }]}>
-            <Ionicons
-              name={
-                entryKind === 'INCOME'
-                  ? 'arrow-down'
-                  : entryKind === 'EXPENSE'
-                    ? 'arrow-up'
-                    : 'swap-horizontal'
-              }
-              size={16}
-              color={accent}
-            />
-          </View>
-          <View style={styles.rowMain}>
-            <View style={[styles.rowTitleWrap, { flexWrap: 'wrap' }]}>
-              <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
+    <GroupedItem position={position} gapAfter={space.xs + 2}>
+      <SwipeableRow rowKey={entry.id} groupPosition={position} actions={actions}>
+        <View style={{ backgroundColor: colors.card }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${entry.description || 'transaction'}, ${formatPaise(amount, { currency, locale })}`}
+            unstable_pressDelay={0}
+            android_ripple={{ color: colors.borderStrong }}
+            onPress={() => onPress(entry.id)}
+            style={({ pressed }) => [
+              styles.row,
+              compact ? { paddingHorizontal: space.md, minHeight: 62, gap: space.sm + 2 } : null,
+              pressed ? { backgroundColor: alpha(colors.foreground, 0.03) } : null,
+            ]}
+          >
+            <View
+              style={[
+                styles.rowIcon,
+                {
+                  backgroundColor: alpha(accent, 0.13),
+                  borderColor: alpha(accent, 0.24),
+                },
+              ]}
+            >
+              <Ionicons
+                name={
+                  entryKind === 'INCOME'
+                    ? 'arrow-down'
+                    : entryKind === 'EXPENSE'
+                      ? 'arrow-up'
+                      : 'swap-horizontal'
+                }
+                size={16}
+                color={accent}
+              />
+            </View>
+            <View style={styles.rowMain}>
+              <Text variant="title" numberOfLines={1}>
                 {entry.description || 'Untitled'}
               </Text>
-              <SourceBadge source={entry.source} />
+              <View style={styles.rowMetaLine}>
+                <Text variant="caption" tone="muted" numberOfLines={1} style={styles.rowFlow}>
+                  {flowLabel}
+                </Text>
+                <SourceBadge source={entry.source} />
+              </View>
             </View>
-            <Text variant="caption" tone="muted" numberOfLines={2}>
-              {debits.length === 1 && credits.length === 1
-                ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
-                : entry.splits.length > 2
-                  ? `Split across ${entry.splits.length} accounts`
-                  : [
-                      credits.map((s) => s.account?.name).filter(Boolean).join(', '),
-                      debits.map((s) => s.account?.name).filter(Boolean).join(', '),
-                    ]
-                      .filter(Boolean)
-                      .join(' → ')}
-            </Text>
-          </View>
-          <View style={styles.rowRight}>
-            <Text
-              variant="title"
-              tabular
-              color={entryKind === 'INCOME' ? colors.income : colors.foreground}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-            >
-              {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
-                currency,
-                locale,
-                signed: true,
-              })}
-            </Text>
-            {entry.date.includes('T') ? (
-              <Text variant="eyebrow" tone="muted">
-                {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+            <View style={styles.rowRight}>
+              <Text
+                variant="title"
+                tabular
+                color={entryKind === 'INCOME' ? colors.income : colors.foreground}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
+                  currency,
+                  locale,
+                  signed: true,
+                })}
               </Text>
-            ) : null}
-          </View>
-          <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
-        </Pressable>
-      </View>
-    </SwipeableRow>
+              {entry.date.includes('T') ? (
+                <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.2 }}>
+                  {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+                </Text>
+              ) : null}
+            </View>
+            <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+          </Pressable>
+        </View>
+      </SwipeableRow>
+    </GroupedItem>
   );
 });
 
@@ -906,9 +923,12 @@ function Stat({ label, value, tone, signed }: { label: string; value: bigint; to
   const { currency, locale, screenWidth } = useTheme();
   return (
     <View style={[styles.stat, screenWidth < 360 ? { paddingHorizontal: space.sm } : null]}>
-      <Text variant="eyebrow" tone="muted">
-        {label}
-      </Text>
+      <View style={styles.statLabelRow}>
+        <View style={[styles.statDot, { backgroundColor: tone }]} />
+        <Text variant="eyebrow" tone="muted">
+          {label}
+        </Text>
+      </View>
       <Text
         variant="title"
         tabular
@@ -924,6 +944,7 @@ function Stat({ label, value, tone, signed }: { label: string; value: bigint; to
 }
 
 const styles = StyleSheet.create({
+  listWrap: { flex: 1, minHeight: 0, width: '100%' },
   filterStripScroll: { flexGrow: 0 },
   chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
@@ -933,35 +954,52 @@ const styles = StyleSheet.create({
   summary: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: radius.md,
-    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: space.md,
   },
-  stat: { flex: 1, minWidth: 0, paddingHorizontal: space.md, gap: 2 },
+  stat: { flex: 1, minWidth: 0, paddingHorizontal: space.md, gap: 3 },
+  statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  statDot: { width: 6, height: 6, borderRadius: 3 },
   divider: { width: 1, height: 28 },
   dayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: space.lg + 2,
+    paddingTop: space.md + 2,
     paddingBottom: space.xs + 2,
+    paddingHorizontal: space.xs,
+  },
+  dayLeft: { flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 },
+  dayCount: {
+    minWidth: 20,
+    height: 18,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md + 2,
-    minHeight: 66,
-    paddingHorizontal: space.lg + 2,
+    gap: space.md,
+    minHeight: 68,
+    paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
   rowIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.sm,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  rowMain: { flex: 1, minWidth: 0, gap: 2 },
-  rowTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  rowRight: { alignItems: 'flex-end', gap: 1, flexShrink: 0, maxWidth: '42%' },
+  rowMain: { flex: 1, minWidth: 0, gap: 3 },
+  rowMetaLine: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minWidth: 0 },
+  rowFlow: { flexShrink: 1, minWidth: 0 },
+  rowRight: { alignItems: 'flex-end', gap: 2, flexShrink: 0, maxWidth: '38%' },
 });

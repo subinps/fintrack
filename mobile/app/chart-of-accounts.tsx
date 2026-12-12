@@ -6,6 +6,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  GroupedItem,
   ListItem,
   Money,
   ScreenList,
@@ -14,7 +15,9 @@ import {
   SwipeableRow,
   Text,
   TextField,
+  groupPosition,
   useTheme,
+  type GroupPosition,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import { useDeleteAccount, useGetAccounts, type Account } from '../src/hooks/useQueries';
@@ -37,7 +40,7 @@ const kindLabel = (subType?: string) => (subType ? categoryLabel(subType) : '');
 
 type Row =
   | { kind: 'section'; key: string; label: string; total: bigint }
-  | { kind: 'account'; key: string; account: Account; divider: boolean };
+  | { kind: 'account'; key: string; account: Account; position: GroupPosition };
 
 export default function ChartOfAccountsScreen() {
   const router = useRouter();
@@ -80,7 +83,12 @@ export default function ChartOfAccountsScreen() {
     groups.forEach((group) => {
       next.push({ kind: 'section', key: `s-${group.label}`, label: group.label, total: group.total });
       group.rows.forEach((account, index) =>
-        next.push({ kind: 'account', key: String(account.id), account, divider: index < group.rows.length - 1 }),
+        next.push({
+          kind: 'account',
+          key: String(account.id),
+          account,
+          position: groupPosition(index, group.rows.length),
+        }),
       );
     });
     return next;
@@ -138,9 +146,17 @@ export default function ChartOfAccountsScreen() {
         </View>
       }
       data={isLoading ? [] : rows}
-      estimatedItemSize={64}
+      estimatedItemSize={68}
       keyExtractor={(row) => row.key}
       getItemType={(row) => row.kind}
+      overrideItemLayout={(layout, row) => {
+        layout.size =
+          row.kind === 'section'
+            ? 44
+            : row.position === 'last' || row.position === 'single'
+              ? 76
+              : 66;
+      }}
       extraData={`${type}-${tone}`}
       empty={
         error ? (
@@ -162,35 +178,39 @@ export default function ChartOfAccountsScreen() {
           return (
             <SectionHeader
               title={row.label}
+              style={{ marginBottom: space.xs }}
               action={<Money value={row.total} size="caption" tone={row.total < 0n ? 'expense' : 'muted'} />}
             />
           );
         }
         const account = row.account;
         return (
-          <SwipeableRow
-            rowKey={account.id}
-            actions={[
-              {
-                label: 'Delete',
-                icon: 'trash-outline',
-                tone: colors.expense,
-                onPress: () => confirmDelete(account),
-              },
-            ]}
-          >
-            <ListItem
-              padded={false}
-              title={account.name}
-              subtitle={kindLabel(account.subType) || LABELS[type].slice(0, -1)}
-              icon={type === 'ASSET' ? 'wallet-outline' : type === 'LIABILITY' ? 'card-outline' : 'list-outline'}
-              iconTone={tone === 'expense' ? colors.expense : colors.income}
-              trailing={<Money value={minor(account.balance)} size="body" tone={tone} />}
-              chevron
-              divider={row.divider}
-              onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
-            />
-          </SwipeableRow>
+          <GroupedItem position={row.position} gapAfter={space.sm}>
+            <SwipeableRow
+              rowKey={account.id}
+              groupPosition={row.position}
+              actions={[
+                {
+                  label: 'Delete',
+                  icon: 'trash-outline',
+                  tone: colors.expense,
+                  onPress: () => confirmDelete(account),
+                },
+              ]}
+            >
+              <View style={{ backgroundColor: colors.card }}>
+                <ListItem
+                  title={account.name}
+                  subtitle={kindLabel(account.subType) || LABELS[type].slice(0, -1)}
+                  icon={type === 'ASSET' ? 'wallet-outline' : type === 'LIABILITY' ? 'card-outline' : 'list-outline'}
+                  iconTone={tone === 'expense' ? colors.expense : colors.income}
+                  trailing={<Money value={minor(account.balance)} size="body" tone={tone} />}
+                  chevron
+                  onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
+                />
+              </View>
+            </SwipeableRow>
+          </GroupedItem>
         );
       }}
     />

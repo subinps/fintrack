@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
   Card,
@@ -10,6 +11,7 @@ import {
   EmptyState,
   ErrorState,
   Fab,
+  GroupedItem,
   ListItem,
   Money,
   ProgressBar,
@@ -19,10 +21,11 @@ import {
   SegmentedControl,
   SkeletonList,
   Text,
+  groupPosition,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
 import { usePortfolioAnalytics } from '../../src/hooks/useFinance';
 import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
@@ -53,7 +56,7 @@ function typeLabel(subType?: string) {
 
 function InvestmentsScreenContent() {
   const router = useRouter();
-  const { colors, locale, screenWidth, enabledModules } = useTheme();
+  const { colors, dark, locale, screenWidth, enabledModules } = useTheme();
   const compact = screenWidth < 360;
   const wealthOptions = [
     { value: 'ACCOUNTS', label: 'Accounts' },
@@ -121,27 +124,26 @@ function InvestmentsScreenContent() {
     const invested = minor(row.balance);
     const change = percentChange(invested, value);
     return (
-      <ListItem
-        key={row.id}
-        padded={false}
-        title={row.name}
-        subtitle={row.symbol ? `${row.symbol}${row.units ? ` · ${row.units} units` : ''}` : typeLabel(row.subType)}
-        icon="trending-up-outline"
-        iconTone={colors.info}
-        trailing={
-          <View style={{ alignItems: 'flex-end', gap: 2 }}>
-            <Money value={value} size="body" />
-            {change !== null ? (
-              <Text variant="caption" tabular tone={change >= 0 ? 'income' : 'expense'}>
-                {formatPercent(change, locale, 1)}
-              </Text>
-            ) : null}
-          </View>
-        }
-        chevron
-        divider={index < count - 1}
-        onPress={() => router.push({ pathname: '/edit-investment/[id]', params: { id: row.id } })}
-      />
+      <GroupedItem position={groupPosition(index, count)} gapAfter={space.sm}>
+        <ListItem
+          title={row.name}
+          subtitle={row.symbol ? `${row.symbol}${row.units ? ` · ${row.units} units` : ''}` : typeLabel(row.subType)}
+          icon="trending-up-outline"
+          iconTone={colors.info}
+          trailing={
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <Money value={value} size="body" />
+              {change !== null ? (
+                <Text variant="caption" tabular tone={change >= 0 ? 'income' : 'expense'}>
+                  {formatPercent(change, locale, 1)}
+                </Text>
+              ) : null}
+            </View>
+          }
+          chevron
+          onPress={() => router.push({ pathname: '/edit-investment/[id]', params: { id: row.id } })}
+        />
+      </GroupedItem>
     );
   };
 
@@ -171,6 +173,9 @@ function InvestmentsScreenContent() {
         data={rows}
         estimatedItemSize={68}
         keyExtractor={(row) => String(row.id)}
+        overrideItemLayout={(layout) => {
+          layout.size = 68;
+        }}
         empty={<SkeletonList rows={4} />}
         renderItem={(row, index) => renderRow(row, index, rows.length)}
       />
@@ -202,6 +207,13 @@ function InvestmentsScreenContent() {
             />
           ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }}>
+            <LinearGradient
+              colors={[alpha(colors.investments, dark ? 0.16 : 0.08), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
             <Text variant="eyebrow" tone="muted">
               PORTFOLIO VALUE
             </Text>

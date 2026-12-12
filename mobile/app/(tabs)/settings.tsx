@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ACCENT_PRESETS,
   Button,
@@ -157,6 +158,13 @@ function SettingsScreenContent() {
             onPress={() => router.push('/settings/account')}
             accessibilityLabel="Account, profile and security"
           >
+            <LinearGradient
+              colors={[alpha(colors.primary, dark ? 0.14 : 0.08), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
               <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
                 <Text variant="title" tone="primary">

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
   Card,
@@ -19,7 +20,7 @@ import {
   Text,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { alpha, space } from '../src/design-system/tokens';
 import { useDigest, useInsights } from '../src/hooks/useAnalytics';
 import { decimalToMinor, formatPercent, minor } from '../src/lib/money';
 
@@ -85,7 +86,26 @@ export default function InsightsScreen() {
         <SkeletonList rows={3} />
       ) : (
         <>
-          <Card padding={space.xl} style={{ gap: space.lg }}>
+          <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.lg,
+              overflow: 'hidden',
+              borderColor: alpha(net >= 0n ? colors.income : colors.expense, 0.22),
+            }}
+          >
+            <LinearGradient
+              colors={[
+                alpha(net >= 0n ? colors.income : colors.expense, 0.14),
+                alpha(colors.primary, 0.05),
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <View style={styles.head}>
               <Text variant="eyebrow" tone="muted">
                 NET THIS MONTH
@@ -142,7 +162,26 @@ export default function InsightsScreen() {
               onAction={() => router.push('/add-transaction')}
             />
           ) : (
-            <Card padding={space.xl} style={{ gap: space.lg }}>
+            <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.lg,
+              overflow: 'hidden',
+              borderColor: alpha(net >= 0n ? colors.income : colors.expense, 0.22),
+            }}
+          >
+            <LinearGradient
+              colors={[
+                alpha(net >= 0n ? colors.income : colors.expense, 0.14),
+                alpha(colors.primary, 0.05),
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
                 <ChartDonut
                   size={124}

@@ -15,7 +15,8 @@ import { ListItem } from './ListItem';
 import { Money } from './Money';
 import { ProgressBar } from './Progress';
 import { CalendarSheet, toLocalIsoDate } from './CalendarSheet';
-import { SelectField } from './SelectField';
+import { MultiSelectField, SelectField } from './SelectField';
+import { callCloudProviderDirect } from '../services/aiProviders';
 import { TextField } from './TextField';
 import { KeyboardScrollProvider, useKeyboardMetrics, useKeyboardScrollHost } from './KeyboardScrollContext';
 import { SegmentedControl } from './SegmentedControl';
@@ -34,7 +35,7 @@ import { COLORS, space, typeScale } from './tokens';
 import { computeScaledFontMetrics } from './Text';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
-import { Card } from './Card';
+import { Card, GroupedItem, groupPosition, groupRadiusStyle } from './Card';
 import { InfoButton } from './InfoButton';
 import { PortalHost } from './Portal';
 import { SectionHeader } from './SectionHeader';
@@ -254,7 +255,7 @@ describe('UI rendering and native interaction components', () => {
       return { data: [] } as any;
     });
 
-    const { getByPlaceholderText, getByRole, getByText, queryByLabelText } = wrap(
+    const { getByPlaceholderText, getByRole, getByText, queryByLabelText, queryByText } = wrap(
       <EntryScreen mode="create" />,
     );
 
@@ -263,12 +264,12 @@ describe('UI rendering and native interaction components', () => {
     expect(getByText('Quick entry')).toBeTruthy();
     expect(getByText('Expense')).toBeTruthy();
     expect(getByText('Income')).toBeTruthy();
-    expect(getByText('Move money')).toBeTruthy();
+    expect(queryByText('Move money')).toBeNull();
     expect(getByText('+ Tags')).toBeTruthy();
     expect(getByRole('button', { name: 'Save & another' })).toBeTruthy();
     expect(getByRole('button', { name: 'Record entry' })).toBeTruthy();
 
-    fireEvent.press(getByRole('tab', { name: 'Advanced (splits)' }));
+    fireEvent.press(getByRole('tab', { name: 'Journal' }));
     await waitFor(() => expect(getByText('Add posting')).toBeTruthy());
     getSpy.mockRestore();
   });
@@ -890,5 +891,108 @@ describe('UI rendering and native interaction components', () => {
     expect(widgetPlugin).toContain('Executors.newSingleThreadExecutor()');
     expect(widgetPlugin).toContain('ioExecutor.execute');
     expect(metroCfg).toContain('experimentalImportSupport: true');
+  });
+
+  it('computes grouped card radii and renders GroupedItem rows cleanly', async () => {
+    expect(groupPosition(0, 1)).toBe('single');
+    expect(groupPosition(0, 3)).toBe('first');
+    expect(groupPosition(1, 3)).toBe('middle');
+    expect(groupPosition(2, 3)).toBe('last');
+
+    const middleRadii = groupRadiusStyle('middle');
+    expect(middleRadii.borderTopLeftRadius).toBe(0);
+    expect(middleRadii.borderBottomLeftRadius).toBe(0);
+
+    const { getByLabelText } = wrap(
+      <>
+        <GroupedItem position="first">
+          <View accessibilityLabel="Grouped row 1" />
+        </GroupedItem>
+        <GroupedItem position="last">
+          <View accessibilityLabel="Grouped row 2" />
+        </GroupedItem>
+      </>,
+    );
+    await waitFor(() => {
+      expect(getByLabelText('Grouped row 1')).toBeTruthy();
+      expect(getByLabelText('Grouped row 2')).toBeTruthy();
+    });
+  });
+
+  it('supports searchable MultiSelectField selection and Apply footer', async () => {
+    const onChange = jest.fn();
+    const { getByText, getByRole } = wrap(
+      <MultiSelectField
+        label="Categories"
+        values={[]}
+        options={[
+          { value: 'food', label: 'Food & Dining' },
+          { value: 'rent', label: 'Rent' },
+          { value: 'travel', label: 'Travel' },
+        ]}
+        onChange={onChange}
+        placeholder="All categories"
+      />,
+    );
+
+    await waitFor(() => expect(getByText('All categories')).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'All categories' }));
+
+    await waitFor(() => expect(getByText('Food & Dining')).toBeTruthy());
+    fireEvent.press(getByText('Food & Dining'));
+    fireEvent.press(getByText('Rent'));
+
+    await waitFor(() => expect(getByText('Apply (2)')).toBeTruthy());
+    fireEvent.press(getByText('Apply (2)'));
+    expect(onChange).toHaveBeenCalledWith(['food', 'rent']);
+  });
+
+  it('encodes multimodal image attachments across Gemini, OpenAI, and Anthropic', async () => {
+    const originalFetch = global.fetch;
+    const mockFetch = jest.fn();
+    global.fetch = mockFetch as any;
+
+    const sampleMsg = {
+      role: 'user' as const,
+      content: 'Log this bill',
+      images: [{ uri: 'file:///receipt.jpg', mimeType: 'image/jpeg', base64: 'YWJj' }],
+    };
+
+    try {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: 'Saved' }] } }] }),
+      });
+      await callCloudProviderDirect({ provider: 'gemini', apiKey: 'test-key', messages: [sampleMsg] });
+      const gemBody = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(gemBody.contents[0].parts).toEqual([
+        { text: 'Log this bill' },
+        { inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } },
+      ]);
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: 'Done' } }] }),
+      });
+      await callCloudProviderDirect({ provider: 'openai', apiKey: 'sk-test', messages: [sampleMsg] });
+      const oaiBody = JSON.parse(mockFetch.mock.calls[1][1].body);
+      expect(oaiBody.messages[0].content).toEqual([
+        { type: 'text', text: 'Log this bill' },
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,YWJj' } },
+      ]);
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ content: [{ type: 'text', text: 'Reviewed' }] }),
+      });
+      await callCloudProviderDirect({ provider: 'anthropic', apiKey: 'ant-test', messages: [sampleMsg] });
+      const antBody = JSON.parse(mockFetch.mock.calls[2][1].body);
+      expect(antBody.messages[0].content).toEqual([
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } },
+        { type: 'text', text: 'Log this bill' },
+      ]);
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 });

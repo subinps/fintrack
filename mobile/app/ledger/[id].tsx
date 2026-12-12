@@ -7,12 +7,14 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  GroupedItem,
   ListItem,
   Money,
   ScreenList,
   SectionHeader,
   SkeletonList,
   Text,
+  groupPosition,
   useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
@@ -92,6 +94,9 @@ export default function LedgerScreen() {
       data={isLoading ? [] : entries}
       estimatedItemSize={72}
       keyExtractor={(entry) => String(entry.id)}
+      overrideItemLayout={(layout) => {
+        layout.size = 72;
+      }}
       extraData={isCreditNormal}
       header={
         entries.length > 0 ? (
@@ -133,21 +138,23 @@ export default function LedgerScreen() {
         const inflow = isCreditNormal ? credit : debit;
         const outflow = isCreditNormal ? debit : credit;
         const amount = inflow > 0n ? inflow : -outflow;
+        const position = groupPosition(index, entries.length);
         return (
-          <ListItem
-            title={entry.description ?? 'Entry'}
-            subtitle={[formatDate(entry.date, locale), entry.accountInvolved].filter(Boolean).join(' · ')}
-            icon={amount >= 0n ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
-            iconTone={amount >= 0n ? colors.income : colors.expense}
-            trailing={<Money value={amount} size="body" tone={amount >= 0n ? 'income' : 'expense'} />}
-            chevron={!!entry.transactionId}
-            divider={index < entries.length - 1}
-            onPress={
-              entry.transactionId
-                ? () => router.push({ pathname: '/edit-transaction/[id]', params: { id: entry.transactionId as number } })
-                : undefined
-            }
-          />
+          <GroupedItem position={position} gapAfter={space.sm}>
+            <ListItem
+              title={entry.description ?? 'Entry'}
+              subtitle={[formatDate(entry.date, locale), entry.accountInvolved].filter(Boolean).join(' · ')}
+              icon={amount >= 0n ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
+              iconTone={amount >= 0n ? colors.income : colors.expense}
+              trailing={<Money value={amount} size="body" tone={amount >= 0n ? 'income' : 'expense'} />}
+              chevron={!!entry.transactionId}
+              onPress={
+                entry.transactionId
+                  ? () => router.push({ pathname: '/edit-transaction/[id]', params: { id: entry.transactionId as number } })
+                  : undefined
+              }
+            />
+          </GroupedItem>
         );
       }}
     />

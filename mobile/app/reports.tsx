@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -15,7 +16,7 @@ import {
   Text,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { alpha, space } from '../src/design-system/tokens';
 import {
   CashFlowSection,
   PnlLine,
@@ -121,7 +122,29 @@ export default function ReportsScreen() {
         <SkeletonList rows={5} />
       ) : kind === 'PNL' && pnl.data ? (
         <View style={{ gap: space.md }}>
-          <Card padding={space.xl} style={{ gap: space.sm }}>
+          <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.sm,
+              overflow: 'hidden',
+              borderColor: alpha(
+                decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense,
+                0.22,
+              ),
+            }}
+          >
+            <LinearGradient
+              colors={[
+                alpha(decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense, 0.13),
+                alpha(colors.primary, 0.05),
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <Text variant="eyebrow" tone="muted">
               NET PROFIT
             </Text>
@@ -176,7 +199,22 @@ export default function ReportsScreen() {
         </View>
       ) : kind === 'BALANCE' && balance.data ? (
         <View style={{ gap: space.md }}>
-          <Card padding={space.xl} style={{ gap: space.sm }}>
+          <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.sm,
+              overflow: 'hidden',
+              borderColor: alpha(colors.assets, 0.22),
+            }}
+          >
+            <LinearGradient
+              colors={[alpha(colors.assets, 0.13), alpha(colors.primary, 0.05), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <Text variant="eyebrow" tone="muted">
               NET WORTH AS OF{' '}
               {new Date(balance.data.asOf).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
@@ -226,7 +264,29 @@ export default function ReportsScreen() {
         </View>
       ) : kind === 'CASH' && cash.data ? (
         <View style={{ gap: space.md }}>
-          <Card padding={space.xl} style={{ gap: space.sm }}>
+          <Card
+            entering
+            padding={space.xl}
+            style={{
+              gap: space.sm,
+              overflow: 'hidden',
+              borderColor: alpha(
+                decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense,
+                0.22,
+              ),
+            }}
+          >
+            <LinearGradient
+              colors={[
+                alpha(decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense, 0.13),
+                alpha(colors.primary, 0.05),
+                'transparent',
+              ]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
             <Text variant="eyebrow" tone="muted">
               NET CASH MOVEMENT
             </Text>

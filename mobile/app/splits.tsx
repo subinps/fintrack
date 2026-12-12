@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Button,
@@ -20,7 +21,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { alpha, space } from '../src/design-system/tokens';
 import { AccountPickerSheet } from '../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts } from '../src/hooks/useQueries';
 import {
@@ -159,7 +160,26 @@ export default function SplitsScreen() {
         void invites.refetch();
       }}
     >
-      <Card padding={space.xl} style={{ gap: space.md }}>
+      <Card
+        entering
+        padding={space.xl}
+        style={{
+          gap: space.md,
+          overflow: 'hidden',
+          borderColor: alpha(net < 0n ? colors.expense : colors.income, 0.22),
+        }}
+      >
+        <LinearGradient
+          colors={[
+            alpha(net < 0n ? colors.expense : colors.income, 0.14),
+            alpha(colors.primary, 0.05),
+            'transparent',
+          ]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
         <View style={styles.heroRow}>
           <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
             <Text variant="eyebrow" tone="muted">

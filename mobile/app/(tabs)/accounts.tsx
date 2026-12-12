@@ -1,11 +1,13 @@
 import React, { useCallback, useMemo } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Card,
   EmptyState,
   ErrorState,
   Fab,
+  GroupedItem,
   InfoButton,
   ListItem,
   Money,
@@ -14,10 +16,12 @@ import {
   SegmentedControl,
   SkeletonList,
   Text,
+  groupPosition,
   useTheme,
+  type GroupPosition,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import { useGetBankAccounts, type Account } from '../../src/hooks/useQueries';
 import { minor, sumPaise, type Paise } from '../../src/lib/money';
 
@@ -40,11 +44,11 @@ function groupLabel(subType?: string) {
 
 type Row =
   | { kind: 'section'; key: string; label: string; total: Paise }
-  | { kind: 'account'; key: string; account: Account; divider: boolean };
+  | { kind: 'account'; key: string; account: Account; position: GroupPosition };
 
 function AccountsScreenContent() {
   const router = useRouter();
-  const { colors, enabledModules } = useTheme();
+  const { colors, dark, enabledModules } = useTheme();
   const wealthOptions = [
     { value: 'ACCOUNTS', label: 'Accounts' },
     ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
@@ -72,7 +76,12 @@ function AccountsScreenContent() {
     groups.forEach((group) => {
       next.push({ kind: 'section', key: `s-${group.label}`, label: group.label, total: group.total });
       group.rows.forEach((account, index) =>
-        next.push({ kind: 'account', key: String(account.id), account, divider: index < group.rows.length - 1 }),
+        next.push({
+          kind: 'account',
+          key: String(account.id),
+          account,
+          position: groupPosition(index, group.rows.length),
+        }),
       );
     });
     return next;
@@ -108,6 +117,13 @@ function AccountsScreenContent() {
             />
           ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }}>
+            <LinearGradient
+              colors={[alpha(colors.primary, dark ? 0.16 : 0.08), 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text variant="eyebrow" tone="muted">
                 TOTAL LIQUIDITY
@@ -123,9 +139,17 @@ function AccountsScreenContent() {
         </View>
       }
       data={error || isLoading ? [] : rows}
-      estimatedItemSize={64}
+      estimatedItemSize={68}
       keyExtractor={(row) => row.key}
       getItemType={(row) => row.kind}
+      overrideItemLayout={(layout, row) => {
+        layout.size =
+          row.kind === 'section'
+            ? 44
+            : row.position === 'last' || row.position === 'single'
+              ? 76
+              : 66;
+      }}
       empty={
         error ? (
           <ErrorState message="We could not load your accounts." onRetry={onRefresh} />
@@ -147,6 +171,7 @@ function AccountsScreenContent() {
           return (
             <SectionHeader
               title={row.label}
+              style={{ marginBottom: space.xs }}
               action={<Money value={row.total} size="caption" tone={row.total < 0n ? 'expense' : 'muted'} />}
             />
           );
@@ -154,17 +179,17 @@ function AccountsScreenContent() {
         const account = row.account;
         const balance = minor(account.balance);
         return (
-          <ListItem
-            padded={false}
-            title={account.name}
-            subtitle={account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()}
-            icon={account.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline'}
-            iconTone={account.type === 'LIABILITY' ? colors.expense : colors.income}
-            trailing={<Money value={balance} size="body" tone={balance < 0n ? 'expense' : 'muted'} />}
-            chevron
-            divider={row.divider}
-            onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
-          />
+          <GroupedItem position={row.position} gapAfter={space.sm}>
+            <ListItem
+              title={account.name}
+              subtitle={account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()}
+              icon={account.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline'}
+              iconTone={account.type === 'LIABILITY' ? colors.expense : colors.income}
+              trailing={<Money value={balance} size="body" tone={balance < 0n ? 'expense' : 'muted'} />}
+              chevron
+              onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: account.id } })}
+            />
+          </GroupedItem>
         );
       }}
       />
