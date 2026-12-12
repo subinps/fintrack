@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Bookmark,
   Bot,
   Check,
   CheckCircle2,
@@ -8,10 +9,12 @@ import {
   Loader2,
   Maximize2,
   Pencil,
+  Plus,
   RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,12 +24,16 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { PageHelpButton } from '@/components/system/PageGuide';
+import { useGetAccounts } from '../hooks/useQueries';
 import {
+  applyMemoryMutations,
   INITIAL_AI_MESSAGES,
   loadAiThread,
   loadStoredAiConfig,
+  loadStoredMemories,
   saveAiThread,
   saveStoredAiConfig,
+  saveStoredMemories,
   useAiProviders,
   useAiTools,
   useExecuteAiTool,
@@ -47,6 +54,153 @@ const QUICK_PROMPTS = [
   'Show my last 5 transactions',
 ] as const;
 
+type WorkspaceView = 'chat' | 'setup' | 'memories';
+
+function ActionApprovalCard({
+  action,
+  writeMode,
+  paymentAccounts,
+  expenseAccounts,
+  resolved,
+  skipped,
+  busy,
+  onApprove,
+  onSkip,
+}: {
+  action: PendingWriteAction;
+  writeMode: AiWriteMode;
+  paymentAccounts: Array<{ id: number; name: string; type: string }>;
+  expenseAccounts: Array<{ id: number; name: string }>;
+  resolved?: boolean;
+  skipped?: boolean;
+  busy: boolean;
+  onApprove: (editedArgs: Record<string, unknown>, rememberDefaultAccount?: string) => void;
+  onSkip: () => void;
+}) {
+  const isQuickExpense = action.tool === 'quick_add_expense';
+  const initialPaid = String(action.arguments?.paid_from ?? action.arguments?.paidFrom ?? '').trim();
+  const initialCategory = String(action.arguments?.category ?? '').trim();
+
+  const matchedPaid = paymentAccounts.find((a) => a.name.toLowerCase() === initialPaid.toLowerCase())?.name ?? initialPaid;
+  const matchedCat = expenseAccounts.find((a) => a.name.toLowerCase() === initialCategory.toLowerCase())?.name ?? initialCategory;
+
+  const [selectedAccount, setSelectedAccount] = useState(matchedPaid);
+  const [selectedCategory, setSelectedCategory] = useState(matchedCat || (expenseAccounts[0]?.name ?? ''));
+  const [rememberAccount, setRememberAccount] = useState(Boolean(action.needsAccountSelection));
+
+  const amount = action.arguments?.amount;
+  const description = String(action.arguments?.description ?? action.label ?? action.tool);
+  const missingAccount = isQuickExpense && !selectedAccount.trim();
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary-soft/25 p-3 text-[12px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-foreground">
+          {isQuickExpense ? `Expense · ₹${amount ?? ''}` : action.label || action.tool}
+        </span>
+        {isQuickExpense && description ? (
+          <span className="truncate text-muted-foreground">{description}</span>
+        ) : null}
+      </div>
+
+      {isQuickExpense && !resolved && !skipped ? (
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {missingAccount ? 'Choose account you paid from' : 'Paid from'}
+            </Label>
+            <Select value={selectedAccount} onValueChange={setSelectedAccount}>
+              <SelectTrigger className={cn('h-8 bg-background text-[12px]', missingAccount && 'border-primary')}>
+                <SelectValue placeholder="Choose account…" />
+              </SelectTrigger>
+              <SelectContent>
+                {paymentAccounts.map((acc) => (
+                  <SelectItem key={acc.id} value={acc.name}>
+                    {acc.name} ({acc.type === 'LIABILITY' ? 'Card/Debt' : 'Bank/Cash'})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {expenseAccounts.length > 0 ? (
+            <div className="space-y-1">
+              <Label className="text-[11px] text-muted-foreground">Category</Label>
+              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+                <SelectTrigger className="h-8 bg-background text-[12px]">
+                  <SelectValue placeholder="Choose category…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {expenseAccounts.map((acc) => (
+                    <SelectItem key={acc.id} value={acc.name}>
+                      {acc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          {selectedAccount ? (
+            <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={rememberAccount}
+                onChange={(e) => setRememberAccount(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              <span>Remember {selectedAccount} as default account</span>
+            </label>
+          ) : null}
+        </div>
+      ) : !isQuickExpense ? (
+        <div className="space-y-1 rounded bg-background/60 p-2 text-[11px] text-muted-foreground">
+          {Object.entries(action.arguments ?? {}).map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-2">
+              <span className="font-medium text-foreground">{k}</span>
+              <span className="truncate">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {resolved ? (
+        <span className="inline-flex items-center gap-1 text-success">
+          <Check className="h-3.5 w-3.5" />
+          {selectedAccount ? `Saved using ${selectedAccount}` : 'Saved to FinTrack'}
+        </span>
+      ) : skipped ? (
+        <span className="text-muted-foreground">Skipped</span>
+      ) : (
+        <div className="flex items-center gap-2 pt-0.5">
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 gap-1.5"
+            disabled={busy || missingAccount}
+            onClick={() => {
+              const nextArgs = isQuickExpense
+                ? {
+                    ...action.arguments,
+                    paid_from: selectedAccount,
+                    ...(selectedCategory ? { category: selectedCategory } : {}),
+                  }
+                : action.arguments;
+              onApprove(nextArgs, isQuickExpense && rememberAccount && selectedAccount ? selectedAccount : undefined);
+            }}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            {writeMode === 'DIRECT' ? 'Approve & Post' : 'Save Draft'}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="h-8" disabled={busy} onClick={onSkip}>
+            Skip
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AiAgentWorkspace({
   compact = false,
   onExpandToTab,
@@ -55,14 +209,18 @@ export function AiAgentWorkspace({
   onExpandToTab?: () => void;
 }) {
   const providersQuery = useAiProviders();
-  const toolsQuery = useAiTools();
+  const accountsQuery = useGetAccounts();
   const testProvider = useTestAiProvider();
   const runAgent = useRunAiAgent();
   const executeTool = useExecuteAiTool();
 
   const [config, setConfig] = useState<StoredAiAgentConfig>(() => loadStoredAiConfig());
+  const [memories, setMemories] = useState<string[]>(() => loadStoredMemories());
+  const [newMemoryDraft, setNewMemoryDraft] = useState('');
+  const [defaultMemAccount, setDefaultMemAccount] = useState('');
   const [messages, setMessages] = useState<AiChatItem[]>(() => loadAiThread());
   const [draft, setDraft] = useState('');
+  const [liveStatus, setLiveStatus] = useState('Understanding your request…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -77,11 +235,24 @@ export function AiAgentWorkspace({
     ? Boolean(activeEntry.apiKey.trim())
     : Boolean(activeEntry.baseUrl.trim());
 
-  const [editingSetup, setEditingSetup] = useState<boolean>(() => {
+  const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
     const entry = initial.entries[initial.provider];
-    return initial.provider === 'openai_compatible' ? !entry.baseUrl.trim() : !entry.apiKey.trim();
+    const configured = initial.provider === 'openai_compatible' ? Boolean(entry.baseUrl.trim()) : Boolean(entry.apiKey.trim());
+    return configured ? 'chat' : 'setup';
   });
+
+  const paymentAccounts = useMemo(
+    () =>
+      (accountsQuery.data ?? []).filter(
+        (a) => a.type === 'ASSET' || a.type === 'LIABILITY',
+      ),
+    [accountsQuery.data],
+  );
+  const expenseAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((a) => a.type === 'EXPENSE'),
+    [accountsQuery.data],
+  );
 
   useEffect(() => {
     saveStoredAiConfig(config);
@@ -93,7 +264,7 @@ export function AiAgentWorkspace({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, runAgent.isPending, editingSetup]);
+  }, [messages.length, runAgent.isPending, liveStatus, view]);
 
   const updateActiveEntry = (patch: Partial<typeof activeEntry>) => {
     setConfig((prev) => ({
@@ -134,15 +305,29 @@ export function AiAgentWorkspace({
       );
       return;
     }
-    setEditingSetup(false);
+    setView('chat');
     toast.success('AI settings updated');
+  };
+
+  const handleAddMemory = (textOverride?: string) => {
+    const clean = (textOverride ?? newMemoryDraft).trim();
+    if (!clean) return;
+    const updated = applyMemoryMutations(memories, [{ action: 'save', text: clean }]);
+    setMemories(updated);
+    if (!textOverride) setNewMemoryDraft('');
+    toast.success('Saved to AI memories');
+  };
+
+  const handleRemoveMemory = (idx: number) => {
+    const next = saveStoredMemories(memories.filter((_, i) => i !== idx));
+    setMemories(next);
   };
 
   const handleSend = async (overrideText?: string) => {
     const prompt = (overrideText ?? draft).trim();
     if (!prompt || runAgent.isPending) return;
     if (!isConfigured) {
-      setEditingSetup(true);
+      setView('setup');
       toast.error('Set up your AI API key first.');
       return;
     }
@@ -151,6 +336,7 @@ export function AiAgentWorkspace({
     const nextThread = [...messages, userItem];
     setMessages(nextThread);
     if (!overrideText) setDraft('');
+    setLiveStatus(`Asking ${activePreset?.label ?? 'AI'}…`);
 
     try {
       const result = await runAgent.mutateAsync({
@@ -161,9 +347,15 @@ export function AiAgentWorkspace({
         messages: nextThread
           .filter((item) => item.id !== 'welcome')
           .map((item) => ({ role: item.role, content: item.content })),
+        memories,
         writePolicy: config.writePolicy,
         writeMode: config.writeMode,
+        onStatus: (statusText) => setLiveStatus(statusText),
       });
+
+      if (result.memoryOperations?.length) {
+        setMemories((prev) => applyMemoryMutations(prev, result.memoryOperations));
+      }
 
       setMessages((prev) => [
         ...prev,
@@ -173,6 +365,7 @@ export function AiAgentWorkspace({
           content: result.reply,
           executedTools: result.executedTools,
           pendingActions: result.pendingActions,
+          memoryOperations: result.memoryOperations,
           resolvedIds: [],
           skippedIds: [],
         },
@@ -189,19 +382,35 @@ export function AiAgentWorkspace({
     }
   };
 
-  const handleApproveAction = async (msgId: string, action: PendingWriteAction) => {
+  const handleApproveAction = async (
+    msgId: string,
+    action: PendingWriteAction,
+    editedArgs: Record<string, unknown>,
+    rememberDefaultAccount?: string,
+  ) => {
     if (runningActionId) return;
     setRunningActionId(action.id);
     try {
       const executed = await executeTool.mutateAsync({
         tool: action.tool,
-        arguments: action.arguments,
+        arguments: editedArgs,
         writeMode: config.writeMode,
       });
       if (executed.isError) {
-        toast.error(`Tool failed: ${JSON.stringify(executed.result)}`);
+        toast.error(`Could not save: ${JSON.stringify(executed.result)}`);
       } else {
-        toast.success(`${action.tool} completed`);
+        if (rememberDefaultAccount) {
+          setMemories((prev) =>
+            applyMemoryMutations(prev, [
+              { action: 'save', text: `Default paying account: ${rememberDefaultAccount}` },
+            ]),
+          );
+        }
+        toast.success(
+          rememberDefaultAccount
+            ? `Saved & remembered ${rememberDefaultAccount} as default`
+            : 'Saved to FinTrack',
+        );
       }
       setMessages((prev) =>
         prev.map((item) =>
@@ -230,10 +439,6 @@ export function AiAgentWorkspace({
     );
   };
 
-  const handleClearChat = () => {
-    setMessages(INITIAL_AI_MESSAGES);
-  };
-
   return (
     <section
       className={cn(
@@ -241,7 +446,6 @@ export function AiAgentWorkspace({
         compact ? 'h-full bg-card' : 'panel h-[640px]',
       )}
     >
-      {/* Minimal Header — when configured, shows active model badge + Edit button on right */}
       <div
         className={cn(
           'flex items-center justify-between gap-2 border-b border-border px-4 py-3',
@@ -258,21 +462,21 @@ export function AiAgentWorkspace({
             </div>
             <div className="truncate text-[11px] text-muted-foreground">
               {isConfigured
-                ? `${activeEntry.model || activePreset?.defaultModel} · ${toolsQuery.data?.length ?? 0} MCP tools`
+                ? `${activeEntry.model || activePreset?.defaultModel} · ${memories.length} ${memories.length === 1 ? 'memory' : 'memories'}`
                 : 'Connect any AI provider key to get started'}
             </div>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {!editingSetup && messages.length > 1 ? (
+          {view === 'chat' && messages.length > 1 ? (
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               aria-label="Reset conversation"
               title="Reset conversation"
-              onClick={handleClearChat}
+              onClick={() => setMessages(INITIAL_AI_MESSAGES)}
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </Button>
@@ -289,13 +493,23 @@ export function AiAgentWorkspace({
               <Maximize2 className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          {!editingSetup ? (
+          <Button
+            type="button"
+            variant={view === 'memories' ? 'secondary' : 'outline'}
+            size="sm"
+            className="h-8 gap-1.5 px-2.5 text-[12px]"
+            onClick={() => setView(view === 'memories' ? 'chat' : 'memories')}
+          >
+            <Bookmark className="h-3 w-3" />
+            Memories{memories.length > 0 ? ` (${memories.length})` : ''}
+          </Button>
+          {view !== 'setup' ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 px-2.5 text-[12px]"
-              onClick={() => setEditingSetup(true)}
+              onClick={() => setView('setup')}
             >
               <Pencil className="h-3 w-3" />
               Edit
@@ -306,7 +520,7 @@ export function AiAgentWorkspace({
               variant="ghost"
               size="sm"
               className="h-8 px-2.5 text-[12px]"
-              onClick={() => setEditingSetup(false)}
+              onClick={() => setView('chat')}
             >
               Cancel
             </Button>
@@ -314,7 +528,95 @@ export function AiAgentWorkspace({
         </div>
       </div>
 
-      {editingSetup ? (
+      {view === 'memories' ? (
+        <div className="flex-1 overflow-y-auto p-5">
+          <div className="mx-auto max-w-md space-y-4">
+            <div>
+              <h2 className="text-[15px] font-semibold text-foreground">Saved AI Memories</h2>
+              <p className="text-[12px] text-muted-foreground">
+                Preferences saved here are automatically applied when recording entries (like which default account to use). You can also tell the AI “Remember…” in chat.
+              </p>
+            </div>
+
+            {paymentAccounts.length > 0 ? (
+              <div className="space-y-2 rounded-xl border border-border bg-surface p-3">
+                <Label className="text-[12px]">Quick default paying account</Label>
+                <div className="flex gap-2">
+                  <Select value={defaultMemAccount} onValueChange={setDefaultMemAccount}>
+                    <SelectTrigger className="h-8 flex-1 bg-background text-[12px]">
+                      <SelectValue placeholder="Choose default account…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {paymentAccounts.map((acc) => (
+                        <SelectItem key={acc.id} value={acc.name}>
+                          {acc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8"
+                    disabled={!defaultMemAccount}
+                    onClick={() => {
+                      handleAddMemory(`Default paying account: ${defaultMemAccount}`);
+                      setDefaultMemAccount('');
+                    }}
+                  >
+                    Save default
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAddMemory();
+              }}
+              className="flex gap-2"
+            >
+              <Input
+                value={newMemoryDraft}
+                onChange={(e) => setNewMemoryDraft(e.target.value)}
+                placeholder="e.g. Always categorize Swiggy under Food"
+                className="flex-1"
+              />
+              <Button type="submit" size="sm" disabled={!newMemoryDraft.trim()} className="gap-1">
+                <Plus className="h-3.5 w-3.5" />
+                Add
+              </Button>
+            </form>
+
+            {memories.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-4 text-center text-[12px] text-muted-foreground">
+                No memories saved yet. Add one above or pick a default account.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {memories.map((mem, idx) => (
+                  <div
+                    key={`${mem}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-[12.5px]"
+                  >
+                    <span className="text-foreground">{mem}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Remove memory"
+                      onClick={() => handleRemoveMemory(idx)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : view === 'setup' ? (
         <div className="flex-1 overflow-y-auto p-5">
           <div className="mx-auto max-w-md space-y-4">
             <div className="flex items-center gap-2">
@@ -528,61 +830,28 @@ export function AiAgentWorkspace({
                             ) : (
                               <CheckCircle2 className="h-3 w-3" />
                             )}
-                            {tool.tool}
+                            {tool.label || tool.tool}
                           </span>
                         ))}
                       </div>
                     ) : null}
 
-                    {item.pendingActions?.map((action) => {
-                      const resolved = item.resolvedIds?.includes(action.id);
-                      const skipped = item.skippedIds?.includes(action.id);
-                      return (
-                        <div
-                          key={action.id}
-                          className="space-y-2 rounded-xl border border-primary/30 bg-primary-soft/30 p-3 text-[12px]"
-                        >
-                          <div className="font-semibold text-foreground">{action.tool}</div>
-                          <pre className="overflow-x-auto rounded bg-background/60 p-2 font-mono text-[11px] text-muted-foreground">
-                            {JSON.stringify(action.arguments, null, 2)}
-                          </pre>
-                          {resolved ? (
-                            <span className="inline-flex items-center gap-1 text-success">
-                              <Check className="h-3.5 w-3.5" /> Saved to FinTrack
-                            </span>
-                          ) : skipped ? (
-                            <span className="text-muted-foreground">Skipped</span>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                className="h-8 gap-1.5"
-                                disabled={Boolean(runningActionId)}
-                                onClick={() => void handleApproveAction(item.id, action)}
-                              >
-                                {runningActionId === action.id ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5" />
-                                )}
-                                {config.writeMode === 'DIRECT' ? 'Approve & Post' : 'Save Draft'}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-8"
-                                disabled={Boolean(runningActionId)}
-                                onClick={() => handleSkipAction(item.id, action.id)}
-                              >
-                                Skip
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {item.pendingActions?.map((action) => (
+                      <ActionApprovalCard
+                        key={action.id}
+                        action={action}
+                        writeMode={config.writeMode}
+                        paymentAccounts={paymentAccounts}
+                        expenseAccounts={expenseAccounts}
+                        resolved={item.resolvedIds?.includes(action.id)}
+                        skipped={item.skippedIds?.includes(action.id)}
+                        busy={runningActionId === action.id}
+                        onApprove={(editedArgs, rememberDefaultAccount) =>
+                          void handleApproveAction(item.id, action, editedArgs, rememberDefaultAccount)
+                        }
+                        onSkip={() => handleSkipAction(item.id, action.id)}
+                      />
+                    ))}
                   </div>
                 </div>
               );
@@ -592,7 +861,7 @@ export function AiAgentWorkspace({
               <div className="flex justify-start">
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-border bg-surface px-4 py-2.5 text-[13px] text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                  Running MCP tools…
+                  <span>{liveStatus}</span>
                 </div>
               </div>
             ) : null}
@@ -640,12 +909,12 @@ export function AiAgentTab() {
             <PageHelpButton pageKey="ai-agent" />
           </div>
           <p className="text-[13px] text-muted-foreground">
-            Record entries and query your books using your own AI API key.
+            Record entries, save account defaults as memories, and query your books with any AI key.
           </p>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] text-muted-foreground">
           <Wrench className="h-3.5 w-3.5 text-primary" />
-          <span>{toolsQuery.data?.length ?? 0} MCP tools</span>
+          <span>{toolsQuery.data?.length ?? 0} tools ready</span>
         </div>
       </div>
 

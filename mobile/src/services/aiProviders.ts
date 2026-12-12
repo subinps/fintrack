@@ -94,6 +94,7 @@ export interface AgentChatTurnMessage {
 const PROVIDER_STORAGE_KEY = 'ai_parser_mode';
 const WRITE_POLICY_KEY = 'ai_write_policy';
 const WRITE_MODE_KEY = 'ai_write_mode';
+const MEMORIES_KEY = 'ai_memories';
 const LEGACY_GEMINI_KEY = 'gemini_api_key';
 
 const keyForProvider = (provider: CloudProviderId) => `ai_key_${provider}`;
@@ -104,6 +105,7 @@ export const ALL_AI_SECURE_KEYS = [
   PROVIDER_STORAGE_KEY,
   WRITE_POLICY_KEY,
   WRITE_MODE_KEY,
+  MEMORIES_KEY,
   LEGACY_GEMINI_KEY,
   ...(['gemini', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
@@ -111,6 +113,78 @@ export const ALL_AI_SECURE_KEYS = [
     baseUrlForProvider(p),
   ]),
 ];
+
+export interface MobileMemoryMutation {
+  action: 'save' | 'delete';
+  text: string;
+}
+
+export async function getAiMemories(): Promise<string[]> {
+  try {
+    const raw = await SecureStore.getItemAsync(MEMORIES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 40);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveAiMemories(memories: string[]): Promise<string[]> {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of memories) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(clean);
+    if (unique.length >= 40) break;
+  }
+  await SecureStore.setItemAsync(MEMORIES_KEY, JSON.stringify(unique));
+  return unique;
+}
+
+export async function applyMobileMemoryMutations(
+  operations: MobileMemoryMutation[],
+): Promise<string[]> {
+  if (!operations.length) return getAiMemories();
+  let next = [...(await getAiMemories())];
+  for (const op of operations) {
+    const clean = (op.text || '').trim();
+    if (!clean) continue;
+    const needle = clean.toLowerCase();
+    if (op.action === 'delete') {
+      next = next.filter(
+        (m) => m.toLowerCase() !== needle && !m.toLowerCase().includes(needle),
+      );
+    } else {
+      const idx = next.findIndex((m) => {
+        const lower = m.toLowerCase();
+        if (lower === needle) return true;
+        if (
+          needle.startsWith('default paying account:') &&
+          lower.startsWith('default paying account:')
+        ) {
+          return true;
+        }
+        return false;
+      });
+      if (idx >= 0) {
+        next[idx] = clean;
+      } else {
+        next.push(clean);
+      }
+    }
+  }
+  return saveAiMemories(next);
+}
 
 export function getCloudProviderPreset(provider: CloudProviderId): CloudProviderPreset {
   return CLOUD_PROVIDER_PRESETS.find((item) => item.id === provider) ?? CLOUD_PROVIDER_PRESETS[0];

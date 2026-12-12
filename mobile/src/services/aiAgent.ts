@@ -2,22 +2,30 @@ import { Platform } from 'react-native';
 import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 import {
+  applyMobileMemoryMutations,
   callCloudProviderDirect,
   getActiveAiConfig,
+  getAiMemories,
   getCloudProviderPreset,
   type AgentChatTurnMessage,
   type AgentToolDef,
   type AiEngineId,
   type AiWriteMode,
   type AiWritePolicy,
+  type MobileMemoryMutation,
 } from './aiProviders';
 import { getReadyLocalModel } from './localAi';
 import { AGENT_STEP_SCHEMA, parseLocalAgentStep } from './localAiParser';
-import { executeLocalTool, LOCAL_TOOL_DEFINITIONS } from './localAiTools';
+import {
+  describeMobileToolActivity,
+  executeLocalTool,
+  LOCAL_TOOL_DEFINITIONS,
+} from './localAiTools';
 
 export interface MobileExecutedTool {
   id: string;
   tool: string;
+  label?: string;
   access: 'read' | 'write:transactions';
   arguments: Record<string, unknown>;
   result: unknown;
@@ -27,8 +35,10 @@ export interface MobileExecutedTool {
 export interface MobilePendingAction {
   id: string;
   tool: string;
+  label?: string;
   arguments: Record<string, unknown>;
   description?: string;
+  needsAccountSelection?: boolean;
 }
 
 export interface MobileAgentTurnResult {
@@ -37,7 +47,58 @@ export interface MobileAgentTurnResult {
   model: string;
   executedTools: MobileExecutedTool[];
   pendingActions: MobilePendingAction[];
+  memoryOperations?: MobileMemoryMutation[];
 }
+
+const VIRTUAL_TOOLS: AgentToolDef[] = [
+  {
+    name: 'ask_account_choice',
+    description:
+      'Use this INSTEAD of guessing paid_from whenever the user wants to record an expense, did not specify which account/card/cash they paid from, and no saved memory defines a default paying account. This opens an interactive account picker in chat.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Expense amount in rupees' },
+        description: { type: 'string', description: 'Short merchant or item description' },
+        category: { type: 'string', description: 'Suggested expense category name' },
+        date: { type: 'string', description: 'Optional YYYY-MM-DD date' },
+        question: {
+          type: 'string',
+          description: 'Friendly one-line question asking which account to pay from',
+        },
+      },
+      required: ['amount', 'description'],
+    },
+  },
+  {
+    name: 'save_memory',
+    description:
+      'Save a user preference or rule to persistent memory (e.g. "Default paying account: HDFC Savings"). Use when the user asks you to remember something for future chats.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        memory: { type: 'string', description: 'Concise preference rule to remember' },
+      },
+      required: ['memory'],
+    },
+  },
+  {
+    name: 'delete_memory',
+    description: 'Delete a saved preference from persistent memory when the user asks to forget it.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        memory: { type: 'string', description: 'Exact text or keyword of memory to remove' },
+      },
+      required: ['memory'],
+    },
+  },
+];
+
+const VIRTUAL_TOOL_NAMES = new Set(VIRTUAL_TOOLS.map((t) => t.name));
 
 const COMPACT_LOCAL_LLM_TOOL_NAMES = new Set([
   'list_accounts',
@@ -48,6 +109,9 @@ const COMPACT_LOCAL_LLM_TOOL_NAMES = new Set([
   'safe_to_spend',
   'net_worth_breakdown',
   'list_shared_groups',
+  'ask_account_choice',
+  'save_memory',
+  'delete_memory',
 ]);
 
 async function isOfflineLocalLedger(): Promise<boolean> {
@@ -70,15 +134,134 @@ async function executeServerTool(
     arguments: args,
     writeMode,
   });
-  return res.data.data;
+  return {
+    ...res.data.data,
+    label: res.data.data.label ?? describeMobileToolActivity(tool, args, true),
+  };
+}
+
+function buildMemoryBlock(memories: string[]): string {
+  if (!memories.length) return 'Saved user memories: none yet.';
+  return `Saved user memories (always honor these preferences unless overridden):\n${memories
+    .map((m, idx) => `${idx + 1}. ${m}`)
+    .join('\n')}`;
+}
+
+function handleVirtualToolCall(params: {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  executedTools: MobileExecutedTool[];
+  memoryOperations: MobileMemoryMutation[];
+  memories: string[];
+}): {
+  askAccountPending?: MobilePendingAction;
+  toolResultPayload: Record<string, unknown>;
+} {
+  const { id, name, args, executedTools, memoryOperations, memories } = params;
+
+  if (name === 'save_memory') {
+    const text = typeof args.memory === 'string' ? args.memory.trim() : '';
+    if (!text) {
+      const err = { error: 'memory text cannot be empty.' };
+      executedTools.push({
+        id,
+        tool: name,
+        label: 'Could not save empty memory',
+        access: 'read',
+        arguments: args,
+        result: err,
+        isError: true,
+      });
+      return { toolResultPayload: err };
+    }
+    memoryOperations.push({ action: 'save', text });
+    if (!memories.some((m) => m.toLowerCase() === text.toLowerCase())) {
+      memories.push(text);
+    }
+    const ok = { saved: true, memory: text };
+    executedTools.push({
+      id,
+      tool: name,
+      label: describeMobileToolActivity(name, args, true),
+      access: 'read',
+      arguments: args,
+      result: ok,
+      isError: false,
+    });
+    return { toolResultPayload: ok };
+  }
+
+  if (name === 'delete_memory') {
+    const text = typeof args.memory === 'string' ? args.memory.trim() : '';
+    if (!text) {
+      const err = { error: 'Specify which memory to delete.' };
+      executedTools.push({
+        id,
+        tool: name,
+        label: 'Could not remove memory',
+        access: 'read',
+        arguments: args,
+        result: err,
+        isError: true,
+      });
+      return { toolResultPayload: err };
+    }
+    memoryOperations.push({ action: 'delete', text });
+    const ok = { deleted: true, matching: text };
+    executedTools.push({
+      id,
+      tool: name,
+      label: describeMobileToolActivity(name, args, true),
+      access: 'read',
+      arguments: args,
+      result: ok,
+      isError: false,
+    });
+    return { toolResultPayload: ok };
+  }
+
+  // ask_account_choice
+  const expenseArgs: Record<string, unknown> = {
+    amount: args.amount,
+    description: args.description,
+    ...(typeof args.category === 'string' && args.category.trim() ? { category: args.category } : {}),
+    ...(typeof args.date === 'string' && args.date.trim() ? { date: args.date } : {}),
+  };
+  executedTools.push({
+    id,
+    tool: name,
+    label: describeMobileToolActivity(name, args, true),
+    access: 'read',
+    arguments: args,
+    result: { prompted: true },
+    isError: false,
+  });
+
+  return {
+    askAccountPending: {
+      id: `${id}_pick`,
+      tool: 'quick_add_expense',
+      label: describeMobileToolActivity('quick_add_expense', expenseArgs, true),
+      arguments: expenseArgs,
+      description:
+        typeof args.question === 'string' && args.question.trim()
+          ? args.question.trim()
+          : 'Select which account you paid from below:',
+      needsAccountSelection: true,
+    },
+    toolResultPayload: { prompted: true },
+  };
 }
 
 async function runOnDeviceLlamaLoop(params: {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   tools: AgentToolDef[];
+  memories: string[];
   executeTool: (tool: string, args: Record<string, unknown>) => Promise<MobileExecutedTool>;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+  onStatus?: (text: string) => void;
 }): Promise<MobileAgentTurnResult> {
   if (Platform.OS === 'web') {
     throw new Error('Local AI only runs on native mobile builds.');
@@ -97,9 +280,14 @@ async function runOnDeviceLlamaLoop(params: {
     throw new Error('Local AI runtime requires a compiled native mobile APK (64-bit arm64).');
   }
 
-  // Keep prompt compact so 0.5B–3B local models stay inside n_ctx cleanly.
-  const compactTools = params.tools.filter((t) => COMPACT_LOCAL_LLM_TOOL_NAMES.has(t.name));
-  const activeTools = compactTools.length > 0 ? compactTools : params.tools.slice(0, 8);
+  params.onStatus?.(`Loading ${model.name} on device…`);
+
+  const mergedTools = [
+    ...params.tools,
+    ...VIRTUAL_TOOLS.filter((vt) => !params.tools.some((t) => t.name === vt.name)),
+  ];
+  const compactTools = mergedTools.filter((t) => COMPACT_LOCAL_LLM_TOOL_NAMES.has(t.name));
+  const activeTools = compactTools.length > 0 ? compactTools : mergedTools.slice(0, 10);
   const accessMap = new Map(activeTools.map((t) => [t.name, t.access]));
   const descMap = new Map(activeTools.map((t) => [t.name, t.description]));
 
@@ -110,10 +298,13 @@ async function runOnDeviceLlamaLoop(params: {
     })
     .join('\n');
 
+  const workingMemories = [...params.memories];
   const systemPrompt = [
     `You are FinTrack AI on-device. Today is ${new Date().toISOString().slice(0, 10)}.`,
     'Respond ONLY as JSON matching {"action":"tool_call"|"final","tool":string|null,"argumentsJson":string|null,"reply":string}.',
-    'Before writing a transaction, check accounts with list_accounts if needed. Amounts are rupees.',
+    buildMemoryBlock(workingMemories),
+    'Rule: If recording an expense without a specified paid_from account and no saved memory defines a default paying account, call ask_account_choice instead of guessing.',
+    'Rule: If the user asks you to remember a preference (like a default account), call save_memory.',
     'Available tools:',
     toolSummary,
   ].join('\n');
@@ -127,13 +318,15 @@ async function runOnDeviceLlamaLoop(params: {
   });
 
   const executedTools: MobileExecutedTool[] = [];
+  const memoryOperations: MobileMemoryMutation[] = [];
   const transcript: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
     { role: 'system', content: systemPrompt },
     ...params.messages.slice(-8),
   ];
 
   try {
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 5; step += 1) {
+      params.onStatus?.(step === 0 ? 'Thinking on device…' : 'Reviewing findings on device…');
       await context.clearCache(false).catch(() => undefined);
       const completion = await context.completion({
         messages: transcript,
@@ -157,30 +350,81 @@ async function runOnDeviceLlamaLoop(params: {
           model: model.name,
           executedTools,
           pendingActions: [],
+          memoryOperations,
         };
+      }
+
+      if (VIRTUAL_TOOL_NAMES.has(parsed.tool)) {
+        params.onStatus?.(describeMobileToolActivity(parsed.tool, parsed.arguments, false));
+        const handled = handleVirtualToolCall({
+          id: `vtool_${Date.now()}_${step}`,
+          name: parsed.tool,
+          args: parsed.arguments,
+          executedTools,
+          memoryOperations,
+          memories: workingMemories,
+        });
+        if (handled.askAccountPending) {
+          return {
+            reply:
+              handled.askAccountPending.description ||
+              'Which account did you pay from? Choose it below.',
+            provider: 'local',
+            model: model.name,
+            executedTools,
+            pendingActions: [handled.askAccountPending],
+            memoryOperations,
+          };
+        }
+        transcript.push({
+          role: 'assistant',
+          content: JSON.stringify({
+            action: 'tool_call',
+            tool: parsed.tool,
+            argumentsJson: JSON.stringify(parsed.arguments),
+            reply: '',
+          }),
+        });
+        transcript.push({
+          role: 'user',
+          content: `Tool ${parsed.tool} result: ${JSON.stringify(handled.toolResultPayload)}`,
+        });
+        continue;
       }
 
       const access = accessMap.get(parsed.tool) ?? 'read';
       if (access === 'write:transactions' && params.writePolicy === 'CONFIRM') {
+        const missingAccount =
+          parsed.tool === 'quick_add_expense' &&
+          !String(parsed.arguments.paid_from ?? parsed.arguments.paidFrom ?? '').trim();
         const pending: MobilePendingAction = {
           id: `local_${Date.now()}`,
           tool: parsed.tool,
+          label: describeMobileToolActivity(parsed.tool, parsed.arguments, true),
           arguments: parsed.arguments,
           description: descMap.get(parsed.tool),
+          ...(missingAccount ? { needsAccountSelection: true } : {}),
         };
         return {
           reply:
             parsed.reply ||
-            `Approve ${parsed.tool}(${JSON.stringify(parsed.arguments)}) to save this ${params.writeMode === 'DIRECT' ? 'entry' : 'draft'}?`,
+            (missingAccount
+              ? 'Which account did you pay from? Select one below to continue.'
+              : `Review and approve below to save this ${params.writeMode === 'DIRECT' ? 'entry' : 'draft'}.`),
           provider: 'local',
           model: model.name,
           executedTools,
           pendingActions: [pending],
+          memoryOperations,
         };
       }
 
+      params.onStatus?.(describeMobileToolActivity(parsed.tool, parsed.arguments, false));
       const execResult = await params.executeTool(parsed.tool, parsed.arguments);
-      executedTools.push(execResult);
+      executedTools.push({
+        ...execResult,
+        label: execResult.label ?? describeMobileToolActivity(parsed.tool, parsed.arguments, true),
+      });
       transcript.push({
         role: 'assistant',
         content: JSON.stringify({
@@ -202,6 +446,7 @@ async function runOnDeviceLlamaLoop(params: {
       model: model.name,
       executedTools,
       pendingActions: [],
+      memoryOperations,
     };
   } finally {
     await context.release().catch(() => undefined);
@@ -214,12 +459,18 @@ async function runOfflineCloudLoop(params: {
   model: string;
   baseUrl: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  memories: string[];
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+  onStatus?: (text: string) => void;
 }): Promise<MobileAgentTurnResult> {
-  const accessMap = new Map(LOCAL_TOOL_DEFINITIONS.map((t) => [t.name, t.access]));
-  const descMap = new Map(LOCAL_TOOL_DEFINITIONS.map((t) => [t.name, t.description]));
+  const allTools = [...LOCAL_TOOL_DEFINITIONS, ...VIRTUAL_TOOLS];
+  const accessMap = new Map(allTools.map((t) => [t.name, t.access]));
+  const descMap = new Map(allTools.map((t) => [t.name, t.description]));
   const executedTools: MobileExecutedTool[] = [];
+  const memoryOperations: MobileMemoryMutation[] = [];
+  const workingMemories = [...params.memories];
+  const preset = getCloudProviderPreset(params.provider);
 
   const thread: AgentChatTurnMessage[] = [
     {
@@ -227,20 +478,28 @@ async function runOfflineCloudLoop(params: {
       content: [
         `You are FinTrack AI connected to the user's offline local SQLite ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
         'Amounts in tool inputs are rupees. Call list_accounts before creating a transaction if you need exact account names/IDs.',
-      ].join('\n'),
+        buildMemoryBlock(workingMemories),
+        'ACCOUNT SELECTION RULE: Never silently guess paid_from when adding an expense. If the user did not specify an account AND no saved memory defines a default paying account, call ask_account_choice instead of quick_add_expense.',
+        'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
+      ].join('\n\n'),
     },
     ...params.messages,
   ];
 
   let resolvedModel = params.model;
   for (let step = 0; step < 5; step += 1) {
+    params.onStatus?.(
+      step === 0
+        ? `Asking ${preset.shortLabel}…`
+        : `Reviewing results with ${preset.shortLabel}…`,
+    );
     const turn = await callCloudProviderDirect({
       provider: params.provider,
       apiKey: params.apiKey,
       model: params.model,
       baseUrl: params.baseUrl,
       messages: thread,
-      tools: LOCAL_TOOL_DEFINITIONS,
+      tools: allTools,
     });
     resolvedModel = turn.model;
 
@@ -251,49 +510,142 @@ async function runOfflineCloudLoop(params: {
         model: resolvedModel,
         executedTools,
         pendingActions: [],
+        memoryOperations,
       };
     }
 
+    const askCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
     const pendingWrites =
       params.writePolicy === 'CONFIRM'
         ? turn.toolCalls.filter((call) => accessMap.get(call.name) === 'write:transactions')
         : [];
 
+    if (askCall) {
+      for (const call of turn.toolCalls) {
+        if (call.id === askCall.id) continue;
+        if (VIRTUAL_TOOL_NAMES.has(call.name)) {
+          handleVirtualToolCall({
+            id: call.id,
+            name: call.name,
+            args: call.arguments,
+            executedTools,
+            memoryOperations,
+            memories: workingMemories,
+          });
+        } else if (accessMap.get(call.name) === 'read') {
+          params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
+          const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
+          executedTools.push({
+            id: call.id,
+            tool: call.name,
+            label: describeMobileToolActivity(call.name, call.arguments, true),
+            access: 'read',
+            arguments: call.arguments,
+            ...out,
+          });
+        }
+      }
+      const handled = handleVirtualToolCall({
+        id: askCall.id,
+        name: askCall.name,
+        args: askCall.arguments,
+        executedTools,
+        memoryOperations,
+        memories: workingMemories,
+      });
+      return {
+        reply:
+          handled.askAccountPending?.description ||
+          turn.text ||
+          'Which account did you pay from? Select one below to continue.',
+        provider: params.provider,
+        model: resolvedModel,
+        executedTools,
+        pendingActions: handled.askAccountPending ? [handled.askAccountPending] : [],
+        memoryOperations,
+      };
+    }
+
     if (pendingWrites.length > 0) {
       for (const call of turn.toolCalls) {
+        if (VIRTUAL_TOOL_NAMES.has(call.name)) {
+          handleVirtualToolCall({
+            id: call.id,
+            name: call.name,
+            args: call.arguments,
+            executedTools,
+            memoryOperations,
+            memories: workingMemories,
+          });
+          continue;
+        }
         if (accessMap.get(call.name) !== 'read') continue;
+        params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
         const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
         executedTools.push({
           id: call.id,
           tool: call.name,
+          label: describeMobileToolActivity(call.name, call.arguments, true),
           access: 'read',
           arguments: call.arguments,
           ...out,
         });
       }
+      const pendingActions: MobilePendingAction[] = pendingWrites.map((call) => {
+        const missingAccount =
+          call.name === 'quick_add_expense' &&
+          !String(call.arguments.paid_from ?? call.arguments.paidFrom ?? '').trim();
+        return {
+          id: call.id,
+          tool: call.name,
+          label: describeMobileToolActivity(call.name, call.arguments, true),
+          arguments: call.arguments,
+          description: descMap.get(call.name),
+          ...(missingAccount ? { needsAccountSelection: true } : {}),
+        };
+      });
       return {
         reply:
           turn.text ||
-          `Approve ${pendingWrites.map((w) => w.name).join(', ')} to update your offline ledger.`,
+          (pendingActions.some((p) => p.needsAccountSelection)
+            ? 'Which account did you pay from? Select it below before saving.'
+            : 'Review and approve the action below to update your offline ledger.'),
         provider: params.provider,
         model: resolvedModel,
         executedTools,
-        pendingActions: pendingWrites.map((call) => ({
-          id: call.id,
-          tool: call.name,
-          arguments: call.arguments,
-          description: descMap.get(call.name),
-        })),
+        pendingActions,
+        memoryOperations,
       };
     }
 
     thread.push({ role: 'assistant', content: turn.text, toolCalls: turn.toolCalls });
     for (const call of turn.toolCalls) {
+      if (VIRTUAL_TOOL_NAMES.has(call.name)) {
+        params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
+        const handled = handleVirtualToolCall({
+          id: call.id,
+          name: call.name,
+          args: call.arguments,
+          executedTools,
+          memoryOperations,
+          memories: workingMemories,
+        });
+        thread.push({
+          role: 'tool',
+          toolCallId: call.id,
+          toolName: call.name,
+          content: JSON.stringify(handled.toolResultPayload),
+        });
+        continue;
+      }
+
       const access = accessMap.get(call.name) ?? 'read';
+      params.onStatus?.(describeMobileToolActivity(call.name, call.arguments, false));
       const out = await executeLocalTool(call.name, call.arguments, params.writeMode);
       executedTools.push({
         id: call.id,
         tool: call.name,
+        label: describeMobileToolActivity(call.name, call.arguments, true),
         access,
         arguments: call.arguments,
         ...out,
@@ -313,71 +665,93 @@ async function runOfflineCloudLoop(params: {
     model: resolvedModel,
     executedTools,
     pendingActions: [],
+    memoryOperations,
   };
 }
 
 export async function runMobileAgentTurn(
   messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  onStatus?: (text: string) => void,
 ): Promise<MobileAgentTurnResult> {
-  const [config, offline] = await Promise.all([getActiveAiConfig(), isOfflineLocalLedger()]);
+  onStatus?.('Understanding your request…');
+  const [config, offline, memories] = await Promise.all([
+    getActiveAiConfig(),
+    isOfflineLocalLedger(),
+    getAiMemories(),
+  ]);
+
+  let result: MobileAgentTurnResult;
 
   if (!offline && config.provider !== 'local') {
     const preset = getCloudProviderPreset(config.provider);
     if (preset.requiresApiKey && !config.apiKey) {
       throw new Error(`Add your ${preset.label} API key in Automation & AI settings.`);
     }
+    onStatus?.(`Asking ${preset.shortLabel} & checking FinTrack tools…`);
     const res = await api.post<{ data: MobileAgentTurnResult }>('/ai/agent', {
       provider: config.provider,
       apiKey: config.apiKey,
       model: config.model,
       baseUrl: config.baseUrl,
       messages,
+      memories,
       writePolicy: config.writePolicy,
       writeMode: config.writeMode,
     });
-    return res.data.data;
-  }
-
-  if (config.provider === 'local') {
+    result = res.data.data;
+  } else if (config.provider === 'local') {
     if (offline) {
-      return runOnDeviceLlamaLoop({
+      result = await runOnDeviceLlamaLoop({
         messages,
         tools: LOCAL_TOOL_DEFINITIONS,
+        memories,
         writePolicy: config.writePolicy,
         writeMode: config.writeMode,
+        onStatus,
         executeTool: async (tool, args) => {
           const out = await executeLocalTool(tool, args, config.writeMode);
           return {
             id: `ltool_${Date.now()}`,
             tool,
+            label: describeMobileToolActivity(tool, args, true),
             access: LOCAL_TOOL_DEFINITIONS.find((t) => t.name === tool)?.access ?? 'read',
             arguments: args,
             ...out,
           };
         },
       });
+    } else {
+      onStatus?.('Fetching FinTrack tools…');
+      const serverTools = await fetchServerTools();
+      result = await runOnDeviceLlamaLoop({
+        messages,
+        tools: serverTools,
+        memories,
+        writePolicy: config.writePolicy,
+        writeMode: config.writeMode,
+        onStatus,
+        executeTool: (tool, args) => executeServerTool(tool, args, config.writeMode),
+      });
     }
-
-    const serverTools = await fetchServerTools();
-    return runOnDeviceLlamaLoop({
+  } else {
+    // Offline SQLite + Cloud BYOK
+    result = await runOfflineCloudLoop({
+      provider: config.provider,
+      apiKey: config.apiKey,
+      model: config.model,
+      baseUrl: config.baseUrl,
       messages,
-      tools: serverTools,
+      memories,
       writePolicy: config.writePolicy,
       writeMode: config.writeMode,
-      executeTool: (tool, args) => executeServerTool(tool, args, config.writeMode),
+      onStatus,
     });
   }
 
-  // Offline SQLite + Cloud BYOK
-  return runOfflineCloudLoop({
-    provider: config.provider,
-    apiKey: config.apiKey,
-    model: config.model,
-    baseUrl: config.baseUrl,
-    messages,
-    writePolicy: config.writePolicy,
-    writeMode: config.writeMode,
-  });
+  if (result.memoryOperations?.length) {
+    await applyMobileMemoryMutations(result.memoryOperations);
+  }
+  return result;
 }
 
 export async function executeMobilePendingAction(
@@ -389,6 +763,7 @@ export async function executeMobilePendingAction(
     return {
       id: action.id,
       tool: action.tool,
+      label: describeMobileToolActivity(action.tool, action.arguments, true),
       access: 'write:transactions',
       arguments: action.arguments,
       ...out,

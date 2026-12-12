@@ -5,7 +5,7 @@ import {
     sanitizeGeminiSchema,
     validateProviderBaseUrl,
 } from '../src/services/llm-providers';
-import { parseNotificationsWithByok } from '../src/services/ai-agent';
+import { describeToolActivity, parseNotificationsWithByok } from '../src/services/ai-agent';
 
 test('validateProviderBaseUrl accepts valid https/localhost URLs and rejects metadata SSRF hosts', () => {
     assert.equal(validateProviderBaseUrl('https://openrouter.ai/api/v1/'), 'https://openrouter.ai/api/v1');
@@ -189,4 +189,15 @@ test('parseNotificationsWithByok extracts transaction JSON using any provider', 
 
     assert.equal(parsed.length, 1);
     assert.equal((parsed[0] as { amount: number }).amount, 240);
+});
+
+test('describeToolActivity returns human-readable live status and completion labels', () => {
+    assert.equal(describeToolActivity('list_accounts', {}, false), 'Checking your accounts…');
+    assert.equal(describeToolActivity('list_accounts', {}, true), 'Checked accounts');
+    assert.equal(
+        describeToolActivity('quick_add_expense', { amount: 240, description: 'Coffee' }, false),
+        'Preparing ₹240 expense for Coffee…',
+    );
+    assert.equal(describeToolActivity('save_memory', {}, false), 'Saving preference to memory…');
+    assert.equal(describeToolActivity('save_memory', {}, true), 'Saved memory');
 });

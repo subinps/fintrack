@@ -17,6 +17,7 @@ export type WritePolicy = 'CONFIRM' | 'AUTO';
 export interface ExecutedToolTrace {
     id: string;
     tool: string;
+    label: string;
     access: 'read' | 'write:transactions';
     arguments: Record<string, unknown>;
     result: unknown;
@@ -26,8 +27,15 @@ export interface ExecutedToolTrace {
 export interface PendingWriteAction {
     id: string;
     tool: string;
+    label: string;
     arguments: Record<string, unknown>;
     description?: string;
+    needsAccountSelection?: boolean;
+}
+
+export interface MemoryMutation {
+    action: 'save' | 'delete';
+    text: string;
 }
 
 export interface AgentTurnResult {
@@ -36,6 +44,7 @@ export interface AgentTurnResult {
     model: string;
     executedTools: ExecutedToolTrace[];
     pendingActions: PendingWriteAction[];
+    memoryOperations: MemoryMutation[];
 }
 
 export interface NotificationInputItem {
@@ -44,6 +53,96 @@ export interface NotificationInputItem {
     text: string;
     timestamp: string;
     appName?: string;
+}
+
+export interface AgentProgressEvent {
+    type: 'status';
+    text: string;
+    tool?: string;
+}
+
+const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
+    {
+        name: 'ask_account_choice',
+        description:
+            'Ask the user to pick the paying account using an interactive dropdown inside chat when recording an expense or entry and no paying account was mentioned or saved in memories.',
+        access: 'read',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                amount: { type: 'number', description: 'Expense amount in rupees' },
+                description: { type: 'string', description: 'Short merchant or item description' },
+                category: { type: 'string', description: 'Expense category name if known' },
+                date: { type: 'string', description: 'YYYY-MM-DD date (defaults to today)' },
+                question: { type: 'string', description: 'Short friendly question asking which account to use' },
+            },
+            required: ['amount', 'description'],
+        },
+    },
+    {
+        name: 'save_memory',
+        description:
+            'Save a persistent user preference or rule to FinTrack AI memories (for example, default paying account or category preference when nothing is specified).',
+        access: 'read',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                memory: {
+                    type: 'string',
+                    description: 'Concise rule to remember, e.g. "Default paying account: HDFC Savings"',
+                },
+            },
+            required: ['memory'],
+        },
+    },
+    {
+        name: 'delete_memory',
+        description: 'Remove an existing saved memory/preference when the user asks to forget it.',
+        access: 'read',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                memory: { type: 'string', description: 'Exact text or keyword of the memory to forget' },
+            },
+            required: ['memory'],
+        },
+    },
+];
+
+const TOOL_ACTIVITY_MAP: Record<string, { active: string; done: string }> = {
+    list_accounts: { active: 'Checking your accounts…', done: 'Checked accounts' },
+    get_account: { active: 'Inspecting account details…', done: 'Checked account' },
+    list_transactions: { active: 'Searching recent transactions…', done: 'Checked transactions' },
+    quick_add_expense: { active: 'Preparing expense entry…', done: 'Expense entry' },
+    post_transaction: { active: 'Preparing ledger entry…', done: 'Ledger entry' },
+    update_transaction: { active: 'Updating transaction…', done: 'Updated transaction' },
+    list_budgets: { active: 'Checking your budgets…', done: 'Checked budgets' },
+    safe_to_spend: { active: 'Calculating safe-to-spend…', done: 'Checked safe-to-spend' },
+    net_worth_breakdown: { active: 'Calculating net worth breakdown…', done: 'Net worth breakdown' },
+    spending_by_category: { active: 'Analyzing spending by category…', done: 'Category spending' },
+    profit_loss: { active: 'Checking income & expense summary…', done: 'Income & expense' },
+    balance_sheet: { active: 'Reading balance sheet…', done: 'Balance sheet' },
+    cash_flow: { active: 'Checking cash flow…', done: 'Cash flow' },
+    list_shared_groups: { active: 'Checking shared split groups…', done: 'Checked split groups' },
+    add_shared_expense: { active: 'Preparing shared split expense…', done: 'Shared expense' },
+    list_goals: { active: 'Checking savings goals…', done: 'Checked goals' },
+    list_debts: { active: 'Checking debts & loans…', done: 'Checked debts' },
+    list_recurring: { active: 'Checking recurring rules…', done: 'Checked recurring rules' },
+    financial_insights: { active: 'Gathering financial insights…', done: 'Financial insights' },
+    ask_account_choice: { active: 'Asking you to choose an account…', done: 'Account selection' },
+    save_memory: { active: 'Saving preference to memory…', done: 'Saved memory' },
+    delete_memory: { active: 'Updating saved memories…', done: 'Forgot memory' },
+};
+
+export function describeToolActivity(toolName: string, args: Record<string, unknown> = {}, done = false): string {
+    if (!done && toolName === 'quick_add_expense' && args.amount) {
+        const desc = typeof args.description === 'string' && args.description.trim() ? ` for ${args.description.trim()}` : '';
+        return `Preparing ₹${args.amount} expense${desc}…`;
+    }
+    const mapped = TOOL_ACTIVITY_MAP[toolName];
+    if (mapped) return done ? mapped.done : mapped.active;
+    const readable = toolName.replace(/_/g, ' ');
+    return done ? readable : `Running ${readable}…`;
 }
 
 async function withUserMcpClient<T>(
@@ -74,13 +173,13 @@ async function withUserMcpClient<T>(
     try {
         const accessMap = new Map(catalog.map((entry) => [entry.name, entry.access]));
         const listed = await client.listTools();
-        const tools: AgentToolDefinition[] = listed.tools.map((tool) => ({
+        const mcpTools: AgentToolDefinition[] = listed.tools.map((tool) => ({
             name: tool.name,
             description: tool.description ?? '',
             inputSchema: (tool.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>,
             access: accessMap.get(tool.name) ?? 'read',
         }));
-        return await fn({ client, tools });
+        return await fn({ client, tools: [...mcpTools, ...VIRTUAL_AGENT_TOOLS] });
     } finally {
         await Promise.allSettled([client.close(), server.close()]);
     }
@@ -112,7 +211,9 @@ function parseToolResponseContent(rawResult: { content?: Array<{ type?: string; 
 }
 
 export async function listUserMcpTools(userId: string): Promise<AgentToolDefinition[]> {
-    return withUserMcpClient({ userId, writeMode: 'DRAFT' }, async ({ tools }) => tools);
+    return withUserMcpClient({ userId, writeMode: 'DRAFT' }, async ({ tools }) =>
+        tools.filter((t) => !VIRTUAL_AGENT_TOOLS.some((v) => v.name === t.name)),
+    );
 }
 
 export async function executeUserMcpTool(params: {
@@ -137,6 +238,7 @@ export async function executeUserMcpTool(params: {
             return {
                 id: `exec_${Date.now()}`,
                 tool: params.tool,
+                label: describeToolActivity(params.tool, params.arguments ?? {}, true),
                 access: match.access,
                 arguments: params.arguments ?? {},
                 result: parsed,
@@ -146,24 +248,35 @@ export async function executeUserMcpTool(params: {
     );
 }
 
-function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode): string {
+function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, memories: string[]): string {
     const today = new Date().toISOString().slice(0, 10);
     const writeBehavior =
         writePolicy === 'CONFIRM'
-            ? 'Write tools require user confirmation in the UI: still emit the exact write tool call with complete arguments so the app can present a confirmation card.'
+            ? 'Write tools require user confirmation in the UI: still emit the exact write tool call so the app renders an interactive review card.'
             : writeMode === 'DIRECT'
               ? 'Write tools post directly to the user ledger.'
               : 'Write tools create DRAFT transactions for review in FinTrack.';
 
+    const memorySection =
+        memories.length > 0
+            ? [
+                  'SAVED USER MEMORIES (always apply these preferences when relevant):',
+                  ...memories.map((m, idx) => `${idx + 1}. ${m}`),
+              ].join('\n')
+            : 'SAVED USER MEMORIES: None saved yet.';
+
     return [
-        'You are FinTrack AI, the user’s in-house financial assistant connected directly to FinTrack MCP tools.',
-        `Today is ${today}. Amounts in write tool inputs are rupees (numbers); balances returned in JSON are paise strings unless noted.`,
+        'You are FinTrack AI, a helpful personal finance assistant connected to the user’s FinTrack ledger.',
+        `Today is ${today}. Amounts in write tool inputs are rupees; JSON responses use paise strings unless noted.`,
         writeBehavior,
+        memorySection,
         'Rules:',
-        '1. Before creating a transaction or answering questions about balances, budgets, splits, debts, or goals, call read tools (e.g. list_accounts, list_transactions, list_budgets, list_shared_groups, net_worth_breakdown) when you do not already have exact names/IDs in context.',
-        '2. Prefer quick_add_expense for straightforward expenses when the user specifies an amount, item/description, and optionally a bank/cash account or category.',
-        '3. Never fabricate account IDs, balances, or confirmation that a write succeeded when a tool has not run yet.',
-        '4. Keep replies concise, clear, and transparent about what tools ran or what action is awaiting approval.',
+        '1. Before answering questions or preparing transactions, call read tools (list_accounts, list_transactions, list_budgets, list_shared_groups, net_worth_breakdown) when exact account/category names or IDs are needed.',
+        '2. Missing paying account rule: When the user asks to record an expense without naming the paying account AND no Saved Memory specifies a default paying account, DO NOT silently pick a default account. Call `ask_account_choice` with the parsed amount, description, category, and date so the chat UI displays an interactive account dropdown for the user!',
+        '3. If a Saved Memory specifies a default paying account (e.g. "Default paying account: HDFC Savings") and the user omits the account, use that account directly in `quick_add_expense`.',
+        '4. When the user asks to remember a preference (e.g. "Remember to use HDFC if nothing is specified", "Always categorize Swiggy as Food"), call `save_memory` with a concise memory statement. If they ask to forget one, call `delete_memory`.',
+        '5. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
+        '6. Keep replies concise, warm, and clear.',
     ].join('\n');
 }
 
@@ -171,14 +284,20 @@ export async function runInHouseAgentTurn(params: {
     userId: string;
     config: LlmProviderConfig;
     messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    memories?: string[];
     writePolicy?: WritePolicy;
     writeMode?: WriteMode;
     ip?: string;
     fetchImpl?: FetchLike;
+    onProgress?: (event: AgentProgressEvent) => void;
 }): Promise<AgentTurnResult> {
     const writePolicy: WritePolicy = params.writePolicy ?? 'CONFIRM';
     const writeMode: WriteMode = params.writeMode ?? 'DRAFT';
+    const memories = (params.memories ?? []).map((m) => m.trim()).filter(Boolean).slice(0, 30);
     const executedTools: ExecutedToolTrace[] = [];
+    const memoryOperations: MemoryMutation[] = [];
+
+    params.onProgress?.({ type: 'status', text: 'Understanding your request…' });
 
     return withUserMcpClient(
         { userId: params.userId, writeMode, ip: params.ip },
@@ -187,7 +306,7 @@ export async function runInHouseAgentTurn(params: {
             const descByName = new Map(tools.map((tool) => [tool.name, tool.description]));
 
             const thread: AgentChatMessage[] = [
-                { role: 'system', content: buildAgentSystemPrompt(writePolicy, writeMode) },
+                { role: 'system', content: buildAgentSystemPrompt(writePolicy, writeMode, memories) },
                 ...params.messages.map((msg) => ({ role: msg.role, content: msg.content })),
             ];
 
@@ -195,6 +314,10 @@ export async function runInHouseAgentTurn(params: {
             let lastModel = params.config.model ?? '';
 
             for (let step = 0; step < 6; step += 1) {
+                if (step > 0) {
+                    params.onProgress?.({ type: 'status', text: 'Putting the answer together…' });
+                }
+
                 const turn = await callProviderTurn({
                     config: params.config,
                     messages: thread,
@@ -211,6 +334,37 @@ export async function runInHouseAgentTurn(params: {
                         model: lastModel,
                         executedTools,
                         pendingActions: [],
+                        memoryOperations,
+                    };
+                }
+
+                // Handle virtual ask_account_choice call immediately as an interactive account-picker action
+                const askChoiceCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
+                if (askChoiceCall) {
+                    const args = askChoiceCall.arguments ?? {};
+                    const question =
+                        (typeof args.question === 'string' && args.question.trim()) ||
+                        turn.text ||
+                        'Which account did you pay from? Choose one below to save this entry.';
+                    const pendingAction: PendingWriteAction = {
+                        id: askChoiceCall.id,
+                        tool: 'quick_add_expense',
+                        label: describeToolActivity('quick_add_expense', args, true),
+                        arguments: {
+                            amount: args.amount,
+                            description: args.description,
+                            ...(args.category ? { category: args.category } : {}),
+                            ...(args.date ? { date: args.date } : {}),
+                        },
+                        needsAccountSelection: true,
+                    };
+                    return {
+                        reply: question,
+                        provider: lastProvider,
+                        model: lastModel,
+                        executedTools,
+                        pendingActions: [pendingAction],
+                        memoryOperations,
                     };
                 }
 
@@ -219,11 +373,33 @@ export async function runInHouseAgentTurn(params: {
                         ? turn.toolCalls.filter((call) => accessByName.get(call.name) === 'write:transactions')
                         : [];
 
-                // If the model requested write tool(s) under CONFIRM mode, execute any read calls first,
-                // then surface the write actions for explicit user approval before committing.
                 if (pendingWrites.length > 0) {
                     for (const call of turn.toolCalls) {
                         if (accessByName.get(call.name) !== 'read') continue;
+                        if (call.name === 'save_memory' || call.name === 'delete_memory') {
+                            const memText = String(call.arguments?.memory ?? '').trim();
+                            if (memText) {
+                                memoryOperations.push({
+                                    action: call.name === 'save_memory' ? 'save' : 'delete',
+                                    text: memText,
+                                });
+                            }
+                            executedTools.push({
+                                id: call.id,
+                                tool: call.name,
+                                label: describeToolActivity(call.name, call.arguments, true),
+                                access: 'read',
+                                arguments: call.arguments,
+                                result: { ok: true, memory: memText },
+                                isError: false,
+                            });
+                            continue;
+                        }
+                        params.onProgress?.({
+                            type: 'status',
+                            text: describeToolActivity(call.name, call.arguments ?? {}),
+                            tool: call.name,
+                        });
                         const raw = (await client.callTool({
                             name: call.name,
                             arguments: call.arguments ?? {},
@@ -232,6 +408,7 @@ export async function runInHouseAgentTurn(params: {
                         executedTools.push({
                             id: call.id,
                             tool: call.name,
+                            label: describeToolActivity(call.name, call.arguments ?? {}, true),
                             access: 'read',
                             arguments: call.arguments ?? {},
                             result: parsed,
@@ -239,19 +416,27 @@ export async function runInHouseAgentTurn(params: {
                         });
                     }
 
-                    const pendingActions: PendingWriteAction[] = pendingWrites.map((call) => ({
-                        id: call.id,
-                        tool: call.name,
-                        arguments: call.arguments ?? {},
-                        description: descByName.get(call.name),
-                    }));
+                    const pendingActions: PendingWriteAction[] = pendingWrites.map((call) => {
+                        const needsAccount =
+                            call.name === 'quick_add_expense' &&
+                            !call.arguments?.paid_from &&
+                            !call.arguments?.paidFrom;
+                        return {
+                            id: call.id,
+                            tool: call.name,
+                            label: describeToolActivity(call.name, call.arguments ?? {}, true),
+                            arguments: call.arguments ?? {},
+                            description: descByName.get(call.name),
+                            needsAccountSelection: needsAccount,
+                        };
+                    });
 
-                    const summaryLines = pendingActions.map(
-                        (action) => `• ${action.tool}(${JSON.stringify(action.arguments)})`,
-                    );
+                    const needsAcctPrompt = pendingActions.some((a) => a.needsAccountSelection);
                     const reply =
                         turn.text ||
-                        `Review and approve ${pendingActions.length === 1 ? 'this action' : 'these actions'} to update your ledger:\n${summaryLines.join('\n')}`;
+                        (needsAcctPrompt
+                            ? 'Choose which account you paid from below and confirm to save this entry.'
+                            : `Review the details below and confirm to ${writeMode === 'DIRECT' ? 'post directly' : 'save as a draft'}.`);
 
                     return {
                         reply,
@@ -259,6 +444,7 @@ export async function runInHouseAgentTurn(params: {
                         model: lastModel,
                         executedTools,
                         pendingActions,
+                        memoryOperations,
                     };
                 }
 
@@ -270,6 +456,38 @@ export async function runInHouseAgentTurn(params: {
 
                 for (const call of turn.toolCalls) {
                     const access = accessByName.get(call.name) ?? 'read';
+                    if (call.name === 'save_memory' || call.name === 'delete_memory') {
+                        const memText = String(call.arguments?.memory ?? '').trim();
+                        params.onProgress?.({
+                            type: 'status',
+                            text: describeToolActivity(call.name, call.arguments ?? {}),
+                            tool: call.name,
+                        });
+                        if (memText) {
+                            memoryOperations.push({
+                                action: call.name === 'save_memory' ? 'save' : 'delete',
+                                text: memText,
+                            });
+                        }
+                        const out = { ok: Boolean(memText), action: call.name, memory: memText };
+                        executedTools.push({
+                            id: call.id,
+                            tool: call.name,
+                            label: describeToolActivity(call.name, call.arguments ?? {}, true),
+                            access: 'read',
+                            arguments: call.arguments ?? {},
+                            result: out,
+                            isError: !memText,
+                        });
+                        thread.push({
+                            role: 'tool',
+                            toolCallId: call.id,
+                            toolName: call.name,
+                            content: JSON.stringify(out),
+                        });
+                        continue;
+                    }
+
                     if (!accessByName.has(call.name)) {
                         const errPayload = JSON.stringify({ error: `Unknown tool "${call.name}"` });
                         thread.push({
@@ -281,6 +499,7 @@ export async function runInHouseAgentTurn(params: {
                         executedTools.push({
                             id: call.id,
                             tool: call.name,
+                            label: describeToolActivity(call.name, call.arguments ?? {}, true),
                             access,
                             arguments: call.arguments ?? {},
                             result: { error: `Unknown tool "${call.name}"` },
@@ -289,6 +508,11 @@ export async function runInHouseAgentTurn(params: {
                         continue;
                     }
 
+                    params.onProgress?.({
+                        type: 'status',
+                        text: describeToolActivity(call.name, call.arguments ?? {}),
+                        tool: call.name,
+                    });
                     const raw = (await client.callTool({
                         name: call.name,
                         arguments: call.arguments ?? {},
@@ -297,6 +521,7 @@ export async function runInHouseAgentTurn(params: {
                     executedTools.push({
                         id: call.id,
                         tool: call.name,
+                        label: describeToolActivity(call.name, call.arguments ?? {}, true),
                         access,
                         arguments: call.arguments ?? {},
                         result: parsed,
@@ -317,6 +542,7 @@ export async function runInHouseAgentTurn(params: {
                 model: lastModel,
                 executedTools,
                 pendingActions: [],
+                memoryOperations,
             };
         },
     );

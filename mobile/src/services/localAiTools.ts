@@ -31,18 +31,19 @@ export const LOCAL_TOOL_DEFINITIONS: AgentToolDef[] = [
   },
   {
     name: 'quick_add_expense',
-    description: 'Record a simple expense in rupees from a paying account (e.g. bank/cash/card) to an expense category.',
+    description:
+      'Record a simple expense in rupees from a specified paying account (bank/cash/credit card) to an expense category. Only call once you know paid_from or have a matching saved memory.',
     access: 'write:transactions',
     inputSchema: {
       type: 'object',
       properties: {
         amount: { type: 'number', description: 'Expense amount in rupees (positive number)' },
         description: { type: 'string', description: 'Short merchant or item description' },
-        category: { type: 'string', description: 'Expense category account name (optional)' },
-        paidFrom: { type: 'string', description: 'Paying bank/cash/credit account name (optional)' },
+        category: { type: 'string', description: 'Expense category account name' },
+        paid_from: { type: 'string', description: 'Paying bank/cash/credit card account name' },
         date: { type: 'string', description: 'YYYY-MM-DD date (defaults to today)' },
       },
-      required: ['amount', 'description'],
+      required: ['amount', 'description', 'paid_from'],
     },
   },
   {
@@ -138,27 +139,46 @@ export async function executeLocalTool(
         }
 
         const all = await ledger.listAccounts();
-        const paidFromQuery = typeof args.paidFrom === 'string' ? args.paidFrom.trim().toLowerCase() : '';
+        const rawPaidFrom = args.paid_from ?? args.paidFrom;
+        const paidFromQuery = typeof rawPaidFrom === 'string' ? rawPaidFrom.trim().toLowerCase() : '';
         const categoryQuery = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
 
         const paymentCandidates = all.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY');
         const expenseCandidates = all.filter((a) => a.type === 'EXPENSE');
 
-        const sourceAccount =
-          (paidFromQuery
-            ? paymentCandidates.find((a) => a.name.toLowerCase().includes(paidFromQuery))
-            : null) ??
-          paymentCandidates.find((a) => a.subType === 'CASH' || a.subType === 'BANK') ??
-          paymentCandidates[0];
+        if (!paymentCandidates.length) {
+          return { isError: true, result: { error: 'Create a bank, cash, or card account first.' } };
+        }
+        if (!paidFromQuery) {
+          return {
+            isError: true,
+            result: { error: 'Missing paying account (paid_from). Please choose which account you paid from.' },
+          };
+        }
+
+        const sourceAccount = paymentCandidates.find(
+          (a) =>
+            a.name.toLowerCase() === paidFromQuery ||
+            a.name.toLowerCase().includes(paidFromQuery),
+        );
+        if (!sourceAccount) {
+          return {
+            isError: true,
+            result: {
+              error: `No bank/cash/card account matched "${String(rawPaidFrom)}". Available accounts: ${paymentCandidates.map((a) => a.name).join(', ')}`,
+            },
+          };
+        }
 
         let categoryAccount =
           (categoryQuery
-            ? expenseCandidates.find((a) => a.name.toLowerCase().includes(categoryQuery))
+            ? expenseCandidates.find(
+                (a) =>
+                  a.name.toLowerCase() === categoryQuery ||
+                  a.name.toLowerCase().includes(categoryQuery),
+              )
             : null) ?? expenseCandidates[0];
 
-        if (!sourceAccount) {
-          return { isError: true, result: { error: 'Create a bank, cash, or card account first.' } };
-        }
         if (!categoryAccount) {
           categoryAccount = await ledger.createAccount({
             name: typeof args.category === 'string' && args.category.trim() ? args.category.trim() : 'General Expense',
@@ -228,5 +248,47 @@ export async function executeLocalTool(
       isError: true,
       result: { error: error instanceof Error ? error.message : 'Local tool execution failed' },
     };
+  }
+}
+
+export function describeMobileToolActivity(
+  toolName: string,
+  args: Record<string, unknown>,
+  done = false,
+): string {
+  const desc = typeof args.description === 'string' ? args.description.trim() : '';
+  const amount = typeof args.amount === 'number' && Number.isFinite(args.amount) ? `₹${args.amount}` : '';
+  switch (toolName) {
+    case 'list_accounts':
+      return done ? 'Checked your accounts' : 'Checking your accounts…';
+    case 'list_transactions':
+      return done ? 'Checked recent transactions' : 'Looking up recent transactions…';
+    case 'list_budgets':
+      return done ? 'Checked budgets' : 'Reading your budget status…';
+    case 'safe_to_spend':
+      return done ? 'Calculated safe-to-spend' : 'Calculating safe-to-spend…';
+    case 'net_worth_breakdown':
+      return done ? 'Calculated net worth' : 'Checking your net worth breakdown…';
+    case 'list_shared_groups':
+      return done ? 'Checked shared groups' : 'Looking up your shared groups…';
+    case 'quick_add_expense': {
+      const target = [amount, desc].filter(Boolean).join(' ');
+      if (done) return target ? `Prepared ${target} expense` : 'Prepared expense entry';
+      return target ? `Preparing ${target} expense…` : 'Preparing expense entry…';
+    }
+    case 'post_transaction':
+      return done
+        ? `Prepared "${desc || 'ledger entry'}"`
+        : `Preparing "${desc || 'ledger entry'}"…`;
+    case 'ask_account_choice':
+      return done ? 'Asked which account paid' : 'Checking which account you paid from…';
+    case 'save_memory':
+      return done ? 'Saved preference to memory' : 'Saving preference to memory…';
+    case 'delete_memory':
+      return done ? 'Removed saved memory' : 'Updating saved memories…';
+    default:
+      return done
+        ? `Finished ${toolName.replace(/_/g, ' ')}`
+        : `Working on ${toolName.replace(/_/g, ' ')}…`;
   }
 }

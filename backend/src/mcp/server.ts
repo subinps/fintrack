@@ -432,14 +432,14 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
         {
             amount: moneyInput.refine((value) => Number(value) > 0, 'Amount must be greater than zero'),
             category: z.string().min(1).describe('Expense category name, e.g. Groceries'),
-            paid_from: z.string().optional().describe('Asset account the money left; defaults to the first bank account'),
+            paid_from: z.string().optional().describe('Asset or credit/liability account the money left; defaults to the first bank account'),
             description: z.string().max(200).optional(),
             date: z.string().optional().describe('YYYY-MM-DD, defaults to today'),
             dry_run: z.boolean().optional(),
         },
         async (input: any) => {
             const category = await resolveOrThrow(userId, input.category, 'EXPENSE');
-            const paid = input.paid_from ? await resolveOrThrow(userId, input.paid_from, 'ASSET') : await defaultCashAccount(userId);
+            const paid = input.paid_from ? await resolveOrThrow(userId, input.paid_from, ['ASSET', 'LIABILITY']) : await defaultCashAccount(userId);
             if (!canWriteAccount(token, paid.id)) throw new Error(`This token may not spend from ${paid.name}`);
 
             const amount = rupeesToPaise(input.amount);

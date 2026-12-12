@@ -1,7 +1,9 @@
 import { parseLocalAgentStep } from '../localAiParser';
-import { executeLocalTool } from '../localAiTools';
+import { describeMobileToolActivity, executeLocalTool } from '../localAiTools';
 import {
+  applyMobileMemoryMutations,
   getActiveAiConfig,
+  getAiMemories,
   getProviderCredentials,
   saveProviderCredentials,
   setActiveAiEngine,
@@ -108,5 +110,41 @@ describe('Mobile AI agent & BYOK providers', () => {
     expect((txs.result as { data: Array<{ description: string }> }).data[0].description).toBe(
       'Blue Tokai Coffee',
     );
+
+    const snakeAdded = await executeLocalTool(
+      'quick_add_expense',
+      { amount: 90, description: 'Metro', paid_from: 'HDFC', category: 'Food' },
+      'DIRECT',
+    );
+    expect(snakeAdded.isError).toBe(false);
+    expect((snakeAdded.result as { paidFrom: string }).paidFrom).toBe('HDFC Savings');
+
+    const missingAccount = await executeLocalTool(
+      'quick_add_expense',
+      { amount: 90, description: 'Metro' },
+      'DIRECT',
+    );
+    expect(missingAccount.isError).toBe(true);
+  });
+
+  it('persists, replaces default paying account, and deletes AI memories', async () => {
+    await applyMobileMemoryMutations([
+      { action: 'save', text: 'Default paying account: HDFC Savings' },
+      { action: 'save', text: 'Categorize Swiggy as Food & Dining' },
+    ]);
+    expect(await getAiMemories()).toEqual([
+      'Default paying account: HDFC Savings',
+      'Categorize Swiggy as Food & Dining',
+    ]);
+
+    await applyMobileMemoryMutations([
+      { action: 'save', text: 'Default paying account: ICICI Credit' },
+      { action: 'delete', text: 'Swiggy' },
+    ]);
+    expect(await getAiMemories()).toEqual(['Default paying account: ICICI Credit']);
+
+    expect(
+      describeMobileToolActivity('quick_add_expense', { amount: 240, description: 'Coffee' }, false),
+    ).toBe('Preparing ₹240 Coffee expense…');
   });
 });

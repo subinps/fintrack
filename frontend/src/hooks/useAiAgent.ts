@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '../lib/api';
+import api, { getAccessToken } from '../lib/api';
 
 export type WebLlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
@@ -26,6 +26,7 @@ export interface WebAiToolDef {
 export interface ExecutedToolTrace {
   id: string;
   tool: string;
+  label?: string;
   access: 'read' | 'write:transactions';
   arguments: Record<string, unknown>;
   result: unknown;
@@ -35,8 +36,15 @@ export interface ExecutedToolTrace {
 export interface PendingWriteAction {
   id: string;
   tool: string;
+  label?: string;
   arguments: Record<string, unknown>;
   description?: string;
+  needsAccountSelection?: boolean;
+}
+
+export interface MemoryMutation {
+  action: 'save' | 'delete';
+  text: string;
 }
 
 export interface AiAgentTurnResponse {
@@ -45,6 +53,7 @@ export interface AiAgentTurnResponse {
   model: string;
   executedTools: ExecutedToolTrace[];
   pendingActions: PendingWriteAction[];
+  memoryOperations?: MemoryMutation[];
 }
 
 export interface StoredProviderEntry {
@@ -62,6 +71,7 @@ export interface StoredAiAgentConfig {
 
 const STORAGE_KEY = 'fintrack_ai_agent_config';
 const THREAD_STORAGE_KEY = 'fintrack_ai_thread';
+const MEMORIES_STORAGE_KEY = 'fintrack_ai_memories';
 
 export interface AiChatItem {
   id: string;
@@ -69,6 +79,7 @@ export interface AiChatItem {
   content: string;
   executedTools?: ExecutedToolTrace[];
   pendingActions?: PendingWriteAction[];
+  memoryOperations?: MemoryMutation[];
   resolvedIds?: string[];
   skippedIds?: string[];
 }
@@ -99,6 +110,50 @@ export function saveAiThread(items: AiChatItem[]): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function loadStoredMemories(): string[] {
+  try {
+    const raw = localStorage.getItem(MEMORIES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, 30)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredMemories(memories: string[]): string[] {
+  const clean = Array.from(new Set(memories.map((m) => m.trim()).filter(Boolean))).slice(0, 30);
+  try {
+    localStorage.setItem(MEMORIES_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore storage errors
+  }
+  return clean;
+}
+
+export function applyMemoryMutations(current: string[], ops?: MemoryMutation[]): string[] {
+  if (!ops?.length) return current;
+  let next = [...current];
+  for (const op of ops) {
+    const text = op.text.trim();
+    if (!text) continue;
+    if (op.action === 'save') {
+      if (text.toLowerCase().startsWith('default paying account:')) {
+        next = next.filter((m) => !m.toLowerCase().startsWith('default paying account:'));
+      }
+      if (!next.some((m) => m.toLowerCase() === text.toLowerCase())) {
+        next.push(text);
+      }
+    } else if (op.action === 'delete') {
+      const needle = text.toLowerCase();
+      next = next.filter((m) => !m.toLowerCase().includes(needle));
+    }
+  }
+  return saveStoredMemories(next);
 }
 
 export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
@@ -245,20 +300,87 @@ export function useTestAiProvider() {
   });
 }
 
+export interface RunAiAgentInput {
+  provider: WebLlmProviderId;
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  memories?: string[];
+  writePolicy: AiWritePolicy;
+  writeMode: AiWriteMode;
+  onStatus?: (text: string) => void;
+}
+
 export function useRunAiAgent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      provider: WebLlmProviderId;
-      apiKey?: string;
-      model?: string;
-      baseUrl?: string;
-      messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-      writePolicy: AiWritePolicy;
-      writeMode: AiWriteMode;
-    }) => {
-      const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', input);
-      return res.data.data;
+    mutationFn: async ({ onStatus, ...payload }: RunAiAgentInput) => {
+      const base = (api.defaults.baseURL || '/api').replace(/\/+$/, '');
+      const token = getAccessToken();
+
+      const response = await fetch(`${base}/ai/agent/stream`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (response.status === 401 || !response.body) {
+        // Fall back to axios so automatic refresh-token retry handles expired access tokens
+        const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload);
+        return res.data.data;
+      }
+
+      if (!response.ok) {
+        const errJson = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(errJson?.error || `Request failed (${response.status})`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let finalResult: AiAgentTurnResponse | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          const event = JSON.parse(line) as
+            | { type: 'status'; text: string }
+            | { type: 'result'; data: AiAgentTurnResponse }
+            | { type: 'error'; error: string };
+          if (event.type === 'status') {
+            onStatus?.(event.text);
+          } else if (event.type === 'error') {
+            throw new Error(event.error);
+          } else if (event.type === 'result') {
+            finalResult = event.data;
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        const event = JSON.parse(buffer.trim()) as
+          | { type: 'result'; data: AiAgentTurnResponse }
+          | { type: 'error'; error: string };
+        if (event.type === 'error') throw new Error(event.error);
+        if (event.type === 'result') finalResult = event.data;
+      }
+
+      if (!finalResult) {
+        throw new Error('No response received from AI agent');
+      }
+      return finalResult;
     },
     onSuccess: (data) => {
       if (data.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {

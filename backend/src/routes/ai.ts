@@ -32,6 +32,7 @@ const agentSchema = providerConfigSchema.extend({
         )
         .min(1)
         .max(40),
+    memories: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
 });
@@ -106,6 +107,7 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
                 baseUrl: parsed.data.baseUrl,
             },
             messages: parsed.data.messages,
+            memories: parsed.data.memories,
             writePolicy: parsed.data.writePolicy,
             writeMode: parsed.data.writeMode,
             ip: req.ip,
@@ -113,6 +115,48 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
         res.json({ data: result });
     } catch (error) {
         res.status(400).json({ error: error instanceof Error ? error.message : 'AI agent turn failed' });
+    }
+});
+
+router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(agentSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeLine = (obj: unknown) => {
+        if (!res.writableEnded) {
+            res.write(`${JSON.stringify(obj)}\n`);
+        }
+    };
+
+    try {
+        const result = await runInHouseAgentTurn({
+            userId: req.user!.id,
+            config: {
+                provider: parsed.data.provider,
+                apiKey: parsed.data.apiKey,
+                model: parsed.data.model,
+                baseUrl: parsed.data.baseUrl,
+            },
+            messages: parsed.data.messages,
+            memories: parsed.data.memories,
+            writePolicy: parsed.data.writePolicy,
+            writeMode: parsed.data.writeMode,
+            ip: req.ip,
+            onProgress: (event) => writeLine(event),
+        });
+        writeLine({ type: 'result', data: result });
+    } catch (error) {
+        writeLine({
+            type: 'error',
+            error: error instanceof Error ? error.message : 'AI agent turn failed',
+        });
+    } finally {
+        if (!res.writableEnded) res.end();
     }
 });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,27 +11,39 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import {
   AppBar,
   Button,
   Card,
   Chip,
   IconButton,
+  ListItem,
+  SelectField,
+  Sheet,
   Text,
+  TextField,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
 import { useAuth } from '../src/context/AuthContext';
+import { useGetAccounts, type Account } from '../src/hooks/useQueries';
 import { getActiveAiParserInfo, type ActiveAiParserInfo } from '../src/services/aiParser';
-import { getActiveAiConfig, type AiEngineConfig } from '../src/services/aiProviders';
+import {
+  applyMobileMemoryMutations,
+  getActiveAiConfig,
+  getAiMemories,
+  saveAiMemories,
+  type AiEngineConfig,
+} from '../src/services/aiProviders';
 import {
   executeMobilePendingAction,
   runMobileAgentTurn,
   type MobileExecutedTool,
   type MobilePendingAction,
 } from '../src/services/aiAgent';
+import { describeMobileToolActivity } from '../src/services/localAiTools';
 import { errorMessage } from '../src/lib/notify';
 
 interface ChatBubble {
@@ -48,8 +60,226 @@ const STARTER_PROMPTS = [
   'Record ₹240 coffee expense',
   'What is my net worth breakdown?',
   'How much is safe to spend?',
-  'Show my recent transactions',
+  'Remember to use Cash when no account is specified',
 ] as const;
+
+function matchAccountName(
+  candidates: Account[],
+  query?: unknown,
+): string {
+  const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (!q) return '';
+  return (
+    candidates.find((a) => a.name.toLowerCase() === q)?.name ??
+    candidates.find((a) => a.name.toLowerCase().includes(q))?.name ??
+    ''
+  );
+}
+
+interface MobileActionCardProps {
+  action: MobilePendingAction;
+  writeMode: 'DRAFT' | 'DIRECT';
+  done: boolean;
+  skipped: boolean;
+  loading: boolean;
+  disabled: boolean;
+  paymentAccounts: Account[];
+  expenseAccounts: Account[];
+  onApprove: (
+    finalAction: MobilePendingAction,
+    rememberAccountName?: string,
+  ) => void;
+  onSkip: () => void;
+}
+
+function MobileActionCard({
+  action,
+  writeMode,
+  done,
+  skipped,
+  loading,
+  disabled,
+  paymentAccounts,
+  expenseAccounts,
+  onApprove,
+  onSkip,
+}: MobileActionCardProps) {
+  const { colors } = useTheme();
+  const isQuickExpense = action.tool === 'quick_add_expense';
+  const args = action.arguments ?? {};
+
+  const [paidFrom, setPaidFrom] = useState<string>(() =>
+    matchAccountName(paymentAccounts, args.paid_from ?? args.paidFrom) ||
+    (typeof args.paid_from === 'string'
+      ? args.paid_from
+      : typeof args.paidFrom === 'string'
+        ? args.paidFrom
+        : ''),
+  );
+  const [category, setCategory] = useState<string>(() =>
+    matchAccountName(expenseAccounts, args.category) ||
+    (typeof args.category === 'string' ? args.category : ''),
+  );
+  const [rememberDefault, setRememberDefault] = useState(false);
+
+  useEffect(() => {
+    if (!paidFrom && (args.paid_from || args.paidFrom)) {
+      const matched = matchAccountName(paymentAccounts, args.paid_from ?? args.paidFrom);
+      if (matched) setPaidFrom(matched);
+    }
+  }, [paymentAccounts, paidFrom, args.paid_from, args.paidFrom]);
+
+  useEffect(() => {
+    if (!category && args.category) {
+      const matched = matchAccountName(expenseAccounts, args.category);
+      if (matched) setCategory(matched);
+    }
+  }, [expenseAccounts, category, args.category]);
+
+  const paymentOptions: SelectOption<string>[] = useMemo(
+    () =>
+      paymentAccounts.map((a) => ({
+        value: a.name,
+        label: a.name,
+        subtitle: a.type === 'LIABILITY' ? 'Credit / Liability' : a.subType || 'Asset account',
+        icon: a.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline',
+      })),
+    [paymentAccounts],
+  );
+
+  const categoryOptions: SelectOption<string>[] = useMemo(
+    () =>
+      expenseAccounts.map((a) => ({
+        value: a.name,
+        label: a.name,
+        subtitle: 'Expense category',
+        icon: 'pricetag-outline',
+      })),
+    [expenseAccounts],
+  );
+
+  const needsAccount =
+    isQuickExpense && !paidFrom.trim();
+  const summaryParts = [
+    typeof args.amount === 'number' ? `₹${args.amount}` : '',
+    typeof args.description === 'string' ? args.description : '',
+    typeof args.date === 'string' ? args.date : '',
+  ].filter(Boolean);
+
+  return (
+    <View
+      style={[
+        styles.pendingBox,
+        {
+          backgroundColor: alpha(colors.primary, 0.08),
+          borderColor: alpha(colors.primary, 0.3),
+        },
+      ]}
+    >
+      <Text variant="label">
+        {action.label || describeMobileToolActivity(action.tool, args, true)}
+      </Text>
+      {summaryParts.length > 0 ? (
+        <Text variant="caption" tone="muted">
+          {summaryParts.join(' · ')}
+        </Text>
+      ) : null}
+
+      {isQuickExpense && !done && !skipped ? (
+        <View style={styles.pickerStack}>
+          <SelectField
+            label={needsAccount ? 'Paid from (choose account)' : 'Paid from'}
+            placeholder="Select account…"
+            value={paidFrom}
+            options={paymentOptions}
+            searchable={paymentOptions.length > 5}
+            sheetTitle="Select paying account"
+            sheetDescription="Choose the bank, cash, or card account used for this expense."
+            onChange={(val) => setPaidFrom(val)}
+            disabled={loading || disabled}
+          />
+          {categoryOptions.length > 0 ? (
+            <SelectField
+              label="Category"
+              placeholder="Select category…"
+              value={category}
+              options={categoryOptions}
+              searchable={categoryOptions.length > 5}
+              sheetTitle="Select expense category"
+              onChange={(val) => setCategory(val)}
+              disabled={loading || disabled}
+            />
+          ) : null}
+          {paidFrom.trim() ? (
+            <View style={{ alignItems: 'flex-start' }}>
+              <Chip
+                label={`Remember ${paidFrom} as default`}
+                icon={rememberDefault ? 'bookmark' : 'bookmark-outline'}
+                selected={rememberDefault}
+                compact
+                onPress={() => setRememberDefault((v) => !v)}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : !isQuickExpense ? (
+        <View style={styles.kvList}>
+          {Object.entries(args)
+            .slice(0, 5)
+            .map(([k, v]) => (
+              <Text key={k} variant="caption" tone="muted" numberOfLines={2}>
+                {k.replace(/_/g, ' ')}: {typeof v === 'string' || typeof v === 'number' ? String(v) : JSON.stringify(v)}
+              </Text>
+            ))}
+        </View>
+      ) : null}
+
+      {done ? (
+        <Chip label="Saved to ledger" icon="checkmark-circle" compact selected />
+      ) : skipped ? (
+        <Text variant="caption" tone="muted">
+          Skipped
+        </Text>
+      ) : (
+        <View style={styles.pendingButtons}>
+          <Button
+            label={
+              needsAccount
+                ? 'Choose account first'
+                : writeMode === 'DIRECT'
+                  ? 'Approve & Post'
+                  : 'Save Draft'
+            }
+            size="sm"
+            icon="checkmark"
+            loading={loading}
+            disabled={disabled || needsAccount}
+            onPress={() => {
+              const nextArgs = isQuickExpense
+                ? {
+                    ...args,
+                    paid_from: paidFrom.trim(),
+                    ...(category.trim() ? { category: category.trim() } : {}),
+                  }
+                : args;
+              onApprove(
+                { ...action, arguments: nextArgs },
+                rememberDefault && paidFrom.trim() ? paidFrom.trim() : undefined,
+              );
+            }}
+          />
+          <Button
+            label="Skip"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onPress={onSkip}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function AiAgentScreen() {
   const { colors } = useTheme();
@@ -60,37 +290,57 @@ export default function AiAgentScreen() {
   const { isLocalMode } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
 
+  const { data: accounts = [] } = useGetAccounts();
+  const paymentAccounts = useMemo(
+    () => accounts.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY'),
+    [accounts],
+  );
+  const expenseAccounts = useMemo(
+    () => accounts.filter((a) => a.type === 'EXPENSE'),
+    [accounts],
+  );
+
   const [engineInfo, setEngineInfo] = useState<ActiveAiParserInfo | null>(null);
   const [engineConfig, setEngineConfig] = useState<AiEngineConfig | null>(null);
+  const [memories, setMemories] = useState<string[]>([]);
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [newMemoryDraft, setNewMemoryDraft] = useState('');
+
   const [messages, setMessages] = useState<ChatBubble[]>([
     {
       id: 'welcome',
       role: 'assistant',
       content:
-        'Ask FinTrack AI to record expenses, query balances, check budgets, or summarize spending using your own API key or offline local model.',
+        'Ask FinTrack AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
     },
   ]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [statusText, setStatusText] = useState('Thinking…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
 
-  const refreshEngine = useCallback(() => {
-    void Promise.all([getActiveAiParserInfo(), getActiveAiConfig()]).then(([info, cfg]) => {
+  const refreshEngineAndMemories = useCallback(() => {
+    void Promise.all([
+      getActiveAiParserInfo(),
+      getActiveAiConfig(),
+      getAiMemories(),
+    ]).then(([info, cfg, savedMems]) => {
       setEngineInfo(info);
       setEngineConfig(cfg);
+      setMemories(savedMems);
     });
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      refreshEngine();
-    }, [refreshEngine]),
+      refreshEngineAndMemories();
+    }, [refreshEngineAndMemories]),
   );
 
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(timer);
-  }, [messages.length, sending]);
+  }, [messages.length, sending, statusText]);
 
   const invalidateLedger = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['transactions'] });
@@ -100,6 +350,39 @@ export default function AiAgentScreen() {
     void queryClient.invalidateQueries({ queryKey: ['networth'] });
     void queryClient.invalidateQueries({ queryKey: ['goals'] });
   }, [queryClient]);
+
+  const defaultAccountInMemory = useMemo(() => {
+    const entry = memories.find((m) => m.toLowerCase().startsWith('default paying account:'));
+    return entry ? entry.split(':').slice(1).join(':').trim() : '';
+  }, [memories]);
+
+  const handleSetDefaultAccountMemory = async (accountName: string) => {
+    if (!accountName) {
+      const next = memories.filter(
+        (m) => !m.toLowerCase().startsWith('default paying account:'),
+      );
+      setMemories(await saveAiMemories(next));
+      return;
+    }
+    const next = await applyMobileMemoryMutations([
+      { action: 'save', text: `Default paying account: ${accountName}` },
+    ]);
+    setMemories(next);
+    snackbar.show({ message: `Default account set to ${accountName}`, tone: 'income' });
+  };
+
+  const handleAddMemory = async () => {
+    const clean = newMemoryDraft.trim();
+    if (!clean) return;
+    const next = await applyMobileMemoryMutations([{ action: 'save', text: clean }]);
+    setMemories(next);
+    setNewMemoryDraft('');
+  };
+
+  const handleDeleteMemory = async (memoryText: string) => {
+    const next = await applyMobileMemoryMutations([{ action: 'delete', text: memoryText }]);
+    setMemories(next);
+  };
 
   const handleSend = async (overrideText?: string) => {
     const prompt = (overrideText ?? draft).trim();
@@ -114,12 +397,19 @@ export default function AiAgentScreen() {
     setMessages(nextHistory);
     if (!overrideText) setDraft('');
     setSending(true);
+    setStatusText('Understanding your request…');
 
     try {
       const apiMessages = nextHistory
         .filter((m) => m.id !== 'welcome')
         .map((m) => ({ role: m.role, content: m.content }));
-      const result = await runMobileAgentTurn(apiMessages);
+      const result = await runMobileAgentTurn(apiMessages, (status) => {
+        setStatusText(status);
+      });
+
+      if (result.memoryOperations?.length) {
+        setMemories(await getAiMemories());
+      }
 
       if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
         invalidateLedger();
@@ -153,16 +443,30 @@ export default function AiAgentScreen() {
     }
   };
 
-  const handleApproveAction = async (bubbleId: string, action: MobilePendingAction) => {
+  const handleApproveAction = async (
+    bubbleId: string,
+    action: MobilePendingAction,
+    rememberAccountName?: string,
+  ) => {
     if (runningActionId) return;
     setRunningActionId(action.id);
     try {
       const executed = await executeMobilePendingAction(action);
       if (executed.isError) {
-        snackbar.show({ message: `Tool error: ${JSON.stringify(executed.result)}`, tone: 'expense' });
+        const errPayload = executed.result as { error?: string } | undefined;
+        snackbar.show({
+          message: errPayload?.error || 'Could not save entry',
+          tone: 'expense',
+        });
       } else {
+        if (rememberAccountName) {
+          const nextMems = await applyMobileMemoryMutations([
+            { action: 'save', text: `Default paying account: ${rememberAccountName}` },
+          ]);
+          setMemories(nextMems);
+        }
         invalidateLedger();
-        snackbar.show({ message: `${action.tool} saved`, tone: 'income' });
+        snackbar.show({ message: 'Saved to ledger', tone: 'income' });
       }
       setMessages((prev) =>
         prev.map((bubble) =>
@@ -170,7 +474,9 @@ export default function AiAgentScreen() {
             ? {
                 ...bubble,
                 executedTools: [...(bubble.executedTools ?? []), executed],
-                resolvedActionIds: [...(bubble.resolvedActionIds ?? []), action.id],
+                resolvedActionIds: executed.isError
+                  ? bubble.resolvedActionIds ?? []
+                  : [...(bubble.resolvedActionIds ?? []), action.id],
               }
             : bubble,
         ),
@@ -191,6 +497,19 @@ export default function AiAgentScreen() {
       ),
     );
   };
+
+  const defaultAccountOptions: SelectOption<string>[] = useMemo(
+    () => [
+      { value: '', label: 'Ask me every time', subtitle: 'Show account picker when omitted', icon: 'help-circle-outline' },
+      ...paymentAccounts.map((a) => ({
+        value: a.name,
+        label: a.name,
+        subtitle: a.type === 'LIABILITY' ? 'Credit / Liability' : a.subType || 'Asset account',
+        icon: (a.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline') as 'card-outline' | 'wallet-outline',
+      })),
+    ],
+    [paymentAccounts],
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -221,7 +540,14 @@ export default function AiAgentScreen() {
             onPress={() => router.push('/automation/settings')}
           />
           <Chip
-            label={isLocalMode ? 'Offline SQLite' : 'Server MCP'}
+            label={`Memories (${memories.length})`}
+            icon="bookmark-outline"
+            selected={memories.length > 0}
+            compact
+            onPress={() => setMemoriesOpen(true)}
+          />
+          <Chip
+            label={isLocalMode ? 'Offline SQLite' : 'Server'}
             icon={isLocalMode ? 'shield-checkmark-outline' : 'git-network-outline'}
             compact
           />
@@ -306,7 +632,10 @@ export default function AiAgentScreen() {
                       {msg.executedTools.map((tool, index) => (
                         <Chip
                           key={`${tool.id}-${index}`}
-                          label={tool.isError ? `${tool.tool} (error)` : tool.tool}
+                          label={
+                            tool.label ||
+                            describeMobileToolActivity(tool.tool, tool.arguments, true)
+                          }
                           icon={tool.isError ? 'alert-circle-outline' : 'checkmark-circle-outline'}
                           compact
                           tone={tool.isError ? colors.expense : colors.income}
@@ -315,52 +644,23 @@ export default function AiAgentScreen() {
                     </View>
                   ) : null}
 
-                  {msg.pendingActions?.map((action) => {
-                    const done = msg.resolvedActionIds?.includes(action.id);
-                    const skipped = msg.skippedActionIds?.includes(action.id);
-                    return (
-                      <View
-                        key={action.id}
-                        style={[
-                          styles.pendingBox,
-                          {
-                            backgroundColor: alpha(colors.primary, 0.08),
-                            borderColor: alpha(colors.primary, 0.3),
-                          },
-                        ]}
-                      >
-                        <Text variant="label">{action.tool}</Text>
-                        <Text variant="caption" tone="muted">
-                          {JSON.stringify(action.arguments)}
-                        </Text>
-                        {done ? (
-                          <Chip label="Saved to ledger" icon="checkmark-circle" compact selected />
-                        ) : skipped ? (
-                          <Text variant="caption" tone="muted">
-                            Skipped
-                          </Text>
-                        ) : (
-                          <View style={styles.pendingButtons}>
-                            <Button
-                              label={engineConfig?.writeMode === 'DIRECT' ? 'Approve & Post' : 'Save Draft'}
-                              size="sm"
-                              icon="checkmark"
-                              loading={runningActionId === action.id}
-                              disabled={Boolean(runningActionId)}
-                              onPress={() => void handleApproveAction(msg.id, action)}
-                            />
-                            <Button
-                              label="Skip"
-                              size="sm"
-                              variant="ghost"
-                              disabled={Boolean(runningActionId)}
-                              onPress={() => handleSkipAction(msg.id, action.id)}
-                            />
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })}
+                  {msg.pendingActions?.map((action) => (
+                    <MobileActionCard
+                      key={action.id}
+                      action={action}
+                      writeMode={engineConfig?.writeMode ?? 'DRAFT'}
+                      done={Boolean(msg.resolvedActionIds?.includes(action.id))}
+                      skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
+                      loading={runningActionId === action.id}
+                      disabled={Boolean(runningActionId)}
+                      paymentAccounts={paymentAccounts}
+                      expenseAccounts={expenseAccounts}
+                      onApprove={(updatedAction, rememberAccountName) =>
+                        void handleApproveAction(msg.id, updatedAction, rememberAccountName)
+                      }
+                      onSkip={() => handleSkipAction(msg.id, action.id)}
+                    />
+                  ))}
                 </Card>
               </View>
             );
@@ -371,7 +671,7 @@ export default function AiAgentScreen() {
               <Card padding={space.md} style={styles.thinkingCard}>
                 <ActivityIndicator size="small" color={colors.primary} />
                 <Text variant="caption" tone="muted">
-                  Thinking & checking tools…
+                  {statusText}
                 </Text>
               </Card>
             </View>
@@ -413,6 +713,68 @@ export default function AiAgentScreen() {
           />
         </View>
       </KeyboardAvoidingView>
+
+      <Sheet
+        visible={memoriesOpen}
+        onClose={() => setMemoriesOpen(false)}
+        title="Saved Memories"
+        description="Rules your AI assistant follows automatically, such as a default paying account."
+      >
+        <View style={{ gap: space.md }}>
+          <SelectField
+            label="Default paying account"
+            placeholder="Ask me every time"
+            value={defaultAccountInMemory}
+            options={defaultAccountOptions}
+            sheetTitle="Default paying account"
+            sheetDescription="Used whenever you log an expense without naming an account."
+            onChange={(val) => void handleSetDefaultAccountMemory(val)}
+          />
+
+          <View style={styles.memoryAddRow}>
+            <View style={styles.flex}>
+              <TextField
+                label="Add a custom rule"
+                placeholder="e.g. Categorize Swiggy as Food & Dining"
+                value={newMemoryDraft}
+                onChangeText={setNewMemoryDraft}
+                onSubmitEditing={() => void handleAddMemory()}
+              />
+            </View>
+            <Button
+              label="Save"
+              size="sm"
+              variant="tonal"
+              disabled={!newMemoryDraft.trim()}
+              onPress={() => void handleAddMemory()}
+            />
+          </View>
+
+          {memories.length === 0 ? (
+            <Text variant="caption" tone="muted">
+              No saved memories yet. Ask the assistant to remember something or pick a default account above.
+            </Text>
+          ) : (
+            <View style={{ gap: space.xs }}>
+              {memories.map((mem) => (
+                <ListItem
+                  key={mem}
+                  title={mem}
+                  icon="bookmark-outline"
+                  padded={false}
+                  trailing={
+                    <IconButton
+                      icon="trash-outline"
+                      label="Delete memory"
+                      onPress={() => void handleDeleteMemory(mem)}
+                    />
+                  }
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </Sheet>
     </View>
   );
 }
@@ -452,7 +814,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   bubbleCard: {
-    maxWidth: '88%',
+    maxWidth: '90%',
     gap: space.xs,
   },
   toolChips: {
@@ -467,6 +829,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: space.sm,
     gap: space.xs,
+  },
+  pickerStack: {
+    gap: space.xs,
+    marginTop: space.xs,
+  },
+  kvList: {
+    gap: 2,
   },
   pendingButtons: {
     flexDirection: 'row',
@@ -495,5 +864,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     fontSize: 15,
+  },
+  memoryAddRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: space.xs,
   },
 });
