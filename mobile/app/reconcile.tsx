@@ -5,6 +5,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   Screen,
@@ -25,7 +26,7 @@ import { formatDate } from '../src/lib/format';
 export default function ReconcileScreen() {
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
-  const { data: accounts } = useGetAccounts();
+  const { data: accounts, isError: accountsError, isRefetching: accountsRefetching, refetch: refetchAccounts } = useGetAccounts();
   const [accountId, setAccountId] = useState<number | null>(null);
   const [showAccounts, setShowAccounts] = useState(true);
   const [status, setStatus] = useState<'all' | 'cleared' | 'uncleared'>('uncleared');
@@ -92,6 +93,14 @@ export default function ReconcileScreen() {
     <Screen
       title={account ? account.name : 'Reconcile'}
       eyebrow="Against the statement"
+      refreshing={accountsRefetching || lines.isRefetching}
+      onRefresh={() => {
+        void refetchAccounts();
+        if (accountId) {
+          void summary.refetch();
+          void lines.refetch();
+        }
+      }}
       right={
         <Button
           label={account ? 'Change' : 'Pick account'}
@@ -133,7 +142,9 @@ export default function ReconcileScreen() {
         ) : undefined
       }
     >
-      {!accountId ? (
+      {accountsError ? (
+        <ErrorState message="Could not load accounts." onRetry={() => void refetchAccounts()} />
+      ) : !accountId ? (
         <EmptyState
           icon="checkmark-done-outline"
           title="Choose an account"
@@ -149,7 +160,9 @@ export default function ReconcileScreen() {
             <Chip label="All" selected={status === 'all'} onPress={() => setStatus('all')} />
           </View>
 
-          {lines.isLoading ? (
+          {lines.isError ? (
+            <ErrorState message="Could not load statement entries." onRetry={() => void lines.refetch()} />
+          ) : lines.isLoading ? (
             <SkeletonList rows={6} />
           ) : rows.length === 0 ? (
             <EmptyState

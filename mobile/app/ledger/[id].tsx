@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   ScreenList,
@@ -38,7 +39,7 @@ export default function LedgerScreen() {
 
   const { data: accounts } = useGetAccounts();
   const account = accounts?.find((entry) => entry.id === accountId);
-  const { data: ledger, isLoading, isRefetching, refetch } = useGetLedger(accountId);
+  const { data: ledger, isLoading, error, isRefetching, refetch } = useGetLedger(accountId);
 
   const isCreditNormal = account?.type === 'LIABILITY' || account?.type === 'INCOME';
   const entries = (ledger ?? []) as Entry[];
@@ -98,7 +99,9 @@ export default function LedgerScreen() {
         ) : null
       }
       empty={
-        isLoading ? (
+        error ? (
+          <ErrorState message="Could not load ledger entries." onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <SkeletonList rows={6} />
         ) : (
           <EmptyState

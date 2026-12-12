@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   NeedsServer,
   Screen,
@@ -136,7 +137,9 @@ export default function AutomationDetailScreen() {
       onRefresh={() => void detail.refetch()}
       right={item ? <Button label="Edit" variant="tonal" size="sm" icon="create-outline" onPress={() => setEditorOpen(true)} /> : undefined}
     >
-      {detail.isLoading ? (
+      {detail.isError ? (
+        <ErrorState message="Could not load automation details." onRetry={() => void detail.refetch()} />
+      ) : detail.isLoading ? (
         <SkeletonList rows={4} />
       ) : !item ? (
         <EmptyState

@@ -5,6 +5,7 @@ import {
   Card,
   ChartLine,
   EmptyState,
+  ErrorState,
   Money,
   Screen,
   SectionHeader,
@@ -27,7 +28,7 @@ export default function AccountHistoryScreen() {
   const [period, setPeriod] = useState<Period>('day');
   const { data: accounts } = useGetAccounts();
   const account = accounts?.find((entry) => entry.id === accountId);
-  const { data: history, isLoading } = useGetAccountBalanceHistory(accountId, period);
+  const { data: history, isLoading, error, isRefetching, refetch } = useGetAccountBalanceHistory(accountId, period);
 
   const points = (history ?? []).map((point) => ({
     label: formatDate(point.date, locale),
@@ -39,7 +40,12 @@ export default function AccountHistoryScreen() {
   const change = last - first;
 
   return (
-    <Screen title="Balance history" eyebrow={account?.name ?? 'Account'}>
+    <Screen
+      title="Balance history"
+      eyebrow={account?.name ?? 'Account'}
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+    >
       <Card padding={space.xl} style={{ gap: space.xs }}>
         <Text variant="eyebrow" tone="muted">
           CURRENT BALANCE
@@ -62,7 +68,9 @@ export default function AccountHistoryScreen() {
         ]}
       />
 
-      {isLoading ? (
+      {error ? (
+        <ErrorState message="Could not load balance history." onRetry={() => void refetch()} />
+      ) : isLoading ? (
         <SkeletonList rows={2} />
       ) : points.length < 2 ? (
         <EmptyState

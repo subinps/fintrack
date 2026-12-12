@@ -5,6 +5,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   ScreenList,
@@ -43,7 +44,7 @@ export default function ChartOfAccountsScreen() {
   const { showAlert } = useAlert();
   const { initialSearch } = useLocalSearchParams<{ initialSearch?: string }>();
   const { colors } = useTheme();
-  const { data: accounts, isLoading, isRefetching, refetch } = useGetAccounts();
+  const { data: accounts, isLoading, error, isRefetching, refetch } = useGetAccounts();
   const removeAccount = useDeleteAccount();
   const [query, setQuery] = useState('');
   const [type, setType] = useState<AccountType>(
@@ -142,7 +143,9 @@ export default function ChartOfAccountsScreen() {
       getItemType={(row) => row.kind}
       extraData={`${type}-${tone}`}
       empty={
-        isLoading ? (
+        error ? (
+          <ErrorState message="Could not load chart of accounts." onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <SkeletonList rows={6} />
         ) : (
           <EmptyState

@@ -5,6 +5,7 @@ import {
   Button,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   ScreenList,
   SectionHeader,
@@ -71,7 +72,7 @@ export default function NotificationsScreen() {
   const { colors, dark } = useTheme();
   const router = useRouter();
   const snackbar = useSnackbar();
-  const { data, isLoading, refetch, isRefetching } = useGetNotifications();
+  const { data, isLoading, error, refetch, isRefetching } = useGetNotifications();
   const markRead = useMarkNotificationsRead();
   const clearAll = useClearNotifications();
   const { showAlert } = useAlert();
@@ -155,7 +156,9 @@ export default function NotificationsScreen() {
       keyExtractor={(row) => row.key}
       getItemType={(row) => row.kind}
       empty={
-        isLoading ? (
+        error ? (
+          <ErrorState message="Could not load notifications." onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <SkeletonList rows={5} />
         ) : (
           <EmptyState

@@ -7,6 +7,7 @@ import {
   Chip,
   Dialog,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   Screen,
@@ -88,6 +89,14 @@ export default function RecurringRuleDetailScreen() {
     return (
       <Screen title="Recurring rule" eyebrow="Schedule">
         <SkeletonList rows={5} />
+      </Screen>
+    );
+  }
+
+  if (rulesQuery.isError) {
+    return (
+      <Screen title="Recurring rule" eyebrow="Schedule">
+        <ErrorState message="Could not load recurring rule." onRetry={() => void rulesQuery.refetch()} />
       </Screen>
     );
   }

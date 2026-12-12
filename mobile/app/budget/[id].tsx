@@ -10,6 +10,7 @@ import {
   Dialog,
   Divider,
   EmptyState,
+  ErrorState,
   IconButton,
   InfoButton,
   ListItem,
@@ -133,6 +134,14 @@ export default function BudgetDetailScreen() {
     return (
       <Screen title="Budget">
         <SkeletonList rows={4} />
+      </Screen>
+    );
+  }
+
+  if (budgets.isError) {
+    return (
+      <Screen title="Budget">
+        <ErrorState message="Could not load budget details." onRetry={() => void budgets.refetch()} />
       </Screen>
     );
   }

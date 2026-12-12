@@ -422,6 +422,7 @@ function ActivityScreenContent() {
       ) : feed.error ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
           refreshControl={refreshControl}
         >
@@ -430,6 +431,7 @@ function ActivityScreenContent() {
       ) : rows.length === 0 ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
           refreshControl={refreshControl}
         >

@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   Screen,
@@ -23,8 +24,20 @@ export default function AccountDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, locale } = useTheme();
   const accountId = Number(id);
-  const { data: accounts } = useGetAccounts();
-  const { data: transactions, isLoading } = useGetTransactions();
+  const {
+    data: accounts,
+    isLoading: accountsLoading,
+    error: accountsError,
+    isRefetching: accountsRefetching,
+    refetch: refetchAccounts,
+  } = useGetAccounts();
+  const {
+    data: transactions,
+    isLoading,
+    error: txError,
+    isRefetching: txRefetching,
+    refetch: refetchTransactions,
+  } = useGetTransactions();
   const account = accounts?.find((entry) => entry.id === accountId);
 
   const rows = useMemo(() => {
@@ -44,6 +57,22 @@ export default function AccountDetailsScreen() {
 
   const income = useMemo(() => sumPaise(rows.filter((row) => row.amount > 0n).map((row) => row.amount)), [rows]);
 
+  if (accountsLoading) {
+    return (
+      <Screen title="Account" eyebrow="Account detail">
+        <SkeletonList rows={5} />
+      </Screen>
+    );
+  }
+
+  if (accountsError) {
+    return (
+      <Screen title="Account" eyebrow="Account detail">
+        <ErrorState message="Could not load account details." onRetry={() => void refetchAccounts()} />
+      </Screen>
+    );
+  }
+
   if (!account) {
     return (
       <Screen title="Account">
@@ -62,6 +91,10 @@ export default function AccountDetailsScreen() {
     <Screen
       title={account.name}
       eyebrow="Account detail"
+      refreshing={accountsRefetching || txRefetching}
+      onRefresh={() => {
+        void Promise.all([refetchAccounts(), refetchTransactions()]);
+      }}
       right={
         <Button
           label="Edit"
@@ -89,7 +122,9 @@ export default function AccountDetailsScreen() {
         </Card>
       }
     >
-      {isLoading ? (
+      {txError ? (
+        <ErrorState message="Could not load transactions." onRetry={() => void refetchTransactions()} />
+      ) : isLoading ? (
         <SkeletonList rows={5} />
       ) : rows.length === 0 ? (
         <EmptyState

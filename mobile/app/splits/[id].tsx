@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -27,6 +27,7 @@ import {
 } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
+import { ReceiptPreviewModal } from '../../src/components/ReceiptPreviewModal';
 import {
   useAddAccount,
   useGetAccounts,
@@ -2756,32 +2757,17 @@ export default function SplitGroupScreen() {
         );
       })()}
 
-      <Modal
+      <ReceiptPreviewModal
         visible={previewReceiptImage !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewReceiptImage(null)}
-      >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center', padding: space.lg }}>
-          <View style={{ position: 'absolute', top: 48, right: 20, flexDirection: 'row', gap: space.sm, zIndex: 10 }}>
-            {previewReceiptImage ? (
-              <IconButton
-                icon="share-outline"
-                label="Share receipt"
-                onPress={() => void shareOrOpenAttachment(previewReceiptImage.attachment)}
-              />
-            ) : null}
-            <IconButton icon="close" label="Close preview" onPress={() => setPreviewReceiptImage(null)} />
-          </View>
-          {previewReceiptImage ? (
-            <Image
-              source={{ uri: previewReceiptImage.uri }}
-              resizeMode="contain"
-              style={{ width: '100%', height: '80%' }}
-            />
-          ) : null}
-        </View>
-      </Modal>
+        uri={previewReceiptImage?.uri ?? null}
+        title={previewReceiptImage?.attachment.filename ?? 'Receipt preview'}
+        onShare={
+          previewReceiptImage
+            ? () => void shareOrOpenAttachment(previewReceiptImage.attachment)
+            : undefined
+        }
+        onClose={() => setPreviewReceiptImage(null)}
+      />
     </Screen>
   );
 }

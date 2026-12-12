@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
+import { useRouter } from 'expo-router';
 import {
   Card,
   ChartBars,
@@ -7,6 +8,7 @@ import {
   ChartLine,
   ChartPillHistogram,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   Screen,
@@ -22,8 +24,9 @@ import { minor, sumPaise, type Paise } from '../src/lib/money';
 const MONTHS = 6;
 
 export default function AnalyticsScreen() {
+  const router = useRouter();
   const { colors, locale, currency } = useTheme();
-  const { data: transactions, isLoading, isRefetching, refetch } = useGetTransactions();
+  const { data: transactions, isLoading, error, isRefetching, refetch } = useGetTransactions();
 
   const analytics = useMemo(() => {
     const buckets = new Map<string, { label: string; income: Paise; expense: Paise }>();
@@ -105,7 +108,9 @@ export default function AnalyticsScreen() {
         </Card>
       }
     >
-      {isLoading ? (
+      {error ? (
+        <ErrorState message="Could not load analytics." onRetry={() => void refetch()} />
+      ) : isLoading ? (
         <SkeletonList rows={4} />
       ) : (transactions?.length ?? 0) === 0 ? (
         <EmptyState
@@ -113,7 +118,7 @@ export default function AnalyticsScreen() {
           title="No history to chart"
           body="Add a few transactions and this page fills with monthly bars and where the money went."
           actionLabel="Add transaction"
-          onAction={() => void 0}
+          onAction={() => router.push('/add-transaction')}
         />
       ) : (
         <>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -8,16 +8,20 @@ import {
   Chip,
   Dialog,
   EmptyState,
+  ErrorState,
   IconButton,
+  ProgressBar,
   Screen,
   SegmentedControl,
   Sheet,
+  SkeletonList,
   Text,
   TextField,
   useTheme,
 } from '../src/design-system';
 import { radius, space } from '../src/design-system/tokens';
 import { useAuth } from '../src/context/AuthContext';
+import { ReceiptPreviewModal } from '../src/components/ReceiptPreviewModal';
 import {
   useAllAttachments,
   useAttachmentUsage,
@@ -72,6 +76,8 @@ export default function ReceiptsVaultScreen() {
     [filter, unlinkedQuery.data, allQuery.data],
   );
   const loading = filter === 'unlinked' ? unlinkedQuery.isLoading : allQuery.isLoading;
+  const listError = filter === 'unlinked' ? unlinkedQuery.isError : allQuery.isError;
+  const listRefetching = filter === 'unlinked' ? unlinkedQuery.isRefetching : allQuery.isRefetching;
   const usage = usageQuery.data;
 
   const uploadPickedFiles = async (files: Parameters<typeof uploadAttachment.mutateAsync>[0]['file'][]) => {
@@ -175,6 +181,11 @@ export default function ReceiptsVaultScreen() {
     <Screen
       title="Receipts & documents"
       eyebrow="RECEIPT VAULT"
+      refreshing={listRefetching}
+      onRefresh={() => {
+        void (filter === 'unlinked' ? unlinkedQuery.refetch() : allQuery.refetch());
+        void usageQuery.refetch();
+      }}
       right={
         !isLocalMode ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -206,10 +217,11 @@ export default function ReceiptsVaultScreen() {
             <Card padding={space.md} style={styles.usageCard}>
               <View style={styles.usageRow}>
                 <Text variant="label">Storage used</Text>
-                <Text variant="caption" tone="muted">
+                <Text variant="caption" tone="muted" tabular>
                   {formatFileBytes(usage.usedBytes)} / {formatFileBytes(usage.maxBytes)} ({usage.count} files)
                 </Text>
               </View>
+              <ProgressBar value={usage.maxBytes > 0 ? usage.usedBytes / usage.maxBytes : 0} height={6} />
             </Card>
           ) : null}
 
@@ -223,10 +235,13 @@ export default function ReceiptsVaultScreen() {
             ]}
           />
 
-          {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator size="large" color={colors.primary} />
-            </View>
+          {listError ? (
+            <ErrorState
+              message="Could not load receipts."
+              onRetry={() => void (filter === 'unlinked' ? unlinkedQuery.refetch() : allQuery.refetch())}
+            />
+          ) : loading ? (
+            <SkeletonList rows={4} />
           ) : items.length === 0 ? (
             <EmptyState
               icon="receipt-outline"
@@ -242,7 +257,13 @@ export default function ReceiptsVaultScreen() {
                 const isPdf = isPdfAttachment(att.mimeType, att.filename);
                 return (
                   <Card key={att.id} padding={space.md} style={styles.itemCard}>
-                    <Pressable onPress={() => void handleOpen(att)} style={styles.itemHeader}>
+                    <Pressable
+                      unstable_pressDelay={0}
+                      pressRetentionOffset={8}
+                      android_ripple={{ color: colors.borderStrong }}
+                      onPress={() => void handleOpen(att)}
+                      style={({ pressed }) => [styles.itemHeader, pressed ? { opacity: 0.78 } : null]}
+                    >
                       <View style={[styles.iconBox, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
                         {openingId === att.id ? (
                           <ActivityIndicator size="small" color={colors.primary} />
@@ -421,33 +442,15 @@ export default function ReceiptsVaultScreen() {
         ]}
       />
 
-      <Modal
+      <ReceiptPreviewModal
         visible={previewImage !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewImage(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalHeader}>
-            <Text variant="label" color="#FFFFFF" numberOfLines={1} style={styles.flex}>
-              {previewImage?.title ?? ''}
-            </Text>
-            {previewImage ? (
-              <Button
-                label="Share"
-                size="sm"
-                variant="outline"
-                icon="share-outline"
-                onPress={() => void shareOrOpenAttachment(previewImage.attachment)}
-              />
-            ) : null}
-            <Button label="Close" size="sm" onPress={() => setPreviewImage(null)} />
-          </View>
-          {previewImage ? (
-            <Image source={{ uri: previewImage.uri }} style={styles.previewImage} resizeMode="contain" />
-          ) : null}
-        </View>
-      </Modal>
+        uri={previewImage?.uri ?? null}
+        title={previewImage?.title}
+        onShare={
+          previewImage ? () => void shareOrOpenAttachment(previewImage.attachment) : undefined
+        }
+        onClose={() => setPreviewImage(null)}
+      />
     </Screen>
   );
 }
@@ -479,21 +482,4 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   flex: { flex: 1 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.92)',
-    paddingTop: 52,
-    paddingHorizontal: space.md,
-    paddingBottom: space.xl,
-    gap: space.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  previewImage: {
-    flex: 1,
-    width: '100%',
-  },
 });

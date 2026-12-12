@@ -1,9 +1,9 @@
 import React from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
   Button,
-  Card,
   EmptyState,
+  ErrorState,
   ListItem,
   Money,
   ScreenList,
@@ -13,16 +13,16 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import { useGetTrash, useRestoreTransaction, useBulkTransactionAction, type Transaction } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { formatDate, transactionTotal } from '../src/lib/format';
 
 export default function TrashScreen() {
-  const { colors, locale } = useTheme();
+  const { colors, dark, locale } = useTheme();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
-  const { data: transactions, isLoading, refetch, isRefetching } = useGetTrash();
+  const { data: transactions, isLoading, error, refetch, isRefetching } = useGetTrash();
   const restore = useRestoreTransaction();
   const bulk = useBulkTransactionAction();
 
@@ -73,7 +73,9 @@ export default function TrashScreen() {
         rows.length > 0 ? <SectionHeader title="Voided transactions" hint="Restoring rewrites the ledger entry" /> : null
       }
       empty={
-        isLoading ? (
+        error ? (
+          <ErrorState message="Could not load trash." onRetry={() => void refetch()} />
+        ) : isLoading ? (
           <SkeletonList rows={4} />
         ) : (
           <EmptyState
@@ -96,8 +98,25 @@ export default function TrashScreen() {
           .map((split) => split.account?.name)
           .filter(Boolean)
           .join(' · ');
+        const isFirst = index === 0;
+        const isLast = index === rows.length - 1;
         return (
-          <Card padding={0}>
+          <View
+            style={{
+              backgroundColor: colors.card,
+              borderTopLeftRadius: isFirst ? radius.lg : 0,
+              borderTopRightRadius: isFirst ? radius.lg : 0,
+              borderBottomLeftRadius: isLast ? radius.lg : 0,
+              borderBottomRightRadius: isLast ? radius.lg : 0,
+              borderCurve: 'continuous',
+              borderLeftWidth: StyleSheet.hairlineWidth,
+              borderRightWidth: StyleSheet.hairlineWidth,
+              borderTopWidth: isFirst ? StyleSheet.hairlineWidth : 0,
+              borderBottomWidth: isLast ? StyleSheet.hairlineWidth : 0,
+              borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+              overflow: 'hidden',
+            }}
+          >
             <ListItem
               title={row.description}
               subtitle={`${formatDate(row.date, locale)}${accounts ? ` · ${accounts}` : ''}`}
@@ -115,9 +134,9 @@ export default function TrashScreen() {
                   />
                 </View>
               }
-              divider={index < rows.length - 1}
+              divider={!isLast}
             />
-          </Card>
+          </View>
         );
       }}
     />

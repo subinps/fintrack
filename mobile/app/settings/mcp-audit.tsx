@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorState,
   ListItem,
   Screen,
   SectionHeader,
@@ -109,7 +110,9 @@ export default function McpAuditScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Recent tool calls" />
-        {audit.isLoading ? (
+        {audit.isError ? (
+          <ErrorState message="Could not load MCP logs." onRetry={() => void audit.refetch()} />
+        ) : audit.isLoading ? (
           <SkeletonList rows={5} />
         ) : (audit.data ?? []).length === 0 ? (
           <Card>

@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   InfoButton,
   ListItem,
   NeedsServer,
@@ -196,6 +197,10 @@ export default function ConnectAiScreen() {
     <Screen
       title="Connect AI"
       eyebrow="MCP access"
+      refreshing={tokens.isRefetching || setup.isRefetching}
+      onRefresh={() => {
+        void Promise.all([tokens.refetch(), setup.refetch(), settings.refetch()]);
+      }}
       right={
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
           <InfoButton topic="connectAi" size="xs" />
@@ -302,7 +307,9 @@ export default function ConnectAiScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Access tokens" hint="Edit permissions, revoke, or delete" />
-        {tokens.isLoading ? (
+        {tokens.isError ? (
+          <ErrorState message="Could not load MCP tokens." onRetry={() => void tokens.refetch()} />
+        ) : tokens.isLoading ? (
           <SkeletonList rows={3} />
         ) : rows.length === 0 ? (
           <EmptyState

@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
-  Modal,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import { ReceiptPreviewModal } from '../../components/ReceiptPreviewModal';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -556,35 +555,17 @@ export function TransactionAttachmentsSection({
         ]}
       />
 
-      <Modal
+      <ReceiptPreviewModal
         visible={previewImage !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPreviewImage(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalHeader}>
-            <Text variant="label" color="#FFFFFF" numberOfLines={1} style={styles.flex}>
-              {previewImage?.title ?? ''}
-            </Text>
-            {previewImage?.attachment ? (
-              <Button
-                label="Share"
-                size="sm"
-                variant="outline"
-                icon="share-outline"
-                onPress={() => {
-                  if (previewImage.attachment) void shareOrOpenAttachment(previewImage.attachment);
-                }}
-              />
-            ) : null}
-            <Button label="Close" size="sm" onPress={() => setPreviewImage(null)} />
-          </View>
-          {previewImage ? (
-            <Image source={{ uri: previewImage.uri }} style={styles.previewImage} resizeMode="contain" />
-          ) : null}
-        </View>
-      </Modal>
+        uri={previewImage?.uri ?? null}
+        title={previewImage?.title}
+        onShare={
+          previewImage?.attachment
+            ? () => void shareOrOpenAttachment(previewImage.attachment!)
+            : undefined
+        }
+        onClose={() => setPreviewImage(null)}
+      />
     </Card>
   );
 }
@@ -614,21 +595,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   flex: { flex: 1 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.92)',
-    paddingTop: 52,
-    paddingHorizontal: space.md,
-    paddingBottom: space.xl,
-    gap: space.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  previewImage: {
-    flex: 1,
-    width: '100%',
-  },
 });

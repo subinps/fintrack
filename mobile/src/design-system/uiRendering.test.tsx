@@ -21,6 +21,7 @@ import { KeyboardScrollProvider, useKeyboardMetrics, useKeyboardScrollHost } fro
 import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
+import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
 import { SwipeDeck } from './SwipeDeck';
 import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
@@ -780,5 +781,25 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(dialogTree.getByText('Confirm update')).toBeTruthy());
     fireEvent.press(dialogTree.getByRole('button', { name: 'Apply' }));
     expect(onDialogAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders ReceiptPreviewModal with accessible share and close actions', async () => {
+    const onShare = jest.fn();
+    const onClose = jest.fn();
+    const { getByRole, getByText } = wrap(
+      <ReceiptPreviewModal
+        visible
+        uri="file:///receipt.jpg"
+        title="dinner-receipt.jpg"
+        onShare={onShare}
+        onClose={onClose}
+      />,
+    );
+
+    await waitFor(() => expect(getByText('dinner-receipt.jpg')).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Share receipt' }));
+    expect(onShare).toHaveBeenCalledTimes(1);
+    fireEvent.press(getByRole('button', { name: 'Close preview' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

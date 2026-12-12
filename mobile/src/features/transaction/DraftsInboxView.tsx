@@ -119,7 +119,12 @@ export function DraftsInboxView() {
 
   if (drafts.error) {
     return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }} refreshControl={draftRefreshControl}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }}
+        refreshControl={draftRefreshControl}
+      >
         <ErrorState message="Could not load pending drafts." onRetry={() => void drafts.refetch()} />
       </ScrollView>
     );
@@ -127,7 +132,12 @@ export function DraftsInboxView() {
 
   if (rows.length === 0 && proposals.length === 0) {
     return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }} refreshControl={draftRefreshControl}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }}
+        refreshControl={draftRefreshControl}
+      >
         <Card>
           <EmptyState
             icon="checkmark-done-outline"
@@ -140,7 +150,12 @@ export function DraftsInboxView() {
   }
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false} refreshControl={draftRefreshControl} contentContainerStyle={styles.listContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={draftRefreshControl}
+        contentContainerStyle={styles.listContent}
+      >
       <DraftAccountProposalsSection />
 
       {rows.length > 0 && bySource.length > 1 ? (

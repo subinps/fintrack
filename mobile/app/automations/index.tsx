@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   NeedsServer,
   ProgressBar,
@@ -199,7 +200,9 @@ export default function AutomationsScreen() {
           ))}
         </View>
 
-        {list.isLoading ? (
+        {list.isError ? (
+          <ErrorState message="Could not load automations." onRetry={() => void list.refetch()} />
+        ) : list.isLoading ? (
           <SkeletonList rows={3} />
         ) : filtered.length === 0 ? (
           <Card>

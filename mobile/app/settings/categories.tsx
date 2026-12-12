@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   EmptyState,
+  ErrorState,
   ListItem,
   Screen,
   SectionHeader,
@@ -26,7 +27,7 @@ type CategoryType = (typeof TYPES)[number];
 export default function CategoriesScreen() {
   const { colors } = useTheme();
   const snackbar = useSnackbar();
-  const { data: categories, isLoading } = useGetCategories();
+  const { data: categories, isLoading, isError, isRefetching, refetch } = useGetCategories();
   const addCategory = useAddCategory();
   const deleteCategory = useDeleteCategory();
 
@@ -68,7 +69,12 @@ export default function CategoriesScreen() {
   };
 
   return (
-    <Screen title="Categories" eyebrow="Chart of accounts">
+    <Screen
+      title="Categories"
+      eyebrow="Chart of accounts"
+      refreshing={isRefetching}
+      onRefresh={() => void refetch()}
+    >
       <View style={{ gap: space.md }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
           {TYPES.map((entry) => (
@@ -96,7 +102,9 @@ export default function CategoriesScreen() {
         </Card>
       </View>
 
-      {isLoading ? (
+      {isError ? (
+        <ErrorState message="Could not load categories." onRetry={() => void refetch()} />
+      ) : isLoading ? (
         <SkeletonList rows={6} />
       ) : rows.length === 0 ? (
         <EmptyState
