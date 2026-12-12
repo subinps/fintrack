@@ -56,6 +56,16 @@ const QUICK_PROMPTS = [
 
 type WorkspaceView = 'chat' | 'setup' | 'memories';
 
+function matchAccountByName<T extends { name: string }>(accounts: T[], query: string): string {
+  const clean = query.trim().toLowerCase();
+  if (!clean) return '';
+  return (
+    accounts.find((a) => a.name.toLowerCase() === clean)?.name ??
+    accounts.find((a) => a.name.toLowerCase().includes(clean) || clean.includes(a.name.toLowerCase()))?.name ??
+    ''
+  );
+}
+
 function ActionApprovalCard({
   action,
   writeMode,
@@ -81,53 +91,149 @@ function ActionApprovalCard({
   const initialPaid = String(action.arguments?.paid_from ?? action.arguments?.paidFrom ?? '').trim();
   const initialCategory = String(action.arguments?.category ?? '').trim();
 
-  const matchedPaid = paymentAccounts.find((a) => a.name.toLowerCase() === initialPaid.toLowerCase())?.name ?? initialPaid;
-  const matchedCat = expenseAccounts.find((a) => a.name.toLowerCase() === initialCategory.toLowerCase())?.name ?? initialCategory;
+  const matchedPaid = useMemo(
+    () => matchAccountByName(paymentAccounts, initialPaid),
+    [paymentAccounts, initialPaid],
+  );
+  const matchedCat = useMemo(
+    () => matchAccountByName(expenseAccounts, initialCategory),
+    [expenseAccounts, initialCategory],
+  );
 
-  const [selectedAccount, setSelectedAccount] = useState(matchedPaid);
-  const [selectedCategory, setSelectedCategory] = useState(matchedCat || (expenseAccounts[0]?.name ?? ''));
-  const [rememberAccount, setRememberAccount] = useState(Boolean(action.needsAccountSelection));
+  const [selectedAccount, setSelectedAccount] = useState(() => matchedPaid || initialPaid);
+  const [selectedCategory, setSelectedCategory] = useState(() => matchedCat || initialCategory);
+  const [editingAccount, setEditingAccount] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(false);
+  const [rememberAccount, setRememberAccount] = useState(false);
+
+  useEffect(() => {
+    if (matchedPaid && (!selectedAccount || selectedAccount === initialPaid)) {
+      setSelectedAccount(matchedPaid);
+    }
+  }, [matchedPaid, selectedAccount, initialPaid]);
+
+  useEffect(() => {
+    if (matchedCat && (!selectedCategory || selectedCategory === initialCategory)) {
+      setSelectedCategory(matchedCat);
+    }
+  }, [matchedCat, selectedCategory, initialCategory]);
 
   const amount = action.arguments?.amount;
   const description = String(action.arguments?.description ?? action.label ?? action.tool);
   const missingAccount = isQuickExpense && !selectedAccount.trim();
+  const missingCategory = isQuickExpense && expenseAccounts.length > 0 && !selectedCategory.trim();
+  const missingAny = missingAccount || missingCategory;
 
   return (
     <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary-soft/25 p-3 text-[12px]">
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold text-foreground">
-          {isQuickExpense ? `Expense · ₹${amount ?? ''}` : action.label || action.tool}
+          {isQuickExpense ? `${description} · ₹${amount ?? ''}` : action.label || action.tool}
         </span>
-        {isQuickExpense && description ? (
-          <span className="truncate text-muted-foreground">{description}</span>
+        {isQuickExpense && !resolved && !skipped ? (
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-[10px] font-medium',
+              missingAny
+                ? 'bg-warning-soft/50 text-warning'
+                : 'bg-success-soft/50 text-success',
+            )}
+          >
+            {missingAny ? 'Needs account' : 'Draft ready'}
+          </span>
         ) : null}
       </div>
 
       {isQuickExpense && !resolved && !skipped ? (
         <div className="space-y-2">
-          <div className="space-y-1">
-            <Label className="text-[11px] text-muted-foreground">
-              {missingAccount ? 'Choose account you paid from' : 'Paid from'}
-            </Label>
-            <Select value={selectedAccount} onValueChange={setSelectedAccount}>
-              <SelectTrigger className={cn('h-8 bg-background text-[12px]', missingAccount && 'border-primary')}>
-                <SelectValue placeholder="Choose account…" />
-              </SelectTrigger>
-              <SelectContent>
-                {paymentAccounts.map((acc) => (
-                  <SelectItem key={acc.id} value={acc.name}>
-                    {acc.name} ({acc.type === 'LIABILITY' ? 'Card/Debt' : 'Bank/Cash'})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {/* Paid from: ask dropdown ONLY if missing or user clicked Change */}
+          {missingAccount || editingAccount ? (
+            <div className="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-[11px] font-medium text-foreground">
+                  {missingAccount ? 'Which account did you pay from?' : 'Change paying account'}
+                </Label>
+                {editingAccount && !missingAccount ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingAccount(false)}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Done
+                  </button>
+                ) : null}
+              </div>
+              <Select
+                value={selectedAccount}
+                onValueChange={(val) => {
+                  setSelectedAccount(val);
+                  setEditingAccount(false);
+                }}
+              >
+                <SelectTrigger className={cn('h-8 bg-background text-[12px]', missingAccount && 'border-primary')}>
+                  <SelectValue placeholder="Choose bank, cash, or card…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {paymentAccounts.map((acc) => (
+                    <SelectItem key={acc.id} value={acc.name}>
+                      {acc.name} ({acc.type === 'LIABILITY' ? 'Card/Debt' : 'Bank/Cash'})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedAccount ? (
+                <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={rememberAccount}
+                    onChange={(e) => setRememberAccount(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>Remember {selectedAccount} as default account</span>
+                </label>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
+              <span className="truncate text-[11px] text-muted-foreground">
+                Paid from: <strong className="font-medium text-foreground">{selectedAccount}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingAccount(true)}
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              >
+                <Pencil className="h-3 w-3" />
+                Change
+              </button>
+            </div>
+          )}
 
-          {expenseAccounts.length > 0 ? (
-            <div className="space-y-1">
-              <Label className="text-[11px] text-muted-foreground">Category</Label>
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="h-8 bg-background text-[12px]">
+          {/* Category: ask dropdown ONLY if missing or user clicked Change */}
+          {missingCategory || editingCategory ? (
+            <div className="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-[11px] font-medium text-foreground">
+                  {missingCategory ? 'Choose expense category' : 'Change category'}
+                </Label>
+                {editingCategory && !missingCategory ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingCategory(false)}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    Done
+                  </button>
+                ) : null}
+              </div>
+              <Select
+                value={selectedCategory}
+                onValueChange={(val) => {
+                  setSelectedCategory(val);
+                  setEditingCategory(false);
+                }}
+              >
+                <SelectTrigger className={cn('h-8 bg-background text-[12px]', missingCategory && 'border-primary')}>
                   <SelectValue placeholder="Choose category…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -139,18 +245,22 @@ function ActionApprovalCard({
                 </SelectContent>
               </Select>
             </div>
-          ) : null}
-
-          {selectedAccount ? (
-            <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={rememberAccount}
-                onChange={(e) => setRememberAccount(e.target.checked)}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              <span>Remember {selectedAccount} as default account</span>
-            </label>
+          ) : selectedCategory ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
+              <span className="truncate text-[11px] text-muted-foreground">
+                Category: <strong className="font-medium text-foreground">{selectedCategory}</strong>
+              </span>
+              {expenseAccounts.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingCategory(true)}
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Change
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : !isQuickExpense ? (
@@ -177,7 +287,7 @@ function ActionApprovalCard({
             type="button"
             size="sm"
             className="h-8 gap-1.5"
-            disabled={busy || missingAccount}
+            disabled={busy || missingAny}
             onClick={() => {
               const nextArgs = isQuickExpense
                 ? {
@@ -190,7 +300,7 @@ function ActionApprovalCard({
             }}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-            {writeMode === 'DIRECT' ? 'Approve & Post' : 'Save Draft'}
+            {writeMode === 'DIRECT' ? 'Post' : 'Save Draft'}
           </Button>
           <Button type="button" size="sm" variant="ghost" className="h-8" disabled={busy} onClick={onSkip}>
             Skip

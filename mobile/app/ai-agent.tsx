@@ -71,7 +71,9 @@ function matchAccountName(
   if (!q) return '';
   return (
     candidates.find((a) => a.name.toLowerCase() === q)?.name ??
-    candidates.find((a) => a.name.toLowerCase().includes(q))?.name ??
+    candidates.find(
+      (a) => a.name.toLowerCase().includes(q) || q.includes(a.name.toLowerCase()),
+    )?.name ??
     ''
   );
 }
@@ -107,34 +109,36 @@ function MobileActionCard({
   const { colors } = useTheme();
   const isQuickExpense = action.tool === 'quick_add_expense';
   const args = action.arguments ?? {};
+  const initialPaid = String(args.paid_from ?? args.paidFrom ?? '').trim();
+  const initialCategory = String(args.category ?? '').trim();
 
-  const [paidFrom, setPaidFrom] = useState<string>(() =>
-    matchAccountName(paymentAccounts, args.paid_from ?? args.paidFrom) ||
-    (typeof args.paid_from === 'string'
-      ? args.paid_from
-      : typeof args.paidFrom === 'string'
-        ? args.paidFrom
-        : ''),
+  const [paidFrom, setPaidFrom] = useState<string>(
+    () => matchAccountName(paymentAccounts, initialPaid) || initialPaid,
   );
-  const [category, setCategory] = useState<string>(() =>
-    matchAccountName(expenseAccounts, args.category) ||
-    (typeof args.category === 'string' ? args.category : ''),
+  const [category, setCategory] = useState<string>(
+    () => matchAccountName(expenseAccounts, initialCategory) || initialCategory,
   );
+  const [editingPaid, setEditingPaid] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(false);
   const [rememberDefault, setRememberDefault] = useState(false);
 
   useEffect(() => {
-    if (!paidFrom && (args.paid_from || args.paidFrom)) {
-      const matched = matchAccountName(paymentAccounts, args.paid_from ?? args.paidFrom);
-      if (matched) setPaidFrom(matched);
+    if (initialPaid) {
+      const matched = matchAccountName(paymentAccounts, initialPaid);
+      if (matched && (!paidFrom || paidFrom === initialPaid)) {
+        setPaidFrom(matched);
+      }
     }
-  }, [paymentAccounts, paidFrom, args.paid_from, args.paidFrom]);
+  }, [paymentAccounts, paidFrom, initialPaid]);
 
   useEffect(() => {
-    if (!category && args.category) {
-      const matched = matchAccountName(expenseAccounts, args.category);
-      if (matched) setCategory(matched);
+    if (initialCategory) {
+      const matched = matchAccountName(expenseAccounts, initialCategory);
+      if (matched && (!category || category === initialCategory)) {
+        setCategory(matched);
+      }
     }
-  }, [expenseAccounts, category, args.category]);
+  }, [expenseAccounts, category, initialCategory]);
 
   const paymentOptions: SelectOption<string>[] = useMemo(
     () =>
@@ -158,11 +162,13 @@ function MobileActionCard({
     [expenseAccounts],
   );
 
-  const needsAccount =
-    isQuickExpense && !paidFrom.trim();
+  const missingPaid = isQuickExpense && !paidFrom.trim();
+  const missingCategory =
+    isQuickExpense && expenseAccounts.length > 0 && !category.trim();
+  const missingAny = missingPaid || missingCategory;
   const summaryParts = [
-    typeof args.amount === 'number' ? `₹${args.amount}` : '',
     typeof args.description === 'string' ? args.description : '',
+    typeof args.amount === 'number' ? `₹${args.amount}` : '',
     typeof args.date === 'string' ? args.date : '',
   ].filter(Boolean);
 
@@ -177,48 +183,112 @@ function MobileActionCard({
       ]}
     >
       <Text variant="label">
-        {action.label || describeMobileToolActivity(action.tool, args, true)}
+        {summaryParts.length > 0
+          ? summaryParts.join(' · ')
+          : action.label || describeMobileToolActivity(action.tool, args, true)}
       </Text>
-      {summaryParts.length > 0 ? (
-        <Text variant="caption" tone="muted">
-          {summaryParts.join(' · ')}
-        </Text>
-      ) : null}
 
       {isQuickExpense && !done && !skipped ? (
         <View style={styles.pickerStack}>
-          <SelectField
-            label={needsAccount ? 'Paid from (choose account)' : 'Paid from'}
-            placeholder="Select account…"
-            value={paidFrom}
-            options={paymentOptions}
-            searchable={paymentOptions.length > 5}
-            sheetTitle="Select paying account"
-            sheetDescription="Choose the bank, cash, or card account used for this expense."
-            onChange={(val) => setPaidFrom(val)}
-            disabled={loading || disabled}
-          />
-          {categoryOptions.length > 0 ? (
-            <SelectField
-              label="Category"
-              placeholder="Select category…"
-              value={category}
-              options={categoryOptions}
-              searchable={categoryOptions.length > 5}
-              sheetTitle="Select expense category"
-              onChange={(val) => setCategory(val)}
-              disabled={loading || disabled}
-            />
-          ) : null}
-          {paidFrom.trim() ? (
-            <View style={{ alignItems: 'flex-start' }}>
-              <Chip
-                label={`Remember ${paidFrom} as default`}
-                icon={rememberDefault ? 'bookmark' : 'bookmark-outline'}
-                selected={rememberDefault}
-                compact
-                onPress={() => setRememberDefault((v) => !v)}
+          {missingPaid || editingPaid ? (
+            <View style={styles.pickerStack}>
+              <SelectField
+                label={missingPaid ? 'Which account did you pay from?' : 'Change paying account'}
+                placeholder="Select bank, cash, or card…"
+                value={paidFrom}
+                options={paymentOptions}
+                searchable={paymentOptions.length > 5}
+                sheetTitle="Select paying account"
+                sheetDescription="Choose the bank, cash, or card account used for this expense."
+                onChange={(val) => {
+                  setPaidFrom(val);
+                  setEditingPaid(false);
+                }}
+                disabled={loading || disabled}
               />
+              {paidFrom.trim() ? (
+                <View style={styles.inlineRowBetween}>
+                  <Chip
+                    label={`Remember ${paidFrom} as default`}
+                    icon={rememberDefault ? 'bookmark' : 'bookmark-outline'}
+                    selected={rememberDefault}
+                    compact
+                    onPress={() => setRememberDefault((v) => !v)}
+                  />
+                  {editingPaid && !missingPaid ? (
+                    <Button
+                      label="Done"
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => setEditingPaid(false)}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.identifiedRow,
+                { backgroundColor: alpha(colors.card, 0.7), borderColor: colors.border },
+              ]}
+            >
+              <Text variant="caption" tone="muted" numberOfLines={1} style={styles.flex}>
+                Paid from: <Text variant="caption" style={{ fontWeight: '600' }}>{paidFrom}</Text>
+              </Text>
+              <Chip
+                label="Change"
+                icon="pencil-outline"
+                compact
+                onPress={() => setEditingPaid(true)}
+              />
+            </View>
+          )}
+
+          {missingCategory || editingCategory ? (
+            <View style={styles.pickerStack}>
+              <SelectField
+                label={missingCategory ? 'Choose expense category' : 'Change category'}
+                placeholder="Select category…"
+                value={category}
+                options={categoryOptions}
+                searchable={categoryOptions.length > 5}
+                sheetTitle="Select expense category"
+                onChange={(val) => {
+                  setCategory(val);
+                  setEditingCategory(false);
+                }}
+                disabled={loading || disabled}
+              />
+              {editingCategory && !missingCategory ? (
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Button
+                    label="Done"
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => setEditingCategory(false)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : category.trim() ? (
+            <View
+              style={[
+                styles.identifiedRow,
+                { backgroundColor: alpha(colors.card, 0.7), borderColor: colors.border },
+              ]}
+            >
+              <Text variant="caption" tone="muted" numberOfLines={1} style={styles.flex}>
+                Category: <Text variant="caption" style={{ fontWeight: '600' }}>{category}</Text>
+              </Text>
+              {categoryOptions.length > 0 ? (
+                <Chip
+                  label="Change"
+                  icon="pencil-outline"
+                  compact
+                  onPress={() => setEditingCategory(true)}
+                />
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -244,16 +314,16 @@ function MobileActionCard({
         <View style={styles.pendingButtons}>
           <Button
             label={
-              needsAccount
-                ? 'Choose account first'
+              missingAny
+                ? 'Choose missing account'
                 : writeMode === 'DIRECT'
-                  ? 'Approve & Post'
+                  ? 'Post'
                   : 'Save Draft'
             }
             size="sm"
             icon="checkmark"
             loading={loading}
-            disabled={disabled || needsAccount}
+            disabled={disabled || missingAny}
             onPress={() => {
               const nextArgs = isQuickExpense
                 ? {
@@ -833,6 +903,22 @@ const styles = StyleSheet.create({
   pickerStack: {
     gap: space.xs,
     marginTop: space.xs,
+  },
+  identifiedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+  inlineRowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.xs,
   },
   kvList: {
     gap: 2,

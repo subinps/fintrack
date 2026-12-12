@@ -54,18 +54,19 @@ const VIRTUAL_TOOLS: AgentToolDef[] = [
   {
     name: 'ask_account_choice',
     description:
-      'Use this INSTEAD of guessing paid_from whenever the user wants to record an expense, did not specify which account/card/cash they paid from, and no saved memory defines a default paying account. This opens an interactive account picker in chat.',
+      'Use ONLY for account(s) that could not be identified (paying account and/or category). Match related accounts from list_accounts first (e.g. Zomato -> Food/Dining/Dinner), pass every already-identified field (category, paid_from, amount, description, date), and omit only what is missing.',
     access: 'read',
     inputSchema: {
       type: 'object',
       properties: {
         amount: { type: 'number', description: 'Expense amount in rupees' },
         description: { type: 'string', description: 'Short merchant or item description' },
-        category: { type: 'string', description: 'Suggested expense category name' },
+        category: { type: 'string', description: 'Matched expense category name if identified' },
+        paid_from: { type: 'string', description: 'Matched paying account name if identified' },
         date: { type: 'string', description: 'Optional YYYY-MM-DD date' },
         question: {
           type: 'string',
-          description: 'Friendly one-line question asking which account to pay from',
+          description: 'Short question asking only for the missing account(s)',
         },
       },
       required: ['amount', 'description'],
@@ -222,10 +223,25 @@ function handleVirtualToolCall(params: {
   }
 
   // ask_account_choice
+  const paidFrom =
+    typeof args.paid_from === 'string' && args.paid_from.trim()
+      ? args.paid_from.trim()
+      : typeof args.paidFrom === 'string' && args.paidFrom.trim()
+        ? args.paidFrom.trim()
+        : '';
+  const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : '';
+  const defaultQuestion =
+    !paidFrom && category
+      ? `Matched category to ${category}. Which account did you pay from?`
+      : paidFrom && !category
+        ? `Using ${paidFrom}. Which expense category should this go under?`
+        : 'Select which account you paid from below:';
+
   const expenseArgs: Record<string, unknown> = {
     amount: args.amount,
     description: args.description,
-    ...(typeof args.category === 'string' && args.category.trim() ? { category: args.category } : {}),
+    ...(category ? { category } : {}),
+    ...(paidFrom ? { paid_from: paidFrom } : {}),
     ...(typeof args.date === 'string' && args.date.trim() ? { date: args.date } : {}),
   };
   executedTools.push({
@@ -247,8 +263,8 @@ function handleVirtualToolCall(params: {
       description:
         typeof args.question === 'string' && args.question.trim()
           ? args.question.trim()
-          : 'Select which account you paid from below:',
-      needsAccountSelection: true,
+          : defaultQuestion,
+      needsAccountSelection: !paidFrom,
     },
     toolResultPayload: { prompted: true },
   };
@@ -303,8 +319,10 @@ async function runOnDeviceLlamaLoop(params: {
     `You are FinTrack AI on-device. Today is ${new Date().toISOString().slice(0, 10)}.`,
     'Respond ONLY as JSON matching {"action":"tool_call"|"final","tool":string|null,"argumentsJson":string|null,"reply":string}.',
     buildMemoryBlock(workingMemories),
-    'Rule: If recording an expense without a specified paid_from account and no saved memory defines a default paying account, call ask_account_choice instead of guessing.',
-    'Rule: If the user asks you to remember a preference (like a default account), call save_memory.',
+    'Rule 1: Call list_accounts first to inspect real account names and match related categories semantically (e.g. "zomato order 400" -> Food, Zomato, Dinner, or Dining category).',
+    'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
+    'Rule 3: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
+    'Rule 4: If the user asks you to remember a preference, call save_memory.',
     'Available tools:',
     toolSummary,
   ].join('\n');
@@ -393,7 +411,11 @@ async function runOnDeviceLlamaLoop(params: {
       }
 
       const access = accessMap.get(parsed.tool) ?? 'read';
-      if (access === 'write:transactions' && params.writePolicy === 'CONFIRM') {
+      const incompleteExpense =
+        parsed.tool === 'quick_add_expense' &&
+        (!String(parsed.arguments.paid_from ?? parsed.arguments.paidFrom ?? '').trim() ||
+          !String(parsed.arguments.category ?? '').trim());
+      if (access === 'write:transactions' && (params.writePolicy === 'CONFIRM' || incompleteExpense)) {
         const missingAccount =
           parsed.tool === 'quick_add_expense' &&
           !String(parsed.arguments.paid_from ?? parsed.arguments.paidFrom ?? '').trim();
@@ -410,7 +432,7 @@ async function runOnDeviceLlamaLoop(params: {
             parsed.reply ||
             (missingAccount
               ? 'Which account did you pay from? Select one below to continue.'
-              : `Review and approve below to save this ${params.writeMode === 'DIRECT' ? 'entry' : 'draft'}.`),
+              : `Drafted below — review or tap ${params.writeMode === 'DIRECT' ? 'Post' : 'Save Draft'}.`),
           provider: 'local',
           model: model.name,
           executedTools,
@@ -477,9 +499,10 @@ async function runOfflineCloudLoop(params: {
       role: 'system',
       content: [
         `You are FinTrack AI connected to the user's offline local SQLite ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
-        'Amounts in tool inputs are rupees. Call list_accounts before creating a transaction if you need exact account names/IDs.',
+        'Amounts in tool inputs are rupees. Always call list_accounts before preparing a transaction.',
         buildMemoryBlock(workingMemories),
-        'ACCOUNT SELECTION RULE: Never silently guess paid_from when adding an expense. If the user did not specify an account AND no saved memory defines a default paying account, call ask_account_choice instead of quick_add_expense.',
+        'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
+        'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
         'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
       ].join('\n\n'),
     },
@@ -515,10 +538,15 @@ async function runOfflineCloudLoop(params: {
     }
 
     const askCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
-    const pendingWrites =
-      params.writePolicy === 'CONFIRM'
-        ? turn.toolCalls.filter((call) => accessMap.get(call.name) === 'write:transactions')
-        : [];
+    const isIncompleteExpenseCall = (call: { name: string; arguments?: Record<string, unknown> }) =>
+      call.name === 'quick_add_expense' &&
+      (!String(call.arguments?.paid_from ?? call.arguments?.paidFrom ?? '').trim() ||
+        !String(call.arguments?.category ?? '').trim());
+    const pendingWrites = turn.toolCalls.filter(
+      (call) =>
+        accessMap.get(call.name) === 'write:transactions' &&
+        (params.writePolicy === 'CONFIRM' || isIncompleteExpenseCall(call)),
+    );
 
     if (askCall) {
       for (const call of turn.toolCalls) {

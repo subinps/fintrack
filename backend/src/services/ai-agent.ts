@@ -65,16 +65,17 @@ const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
     {
         name: 'ask_account_choice',
         description:
-            'Ask the user to pick the paying account using an interactive dropdown inside chat when recording an expense or entry and no paying account was mentioned or saved in memories.',
+            'Ask the user in chat ONLY for whichever account(s) could not be identified (paying account and/or expense category). Always match related accounts from list_accounts first (e.g. Zomato -> Food/Dining/Dinner), fill in every identified field (category or paid_from), and omit only what failed to identify.',
         access: 'read',
         inputSchema: {
             type: 'object',
             properties: {
                 amount: { type: 'number', description: 'Expense amount in rupees' },
                 description: { type: 'string', description: 'Short merchant or item description' },
-                category: { type: 'string', description: 'Expense category name if known' },
+                category: { type: 'string', description: 'Matched expense category name, if identified' },
+                paid_from: { type: 'string', description: 'Matched paying account name (bank/cash/card), if identified' },
                 date: { type: 'string', description: 'YYYY-MM-DD date (defaults to today)' },
-                question: { type: 'string', description: 'Short friendly question asking which account to use' },
+                question: { type: 'string', description: 'Short question asking only for the missing account(s)' },
             },
             required: ['amount', 'description'],
         },
@@ -271,12 +272,13 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
         writeBehavior,
         memorySection,
         'Rules:',
-        '1. Before answering questions or preparing transactions, call read tools (list_accounts, list_transactions, list_budgets, list_shared_groups, net_worth_breakdown) when exact account/category names or IDs are needed.',
-        '2. Missing paying account rule: When the user asks to record an expense without naming the paying account AND no Saved Memory specifies a default paying account, DO NOT silently pick a default account. Call `ask_account_choice` with the parsed amount, description, category, and date so the chat UI displays an interactive account dropdown for the user!',
-        '3. If a Saved Memory specifies a default paying account (e.g. "Default paying account: HDFC Savings") and the user omits the account, use that account directly in `quick_add_expense`.',
-        '4. When the user asks to remember a preference (e.g. "Remember to use HDFC if nothing is specified", "Always categorize Swiggy as Food"), call `save_memory` with a concise memory statement. If they ask to forget one, call `delete_memory`.',
-        '5. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
-        '6. Keep replies concise, warm, and clear.',
+        '1. Always call `list_accounts` first before preparing a transaction so you see the exact real accounts (ASSET, LIABILITY, EXPENSE, INCOME).',
+        '2. Smart account matching: Semantically match merchants and keywords to the user’s existing accounts. For example, "zomato order 400" should match an EXPENSE account like Food, Zomato, Dining, Dinner, or Restaurants if one exists; "uber 150" should match Travel/Transport/Cab.',
+        '3. Ask ONLY when identification fails: If you identified the expense category (e.g. Food & Dining) but the user did NOT mention how they paid (no bank/cash/card mentioned AND no Saved Memory sets a default paying account), call `ask_account_choice` WITH `category` filled in and omit `paid_from` so the chat prompts ONLY for the paying account. Conversely, if `paid_from` is known/remembered but NO matching expense category exists, call `ask_account_choice` WITH `paid_from` filled in and omit `category`. Never silently invent an unmentioned bank or cash account.',
+        '4. When ALL details are identified (amount, description, category, and paid_from — from the message or Saved Memories), immediately call `quick_add_expense` (or `post_transaction`) with all fields filled so the chat displays the drafted transaction with a Post button. Do not ask extra confirmation questions in text.',
+        '5. When the user asks to remember a preference (e.g. "Remember to use HDFC if nothing is specified", "Always categorize Swiggy as Food"), call `save_memory` with a concise memory statement. If they ask to forget one, call `delete_memory`.',
+        '6. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
+        '7. Keep replies concise, warm, and clear.',
     ].join('\n');
 }
 
@@ -342,10 +344,25 @@ export async function runInHouseAgentTurn(params: {
                 const askChoiceCall = turn.toolCalls.find((call) => call.name === 'ask_account_choice');
                 if (askChoiceCall) {
                     const args = askChoiceCall.arguments ?? {};
+                    const paidFrom = typeof args.paid_from === 'string' && args.paid_from.trim()
+                        ? args.paid_from.trim()
+                        : typeof args.paidFrom === 'string' && args.paidFrom.trim()
+                          ? args.paidFrom.trim()
+                          : '';
+                    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : '';
+
+                    const defaultQuestion =
+                        !paidFrom && category
+                            ? `Matched category to ${category}. Which account did you pay from?`
+                            : paidFrom && !category
+                              ? `Using ${paidFrom}. Which expense category should this go under?`
+                              : 'Which accounts should I use for this entry?';
+
                     const question =
                         (typeof args.question === 'string' && args.question.trim()) ||
                         turn.text ||
-                        'Which account did you pay from? Choose one below to save this entry.';
+                        defaultQuestion;
+
                     const pendingAction: PendingWriteAction = {
                         id: askChoiceCall.id,
                         tool: 'quick_add_expense',
@@ -353,10 +370,11 @@ export async function runInHouseAgentTurn(params: {
                         arguments: {
                             amount: args.amount,
                             description: args.description,
-                            ...(args.category ? { category: args.category } : {}),
+                            ...(category ? { category } : {}),
+                            ...(paidFrom ? { paid_from: paidFrom } : {}),
                             ...(args.date ? { date: args.date } : {}),
                         },
-                        needsAccountSelection: true,
+                        needsAccountSelection: !paidFrom,
                     };
                     return {
                         reply: question,
@@ -368,10 +386,16 @@ export async function runInHouseAgentTurn(params: {
                     };
                 }
 
-                const pendingWrites =
-                    writePolicy === 'CONFIRM'
-                        ? turn.toolCalls.filter((call) => accessByName.get(call.name) === 'write:transactions')
-                        : [];
+                const isIncompleteExpenseCall = (call: { name: string; arguments?: Record<string, unknown> }) =>
+                    call.name === 'quick_add_expense' &&
+                    (!String(call.arguments?.paid_from ?? call.arguments?.paidFrom ?? '').trim() ||
+                        !String(call.arguments?.category ?? '').trim());
+
+                const pendingWrites = turn.toolCalls.filter(
+                    (call) =>
+                        accessByName.get(call.name) === 'write:transactions' &&
+                        (writePolicy === 'CONFIRM' || isIncompleteExpenseCall(call)),
+                );
 
                 if (pendingWrites.length > 0) {
                     for (const call of turn.toolCalls) {
@@ -435,8 +459,8 @@ export async function runInHouseAgentTurn(params: {
                     const reply =
                         turn.text ||
                         (needsAcctPrompt
-                            ? 'Choose which account you paid from below and confirm to save this entry.'
-                            : `Review the details below and confirm to ${writeMode === 'DIRECT' ? 'post directly' : 'save as a draft'}.`);
+                            ? 'Choose which account you paid from below to save this entry.'
+                            : `Drafted below — review or click ${writeMode === 'DIRECT' ? 'Post' : 'Save Draft'}.`);
 
                     return {
                         reply,
