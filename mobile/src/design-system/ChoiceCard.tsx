@@ -27,6 +27,7 @@ export interface ChoiceCardProps {
   compact?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  containerStyle?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }
 
@@ -48,11 +49,29 @@ export const ChoiceCard = React.memo(function ChoiceCard({
   compact: compactProp,
   disabled = false,
   style,
+  containerStyle,
   accessibilityLabel,
 }: ChoiceCardProps) {
   const { colors, density, reduceMotion, screenWidth, shadow } = useTheme();
   const isCompact = compactProp ?? (density === 'compact' || screenWidth < 360);
   const accentColor = tone ?? colors.primary;
+
+  const flatStyle = StyleSheet.flatten(style) || {};
+  const hasFlex =
+    flatStyle.flex !== undefined ||
+    flatStyle.flexGrow !== undefined ||
+    flatStyle.flexBasis !== undefined ||
+    flatStyle.width !== undefined;
+  const wrapperLayout: ViewStyle | undefined = hasFlex
+    ? {
+        ...(flatStyle.flex !== undefined ? { flex: flatStyle.flex } : {}),
+        ...(flatStyle.flexGrow !== undefined ? { flexGrow: flatStyle.flexGrow } : {}),
+        ...(flatStyle.flexShrink !== undefined ? { flexShrink: flatStyle.flexShrink } : {}),
+        ...(flatStyle.flexBasis !== undefined ? { flexBasis: flatStyle.flexBasis } : {}),
+        ...(flatStyle.width !== undefined ? { width: flatStyle.width } : {}),
+        minWidth: flatStyle.minWidth ?? 0,
+      }
+    : undefined;
 
   const pressScale = useSharedValue(1);
   const activeVal = useSharedValue(selected ? 1 : 0);
@@ -86,7 +105,7 @@ export const ChoiceCard = React.memo(function ChoiceCard({
           opacity: disabled ? 0.55 : 1,
           ...(selected ? shadow(1) : {}),
         },
-        style,
+        !hasFlex ? style : undefined,
       ]}
     >
       <View style={styles.topRow}>
@@ -152,10 +171,16 @@ export const ChoiceCard = React.memo(function ChoiceCard({
     </View>
   );
 
-  if (!onPress) return content;
+  if (!onPress) {
+    return (
+      <View style={[wrapperLayout, containerStyle]}>
+        {content}
+      </View>
+    );
+  }
 
   return (
-    <Animated.View style={cardAnim}>
+    <Animated.View style={[wrapperLayout, containerStyle, cardAnim]}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected, disabled }}
@@ -163,6 +188,7 @@ export const ChoiceCard = React.memo(function ChoiceCard({
         disabled={disabled}
         unstable_pressDelay={0}
         android_ripple={{ color: colors.borderStrong }}
+        style={hasFlex ? { flex: 1 } : undefined}
         onPressIn={() => {
           if (!reduceMotion && !disabled) pressScale.value = withSpring(0.98, { damping: 24, stiffness: 380 });
         }}

@@ -3,11 +3,13 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -97,11 +99,31 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
   return out;
 }
 
-const STARTER_PROMPTS = [
-  'Record ₹240 coffee expense',
-  'What is my net worth breakdown?',
-  'How much is safe to spend?',
-  'Remember to use Cash when no account is specified',
+const QUICK_ACTIONS = [
+  {
+    title: 'Log expense',
+    subtitle: 'Record ₹240 coffee',
+    icon: 'cafe-outline' as const,
+    prompt: 'Record ₹240 coffee expense',
+  },
+  {
+    title: 'Net worth',
+    subtitle: 'Assets & debt total',
+    icon: 'pie-chart-outline' as const,
+    prompt: 'What is my net worth breakdown?',
+  },
+  {
+    title: 'Safe to spend',
+    subtitle: 'Left for this month',
+    icon: 'wallet-outline' as const,
+    prompt: 'How much is safe to spend?',
+  },
+  {
+    title: 'Default account',
+    subtitle: 'Use Cash automatically',
+    icon: 'bookmark-outline' as const,
+    prompt: 'Remember to use Cash when no account is specified',
+  },
 ] as const;
 
 function matchAccountName(
@@ -920,14 +942,25 @@ export default function AiAgentScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AppBar
         title="FinTrack AI"
-        subtitle={engineInfo?.label ?? 'In-house assistant'}
+        subtitle={
+          engineInfo?.ready
+            ? `${engineInfo.label} · ${isLocalMode ? 'Offline' : 'Synced'}`
+            : 'Tap settings to connect AI'
+        }
         onBack={() => router.back()}
         actions={
-          <IconButton
-            icon="options-outline"
-            label="Configure AI engine"
-            onPress={() => router.push('/automation/settings')}
-          />
+          <View style={styles.headerActions}>
+            <IconButton
+              icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
+              label="Saved memories"
+              onPress={() => setMemoriesOpen(true)}
+            />
+            <IconButton
+              icon="options-outline"
+              label="Configure AI engine"
+              onPress={() => router.push('/automation/settings')}
+            />
+          </View>
         }
       />
 
@@ -936,80 +969,87 @@ export default function AiAgentScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
       >
-        <View style={styles.statusStrip}>
-          <Chip
-            label={engineInfo?.ready ? engineInfo.label : engineInfo?.label ?? 'Configure AI'}
-            icon={engineConfig?.provider === 'local' ? 'phone-portrait-outline' : 'sparkles-outline'}
-            selected={Boolean(engineInfo?.ready)}
-            compact
-            onPress={() => router.push('/automation/settings')}
-          />
-          <Chip
-            label={`Memories (${memories.length})`}
-            icon="bookmark-outline"
-            selected={memories.length > 0}
-            compact
-            onPress={() => setMemoriesOpen(true)}
-          />
-          <Chip
-            label={isLocalMode ? 'Offline SQLite' : 'Server'}
-            icon={isLocalMode ? 'shield-checkmark-outline' : 'git-network-outline'}
-            compact
-          />
-          <Chip
-            label={
-              engineConfig?.writePolicy === 'AUTO'
-                ? engineConfig.writeMode === 'DIRECT'
-                  ? 'Auto Post'
-                  : 'Auto Draft'
-                : 'Ask before write'
-            }
-            compact
-            onPress={() => router.push('/automation/settings')}
-          />
-        </View>
-
-        {!engineInfo?.ready ? (
-          <Card padding={space.md} style={{ marginHorizontal: space.lg, marginBottom: space.sm, gap: space.xs }}>
-            <Text variant="label">Set up your AI engine</Text>
-            <Text variant="caption" tone="muted">
-              {engineInfo?.setupHint || 'Add any API key (Gemini, OpenAI, Claude, OpenRouter, Ollama) or download an offline model.'}
-            </Text>
-            <Button
-              label="Configure AI & Models"
-              size="sm"
-              variant="tonal"
-              icon="settings-outline"
-              onPress={() => router.push('/automation/settings')}
-            />
-          </Card>
-        ) : null}
-
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
-          contentContainerStyle={styles.chatContent}
+          contentContainerStyle={[
+            styles.chatContent,
+            messages.length === 1 ? styles.emptyChatContent : undefined,
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           {messages.length === 1 ? (
-            <View style={styles.starters}>
-              <Text variant="eyebrow" tone="muted">
-                TRY ASKING
+            <View style={styles.emptyHero}>
+              <View style={[styles.heroIconWrap, { backgroundColor: alpha(colors.primary, 0.14) }]}>
+                <Ionicons name="sparkles" size={28} color={colors.primary} />
+              </View>
+              <Text variant="h2" style={styles.heroTitle}>
+                How can I help today?
               </Text>
-              <View style={styles.starterChips}>
-                {STARTER_PROMPTS.map((item) => (
-                  <Chip
-                    key={item}
-                    label={item}
-                    compact
-                    onPress={() => void handleSend(item)}
+              <Text variant="body" tone="muted" style={styles.heroSubtitle}>
+                Log expenses in plain English, check safe-to-spend, or manage default account rules.
+              </Text>
+
+              {!engineInfo?.ready ? (
+                <Card
+                  padding={space.md}
+                  style={[
+                    styles.setupBanner,
+                    { backgroundColor: colors.surfaceStrong },
+                  ]}
+                >
+                  <View style={styles.setupBannerText}>
+                    <Text variant="label">Connect an AI engine to start</Text>
+                    <Text variant="caption" tone="muted">
+                      {engineInfo?.setupHint || 'Add your Gemini, OpenAI, Claude key or download an offline model.'}
+                    </Text>
+                  </View>
+                  <Button
+                    label="Set up AI Engine"
+                    icon="settings-outline"
+                    fullWidth
+                    onPress={() => router.push('/automation/settings')}
                   />
+                </Card>
+              ) : null}
+
+              <View style={styles.actionGrid}>
+                {QUICK_ACTIONS.map((item) => (
+                  <Pressable
+                    key={item.title}
+                    onPress={() => void handleSend(item.prompt)}
+                    android_ripple={{ color: colors.borderStrong }}
+                    style={({ pressed }) => [
+                      styles.actionTile,
+                      {
+                        backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.tileIcon,
+                        { backgroundColor: alpha(colors.primary, 0.14) },
+                      ]}
+                    >
+                      <Ionicons name={item.icon} size={18} color={colors.primary} />
+                    </View>
+                    <Text variant="label" numberOfLines={1}>
+                      {item.title}
+                    </Text>
+                    <Text variant="caption" tone="muted" numberOfLines={1}>
+                      {item.subtitle}
+                    </Text>
+                  </Pressable>
                 ))}
               </View>
             </View>
           ) : null}
 
-          {messages.map((msg) => {
+          {messages
+            .filter((msg) => !(messages.length === 1 && msg.id === 'welcome'))
+            .map((msg) => {
             const isUser = msg.role === 'user';
             return (
               <View
@@ -1140,39 +1180,87 @@ export default function AiAgentScreen() {
           ) : null}
         </ScrollView>
 
+        {messages.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickBar}
+            style={styles.quickBarWrap}
+          >
+            {QUICK_ACTIONS.map((item) => (
+              <Chip
+                key={item.title}
+                label={item.title}
+                icon={item.icon}
+                compact
+                onPress={() => void handleSend(item.prompt)}
+              />
+            ))}
+            <Chip
+              label={`Memories (${memories.length})`}
+              icon="bookmark-outline"
+              compact
+              onPress={() => setMemoriesOpen(true)}
+            />
+          </ScrollView>
+        ) : null}
+
         <View
           style={[
             styles.composer,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.background,
               borderTopColor: colors.border,
               paddingBottom: Math.max(insets.bottom, space.sm),
             },
           ]}
         >
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Record an expense or ask about your money…"
-            placeholderTextColor={colors.mutedForeground}
-            multiline
+          <View
             style={[
-              styles.input,
+              styles.inputPill,
               {
-                color: colors.foreground,
                 backgroundColor: colors.card,
                 borderColor: colors.border,
               },
             ]}
-            returnKeyType="send"
-            onSubmitEditing={() => void handleSend()}
-          />
-          <IconButton
-            icon="send"
-            label="Send message"
-            onPress={() => void handleSend()}
-            disabled={!draft.trim() || sending}
-          />
+          >
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Ask anything or log an expense…"
+              placeholderTextColor={colors.mutedForeground}
+              multiline
+              style={[
+                styles.input,
+                { color: colors.foreground },
+              ]}
+              returnKeyType="send"
+              onSubmitEditing={() => void handleSend()}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              disabled={!draft.trim() || sending}
+              onPress={() => void handleSend()}
+              style={({ pressed }) => [
+                styles.sendBtn,
+                {
+                  backgroundColor:
+                    !draft.trim() || sending
+                      ? colors.surfaceStrong
+                      : pressed
+                        ? alpha(colors.primarySolid, 0.85)
+                        : colors.primarySolid,
+                },
+              ]}
+            >
+              <Ionicons
+                name="arrow-up"
+                size={18}
+                color={!draft.trim() || sending ? colors.mutedForeground : colors.onPrimary}
+              />
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
 
@@ -1244,25 +1332,76 @@ export default function AiAgentScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   flex: { flex: 1 },
-  statusStrip: {
+  headerActions: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
+    alignItems: 'center',
+    gap: 2,
   },
   chatContent: {
     paddingHorizontal: space.lg,
     paddingBottom: space.lg,
     gap: space.sm,
   },
-  starters: {
-    gap: space.xs,
-    marginBottom: space.xs,
+  emptyChatContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: space.lg,
   },
-  starterChips: {
+  emptyHero: {
+    alignItems: 'center',
+    gap: space.md,
+  },
+  heroIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitle: {
+    textAlign: 'center',
+  },
+  heroSubtitle: {
+    textAlign: 'center',
+    maxWidth: 320,
+  },
+  setupBanner: {
+    width: '100%',
+    gap: space.sm,
+    marginTop: space.xs,
+  },
+  setupBannerText: {
+    gap: 2,
+  },
+  actionGrid: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: space.sm,
+    marginTop: space.xs,
+  },
+  actionTile: {
+    width: '48%',
+    flexGrow: 1,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: 4,
+  },
+  tileIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  quickBarWrap: {
+    flexGrow: 0,
+  },
+  quickBar: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xs,
     gap: space.xs,
   },
   bubbleWrap: {
@@ -1326,22 +1465,33 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   composer: {
+    paddingHorizontal: space.md,
+    paddingTop: space.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  inputPill: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
+    borderRadius: 24,
+    paddingLeft: space.md,
+    paddingRight: 6,
+    paddingVertical: 6,
   },
   input: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 34,
     maxHeight: 110,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    paddingVertical: 6,
     fontSize: 15,
+  },
+  sendBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   memoryAddRow: {
     flexDirection: 'row',

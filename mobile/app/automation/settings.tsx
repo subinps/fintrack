@@ -13,6 +13,7 @@ import {
   Screen,
   SectionHeader,
   SegmentedControl,
+  SelectField,
   Sheet,
   SkeletonList,
   SubTabScene,
@@ -20,10 +21,10 @@ import {
   TextField,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../../src/design-system';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { NotificationStore, type AppInfo } from '../../src/services/notificationStore';
-import * as SecureStore from '../../src/lib/secureStore';
 import {
   CLOUD_PROVIDER_PRESETS,
   getActiveAiEngine,
@@ -54,6 +55,12 @@ import {
   getAutoProcessNotificationsEnabled,
   setAutoProcessNotificationsEnabled,
 } from '../../src/services/aiParser';
+import {
+  DEFAULT_NOTIFICATION_KEYWORDS,
+  loadNotificationFilterSettings,
+  parseKeywordList,
+  saveNotificationFilterSettings,
+} from '../../src/services/notificationFilter';
 import { formatBytes } from '../../src/services/localAiParser';
 import { useTransactionAutomation } from '../../src/hooks/useTransactionAutomation';
 import { useInstalledApps, type InstalledApp } from '../../src/hooks/useInstalledApps';
@@ -63,8 +70,7 @@ type SettingsTab = 'ENGINE' | 'SAFETY' | 'ALERTS';
 type AppFilterTab = 'PAYMENT' | 'SELECTED' | 'ALL';
 const TAB_ORDER: readonly SettingsTab[] = ['ENGINE', 'SAFETY', 'ALERTS'];
 
-const DEFAULT_KEYWORDS_TEXT =
-  'spent, debited, credited, bank, acct, txn, payment, sent, received, purchase, paid, upi';
+const SUGGESTED_EXTRA_KEYWORDS = ['refund', 'card', 'neft', 'imps', 'emi', 'atm'] as const;
 
 const PAYMENT_APP_REGEX =
   /gpay|google\.android\.apps\.nbu\.paisa|phonepe|paytm|bhim|cred|upi|amazon\.mShop|hdfc|icici|sbi|axis|kotak|indus|idfc|yesbank|bob|canara|union|federal|jupiter|fi\.|slice|niyo|navi|mobikwik|freecharge|paypal|wallet|bank|pay|sms|messaging|messages/i;
@@ -74,8 +80,7 @@ function isPaymentOrBankApp(app: { appName: string; packageName: string }): bool
 }
 
 export default function AutomationSettingsScreen() {
-  const { colors, screenWidth } = useTheme();
-  const compact = screenWidth < 360;
+  const { colors } = useTheme();
   const router = useRouter();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
@@ -100,10 +105,13 @@ export default function AutomationSettingsScreen() {
   const [providerApiKey, setProviderApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [providerModel, setProviderModel] = useState('gemini-2.5-flash');
+  const [customModelMode, setCustomModelMode] = useState(false);
   const [providerBaseUrl, setProviderBaseUrl] = useState('');
   const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
-  const [keywords, setKeywords] = useState('');
+  const [keywordList, setKeywordList] = useState<string[]>([...DEFAULT_NOTIFICATION_KEYWORDS]);
+  const [keywordFilterEnabled, setKeywordFilterEnabled] = useState(true);
+  const [newKeywordDraft, setNewKeywordDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<{
@@ -128,23 +136,26 @@ export default function AutomationSettingsScreen() {
 
   const loadProviderFields = useCallback(async (provider: CloudProviderId) => {
     const creds = await getProviderCredentials(provider);
+    const preset = getCloudProviderPreset(provider);
     setProviderApiKey(creds.apiKey);
     setProviderModel(creds.model);
+    setCustomModelMode(!preset.suggestedModels.includes(creds.model));
     setProviderBaseUrl(creds.baseUrl);
     setConnectionStatus(null);
   }, []);
 
   const loadData = useCallback(async () => {
     try {
-      const [apps, savedKeywords, savedMode, agentPrefs, autoEnabled] = await Promise.all([
+      const [apps, filterSettings, savedMode, agentPrefs, autoEnabled] = await Promise.all([
         NotificationStore.getWhitelistedApps(),
-        SecureStore.getItemAsync('notification_keywords'),
+        loadNotificationFilterSettings(),
         getActiveAiEngine(),
         getAiAgentPreferences(),
         getAutoProcessNotificationsEnabled(),
       ]);
       setWhitelisted(apps);
-      setKeywords(savedKeywords || DEFAULT_KEYWORDS_TEXT);
+      setKeywordList(filterSettings.keywords);
+      setKeywordFilterEnabled(filterSettings.keywordFilterEnabled);
       setAutoProcess(autoEnabled);
       setEngineMode(savedMode);
       const initialCloud: CloudProviderId = savedMode === 'local' ? 'gemini' : savedMode;
@@ -315,16 +326,52 @@ export default function AutomationSettingsScreen() {
     });
   };
 
-  const saveKeywords = async () => {
-    setIsSaving(true);
-    try {
-      await SecureStore.setItemAsync('notification_keywords', keywords);
-      snackbar.show({ message: 'Alert keywords saved', tone: 'income' });
-    } catch {
-      snackbar.show({ message: 'Could not save keywords', tone: 'expense' });
-    } finally {
-      setIsSaving(false);
-    }
+  const persistKeywords = async (nextList: string[], nextEnabled: boolean) => {
+    const saved = await saveNotificationFilterSettings({
+      keywords: nextList,
+      keywordFilterEnabled: nextEnabled,
+    });
+    setKeywordList(saved.keywords);
+    setKeywordFilterEnabled(saved.keywordFilterEnabled);
+  };
+
+  const handleToggleKeywordFilter = async (enabled: boolean) => {
+    setKeywordFilterEnabled(enabled);
+    await persistKeywords(keywordList, enabled);
+    snackbar.show({
+      message: enabled
+        ? keywordList.length > 0
+          ? 'Only alerts matching your keywords will be captured'
+          : 'Add at least one keyword below to filter alerts'
+        : 'All alerts from selected apps will be captured',
+    });
+  };
+
+  const handleAddKeyword = async (rawInput?: string) => {
+    const additions = parseKeywordList(rawInput ?? newKeywordDraft);
+    if (additions.length === 0) return;
+    const merged = Array.from(new Set([...keywordList, ...additions]));
+    await persistKeywords(merged, true);
+    if (!rawInput) setNewKeywordDraft('');
+    snackbar.show({
+      message: `Added ${additions.join(', ')}`,
+      tone: 'income',
+    });
+  };
+
+  const handleRemoveKeyword = async (word: string) => {
+    const next = keywordList.filter((item) => item !== word);
+    await persistKeywords(next, keywordFilterEnabled);
+  };
+
+  const handleResetKeywords = async () => {
+    await persistKeywords([...DEFAULT_NOTIFICATION_KEYWORDS], true);
+    snackbar.show({ message: 'Default keywords restored' });
+  };
+
+  const handleClearKeywords = async () => {
+    await persistKeywords([], false);
+    snackbar.show({ message: 'Keyword filter cleared — capturing all selected app alerts' });
   };
 
   const toggleWhitelist = async (app: InstalledApp | AppInfo, enable: boolean) => {
@@ -382,6 +429,33 @@ export default function AutomationSettingsScreen() {
   };
 
   const cloudPreset = getCloudProviderPreset(activeCloudProvider);
+  const providerOptions: SelectOption<CloudProviderId>[] = useMemo(
+    () =>
+      CLOUD_PROVIDER_PRESETS.map((p) => ({
+        value: p.id,
+        label: p.label,
+        subtitle: p.hint,
+        icon: p.id === 'openai_compatible' ? 'server-outline' : 'sparkles-outline',
+      })),
+    [],
+  );
+  const modelOptions: SelectOption<string>[] = useMemo(
+    () => [
+      ...cloudPreset.suggestedModels.map((m, idx) => ({
+        value: m,
+        label: m,
+        subtitle: idx === 0 ? 'Recommended default' : 'Supported model',
+        icon: 'hardware-chip-outline' as const,
+      })),
+      {
+        value: '__custom__',
+        label: 'Custom model ID…',
+        subtitle: 'Enter any model slug manually',
+        icon: 'create-outline' as const,
+      },
+    ],
+    [cloudPreset.suggestedModels],
+  );
   const installedActiveModel = localModels.find((m) => m.installed && m.id === activeModelId) ?? localModels.find((m) => m.installed);
 
   const engineReady =
@@ -423,13 +497,9 @@ export default function AutomationSettingsScreen() {
     });
   }, [appFilter, detectedPaymentApps, installedApps, searchQuery, whitelisted, whitelistedSet]);
 
-  const parsedKeywordList = useMemo(
-    () =>
-      keywords
-        .split(',')
-        .map((k) => k.trim())
-        .filter(Boolean),
-    [keywords],
+  const extraSuggestedKeywords = useMemo(
+    () => SUGGESTED_EXTRA_KEYWORDS.filter((kw) => !keywordList.includes(kw)),
+    [keywordList],
   );
 
   return (
@@ -504,24 +574,22 @@ export default function AutomationSettingsScreen() {
                 hint="Pick Cloud BYOK for speed or On-Device for offline privacy"
                 info="aiEngineModes"
               />
-              <View style={{ flexDirection: compact ? 'column' : 'row', gap: space.sm }}>
+              <View style={{ gap: space.sm }}>
                 <ChoiceCard
-                  title="Cloud API"
-                  subtitle="Gemini, OpenAI, Claude or custom key"
+                  title="Cloud API (BYOK)"
+                  subtitle="Fastest responses with Gemini, OpenAI, Claude, or custom URL"
                   icon="cloud-outline"
                   selected={engineMode !== 'local'}
                   badge={engineMode !== 'local' ? 'Active' : undefined}
                   onPress={() => void handleEngineCategoryChange('cloud')}
-                  style={compact ? undefined : { flex: 1 }}
                 />
                 <ChoiceCard
-                  title="Offline AI"
-                  subtitle="GGUF model stored on this phone"
+                  title="Offline Local AI"
+                  subtitle="Private on-device GGUF model — works without internet"
                   icon="phone-portrait-outline"
                   selected={engineMode === 'local'}
                   badge={engineMode === 'local' ? 'Active' : undefined}
                   onPress={() => void handleEngineCategoryChange('local')}
-                  style={compact ? undefined : { flex: 1 }}
                 />
               </View>
             </View>
@@ -533,17 +601,13 @@ export default function AutomationSettingsScreen() {
                   hint={cloudPreset.hint}
                 />
                 <Card padding={space.lg} style={{ gap: space.md }}>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                    {CLOUD_PROVIDER_PRESETS.map((preset) => (
-                      <Chip
-                        key={preset.id}
-                        label={preset.shortLabel}
-                        selected={activeCloudProvider === preset.id}
-                        compact
-                        onPress={() => void handleCloudProviderChange(preset.id)}
-                      />
-                    ))}
-                  </View>
+                  <SelectField
+                    label="AI Provider"
+                    value={activeCloudProvider}
+                    options={providerOptions}
+                    sheetTitle="Choose AI Provider"
+                    onChange={(val) => void handleCloudProviderChange(val)}
+                  />
 
                   {cloudPreset.supportsBaseUrl ? (
                     <TextField
@@ -553,7 +617,7 @@ export default function AutomationSettingsScreen() {
                       placeholder="https://openrouter.ai/api/v1"
                       autoCapitalize="none"
                       autoCorrect={false}
-                      hint="Works with OpenRouter, Groq, DeepSeek, Together, Mistral, or Ollama."
+                      hint="OpenRouter, Groq, DeepSeek, Together, Mistral, or Ollama."
                     />
                   ) : null}
 
@@ -568,7 +632,7 @@ export default function AutomationSettingsScreen() {
                     secureTextEntry={!showApiKey}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    hint="Encrypted in device SecureStore — never uploaded to FinTrack servers."
+                    hint="Encrypted on this device only — never sent to FinTrack servers."
                     trailing={
                       <IconButton
                         icon={showApiKey ? 'eye-off-outline' : 'eye-outline'}
@@ -578,26 +642,31 @@ export default function AutomationSettingsScreen() {
                     }
                   />
 
-                  <TextField
-                    label="Model name"
-                    value={providerModel}
-                    onChangeText={setProviderModel}
-                    placeholder={cloudPreset.defaultModel}
-                    autoCapitalize="none"
-                    autoCorrect={false}
+                  <SelectField
+                    label="Model"
+                    value={customModelMode ? '__custom__' : providerModel}
+                    options={modelOptions}
+                    sheetTitle={`Choose ${cloudPreset.shortLabel} model`}
+                    onChange={(val) => {
+                      if (val === '__custom__') {
+                        setCustomModelMode(true);
+                      } else {
+                        setCustomModelMode(false);
+                        setProviderModel(val);
+                      }
+                    }}
                   />
 
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                    {cloudPreset.suggestedModels.map((candidate) => (
-                      <Chip
-                        key={candidate}
-                        label={candidate}
-                        compact
-                        selected={providerModel === candidate}
-                        onPress={() => setProviderModel(candidate)}
-                      />
-                    ))}
-                  </View>
+                  {customModelMode ? (
+                    <TextField
+                      label="Custom model ID"
+                      value={providerModel}
+                      onChangeText={setProviderModel}
+                      placeholder={cloudPreset.defaultModel}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  ) : null}
 
                   {connectionStatus ? (
                     <View
@@ -872,18 +941,58 @@ export default function AutomationSettingsScreen() {
               </Card>
             ) : null}
 
+            <Card
+              padding={space.md}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space.sm,
+                backgroundColor: alpha(whitelisted.length > 0 && hasPermission ? colors.income : colors.primary, 0.08),
+              }}
+            >
+              <Ionicons
+                name={whitelisted.length > 0 && hasPermission ? 'shield-checkmark-outline' : 'funnel-outline'}
+                size={18}
+                color={whitelisted.length > 0 && hasPermission ? colors.income : colors.primary}
+              />
+              <Text variant="caption" style={{ flex: 1 }}>
+                {whitelisted.length === 0
+                  ? 'Capture paused — select at least 1 app below. Alerts from all other apps are ignored.'
+                  : `Capturing strictly from ${whitelisted.length} selected app${whitelisted.length > 1 ? 's' : ''}${
+                      keywordFilterEnabled && keywordList.length > 0
+                        ? ` matching ${keywordList.length} keyword${keywordList.length > 1 ? 's' : ''}.`
+                        : ' (all alerts).'
+                    }`}
+              </Text>
+            </Card>
+
             <View style={{ gap: space.sm }}>
               <SectionHeader
-                title="1. Auto-draft with AI"
-                hint="Agent processes alerts with MCP tools & saves Drafts for your approval"
+                title="1. Permission & Auto-Draft"
+                hint="Agent reads captured alerts and saves Drafts for your approval"
               />
               <Card padding={0}>
                 <ListItem
-                  title="Auto-draft captured alerts"
-                  subtitle="Skip OTPs & promos; draft real spends automatically"
+                  title="Notification access"
+                  subtitle={hasPermission ? 'Active on this device' : 'Required on Android to read alerts'}
+                  icon="notifications-outline"
+                  iconTone={hasPermission ? colors.income : colors.warning}
+                  divider
+                  trailing={
+                    isProcessing ? (
+                      <Chip label="Running" compact />
+                    ) : hasPermission ? (
+                      <Chip label="On" compact selected tone={colors.income} toneText={colors.surface} />
+                    ) : (
+                      <Button label="Allow" variant="tonal" size="sm" onPress={() => void requestPermission()} />
+                    )
+                  }
+                />
+                <ListItem
+                  title="Auto-draft with AI"
+                  subtitle="Process matching alerts with MCP tools automatically"
                   icon="sparkles-outline"
                   iconTone={autoProcess ? colors.income : colors.mutedForeground}
-                  divider
                   trailing={
                     <Switch
                       value={autoProcess}
@@ -893,33 +1002,18 @@ export default function AutomationSettingsScreen() {
                     />
                   }
                 />
-                <ListItem
-                  title="Notification listener permission"
-                  subtitle={hasPermission ? 'Active · listening to selected apps' : 'Required to read bank & UPI alerts'}
-                  icon="notifications-outline"
-                  iconTone={hasPermission ? colors.income : colors.warning}
-                  trailing={
-                    isProcessing ? (
-                      <Chip label="Running" compact />
-                    ) : hasPermission ? (
-                      <Chip label="On" compact selected tone={colors.income} toneText={colors.surface} />
-                    ) : (
-                      <Button label="Enable" variant="tonal" size="sm" onPress={() => void requestPermission()} />
-                    )
-                  }
-                />
               </Card>
             </View>
 
             <View style={{ gap: space.sm }}>
               <SectionHeader
-                title="2. Monitored apps"
-                hint={`${whitelisted.length} selected`}
+                title="2. Selected Apps"
+                hint="Strictly captures only these apps — others are ignored"
               />
               <Card padding={space.lg} style={{ gap: space.md }}>
                 {whitelisted.length === 0 ? (
                   <Text variant="caption" tone="muted">
-                    No apps chosen yet. Pick your UPI, bank, or SMS apps — or add detected payment apps in one tap.
+                    No apps selected. Tap Choose Apps to pick Google Pay, PhonePe, Paytm, HDFC, or SMS.
                   </Text>
                 ) : (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
@@ -938,7 +1032,7 @@ export default function AutomationSettingsScreen() {
 
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                   <Button
-                    label={whitelisted.length > 0 ? `Edit Apps (${whitelisted.length})` : 'Choose Apps'}
+                    label={whitelisted.length > 0 ? `Manage Apps (${whitelisted.length})` : 'Choose Apps'}
                     variant="tonal"
                     icon="apps-outline"
                     onPress={() => setAppsPickerOpen(true)}
@@ -958,40 +1052,113 @@ export default function AutomationSettingsScreen() {
             </View>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="3. Trigger keywords" hint="Alerts must include at least one" />
+              <SectionHeader
+                title="3. Keyword Filter"
+                hint="Only capture alerts containing one of these words"
+              />
               <Card padding={space.lg} style={{ gap: space.md }}>
-                {parsedKeywordList.length > 0 ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                    {parsedKeywordList.slice(0, 12).map((kw) => (
-                      <Chip key={kw} label={kw} compact />
-                    ))}
+                <ListItem
+                  title="Filter by keywords"
+                  subtitle={
+                    keywordFilterEnabled
+                      ? keywordList.length > 0
+                        ? `Must match at least 1 of ${keywordList.length} keywords`
+                        : 'Add a keyword below or turn off to capture all alerts'
+                      : 'Off — captures every notification from selected apps'
+                  }
+                  icon="funnel-outline"
+                  iconTone={keywordFilterEnabled ? colors.primary : colors.mutedForeground}
+                  padded={false}
+                  trailing={
+                    <Switch
+                      value={keywordFilterEnabled}
+                      onValueChange={(val) => void handleToggleKeywordFilter(val)}
+                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                      thumbColor={colors.onPrimary}
+                    />
+                  }
+                />
+
+                {keywordFilterEnabled ? (
+                  <View style={{ gap: space.md }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.xs }}>
+                      <View style={{ flex: 1 }}>
+                        <TextField
+                          label="Add keyword"
+                          value={newKeywordDraft}
+                          onChangeText={setNewKeywordDraft}
+                          placeholder="e.g. debited, upi, refund"
+                          autoCapitalize="none"
+                          returnKeyType="done"
+                          onSubmitEditing={() => void handleAddKeyword()}
+                        />
+                      </View>
+                      <Button
+                        label="Add"
+                        variant="tonal"
+                        size="sm"
+                        icon="add"
+                        disabled={!newKeywordDraft.trim()}
+                        onPress={() => void handleAddKeyword()}
+                      />
+                    </View>
+
+                    {keywordList.length > 0 ? (
+                      <View style={{ gap: space.xs }}>
+                        <Text variant="caption" tone="muted">
+                          Active keywords (tap to remove)
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                          {keywordList.map((kw) => (
+                            <Chip
+                              key={kw}
+                              label={kw}
+                              icon="close-circle-outline"
+                              selected
+                              compact
+                              onPress={() => void handleRemoveKeyword(kw)}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {extraSuggestedKeywords.length > 0 ? (
+                      <View style={{ gap: space.xs }}>
+                        <Text variant="caption" tone="muted">
+                          Quick add
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                          {extraSuggestedKeywords.map((kw) => (
+                            <Chip
+                              key={kw}
+                              label={`+ ${kw}`}
+                              compact
+                              onPress={() => void handleAddKeyword(kw)}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+
+                    <View style={{ flexDirection: 'row', gap: space.sm }}>
+                      <Button
+                        label="Reset defaults"
+                        variant="ghost"
+                        size="sm"
+                        onPress={() => void handleResetKeywords()}
+                      />
+                      {keywordList.length > 0 ? (
+                        <Button
+                          label="Clear all"
+                          variant="ghost"
+                          size="sm"
+                          onPress={() => void handleClearKeywords()}
+                        />
+                      ) : null}
+                    </View>
                   </View>
                 ) : null}
-                <TextField
-                  label="Keywords (comma separated)"
-                  value={keywords}
-                  onChangeText={setKeywords}
-                  placeholder={DEFAULT_KEYWORDS_TEXT}
-                  multiline
-                  numberOfLines={2}
-                />
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <Button
-                    label="Reset defaults"
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => setKeywords(DEFAULT_KEYWORDS_TEXT)}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      label="Save keywords"
-                      variant="tonal"
-                      icon="checkmark"
-                      loading={isSaving}
-                      onPress={() => void saveKeywords()}
-                    />
-                  </View>
-                </View>
               </Card>
             </View>
 

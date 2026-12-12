@@ -6,6 +6,11 @@ import {
   processNotificationsWithAgenticAi,
   setAutoProcessNotificationsEnabled,
 } from '../aiParser';
+import {
+  loadNotificationFilterSettings,
+  saveNotificationFilterSettings,
+  shouldCaptureNotification,
+} from '../notificationFilter';
 import * as aiProviders from '../aiProviders';
 import {
   applyMobileMemoryMutations,
@@ -309,5 +314,90 @@ describe('Mobile AI agent & BYOK providers', () => {
     } finally {
       providerSpy.mockRestore();
     }
+  });
+
+  it('captures notifications strictly from selected apps and honors keyword filtering', async () => {
+    // Rejects unselected apps even with bank debit wording
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.whatsapp',
+        title: 'Message',
+        text: 'Debited ₹500 from HDFC Bank',
+        whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
+        keywords: ['debited', 'spent'],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: false, reason: 'app_not_selected' });
+
+    // Rejects all apps when none selected
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.google.android.apps.nbu.paisa.user',
+        title: 'Paid ₹500',
+        text: 'Debited via UPI',
+        whitelistedPackages: [],
+        keywords: ['debited'],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: false, reason: 'app_not_selected' });
+
+    // Rejects selected app when keyword filter is enabled and no keyword matches
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.google.android.apps.nbu.paisa.user',
+        title: 'Security Alert',
+        text: 'Your OTP code is 849210',
+        whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
+        keywords: ['debited', 'spent', 'paid'],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: false, reason: 'keyword_mismatch' });
+
+    // Captures selected app when keyword matches
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.google.android.apps.nbu.paisa.user',
+        title: 'Payment alert',
+        text: 'Debited ₹500 at Blue Tokai',
+        whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
+        keywords: ['debited', 'spent'],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: true });
+
+    // Captures any non-empty notification from selected app when keyword filter is off or empty
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.hdfc.bank',
+        title: 'Card alert',
+        text: 'Transaction completed at store',
+        whitelistedPackages: ['com.hdfc.bank'],
+        keywords: [],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: true });
+
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.hdfc.bank',
+        title: 'Card alert',
+        text: 'Transaction completed at store',
+        whitelistedPackages: ['com.hdfc.bank'],
+        keywords: ['debited'],
+        keywordFilterEnabled: false,
+      }),
+    ).toEqual({ capture: true });
+
+    // Persisting empty keyword list keeps it empty rather than reviving hidden defaults
+    await saveNotificationFilterSettings({ keywords: ['Debited', 'upi', 'debited'], keywordFilterEnabled: true });
+    expect(await loadNotificationFilterSettings()).toEqual({
+      keywords: ['debited', 'upi'],
+      keywordFilterEnabled: true,
+    });
+    await saveNotificationFilterSettings({ keywords: [], keywordFilterEnabled: false });
+    expect(await loadNotificationFilterSettings()).toEqual({
+      keywords: [],
+      keywordFilterEnabled: false,
+    });
   });
 });

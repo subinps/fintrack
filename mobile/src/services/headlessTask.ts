@@ -1,27 +1,15 @@
 import * as Notifications from 'expo-notifications';
-import * as SecureStore from '../lib/secureStore';
 import {
   getActiveAiParserInfo,
   getAutoProcessNotificationsEnabled,
   runAgenticQueueProcessing,
 } from './aiParser';
 import { AutomationHistoryService } from './automationHistory';
+import {
+  loadNotificationFilterSettings,
+  shouldCaptureNotification,
+} from './notificationFilter';
 import { NotificationStore } from './notificationStore';
-
-const DEFAULT_KEYWORDS = [
-  'spent',
-  'debited',
-  'credited',
-  'bank',
-  'acct',
-  'txn',
-  'payment',
-  'sent',
-  'received',
-  'purchase',
-  'paid',
-  'upi',
-];
 
 export const headlessNotificationHandler = async (data: any) => {
   let { notification } = data;
@@ -46,30 +34,33 @@ export const headlessNotificationHandler = async (data: any) => {
   if (!text && !title) return;
 
   try {
-    // 1. Check ignored & whitelist status
-    const [isIgnored, isWhitelisted, keywordsStr] = await Promise.all([
-      NotificationStore.isIgnored(packageName),
-      NotificationStore.isWhitelisted(packageName),
-      SecureStore.getItemAsync('notification_keywords'),
+    // 1. Strict allowlist + keyword check:
+    //    Only capture notifications from apps selected by the user,
+    //    and only when active keywords match (if keyword filtering is set).
+    const [whitelistedApps, ignoredApps, filterSettings] = await Promise.all([
+      NotificationStore.getWhitelistedApps(),
+      NotificationStore.getIgnoredApps(),
+      loadNotificationFilterSettings(),
     ]);
-    if (isIgnored) return;
 
-    const keywords = keywordsStr
-      ? keywordsStr
-          .split(',')
-          .map((k) => k.trim().toLowerCase())
-          .filter((k) => k.length > 0)
-      : DEFAULT_KEYWORDS;
+    const check = shouldCaptureNotification({
+      packageName,
+      title,
+      text,
+      subText,
+      whitelistedPackages: whitelistedApps.map((a) => a.packageName),
+      ignoredPackages: ignoredApps,
+      keywords: filterSettings.keywords,
+      keywordFilterEnabled: filterSettings.keywordFilterEnabled,
+    });
 
-    const fullContent = `${title} ${text} ${subText}`.toLowerCase();
-    const hasKeyword = keywords.some((k) => fullContent.includes(k));
-    if (!hasKeyword) return;
+    if (!check.capture) return;
 
-    if (!isWhitelisted) {
-      // Auto-discover likely payment apps matching trigger keywords
+    // Update lastSeen timestamp for the already-selected app
+    const matchedApp = whitelistedApps.find((a) => a.packageName === packageName);
+    if (matchedApp) {
       await NotificationStore.addWhitelistedApp({
-        packageName,
-        appName,
+        ...matchedApp,
         lastSeen: new Date().toISOString(),
       });
     }
@@ -89,7 +80,7 @@ export const headlessNotificationHandler = async (data: any) => {
     // 2. Always persist to pending queue first so nothing is lost if offline
     await NotificationStore.addPending({
       packageName,
-      appName,
+      appName: matchedApp?.appName || appName,
       title,
       text,
       fullData: notification,

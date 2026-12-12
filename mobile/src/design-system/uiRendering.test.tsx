@@ -577,6 +577,10 @@ describe('UI rendering and native interaction components', () => {
             <View />
           </Card>
         </View>
+        <View testID="choice-row" style={{ flexDirection: 'row' }}>
+          <ChoiceCard title="Cloud API" subtitle="Online" icon="cloud-outline" onPress={() => {}} style={{ flex: 1 }} />
+          <ChoiceCard title="Offline AI" subtitle="Local" icon="phone-portrait-outline" onPress={() => {}} style={{ flex: 1 }} />
+        </View>
         <EmptyState title="Empty" actionLabel="Create rule" onAction={() => {}} />
       </>,
     );
@@ -587,6 +591,12 @@ describe('UI rendering and native interaction components', () => {
       expect(cardWrappers).toHaveLength(2);
       expect(StyleSheet.flatten(cardWrappers[0].props.style).flex).toBe(1);
       expect(StyleSheet.flatten(cardWrappers[1].props.style).flex).toBe(1);
+
+      const choiceRow = getByTestId('choice-row');
+      const choiceWrappers = choiceRow.children as any[];
+      expect(choiceWrappers).toHaveLength(2);
+      expect(StyleSheet.flatten(choiceWrappers[0].props.style).flex).toBe(1);
+      expect(StyleSheet.flatten(choiceWrappers[1].props.style).flex).toBe(1);
 
       const ctaBtn = getByRole('button', { name: 'Create rule' });
       let node: any = ctaBtn.parent;
