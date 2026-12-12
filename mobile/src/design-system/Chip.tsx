@@ -90,14 +90,14 @@ export const Chip = React.memo(function Chip({
         color={fg}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.78}
+        minimumFontScale={0.86}
         style={field ? styles.fieldLabel : styles.label}
       >
         {label}
       </Text>
       {trailing ? (
         <View style={[styles.trailing, { backgroundColor: selected ? fg : colors.muted }]}>
-          <Text variant="caption" color={selected ? bg : colors.mutedForeground} style={styles.trailingText}>
+          <Text variant="eyebrow" color={selected ? bg : colors.mutedForeground} style={styles.trailingText}>
             {trailing}
           </Text>
         </View>
@@ -129,5 +129,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
   },
-  trailingText: { fontSize: 10.5, lineHeight: 14 },
+  trailingText: { letterSpacing: 0 },
 });

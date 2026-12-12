@@ -333,7 +333,7 @@ function HomeScreenContent() {
               color={item.primary ? colors.primaryStrong : colors.foreground}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.78}
+              minimumFontScale={0.86}
             >
               {item.label}
             </Text>

@@ -68,7 +68,7 @@ export function AppBar({
         {center ?? (
           <>
             {title ? (
-              <Text variant="h3" numberOfLines={1} style={styles.title}>
+              <Text variant="h2" numberOfLines={1}>
                 {title}
               </Text>
             ) : null}
@@ -101,7 +101,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   titleBlock: { flex: 1, paddingLeft: space.md, paddingRight: space.sm },
-  title: { fontSize: 20, lineHeight: 26 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   badge: {
@@ -115,7 +114,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontSize: 10, lineHeight: 12 },
+  badgeText: { fontSize: 10.5, lineHeight: 13 },
 });
 
 /** 40dp round action for app bars — smaller than IconButton's tonal pill, Material spacing. */

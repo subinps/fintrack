@@ -138,7 +138,7 @@ export const ChoiceCard = React.memo(function ChoiceCard({
             </Text>
             {badge ? (
               <View style={[styles.badgePill, { backgroundColor: alpha(accentColor, 0.18) }]}>
-                <Text variant="caption" color={accentColor} style={styles.badgeText}>
+                <Text variant="eyebrow" color={accentColor} style={styles.badgeText}>
                   {badge}
                 </Text>
               </View>
@@ -276,7 +276,7 @@ export function StepProgress({
                 weight={active ? '600' : '500'}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.8}
+                minimumFontScale={0.88}
               >
                 {step.label}
               </Text>
@@ -348,9 +348,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   badgeText: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   checkWrap: {
     flexShrink: 0,

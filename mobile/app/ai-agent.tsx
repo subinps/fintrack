@@ -24,6 +24,7 @@ import {
   Sheet,
   Text,
   TextField,
+  useScaledTextMetrics,
   useSnackbar,
   useTheme,
   type SelectOption,
@@ -655,7 +656,8 @@ function MobileActionCard({
 }
 
 export default function AiAgentScreen() {
-  const { colors } = useTheme();
+  const { colors, fonts } = useTheme();
+  const inputMetrics = useScaledTextMetrics('body');
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
@@ -1244,7 +1246,11 @@ export default function AiAgentScreen() {
               multiline
               style={[
                 styles.input,
-                { color: colors.foreground },
+                {
+                  color: colors.foreground,
+                  fontSize: inputMetrics.fontSize,
+                  ...(fonts.regular ? { fontFamily: fonts.regular } : null),
+                },
               ]}
               returnKeyType="send"
               onSubmitEditing={() => void handleSend()}
@@ -1496,7 +1502,6 @@ const styles = StyleSheet.create({
     minHeight: 34,
     maxHeight: 110,
     paddingVertical: 6,
-    fontSize: 15,
   },
   sendBtn: {
     width: 36,

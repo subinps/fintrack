@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardScrollProvider, Text, fontScaleFactor, useKeyboardScrollHost, useTheme } from '../../design-system';
-import { fontFamily, radius, space } from '../../design-system/tokens';
+import { KeyboardScrollProvider, Text, useKeyboardScrollHost, useTheme } from '../../design-system';
+import { radius, space } from '../../design-system/tokens';
 
 export interface AuthScaffoldProps {
   title: string;
@@ -27,7 +27,7 @@ export interface AuthScaffoldProps {
  * surfaces and a single accent, the same tokens the rest of the app uses.
  */
 export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }: AuthScaffoldProps) {
-  const { colors, fonts, textScale } = useTheme();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const { viewportRef, extraPaddingBottom, onScrollTrack, contextValue } = useKeyboardScrollHost({
@@ -72,7 +72,9 @@ export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }
                 <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
                   <Ionicons name="wallet" size={18} color={colors.onPrimary} />
                 </View>
-                <Text style={[styles.wordmark, { color: colors.foreground, fontFamily: fonts.bold }]}>FinTrack</Text>
+                <Text variant="h2" weight="700" color={colors.foreground}>
+                  FinTrack
+                </Text>
               </View>
             )}
           </View>
@@ -83,18 +85,7 @@ export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }
                 <Ionicons name={icon} size={22} color={colors.primaryStrong} />
               </View>
             ) : null}
-            <Text
-              style={[
-                styles.title,
-                {
-                  color: colors.foreground,
-                  fontFamily: fonts.bold,
-                  fontSize: 26 * fontScaleFactor() * textScale,
-                  lineHeight: 32 * fontScaleFactor() * textScale,
-                },
-              ]}
-              accessibilityRole="header"
-            >
+            <Text variant="h1" color={colors.foreground} accessibilityRole="header">
               {title}
             </Text>
             {subtitle ? (
@@ -130,7 +121,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  wordmark: { fontFamily: fontFamily.bold, fontSize: 19 * fontScaleFactor(), lineHeight: 24 * fontScaleFactor(), letterSpacing: -0.2 },
   back: {
     width: 44,
     height: 44,
@@ -148,7 +138,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: space.xs,
   },
-  title: { fontFamily: fontFamily.bold, fontSize: 30 * fontScaleFactor(), lineHeight: 36 * fontScaleFactor(), letterSpacing: -0.8 },
   form: { gap: space.lg },
   footer: { gap: space.md },
 });

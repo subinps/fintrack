@@ -10,7 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { useKeyboardScroll } from './KeyboardScrollContext';
-import { Text, fontScaleFactor, screenFontScale } from './Text';
+import { Text, computeScaledFontMetrics } from './Text';
 import { figures, fontFamily, radius, space, typeScale } from './tokens';
 
 export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
@@ -111,15 +111,16 @@ export const TextField = React.memo(
 
     const borderColor = error ? colors.expense : focused ? colors.primary : bare ? 'transparent' : colors.border;
     const inputStyle = useMemo(() => {
-      const baseSize = amount ? figures.h2.size : typeScale.body.size;
-      const scale = fontScaleFactor() * screenFontScale(screenWidth, baseSize) * textScale;
+      const token = amount ? figures.h2 : typeScale.body;
+      const metrics = computeScaledFontMetrics(token, {
+        screenWidth,
+        userScale: textScale,
+      });
       return {
         ...(amount ? { fontFamily: fonts.monoSemibold } : fonts.regular ? { fontFamily: fonts.regular } : null),
-        fontSize: Math.round(baseSize * scale * 10) / 10,
+        fontSize: metrics.fontSize,
         // Keep single-line EditText free of forced lineHeight or non-zero letterSpacing to avoid extra Android static layout passes per keystroke.
-        ...(rest.multiline
-          ? { lineHeight: Math.round((amount ? figures.h2.lineHeight : typeScale.body.lineHeight) * scale * 10) / 10 }
-          : null),
+        ...(rest.multiline ? { lineHeight: metrics.lineHeight } : null),
       };
     }, [amount, rest.multiline, screenWidth, fonts, textScale]);
 

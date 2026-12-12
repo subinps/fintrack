@@ -131,14 +131,14 @@ const TEXT_SIZE_CARDS: readonly {
     id: 'standard',
     title: 'Default text',
     subtitle: 'Balanced hierarchy tuned for everyday scanning',
-    sampleSize: 16,
+    sampleSize: 15,
     icon: 'reader-outline',
   },
   {
     id: 'large',
     title: 'Large text',
     subtitle: 'Bold, effortless numbers and headings without straining',
-    sampleSize: 19,
+    sampleSize: 17,
     icon: 'accessibility-outline',
   },
 ] as const;

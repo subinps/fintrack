@@ -73,43 +73,86 @@ export function useTextColor(tone: Tone = 'default'): string {
 }
 
 /**
- * Fluid screen-width factor: adapts smoothly from compact phones (320dp) through
- * standard phones (390-430dp) up to tablets & foldables (600-900dp) without clipping.
+ * Fluid screen-width factor: keeps typography balanced from compact 320dp phones through
+ * standard 390–430dp phones up to tablets/foldables without extreme jumps.
  */
-export function screenFontScale(width = Dimensions.get('window').width, baseSize = 15): number {
+export function screenFontScale(width = Dimensions.get('window').width, baseSize = 14): number {
   const safeWidth = width > 0 ? width : 390;
   if (safeWidth >= 600) {
-    const tabletBump = Math.min(0.12, ((safeWidth - 600) / 300) * 0.08 + 0.04);
-    return baseSize >= 24 ? 1 + tabletBump : 1 + tabletBump * 0.7;
+    const tabletBump = Math.min(0.08, ((safeWidth - 600) / 360) * 0.05 + 0.03);
+    return baseSize >= 22 ? 1 + tabletBump * 0.65 : 1 + tabletBump;
   }
-  if (safeWidth >= 385) return 1;
-  if (baseSize >= 28) return Math.max(0.76, safeWidth / 405);
-  if (baseSize >= 20) return Math.max(0.82, safeWidth / 395);
-  return Math.max(0.88, safeWidth / 385);
+  if (safeWidth >= 365) return 1;
+  if (baseSize >= 22) return Math.max(0.88, safeWidth / 385);
+  return Math.max(0.93, safeWidth / 375);
 }
 
 /**
- * Scales fontSize, lineHeight, and tracking proportionally using device width,
- * user's dynamic text size choice, and clamped OS font scale.
+ * Unified font metric calculator with capped combined OS + user text scale and non-linear
+ * dampening on large display headings so cards stay calm and balanced.
  */
-function scaledMetrics(
+export function computeScaledFontMetrics(
   scale: { size: number; lineHeight: number; tracking: number },
-  multiplier: number,
-  allow: boolean,
-  screenWidth: number,
-  userScale: number,
+  options?: {
+    maxMultiplier?: number;
+    allowFontScaling?: boolean;
+    screenWidth?: number;
+    userScale?: number;
+    minFontSize?: number;
+  },
 ): { fontSize: number; lineHeight: number; letterSpacing: number } {
-  const factor = (allow ? fontScaleFactor(multiplier) : 1) * screenFontScale(screenWidth, scale.size) * userScale;
+  const allow = options?.allowFontScaling ?? true;
+  const maxMultiplier = Math.min(options?.maxMultiplier ?? 1.28, 1.32);
+  const screenWidth = options?.screenWidth ?? Dimensions.get('window').width;
+  const userScale = options?.userScale ?? 1;
+  const minFontSize = options?.minFontSize ?? 10.5;
+
+  const rawOs = allow ? Math.min(Math.max(PixelRatio.getFontScale(), 0.9), maxMultiplier) : 1;
+  const combinedAccess = Math.min(Math.max(rawOs * userScale, 0.88), allow ? maxMultiplier : 1.08);
+
+  // Dampen upward scaling on large titles/hero figures so headlines stay proportional to body text.
+  const responsiveAccess =
+    combinedAccess > 1
+      ? scale.size >= 22
+        ? 1 + (combinedAccess - 1) * 0.45
+        : scale.size >= 17
+          ? 1 + (combinedAccess - 1) * 0.72
+          : combinedAccess
+      : combinedAccess;
+
+  const factor = responsiveAccess * screenFontScale(screenWidth, scale.size);
+  const fontSize = Math.max(minFontSize, Math.round(scale.size * factor * 10) / 10);
+  const lineHeight = Math.max(
+    Math.round((fontSize + 3) * 10) / 10,
+    Math.round(scale.lineHeight * factor * 10) / 10,
+  );
   return {
-    fontSize: Math.round(scale.size * factor * 10) / 10,
-    lineHeight: Math.round(scale.lineHeight * factor * 10) / 10,
+    fontSize,
+    lineHeight,
     letterSpacing: Math.round(scale.tracking * factor * 100) / 100,
   };
 }
 
-/** The same clamp `Text` applies, so inputs and labels grow together. */
-export function fontScaleFactor(maxFontSizeMultiplier = 1.6): number {
-  return Math.min(Math.max(PixelRatio.getFontScale(), 1), maxFontSizeMultiplier);
+export function useScaledTextMetrics(
+  role: TextRole = 'body',
+  options?: { tabular?: boolean; maxMultiplier?: number; allowFontScaling?: boolean; minFontSize?: number },
+) {
+  const { screenWidth, textScale } = useTheme();
+  const base = options?.tabular
+    ? figures[(role as keyof typeof figures) ?? 'body'] ?? figures.body
+    : typeScale[role];
+  return computeScaledFontMetrics(base, {
+    screenWidth,
+    userScale: textScale,
+    maxMultiplier: options?.maxMultiplier,
+    allowFontScaling: options?.allowFontScaling,
+    minFontSize: options?.minFontSize,
+  });
+}
+
+/** The same clamped accessibility scale factor applied safely across inputs and chrome. */
+export function fontScaleFactor(maxFontSizeMultiplier = 1.28): number {
+  return Math.min(Math.max(PixelRatio.getFontScale(), 0.92), maxFontSizeMultiplier);
 }
 
 export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
@@ -122,7 +165,7 @@ export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
     align,
     color,
     style,
-    maxFontSizeMultiplier = 1.6,
+    maxFontSizeMultiplier = 1.28,
     allowFontScaling = true,
     ...rest
   },
@@ -135,7 +178,12 @@ export const Text = React.forwardRef<RNText, AppTextProps>(function Text(
     ? figures[(monoSize ?? (variant as keyof typeof figures)) as keyof typeof figures] ?? figures.body
     : typeScale[variant];
   const resolvedFamily = useMono ? fonts[token.weightRole as 'mono' | 'monoSemibold'] : fonts[token.weightRole as 'regular' | 'medium' | 'semibold' | 'bold'];
-  const metrics = scaledMetrics(token, maxFontSizeMultiplier ?? 1.6, allowFontScaling ?? true, screenWidth, textScale);
+  const metrics = computeScaledFontMetrics(token, {
+    maxMultiplier: maxFontSizeMultiplier ?? 1.28,
+    allowFontScaling: allowFontScaling ?? true,
+    screenWidth,
+    userScale: textScale,
+  });
 
   return (
     <RNText

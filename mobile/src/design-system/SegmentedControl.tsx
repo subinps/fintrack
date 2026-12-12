@@ -131,7 +131,7 @@ export function SegmentedControl<T extends string>({
               color={active ? colors.primaryStrong : colors.mutedForeground}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.72}
+              minimumFontScale={0.85}
               style={{ flexShrink: 1, minWidth: 0 }}
             >
               {option.count !== undefined ? `${option.label} (${option.count})` : option.label}

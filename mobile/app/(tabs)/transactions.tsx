@@ -21,15 +21,13 @@ import {
   SwipeableRow,
   Text,
   TextField,
-  fontScaleFactor,
   lockParentSwipe,
   parseLocalIsoDate,
-  screenFontScale,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { alpha, fontFamily, radius, space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import {
   type Transaction,
   transactionAmount,
@@ -466,7 +464,9 @@ function ActivityScreenContent() {
                     {item.label}
                   </Text>
                   <Text
-                    style={[styles.dayTotal, { color: item.total >= 0n ? colors.income : colors.mutedForeground }]}
+                    variant="caption"
+                    tabular
+                    color={item.total >= 0n ? colors.income : colors.mutedForeground}
                   >
                     {formatPaise(item.total, { currency, locale, signed: true })}
                   </Text>
@@ -529,7 +529,7 @@ function ActivityScreenContent() {
                         </Text>
                         <SourceBadge source={entry.source} />
                       </View>
-                      <Text variant="caption" tone="muted" numberOfLines={2} style={styles.legs}>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
                         {debits.length === 1 && credits.length === 1
                           ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
                           : entry.splits.length > 2
@@ -544,10 +544,12 @@ function ActivityScreenContent() {
                     </View>
                     <View style={styles.rowRight}>
                       <Text
-                        style={[styles.amount, { color: entryKind === 'INCOME' ? colors.income : colors.foreground }]}
+                        variant="title"
+                        tabular
+                        color={entryKind === 'INCOME' ? colors.income : colors.foreground}
                         numberOfLines={1}
                         adjustsFontSizeToFit
-                        minimumFontScale={0.65}
+                        minimumFontScale={0.8}
                       >
                         {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
                           currency,
@@ -556,7 +558,7 @@ function ActivityScreenContent() {
                         })}
                       </Text>
                       {entry.date.includes('T') ? (
-                        <Text variant="caption" tone="muted" style={styles.time}>
+                        <Text variant="eyebrow" tone="muted">
                           {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
                         </Text>
                       ) : null}
@@ -852,18 +854,18 @@ function Stat({ label, value, tone, signed }: { label: string; value: bigint; to
         {label}
       </Text>
       <Text
-        style={[styles.statValue, { color: tone }]}
+        variant="title"
+        tabular
+        color={tone}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.65}
+        minimumFontScale={0.8}
       >
         {formatPaise(value, { currency, locale, signed, compact: true })}
       </Text>
     </View>
   );
 }
-
-const FONT_MULT = fontScaleFactor() * screenFontScale();
 
 const styles = StyleSheet.create({
   filterStripScroll: { flexGrow: 0 },
@@ -880,7 +882,6 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
   },
   stat: { flex: 1, minWidth: 0, paddingHorizontal: space.md, gap: 2 },
-  statValue: { fontFamily: fontFamily.mono, fontSize: 15 * FONT_MULT, lineHeight: 20 * FONT_MULT },
   divider: { width: 1, height: 28 },
   dayHeader: {
     flexDirection: 'row',
@@ -889,7 +890,6 @@ const styles = StyleSheet.create({
     paddingTop: space.lg + 2,
     paddingBottom: space.xs + 2,
   },
-  dayTotal: { fontFamily: fontFamily.mono, fontSize: 12 * FONT_MULT, lineHeight: 16 * FONT_MULT },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -907,8 +907,5 @@ const styles = StyleSheet.create({
   },
   rowMain: { flex: 1, minWidth: 0, gap: 2 },
   rowTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  legs: { fontSize: 11.5 * FONT_MULT, lineHeight: 15 * FONT_MULT },
   rowRight: { alignItems: 'flex-end', gap: 1, flexShrink: 0, maxWidth: '42%' },
-  amount: { fontFamily: fontFamily.mono, fontSize: 15 * FONT_MULT, lineHeight: 20 * FONT_MULT },
-  time: { fontSize: 10.5 * FONT_MULT, lineHeight: 14 * FONT_MULT },
 });

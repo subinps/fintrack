@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Text, fontScaleFactor, useTheme } from '../../design-system';
-import { fontFamily, radius, space } from '../../design-system/tokens';
+import { Text, useTheme } from '../../design-system';
+import { radius, space } from '../../design-system/tokens';
 import { formatPaise } from '../../lib/money';
 import type { Journal, JournalRow } from '../../lib/journal';
 
@@ -93,10 +93,10 @@ export const JournalView = React.memo(function JournalView({
                 ]}
               >
                 <Text
-                  style={[
-                    styles.sideText,
-                    { color: debit ? colors.primaryStrong : colors.mutedForeground },
-                  ]}
+                  variant="eyebrow"
+                  tabular
+                  color={debit ? colors.primaryStrong : colors.mutedForeground}
+                  style={styles.sideText}
                 >
                   {SIDE_LABEL[row.side]}
                 </Text>
@@ -107,12 +107,12 @@ export const JournalView = React.memo(function JournalView({
                 {name}
               </Text>
               {row.auto ? (
-                <Text variant="caption" tone="muted" style={styles.autoLabel}>
+                <Text variant="eyebrow" tone="muted">
                   auto-balance
                 </Text>
               ) : null}
             </View>
-            <Text style={[styles.amount, { color: colors.foreground }]} numberOfLines={1}>
+            <Text variant="body" tabular color={colors.foreground} numberOfLines={1} style={styles.amount}>
               {money(row.amount)}
             </Text>
           </Pressable>
@@ -121,7 +121,7 @@ export const JournalView = React.memo(function JournalView({
 
       {!compact ? (
         <View style={[styles.footer, { borderTopColor: colors.border }]}>
-          <Text variant="caption" tone="muted" style={styles.footerLabel}>
+          <Text variant="eyebrow" tone="muted">
             DR {journal.debits.length} · CR {journal.credits.length}
           </Text>
           <View style={styles.status}>
@@ -135,7 +135,7 @@ export const JournalView = React.memo(function JournalView({
             </Text>
           </View>
           <View style={styles.totals}>
-            <Text style={[styles.totalText, { color: journal.balanced ? colors.income : colors.expense }]}>
+            <Text variant="caption" tabular color={journal.balanced ? colors.income : colors.expense}>
               {money(journal.debitTotal)}
             </Text>
             <Ionicons
@@ -143,7 +143,7 @@ export const JournalView = React.memo(function JournalView({
               size={14}
               color={journal.balanced ? colors.income : colors.expense}
             />
-            <Text style={[styles.totalText, { color: journal.balanced ? colors.income : colors.expense }]}>
+            <Text variant="caption" tabular color={journal.balanced ? colors.income : colors.expense}>
               {money(journal.creditTotal)}
             </Text>
           </View>
@@ -182,10 +182,9 @@ const styles = StyleSheet.create({
     minWidth: 30,
     alignItems: 'center',
   },
-  sideText: { fontFamily: fontFamily.mono, fontSize: 11 * fontScaleFactor(), lineHeight: 14 * fontScaleFactor(), letterSpacing: 0.3 },
+  sideText: { letterSpacing: 0.3 },
   accountCell: { flex: 1, minWidth: 0, paddingRight: space.sm },
-  autoLabel: { fontSize: 10 * fontScaleFactor(), lineHeight: 13 * fontScaleFactor() },
-  amount: { flexShrink: 0, textAlign: 'right', fontFamily: fontFamily.mono, fontSize: 14 * fontScaleFactor(), lineHeight: 20 * fontScaleFactor() },
+  amount: { flexShrink: 0, textAlign: 'right' },
   footer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -198,7 +197,5 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   status: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
-  footerLabel: { fontSize: 10.5, lineHeight: 13 },
   totals: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  totalText: { fontFamily: fontFamily.mono, fontSize: 12.5 * fontScaleFactor(), lineHeight: 17 * fontScaleFactor() },
 });

@@ -49,7 +49,7 @@ export const Money = React.memo(function Money({
   style,
   numberOfLines = 1,
   adjustsFontSizeToFit = numberOfLines === 1,
-  minimumFontScale = 0.55,
+  minimumFontScale = 0.76,
   ...rest
 }: MoneyProps) {
   const theme = useTheme();

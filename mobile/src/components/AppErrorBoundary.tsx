@@ -173,8 +173,8 @@ const styles = StyleSheet.create({
   },
   mono: {
     fontFamily: fontFamily.mono,
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
   },
   actions: { gap: space.sm, marginTop: space.sm },
 });

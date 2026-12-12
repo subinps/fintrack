@@ -47,7 +47,7 @@ export function SourceBadge({
         style,
       ]}
     >
-      <Text variant="caption" color={palette.text} numberOfLines={1} style={styles.text}>
+      <Text variant="eyebrow" color={palette.text} numberOfLines={1} style={styles.text}>
         {label}
       </Text>
     </View>
@@ -64,8 +64,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   text: {
-    fontSize: 10,
-    lineHeight: 14,
     letterSpacing: 0.3,
   },
 });

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import React, { useRef } from 'react';
-import { Keyboard, Platform, StyleSheet, Vibration, View } from 'react-native';
+import { Keyboard, PixelRatio, Platform, StyleSheet, Vibration, View } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,7 +23,8 @@ import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
-import { COLORS, space } from './tokens';
+import { COLORS, space, typeScale } from './tokens';
+import { computeScaledFontMetrics } from './Text';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
 import { Card } from './Card';
@@ -704,5 +705,42 @@ describe('UI rendering and native interaction components', () => {
 
     fireEvent.press(getByRole('tab', { name: 'Compact' }));
     expect(onSegChange).toHaveBeenCalledWith('compact');
+  });
+
+  it('caps combined text scaling, dampens display headings, and preserves minimum readable floor', () => {
+    const scaleSpy = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    try {
+      const bodyStandard = computeScaledFontMetrics(typeScale.body, {
+        screenWidth: 390,
+        userScale: 1,
+      });
+      expect(bodyStandard.fontSize).toBe(14);
+      expect(bodyStandard.lineHeight).toBe(20);
+
+      // Extreme OS scale (2.0) + Large preset: body respects clamp while display heading is dampened
+      scaleSpy.mockReturnValue(2);
+      const bodyLarge = computeScaledFontMetrics(typeScale.body, {
+        screenWidth: 390,
+        userScale: 1.08,
+        maxMultiplier: 1.28,
+      });
+      const displayLarge = computeScaledFontMetrics(typeScale.display, {
+        screenWidth: 390,
+        userScale: 1.08,
+        maxMultiplier: 1.28,
+      });
+      expect(bodyLarge.fontSize).toBe(17.9);
+      expect(displayLarge.fontSize).toBeLessThan(30 * 1.15);
+
+      // Small 320dp screen never pushes eyebrow below readable 10.5px floor
+      scaleSpy.mockReturnValue(1);
+      const narrowEyebrow = computeScaledFontMetrics(typeScale.eyebrow, {
+        screenWidth: 320,
+        userScale: 0.93,
+      });
+      expect(narrowEyebrow.fontSize).toBeGreaterThanOrEqual(10.5);
+    } finally {
+      scaleSpy.mockRestore();
+    }
   });
 });

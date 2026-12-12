@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Sheet } from './Sheet';
-import { Text, fontScaleFactor } from './Text';
+import { Text } from './Text';
 import { Chip } from './Chip';
 import { Button, IconButton } from './Button';
 import { useTheme } from './ThemeProvider';
@@ -209,13 +209,10 @@ export function CalendarSheet({
                       ]}
                     >
                       <Text
-                        style={[
-                          styles.dayText,
-                          {
-                            color: isSelected ? colors.onPrimary : isToday ? colors.primaryStrong : colors.foreground,
-                            fontFamily: isSelected || isToday ? fontFamily.semibold : fontFamily.mono,
-                          },
-                        ]}
+                        variant="body"
+                        tabular={!isSelected && !isToday}
+                        weight={isSelected || isToday ? '600' : undefined}
+                        color={isSelected ? colors.onPrimary : isToday ? colors.primaryStrong : colors.foreground}
                       >
                         {cell.day}
                       </Text>
@@ -291,19 +288,19 @@ export function TimePickerSheet({
           <View style={styles.timeCol}>
             <IconButton icon="chevron-up" label="Increase hour" onPress={() => stepHour(1)} />
             <View style={[styles.timeBox, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
-              <Text style={[styles.timeDigit, { color: colors.foreground }]}>
+              <Text variant="h1" tabular color={colors.foreground}>
                 {String(hour12).padStart(2, '0')}
               </Text>
             </View>
             <IconButton icon="chevron-down" label="Decrease hour" onPress={() => stepHour(-1)} />
           </View>
 
-          <Text style={[styles.timeColon, { color: colors.mutedForeground }]}>:</Text>
+          <Text variant="h1" tabular color={colors.mutedForeground}>:</Text>
 
           <View style={styles.timeCol}>
             <IconButton icon="chevron-up" label="Increase minute" onPress={() => stepMinute(5)} />
             <View style={[styles.timeBox, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
-              <Text style={[styles.timeDigit, { color: colors.foreground }]}>
+              <Text variant="h1" tabular color={colors.foreground}>
                 {String(minute).padStart(2, '0')}
               </Text>
             </View>
@@ -398,10 +395,6 @@ const styles = StyleSheet.create({
   dayButton: {
     borderRadius: radius.pill,
   },
-  dayText: {
-    fontSize: 14 * fontScaleFactor(),
-    lineHeight: 18 * fontScaleFactor(),
-  },
   timeWrap: { gap: space.lg },
   timeSteppers: {
     flexDirection: 'row',
@@ -417,15 +410,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  timeDigit: {
-    fontFamily: fontFamily.monoSemibold,
-    fontSize: 28 * fontScaleFactor(),
-    lineHeight: 34 * fontScaleFactor(),
-  },
-  timeColon: {
-    fontFamily: fontFamily.monoSemibold,
-    fontSize: 26 * fontScaleFactor(),
   },
   periodBox: {
     minWidth: 64,

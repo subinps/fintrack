@@ -110,7 +110,7 @@ export const ListItem = React.memo(function ListItem({
                   { backgroundColor: badgeTone ? `${badgeTone}22` : colors.surfaceStrong },
                 ]}
               >
-                <Text variant="caption" color={badgeTone ?? colors.mutedForeground} style={{ fontSize: 10, lineHeight: 13 }}>
+                <Text variant="eyebrow" color={badgeTone ?? colors.mutedForeground} style={{ letterSpacing: 0.2 }}>
                   {badge}
                 </Text>
               </View>

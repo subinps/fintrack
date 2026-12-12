@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ACCENT_PRESETS, COLORS, FONT_PRESETS, RAW_PALETTES, applyAccent, resolveFontSet } from './tokens';
+import { ACCENT_PRESETS, COLORS, FONT_PRESETS, RAW_PALETTES, applyAccent, figures, resolveFontSet, typeScale } from './tokens';
 
 /**
  * Colour drift guard. The web app's `frontend/src/index.css` is the source of truth for the
@@ -86,5 +86,29 @@ describe('palette parity with the web app', () => {
     expect(resolveFontSet('lexend').bold).toBe('Lexend_700Bold');
     expect(resolveFontSet('system').regular).toBeUndefined();
     expect(resolveFontSet('system').mono).toBe('JetBrainsMono_500Medium');
+  });
+
+  it('maintains a monotonic integer type scale and aligned tabular figures ramp', () => {
+    const ordered = [
+      typeScale.eyebrow.size,
+      typeScale.caption.size,
+      typeScale.label.size,
+      typeScale.body.size,
+      typeScale.title.size,
+      typeScale.h3.size,
+      typeScale.h2.size,
+      typeScale.h1.size,
+      typeScale.display.size,
+    ];
+    expect(ordered).toEqual([11, 12, 13, 14, 15, 17, 20, 24, 30]);
+    for (let i = 1; i < ordered.length; i += 1) {
+      expect(ordered[i]).toBeGreaterThan(ordered[i - 1]);
+    }
+    expect(figures.display.size).toBe(typeScale.display.size);
+    expect(figures.h1.size).toBe(typeScale.h1.size);
+    expect(figures.h2.size).toBe(typeScale.h2.size);
+    expect(figures.title.size).toBe(typeScale.title.size);
+    expect(figures.body.size).toBe(typeScale.body.size);
+    expect(figures.caption.size).toBe(typeScale.caption.size);
   });
 });

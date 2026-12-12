@@ -479,7 +479,7 @@ export function resolveFontSet(preset: FontPreset): FontSet {
 
 export type TextRole = 'display' | 'h1' | 'h2' | 'h3' | 'title' | 'body' | 'label' | 'caption' | 'eyebrow';
 
-/** Balanced mobile-calibrated type scale. `figures` is the tabular money face. */
+/** Material-calibrated fintech type ramp (`11 -> 12 -> 13 -> 14 -> 15 -> 17 -> 20 -> 24 -> 30`). */
 export const typeScale: Record<
   TextRole,
   {
@@ -491,22 +491,22 @@ export const typeScale: Record<
     weight?: '400' | '500' | '600' | '700';
   }
 > = {
-  display: { size: 34, lineHeight: 40, tracking: -1.1, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
-  h1: { size: 26, lineHeight: 32, tracking: -0.7, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
-  h2: { size: 21, lineHeight: 27, tracking: -0.4, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
-  h3: { size: 17.5, lineHeight: 23, tracking: -0.2, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
-  title: { size: 15.5, lineHeight: 21, tracking: -0.1, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
-  body: { size: 14.5, lineHeight: 21, tracking: 0, family: fontFamily.regular, weightRole: 'regular', weight: '400' },
+  display: { size: 30, lineHeight: 36, tracking: -0.8, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
+  h1: { size: 24, lineHeight: 30, tracking: -0.5, family: fontFamily.bold, weightRole: 'bold', weight: '700' },
+  h2: { size: 20, lineHeight: 26, tracking: -0.3, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  h3: { size: 17, lineHeight: 23, tracking: -0.15, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  title: { size: 15, lineHeight: 21, tracking: -0.05, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  body: { size: 14, lineHeight: 20, tracking: 0, family: fontFamily.regular, weightRole: 'regular', weight: '400' },
   label: { size: 13, lineHeight: 18, tracking: 0.1, family: fontFamily.medium, weightRole: 'medium', weight: '500' },
   caption: { size: 12, lineHeight: 16, tracking: 0.15, family: fontFamily.medium, weightRole: 'medium', weight: '500' },
-  eyebrow: { size: 10.5, lineHeight: 14, tracking: 1.1, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
+  eyebrow: { size: 11, lineHeight: 15, tracking: 0.6, family: fontFamily.semibold, weightRole: 'semibold', weight: '600' },
 };
 
 export const figures = {
-  display: { size: 34, lineHeight: 40, tracking: -1.1, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
-  h1: { size: 25, lineHeight: 31, tracking: -0.6, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
-  h2: { size: 20, lineHeight: 26, tracking: -0.35, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
-  title: { size: 15.5, lineHeight: 21, tracking: -0.1, family: fontFamily.mono, weightRole: 'mono' as const },
+  display: { size: 30, lineHeight: 36, tracking: -0.8, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  h1: { size: 24, lineHeight: 30, tracking: -0.5, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  h2: { size: 20, lineHeight: 26, tracking: -0.3, family: fontFamily.monoSemibold, weightRole: 'monoSemibold' as const },
+  title: { size: 15, lineHeight: 21, tracking: -0.05, family: fontFamily.mono, weightRole: 'mono' as const },
   body: { size: 14, lineHeight: 20, tracking: 0, family: fontFamily.mono, weightRole: 'mono' as const },
   caption: { size: 12, lineHeight: 16, tracking: 0.1, family: fontFamily.mono, weightRole: 'mono' as const },
 } as const;

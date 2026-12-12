@@ -35,7 +35,7 @@ export interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> 
 
 const heights: Record<ButtonSize, number> = { sm: 38, md: 46, lg: 56 };
 const compactHeights: Record<ButtonSize, number> = { sm: 34, md: 40, lg: 50 };
-const labelVariant = { sm: 'caption', md: 'label', lg: 'title' } as const;
+const labelVariant = { sm: 'label', md: 'label', lg: 'title' } as const;
 
 /**
  * Material button: 12dp corners, 40/48/56dp heights, ripple on Android and a flat press state on
@@ -147,7 +147,7 @@ export function Button({
               color={palette.fg}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.76}
+              minimumFontScale={0.86}
               style={styles.labelText}
             >
               {label}
@@ -248,5 +248,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { fontSize: 10, lineHeight: 13 },
+  badgeText: { fontSize: 10.5, lineHeight: 13 },
 });

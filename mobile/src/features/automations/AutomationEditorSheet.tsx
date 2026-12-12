@@ -9,6 +9,7 @@ import {
   Sheet,
   Text,
   TextField,
+  useScaledTextMetrics,
   useSnackbar,
   useTheme,
 } from '../../design-system';
@@ -75,6 +76,7 @@ export function AutomationEditorSheet({
   onSaved,
 }: AutomationEditorSheetProps) {
   const { colors, fonts } = useTheme();
+  const bodyCodeMetrics = useScaledTextMetrics('label', { tabular: true });
   const snackbar = useSnackbar();
   const createAutomation = useCreateAutomation();
   const updateAutomation = useUpdateAutomation();
@@ -355,8 +357,8 @@ export function AutomationEditorSheet({
                 minHeight: 168,
                 color: colors.foreground,
                 fontFamily: fonts.mono ?? (Platform.OS === 'ios' ? 'Menlo' : 'monospace'),
-                fontSize: 13,
-                lineHeight: 19,
+                fontSize: bodyCodeMetrics.fontSize,
+                lineHeight: bodyCodeMetrics.lineHeight,
                 padding: 0,
               }}
             />

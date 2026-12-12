@@ -58,9 +58,9 @@ export type StartTab = 'index' | 'transactions' | 'plan' | 'accounts';
 export type MotionPreference = 'system' | 'reduce';
 
 export const TEXT_SIZE_OPTIONS: readonly { id: TextSizePreset; label: string; scale: number }[] = [
-  { id: 'compact', label: 'Small', scale: 0.92 },
+  { id: 'compact', label: 'Small', scale: 0.93 },
   { id: 'standard', label: 'Default', scale: 1 },
-  { id: 'large', label: 'Large', scale: 1.1 },
+  { id: 'large', label: 'Large', scale: 1.08 },
 ] as const;
 
 export const START_TABS: readonly { id: StartTab; label: string; route: '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts' }[] = [

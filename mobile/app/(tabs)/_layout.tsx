@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
+import { Text, computeScaledFontMetrics, useTheme } from '../../src/design-system';
 import { alpha, space, motion } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
@@ -39,7 +39,7 @@ const TabBarButton = React.memo(function TabBarButton({
   badge?: number;
   onPress: () => void;
 }) {
-  const { colors, reduceMotion, screenWidth, density } = useTheme();
+  const { colors, reduceMotion, screenWidth, density, textScale } = useTheme();
   const iconScale = useSharedValue(focused ? 1.04 : 1);
   const pillScaleX = useSharedValue(focused ? 1 : 0.45);
   const pillOpacity = useSharedValue(focused ? 1 : 0);
@@ -74,7 +74,10 @@ const TabBarButton = React.memo(function TabBarButton({
   const meta = TAB_META[routeName];
   const icon = meta.icon;
   const label = meta.label;
-  const tabLabelScale = fontScaleFactor(1.16) * (screenWidth < 360 || compact ? 0.92 : 1);
+  const labelMetrics = computeScaledFontMetrics(
+    { size: compact ? 11 : 12, lineHeight: compact ? 14 : 16, tracking: 0.1 },
+    { screenWidth, userScale: textScale, maxMultiplier: 1.12, minFontSize: 10.5 },
+  );
   const pillW = screenWidth < 360 || compact ? 52 : 62;
 
   return (
@@ -122,9 +125,14 @@ const TabBarButton = React.memo(function TabBarButton({
         weight={focused ? '600' : '500'}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.75}
+        minimumFontScale={0.88}
         color={focused ? colors.primaryStrong : colors.mutedForeground}
-        style={{ fontSize: 11 * tabLabelScale, lineHeight: 14 * tabLabelScale, marginTop: 3, textAlign: 'center' }}
+        style={{
+          fontSize: labelMetrics.fontSize,
+          lineHeight: labelMetrics.lineHeight,
+          marginTop: 3,
+          textAlign: 'center',
+        }}
       >
         {label}
       </Text>
@@ -249,8 +257,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: {
-    fontSize: 9,
-    lineHeight: 11,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '700',
   },
   dockOuter: {

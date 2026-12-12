@@ -23,8 +23,8 @@ import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollC
 import { SwipeDeck } from './SwipeDeck';
 import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
-import { Text, screenFontScale } from './Text';
-import { fontFamily, space } from './tokens';
+import { Text, computeScaledFontMetrics } from './Text';
+import { fontFamily, space, typeScale } from './tokens';
 import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 
 const AnimatedScroll = Animated.createAnimatedComponent(Animated.ScrollView);
@@ -126,7 +126,10 @@ export function ScreenBar({
 }) {
   const { colors, screenWidth, fonts, textScale, density } = useTheme();
   const insideTab = useIsInsideTab();
-  const titleScale = screenFontScale(screenWidth, 18) * textScale;
+  const titleMetrics = computeScaledFontMetrics(
+    { size: 18, lineHeight: 24, tracking: -0.2 },
+    { screenWidth, userScale: textScale },
+  );
   const barHeight = screenWidth < 360 || density === 'compact' ? 54 : BAR;
   return (
     <View style={[styles.bar, { height: barHeight }]}>
@@ -135,15 +138,16 @@ export function ScreenBar({
         <Animated.Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.8}
+          minimumFontScale={0.86}
           accessibilityElementsHidden
           style={[
             styles.pinnedTitle,
             {
               color: colors.foreground,
               fontFamily: fonts.semibold,
-              fontSize: 18 * titleScale,
-              lineHeight: 24 * titleScale,
+              fontSize: titleMetrics.fontSize,
+              lineHeight: titleMetrics.lineHeight,
+              letterSpacing: titleMetrics.letterSpacing,
             },
             pinnedStyle,
           ]}
@@ -167,7 +171,10 @@ export function ScreenHeader({
   largeStyle: StyleProp<ViewStyle>;
 }) {
   const { colors, screenWidth, fonts, textScale, density } = useTheme();
-  const heroScale = screenFontScale(screenWidth, 26) * textScale;
+  const heroMetrics = computeScaledFontMetrics(typeScale.h1, {
+    screenWidth,
+    userScale: textScale,
+  });
   const isCompactHeader = density === 'compact' || screenWidth < 360;
   return (
     <View
@@ -185,14 +192,15 @@ export function ScreenHeader({
         accessibilityRole="header"
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.78}
+        minimumFontScale={0.84}
         style={[
           styles.largeTitle,
           {
             color: colors.foreground,
             fontFamily: fonts.bold,
-            fontSize: 26 * heroScale,
-            lineHeight: 32 * heroScale,
+            fontSize: heroMetrics.fontSize,
+            lineHeight: heroMetrics.lineHeight,
+            letterSpacing: heroMetrics.letterSpacing,
           },
           largeStyle,
         ]}
@@ -355,9 +363,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     marginLeft: space.xs,
-    fontSize: 20,
-    lineHeight: 26,
-    letterSpacing: -0.2,
     fontFamily: fontFamily.semibold,
   },
   actions: {
@@ -369,12 +374,9 @@ const styles = StyleSheet.create({
   },
   rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 },
   largeHeader: { paddingTop: space.xs + 2, paddingBottom: space.sm + 2, overflow: 'hidden' },
-  eyebrow: { textTransform: 'uppercase', letterSpacing: 1.2 },
+  eyebrow: { textTransform: 'uppercase', letterSpacing: 0.7 },
   largeTitle: {
     fontFamily: fontFamily.bold,
-    fontSize: 30,
-    lineHeight: 36,
-    letterSpacing: -0.8,
   },
   subtitle: { marginTop: 2 },
 });
