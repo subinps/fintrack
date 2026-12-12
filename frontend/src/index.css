@@ -783,6 +783,34 @@
   }
 
 
+  /* Text size presets */
+  html[data-text-size='small'] {
+    font-size: 15px;
+  }
+  html[data-text-size='large'] {
+    font-size: 17px;
+  }
+
+  /* Compact density preset — tighter panel & table rhythm */
+  html[data-density='compact'] .panel {
+    padding: 1rem;
+  }
+  html[data-density='compact'] td,
+  html[data-density='compact'] th {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
+
+  /* Privacy mode — softly blurs monetary figures until hovered */
+  html[data-privacy='1'] .tabular-nums {
+    filter: blur(6px);
+    transition: filter 140ms ease;
+    user-select: none;
+  }
+  html[data-privacy='1'] .tabular-nums:hover {
+    filter: blur(0);
+  }
+
   /* A dot under a calendar day that already has entries */
   .has-entries {
     position: relative;

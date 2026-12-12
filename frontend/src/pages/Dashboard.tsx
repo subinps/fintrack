@@ -13,6 +13,8 @@ import {
   Bot,
   Compass,
   CreditCard,
+  Eye,
+  EyeOff,
   Landmark,
   LineChart,
   ListTree,
@@ -38,7 +40,16 @@ import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
 import { openPageHelp } from '../components/system/PageGuide';
 import { PAGE_HELP } from '../lib/page-help';
-import { requestOverviewCustomise } from '../lib/ui-prefs';
+import {
+  PRIVACY_CHANGED_EVENT,
+  WORKSPACE_PREFS_EVENT,
+  isWebTabEnabled,
+  readPrivacyMode,
+  readWorkspacePrefs,
+  requestOverviewCustomise,
+  writePrivacyMode,
+  type WebWorkspacePrefs,
+} from '../lib/ui-prefs';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -109,7 +120,7 @@ const navigation = [
     items: [
       { id: 'ai-agent', label: 'FinTrack AI', icon: Bot, hint: 'In-house assistant with BYOK' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
-      { id: 'profile', label: 'Profile', icon: UserRound, hint: 'Data and preferences' },
+      { id: 'profile', label: 'Settings', icon: UserRound, hint: 'Workspace, appearance, security & data' },
     ],
   },
 ];
@@ -117,13 +128,6 @@ const navigation = [
 const navItems = navigation.flatMap((group) => group.items);
 
 const keyByTab = Object.fromEntries(Object.entries(JUMP_TABS).map(([key, id]) => [id, key]));
-
-const paletteSections = navItems.map((item) => ({
-  id: item.id,
-  label: item.label,
-  hint: item.hint,
-  key: keyByTab[item.id],
-}));
 
 function Brand() {
   return (
@@ -204,6 +208,8 @@ export function Dashboard() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
+  const [privacyMode, setPrivacyMode] = useState<boolean>(() => readPrivacyMode());
   const [pendingTransaction, setPendingTransaction] = useState(false);
   const [entryReturnTab, setEntryReturnTab] = useState<string | null>(null);
   const activeTabRef = useRef(activeTab);
@@ -215,6 +221,43 @@ export function Dashboard() {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const isTablet = useMediaQuery('(min-width: 768px)');
   const jumpRef = useRef<{ until: number } | null>(null);
+
+  useEffect(() => {
+    const onWorkspace = (event: Event) => {
+      const detail = (event as CustomEvent<WebWorkspacePrefs>).detail;
+      setWorkspacePrefs(detail ?? readWorkspacePrefs());
+    };
+    const onPrivacy = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      setPrivacyMode(typeof detail === 'boolean' ? detail : readPrivacyMode());
+    };
+    window.addEventListener(WORKSPACE_PREFS_EVENT, onWorkspace);
+    window.addEventListener(PRIVACY_CHANGED_EVENT, onPrivacy);
+    return () => {
+      window.removeEventListener(WORKSPACE_PREFS_EVENT, onWorkspace);
+      window.removeEventListener(PRIVACY_CHANGED_EVENT, onPrivacy);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'profile' && !isWebTabEnabled(activeTab, workspacePrefs)) {
+      setActiveTab('overview');
+    }
+  }, [activeTab, workspacePrefs]);
+
+  const visibleNavigation = navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isWebTabEnabled(item.id, workspacePrefs)),
+    }))
+    .filter((group) => group.items.length > 0);
+  const visibleNavItems = visibleNavigation.flatMap((group) => group.items);
+  const visiblePaletteSections = visibleNavItems.map((item) => ({
+    id: item.id,
+    label: item.label,
+    hint: item.hint,
+    key: keyByTab[item.id],
+  }));
 
   const activeItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
   const initials = (user?.name || user?.email || 'FT')
@@ -372,7 +415,7 @@ export function Dashboard() {
   const sidebar = (compact = false) => (
     <LayoutGroup id={compact ? 'nav-mobile' : 'nav-desktop'}>
       <nav aria-label="Primary" className="flex shrink-0 flex-col gap-5 pr-1">
-        {navigation.map((group) => (
+        {visibleNavigation.map((group) => (
           <div key={group.group}>
             <p className="eyebrow mb-2 px-3">{group.group}</p>
             <div className="space-y-0.5">
@@ -493,6 +536,17 @@ export function Dashboard() {
               </div>
 
               <div className="ml-auto flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={privacyMode ? 'Show balances' : 'Hide balances'}
+                  title={privacyMode ? 'Show balances' : 'Hide balances (Privacy mode)'}
+                  onClick={() => writePrivacyMode(!privacyMode)}
+                  className={cn(privacyMode && 'bg-primary-soft text-primary-strong')}
+                >
+                  {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
                 <NotificationBell />
                 <button
                   type="button"
@@ -621,7 +675,7 @@ export function Dashboard() {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        sections={paletteSections}
+        sections={visiblePaletteSections}
         onNavigate={handleNavigate}
         onNewTransaction={openNewTransaction}
         onOpenReport={openReport}
@@ -630,9 +684,9 @@ export function Dashboard() {
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
-      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} sections={paletteSections} />
+      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} sections={visiblePaletteSections} />
 
-      {activeTab !== 'ai-agent' ? (
+      {activeTab !== 'ai-agent' && workspacePrefs.modules.ai && workspacePrefs.showFloatingAi ? (
         <button
           type="button"
           onClick={() => setAiDrawerOpen(true)}

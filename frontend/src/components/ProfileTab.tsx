@@ -1,15 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AlertTriangle,
+  Bot,
   Check,
   CheckCircle2,
   Database,
   Download,
+  Eye,
+  EyeOff,
   Globe,
   KeyRound,
   Laptop,
@@ -22,9 +26,11 @@ import {
   Pencil,
   RefreshCw,
   Shield,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
+  Type,
   Upload,
 } from 'lucide-react';
 import { AppearanceSettings } from '@/components/system/AppearanceSettings';
@@ -32,7 +38,26 @@ import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
-import { requestOverviewLayoutReset, requestOverviewCustomise } from '@/lib/ui-prefs';
+import {
+  PRIVACY_CHANGED_EVENT,
+  WEB_MODULES_META,
+  WORKSPACE_PREFS_EVENT,
+  countEnabledWebModules,
+  readDensityPreference,
+  readPrivacyMode,
+  readTextSizePreference,
+  readWorkspacePrefs,
+  requestOverviewCustomise,
+  requestOverviewLayoutReset,
+  writeDensityPreference,
+  writePrivacyMode,
+  writeTextSizePreference,
+  writeWorkspacePrefs,
+  type DensityMode,
+  type TextSizeMode,
+  type WebModuleId,
+  type WebWorkspacePrefs,
+} from '@/lib/ui-prefs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -124,7 +149,101 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
   const queryClient = useQueryClient();
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'account' | 'appearance' | 'data'>('account');
+  const [activeTab, setActiveTab] = useState<'workspace' | 'appearance' | 'account' | 'data'>('workspace');
+  const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
+  const [density, setDensityState] = useState<DensityMode>(() => readDensityPreference());
+  const [textSize, setTextSizeState] = useState<TextSizeMode>(() => readTextSizePreference());
+  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => readPrivacyMode());
+
+  useEffect(() => {
+    const onWorkspace = (event: Event) => {
+      const detail = (event as CustomEvent<WebWorkspacePrefs>).detail;
+      setWorkspacePrefs(detail ?? readWorkspacePrefs());
+    };
+    const onPrivacy = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      setPrivacyModeState(typeof detail === 'boolean' ? detail : readPrivacyMode());
+    };
+    window.addEventListener(WORKSPACE_PREFS_EVENT, onWorkspace);
+    window.addEventListener(PRIVACY_CHANGED_EVENT, onPrivacy);
+    return () => {
+      window.removeEventListener(WORKSPACE_PREFS_EVENT, onWorkspace);
+      window.removeEventListener(PRIVACY_CHANGED_EVENT, onPrivacy);
+    };
+  }, []);
+
+  const updateWorkspace = (next: WebWorkspacePrefs) => {
+    setWorkspacePrefs(next);
+    writeWorkspacePrefs(next);
+  };
+
+  const toggleModule = (id: WebModuleId, enabled: boolean) => {
+    updateWorkspace({
+      ...workspacePrefs,
+      modules: { ...workspacePrefs.modules, [id]: enabled },
+    });
+  };
+
+  const applyWorkspacePreset = (preset: 'essential' | 'everyday' | 'complete') => {
+    const modules: Record<WebModuleId, boolean> =
+      preset === 'essential'
+        ? {
+            budgets: true,
+            investments: false,
+            debts: false,
+            shared: false,
+            recurring: false,
+            insights: false,
+            tax: false,
+            ai: true,
+          }
+        : preset === 'everyday'
+          ? {
+              budgets: true,
+              investments: false,
+              debts: true,
+              shared: true,
+              recurring: true,
+              insights: true,
+              tax: false,
+              ai: true,
+            }
+          : {
+              budgets: true,
+              investments: true,
+              debts: true,
+              shared: true,
+              recurring: true,
+              insights: true,
+              tax: true,
+              ai: true,
+            };
+    updateWorkspace({ ...workspacePrefs, modules });
+    toast.success(
+      preset === 'essential'
+        ? 'Switched to Simple Essentials'
+        : preset === 'everyday'
+          ? 'Switched to Everyday Personal'
+          : 'All modules enabled',
+    );
+  };
+
+  const chooseDensity = (next: DensityMode) => {
+    setDensityState(next);
+    writeDensityPreference(next);
+    toast.success(`Layout set to ${next}`);
+  };
+
+  const chooseTextSize = (next: TextSizeMode) => {
+    setTextSizeState(next);
+    writeTextSizePreference(next);
+    toast.success(`Text size set to ${next}`);
+  };
+
+  const togglePrivacy = (next: boolean) => {
+    setPrivacyModeState(next);
+    writePrivacyMode(next);
+  };
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -530,6 +649,26 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                   <CheckCircle2 className="mr-1 h-3 w-3" />
                   Verified
                 </Badge>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('workspace')}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                >
+                  <LayoutGrid className="h-3 w-3 text-primary" />
+                  {countEnabledWebModules(workspacePrefs)}/{WEB_MODULES_META.length} modules
+                </button>
+                <button
+                  type="button"
+                  onClick={() => togglePrivacy(!privacyMode)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                    privacyMode
+                      ? 'border-primary/40 bg-primary-soft text-primary-strong'
+                      : 'border-border bg-surface text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {privacyMode ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  {privacyMode ? 'Balances hidden' : 'Privacy mode'}
+                </button>
                 {googleConnected && (
                   <Badge variant="outline" className="border-primary/30 bg-primary/5 px-2.5 py-0.5 text-primary">
                     Google Linked
@@ -586,23 +725,185 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       {/* Sub-navigation Tabs */}
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setActiveTab(v as 'account' | 'appearance' | 'data')}
+        onValueChange={(v) => setActiveTab(v as 'workspace' | 'appearance' | 'account' | 'data')}
         className="space-y-6"
       >
-        <TabsList className="grid w-full grid-cols-3 rounded-panel border border-border bg-surface p-1 h-auto">
-          <TabsTrigger value="account" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
-            <Shield className="h-4 w-4" />
-            <span>Account & Devices</span>
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4">
+          <TabsTrigger value="workspace" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>Workspace</span>
           </TabsTrigger>
           <TabsTrigger value="appearance" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
             <Palette className="h-4 w-4" />
             <span>Appearance</span>
+          </TabsTrigger>
+          <TabsTrigger value="account" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
+            <Shield className="h-4 w-4" />
+            <span>Account</span>
           </TabsTrigger>
           <TabsTrigger value="data" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
             <Database className="h-4 w-4" />
             <span>Data & Danger</span>
           </TabsTrigger>
         </TabsList>
+
+        {/* TAB 0: WORKSPACE & MODULES */}
+        <TabsContent value="workspace" className="space-y-5">
+          <Card className="border-border shadow-panel">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                    <LayoutGrid className="h-4 w-4 text-primary" />
+                    Workspace & Active Modules
+                  </CardTitle>
+                  <CardDescription>
+                    Hide features you don&apos;t use to keep your sidebar, search, and FinTrack workspace clean and focused.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => applyWorkspacePreset('essential')}
+                  >
+                    Simple Essentials
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => applyWorkspacePreset('everyday')}
+                  >
+                    Everyday
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs"
+                    onClick={() => applyWorkspacePreset('complete')}
+                  >
+                    All Features
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              {WEB_MODULES_META.map((mod) => {
+                const enabled = workspacePrefs.modules[mod.id] !== false;
+                return (
+                  <div
+                    key={mod.id}
+                    className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                      enabled
+                        ? 'border-primary/25 bg-primary/[0.03]'
+                        : 'border-border bg-surface/50 opacity-80'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium text-foreground">{mod.label}</p>
+                      <p className="text-xs text-muted-foreground">{mod.description}</p>
+                    </div>
+                    <Switch
+                      checked={enabled}
+                      onCheckedChange={(val) => toggleModule(mod.id, val)}
+                      aria-label={`Toggle ${mod.label}`}
+                    />
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <Card className="border-border shadow-panel">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <Bot className="h-4 w-4 text-primary" />
+                  Quick Controls & Privacy
+                </CardTitle>
+                <CardDescription>
+                  Tailor floating shortcuts and balance visibility across your browser session.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface/60 p-3.5">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-medium text-foreground">Floating FinTrack AI button</p>
+                    <p className="text-xs text-muted-foreground">
+                      Show quick-open AI drawer button in the bottom-right corner across pages.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={workspacePrefs.showFloatingAi}
+                    disabled={!workspacePrefs.modules.ai}
+                    onCheckedChange={(val) => updateWorkspace({ ...workspacePrefs, showFloatingAi: val })}
+                    aria-label="Toggle floating AI button"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface/60 p-3.5">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-medium text-foreground">Privacy mode (blur amounts)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Blurs rupee totals on screen until hovered — handy when screen sharing.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={privacyMode}
+                    onCheckedChange={togglePrivacy}
+                    aria-label="Toggle privacy mode"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border shadow-panel">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <LayoutDashboard className="h-4 w-4 text-primary" />
+                  Where FinTrack opens
+                </CardTitle>
+                <CardDescription>Default landing screen after sign-in.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2 sm:grid-cols-2">
+                {[
+                  { id: 'overview', label: 'Overview', hint: 'Net worth & monthly pulse' },
+                  { id: 'transactions', label: 'Transactions', hint: 'Full ledger & drafts' },
+                  { id: 'income-expense', label: 'Income & Expenses', hint: 'Cash in vs out' },
+                  { id: 'budgets', label: 'Budgets', hint: 'Monthly targets' },
+                  { id: 'shared', label: 'Shared Splits', hint: 'Groups & settlements' },
+                  { id: 'ai-agent', label: 'FinTrack AI', hint: 'Chat & memories' },
+                ].map((option) => {
+                  const selected = landing === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => chooseLanding(option.id)}
+                      aria-pressed={selected}
+                      className={`flex min-h-[44px] items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition-colors ${
+                        selected
+                          ? 'border-primary/40 bg-primary/5'
+                          : 'border-border bg-surface/60 hover:border-border-strong'
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-small font-medium text-foreground">{option.label}</span>
+                        <span className="block truncate text-[11px] text-muted-foreground">{option.hint}</span>
+                      </span>
+                      {selected && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
 
         {/* TAB 1: ACCOUNT & DEVICES */}
         <TabsContent value="account" className="space-y-6">
@@ -904,41 +1205,74 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
             <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
               <div className="mb-4 flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+                  <Type className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 className="text-body font-semibold text-foreground">Where FinTrack opens</h3>
-                  <p className="text-caption text-muted-foreground">Default landing screen after sign-in.</p>
+                  <h3 className="text-body font-semibold text-foreground">Text size &amp; layout density</h3>
+                  <p className="text-caption text-muted-foreground">Tune readability and spacing across tables and cards.</p>
                 </div>
               </div>
-              <div className="grid gap-2" role="group" aria-label="Start screen">
-                {[
-                  { id: 'overview', label: 'Overview', hint: 'Net worth and this month' },
-                  { id: 'transactions', label: 'Transactions', hint: 'The full double-entry ledger' },
-                  { id: 'budgets', label: 'Budgets & goals', hint: 'What is left to spend' },
-                  { id: 'reports', label: 'Reports', hint: 'P&L, balance sheet, cash flow' },
-                ].map((option) => {
-                  const selected = landing === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => chooseLanding(option.id)}
-                      aria-pressed={selected}
-                      className={`flex min-h-[44px] items-center justify-between gap-3 rounded-control border px-3 py-2 text-left transition-colors duration-feedback ease-vault ${
-                        selected
-                          ? 'border-primary/40 bg-primary/5'
-                          : 'border-border bg-surface/60 hover:border-border-strong'
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-small font-medium text-foreground">{option.label}</span>
-                        <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
-                      </span>
-                      {selected && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
+
+              <div className="space-y-4">
+                <div>
+                  <p className="eyebrow mb-2">Layout density</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'comfortable' as const, label: 'Comfortable', hint: 'Open spacing' },
+                      { id: 'compact' as const, label: 'Compact', hint: 'More rows on screen' },
+                    ].map((option) => {
+                      const selected = density === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => chooseDensity(option.id)}
+                          aria-pressed={selected}
+                          className={`flex min-h-[44px] items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition-colors ${
+                            selected
+                              ? 'border-primary/40 bg-primary/5'
+                              : 'border-border bg-surface/60 hover:border-border-strong'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-small font-medium text-foreground">{option.label}</span>
+                            <span className="block truncate text-[11px] text-muted-foreground">{option.hint}</span>
+                          </span>
+                          {selected && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="eyebrow mb-2">Text size</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'small' as const, label: 'Small', hint: '15px base' },
+                      { id: 'default' as const, label: 'Default', hint: '16px base' },
+                      { id: 'large' as const, label: 'Large', hint: '17px base' },
+                    ].map((option) => {
+                      const selected = textSize === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => chooseTextSize(option.id)}
+                          aria-pressed={selected}
+                          className={`flex min-h-[44px] flex-col justify-center rounded-control border px-3 py-2 text-left transition-colors ${
+                            selected
+                              ? 'border-primary/40 bg-primary/5'
+                              : 'border-border bg-surface/60 hover:border-border-strong'
+                          }`}
+                        >
+                          <span className="text-small font-medium text-foreground">{option.label}</span>
+                          <span className="text-[11px] text-muted-foreground">{option.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
