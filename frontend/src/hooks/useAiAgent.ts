@@ -61,6 +61,45 @@ export interface StoredAiAgentConfig {
 }
 
 const STORAGE_KEY = 'fintrack_ai_agent_config';
+const THREAD_STORAGE_KEY = 'fintrack_ai_thread';
+
+export interface AiChatItem {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  executedTools?: ExecutedToolTrace[];
+  pendingActions?: PendingWriteAction[];
+  resolvedIds?: string[];
+  skippedIds?: string[];
+}
+
+export const INITIAL_AI_MESSAGES: AiChatItem[] = [
+  {
+    id: 'welcome',
+    role: 'assistant',
+    content:
+      'Ask FinTrack AI to record expenses, check safe-to-spend, or summarize your books using your connected API key.',
+  },
+];
+
+export function loadAiThread(): AiChatItem[] {
+  try {
+    const raw = sessionStorage.getItem(THREAD_STORAGE_KEY);
+    if (!raw) return INITIAL_AI_MESSAGES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as AiChatItem[]) : INITIAL_AI_MESSAGES;
+  } catch {
+    return INITIAL_AI_MESSAGES;
+  }
+}
+
+export function saveAiThread(items: AiChatItem[]): void {
+  try {
+    sessionStorage.setItem(THREAD_STORAGE_KEY, JSON.stringify(items.slice(-40)));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
   {

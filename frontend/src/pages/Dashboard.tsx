@@ -58,6 +58,7 @@ const BudgetsTab = lazy(() => import('../components/BudgetsTab').then(module => 
 const GoalsTab = lazy(() => import('../components/GoalsTab').then(module => ({ default: module.GoalsTab })));
 const ConnectAiTab = lazy(() => import('../components/ConnectAiTab').then(module => ({ default: module.ConnectAiTab })));
 const AiAgentTab = lazy(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentTab })));
+const AiAgentWorkspace = lazy(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentWorkspace })));
 const AutomationsTab = lazy(() => import('../components/AutomationsTab').then(module => ({ default: module.AutomationsTab })));
 const SplitsTab = lazy(() => import('../components/SplitsTab').then(module => ({ default: module.SplitsTab })));
 const ReconcileTab = lazy(() => import('../components/ReconcileTab').then(module => ({ default: module.ReconcileTab })));
@@ -202,6 +203,7 @@ export function Dashboard() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [pendingTransaction, setPendingTransaction] = useState(false);
   const [entryReturnTab, setEntryReturnTab] = useState<string | null>(null);
   const activeTabRef = useRef(activeTab);
@@ -629,6 +631,33 @@ export function Dashboard() {
       />
 
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} sections={paletteSections} />
+
+      {activeTab !== 'ai-agent' ? (
+        <button
+          type="button"
+          onClick={() => setAiDrawerOpen(true)}
+          aria-label="Open FinTrack AI Assistant"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary px-4 py-2.5 text-[13px] font-medium text-primary-foreground shadow-lifted transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Bot className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">FinTrack AI</span>
+        </button>
+      ) : null}
+
+      <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
+        <SheetContent side="right" className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[460px]">
+          <SheetTitle className="sr-only">FinTrack AI Assistant</SheetTitle>
+          <Suspense fallback={<TabLoading />}>
+            <AiAgentWorkspace
+              compact
+              onExpandToTab={() => {
+                setAiDrawerOpen(false);
+                setActiveTab('ai-agent');
+              }}
+            />
+          </Suspense>
+        </SheetContent>
+      </Sheet>
 
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>
