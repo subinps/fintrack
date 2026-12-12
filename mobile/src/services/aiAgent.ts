@@ -118,6 +118,20 @@ const VIRTUAL_TOOLS: AgentToolDef[] = [
             date: { type: 'string' },
           },
         },
+        pendingTransaction: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: ['EXPENSE', 'INCOME', 'TRANSFER'] },
+            amount: { type: 'number' },
+            description: { type: 'string' },
+            paid_from: { type: 'string' },
+            category: { type: 'string' },
+            to_account: { type: 'string' },
+            date: { type: 'string' },
+            sourceApp: { type: 'string' },
+            notificationText: { type: 'string' },
+          },
+        },
         question: { type: 'string' },
       },
       required: ['accounts'],
@@ -155,6 +169,7 @@ const VIRTUAL_TOOL_NAMES = new Set(VIRTUAL_TOOLS.map((t) => t.name));
 const COMPACT_LOCAL_LLM_TOOL_NAMES = new Set([
   'list_accounts',
   'list_transactions',
+  'list_drafts',
   'quick_add_expense',
   'post_transaction',
   'list_budgets',
@@ -299,10 +314,13 @@ function handleVirtualToolCall(params: {
         };
       });
 
-    const pendingExpense =
-      args.pendingExpense && typeof args.pendingExpense === 'object'
+    const pendingTx =
+      (args.pendingTransaction && typeof args.pendingTransaction === 'object'
+        ? (args.pendingTransaction as Record<string, unknown>)
+        : null) ??
+      (args.pendingExpense && typeof args.pendingExpense === 'object'
         ? (args.pendingExpense as Record<string, unknown>)
-        : null;
+        : null);
 
     executedTools.push({
       id,
@@ -315,6 +333,10 @@ function handleVirtualToolCall(params: {
     });
 
     const summary = suggestedAccounts.map((a) => `${a.name} (${a.type})`).join(', ');
+    const followTool =
+      pendingTx && (pendingTx.kind === 'INCOME' || pendingTx.kind === 'TRANSFER')
+        ? 'post_transaction'
+        : 'quick_add_expense';
     return {
       askAccountPending: {
         id: `${id}_create`,
@@ -326,17 +348,17 @@ function handleVirtualToolCall(params: {
           typeof args.question === 'string' && args.question.trim()
             ? args.question.trim()
             : `I could not find ${summary}. Create it below with one tap:`,
-        ...(pendingExpense && pendingExpense.amount && pendingExpense.description
+        ...(pendingTx && pendingTx.amount && pendingTx.description
           ? {
               followUpAction: {
-                tool: 'quick_add_expense',
-                label: describeMobileToolActivity('quick_add_expense', pendingExpense, true),
-                arguments: pendingExpense,
+                tool: followTool,
+                label: describeMobileToolActivity(followTool, pendingTx, true),
+                arguments: pendingTx,
               },
             }
           : {}),
       },
-      toolResultPayload: { prompted: true },
+      toolResultPayload: { stagedForApproval: true, prompted: true },
     };
   }
 
@@ -411,7 +433,7 @@ async function runOnDeviceLlamaLoop(params: {
   const mergedTools = [
     ...params.tools,
     ...(params.autonomous
-      ? VIRTUAL_TOOLS.filter((vt) => vt.name === 'save_memory' || vt.name === 'delete_memory')
+      ? VIRTUAL_TOOLS.filter((vt) => vt.name !== 'ask_account_choice' && !params.tools.some((t) => t.name === vt.name))
       : VIRTUAL_TOOLS.filter((vt) => !params.tools.some((t) => t.name === vt.name))),
   ];
   const compactTools = mergedTools.filter((t) => COMPACT_LOCAL_LLM_TOOL_NAMES.has(t.name));
@@ -433,10 +455,10 @@ async function runOnDeviceLlamaLoop(params: {
     buildMemoryBlock(workingMemories),
     'Rule 1: Call list_accounts first to inspect real account names and match related categories semantically (e.g. "zomato order 400" -> Food, Zomato, Dinner, or Dining category).',
     params.autonomous
-      ? 'Rule 2: AUTONOMOUS NOTIFICATION DRAFTING MODE: Never ask questions or pause. Match paying account and category from list_accounts (or pick closest fallback) and call quick_add_expense or post_transaction immediately to save every real transaction as a DRAFT.'
+      ? 'Rule 2: AUTONOMOUS NOTIFICATION DRAFTING MODE: Never ask open-ended clarifying questions. Inspect list_accounts + list_drafts/list_transactions first, match existing accounts semantically, and call quick_add_expense or post_transaction immediately to save real transactions as DRAFTs.'
       : 'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
     params.autonomous
-      ? 'Rule 3: Skip OTPs, promos, balance checks, and failed/declined alerts. Merge duplicate alerts and use post_transaction for transfers or income.'
+      ? 'Rule 3: Skip OTPs, promos, balance checks, and failed/declined alerts. When an alert involves a missing bank, card, income source, or expense category NOT in list_accounts yet, call suggest_create_account with prefilled accounts + pendingTransaction (kind, amount, description, paid_from, category, to_account, date) so both are staged for approval.'
       : 'Rule 3: If list_accounts has NO matching EXPENSE, INCOME, ASSET, or LIABILITY account, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so user can create it in 1 tap.',
     'Rule 4: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
     'Rule 5: If the user asks you to remember a preference, call save_memory.',
@@ -453,6 +475,7 @@ async function runOnDeviceLlamaLoop(params: {
   });
 
   const executedTools: MobileExecutedTool[] = [];
+  const autonomousPendingActions: MobilePendingAction[] = [];
   const memoryOperations: MobileMemoryMutation[] = [];
   const transcript: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
     { role: 'system', content: systemPrompt },
@@ -484,12 +507,19 @@ async function runOnDeviceLlamaLoop(params: {
           provider: 'local',
           model: model.name,
           executedTools,
-          pendingActions: [],
+          pendingActions: params.autonomous ? autonomousPendingActions : [],
           memoryOperations,
         };
       }
 
-      if (VIRTUAL_TOOL_NAMES.has(parsed.tool) && !params.autonomous) {
+      if (VIRTUAL_TOOL_NAMES.has(parsed.tool)) {
+        if (params.autonomous && parsed.tool === 'ask_account_choice') {
+          transcript.push({
+            role: 'user',
+            content: 'In autonomous notification mode, do not ask in chat. Either match existing accounts or call suggest_create_account.',
+          });
+          continue;
+        }
         params.onStatus?.(describeMobileToolActivity(parsed.tool, parsed.arguments, false));
         const handled = handleVirtualToolCall({
           id: `vtool_${Date.now()}_${step}`,
@@ -500,16 +530,20 @@ async function runOnDeviceLlamaLoop(params: {
           memories: workingMemories,
         });
         if (handled.askAccountPending) {
-          return {
-            reply:
-              handled.askAccountPending.description ||
-              'Which account did you pay from? Choose it below.',
-            provider: 'local',
-            model: model.name,
-            executedTools,
-            pendingActions: [handled.askAccountPending],
-            memoryOperations,
-          };
+          if (params.autonomous && parsed.tool === 'suggest_create_account') {
+            autonomousPendingActions.push(handled.askAccountPending);
+          } else if (!params.autonomous) {
+            return {
+              reply:
+                handled.askAccountPending.description ||
+                'Which account did you pay from? Choose it below.',
+              provider: 'local',
+              model: model.name,
+              executedTools,
+              pendingActions: [handled.askAccountPending],
+              memoryOperations,
+            };
+          }
         }
         transcript.push({
           role: 'assistant',
@@ -585,7 +619,7 @@ async function runOnDeviceLlamaLoop(params: {
       provider: 'local',
       model: model.name,
       executedTools,
-      pendingActions: [],
+      pendingActions: params.autonomous ? autonomousPendingActions : [],
       memoryOperations,
     };
   } finally {
@@ -608,12 +642,13 @@ async function runOfflineCloudLoop(params: {
   const allTools = params.autonomous
     ? [
         ...LOCAL_TOOL_DEFINITIONS,
-        ...VIRTUAL_TOOLS.filter((t) => t.name === 'save_memory' || t.name === 'delete_memory'),
+        ...VIRTUAL_TOOLS.filter((t) => t.name !== 'ask_account_choice'),
       ]
     : [...LOCAL_TOOL_DEFINITIONS, ...VIRTUAL_TOOLS];
   const accessMap = new Map(allTools.map((t) => [t.name, t.access]));
   const descMap = new Map(allTools.map((t) => [t.name, t.description]));
   const executedTools: MobileExecutedTool[] = [];
+  const autonomousPendingActions: MobilePendingAction[] = [];
   const memoryOperations: MobileMemoryMutation[] = [];
   const workingMemories = [...params.memories];
   const preset = getCloudProviderPreset(params.provider);
@@ -627,10 +662,10 @@ async function runOfflineCloudLoop(params: {
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
         params.autonomous
-          ? 'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts and list_transactions first to inspect accounts and avoid duplicates, match accounts semantically (or pick closest fallback), skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save every real transaction as a DRAFT.'
+          ? 'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts, list_drafts, and list_transactions first to inspect accounts and avoid duplicating existing drafts or transactions, match accounts semantically, skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save valid transactions as DRAFTs.'
           : 'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
         params.autonomous
-          ? 'INCOME & TRANSFERS: Use post_transaction with balanced positive/negative rupee splits for income or between-account transfers.'
+          ? 'MISSING ACCOUNTS & TRANSFERS: Use post_transaction for income or transfers. If an alert clearly names a missing bank account, card, income source, or expense category NOT in list_accounts (instead of guessing an unrelated account), call suggest_create_account with prefilled accounts + pendingTransaction (kind, amount, description, paid_from, category, to_account, date) so both the new account and waiting transaction are staged together in Drafts.'
           : 'MISSING ACCOUNT CREATION: When no existing EXPENSE, INCOME, ASSET, or LIABILITY account in list_accounts fits the user request, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so the user can create it with one tap inside chat.',
         'MEMORY RULE: When the user asks you to remember a preference (like always using HDFC Savings as default), call save_memory immediately and confirm cleanly.',
       ].join('\n\n'),
@@ -661,7 +696,7 @@ async function runOfflineCloudLoop(params: {
         provider: params.provider,
         model: resolvedModel,
         executedTools,
-        pendingActions: [],
+        pendingActions: params.autonomous ? autonomousPendingActions : [],
         memoryOperations,
       };
     }
@@ -792,6 +827,9 @@ async function runOfflineCloudLoop(params: {
           memoryOperations,
           memories: workingMemories,
         });
+        if (params.autonomous && call.name === 'suggest_create_account' && handled.askAccountPending) {
+          autonomousPendingActions.push(handled.askAccountPending);
+        }
         thread.push({
           role: 'tool',
           toolCallId: call.id,
@@ -828,7 +866,7 @@ async function runOfflineCloudLoop(params: {
     provider: params.provider,
     model: resolvedModel,
     executedTools,
-    pendingActions: [],
+    pendingActions: params.autonomous ? autonomousPendingActions : [],
     memoryOperations,
   };
 }

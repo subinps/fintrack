@@ -53,6 +53,8 @@ describe('pushNotifications mobile service', () => {
 
   it('routes split, recurring, bill, budget, and automation notifications accurately', () => {
     expect(routeFromNotificationData({ route: '/splits' })).toBe('/splits');
+    expect(routeFromNotificationData({ route: '/(tabs)/transactions?view=drafts' })).toBe('/(tabs)/transactions?view=drafts');
+    expect(routeFromNotificationData({ url: '/(tabs)/transactions?view=drafts' })).toBe('/(tabs)/transactions?view=drafts');
     expect(routeFromNotificationData({ type: 'split_expense' })).toBe('/splits');
     expect(routeFromNotificationData({ type: 'RECURRING_REMINDER' })).toBe('/recurring');
     expect(routeFromNotificationData({ type: 'RECURRING_POSTED' })).toBe('/recurring');

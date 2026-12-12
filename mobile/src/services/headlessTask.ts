@@ -95,12 +95,27 @@ export const headlessNotificationHandler = async (data: any) => {
     if (autoProcess && parserInfo.ready) {
       try {
         const res = await runAgenticQueueProcessing();
-        if (res.draftedCount > 0) {
+        if (res.draftedCount > 0 || res.accountProposalCount > 0) {
+          const parts: string[] = [];
+          if (res.draftedCount > 0) {
+            parts.push(`${res.draftedCount} Transaction Draft${res.draftedCount > 1 ? 's' : ''}`);
+          }
+          if (res.accountProposalCount > 0) {
+            parts.push(
+              `${res.accountProposalCount} Account Proposal${res.accountProposalCount > 1 ? 's' : ''}`,
+            );
+          }
           await Notifications.scheduleNotificationAsync({
             content: {
-              title: `${res.draftedCount} Draft Transaction${res.draftedCount > 1 ? 's' : ''} Ready`,
-              body: 'FinTrack AI drafted your alert using your accounts. Tap to review and approve.',
-              data: { url: '/(tabs)/transactions' },
+              title: `${parts.join(' & ')} Ready`,
+              body:
+                res.accountProposalCount > 0
+                  ? 'Tap to approve suggested accounts and review your drafted alerts in Drafts.'
+                  : 'FinTrack AI drafted your alert using your accounts. Tap to review and approve.',
+              data: {
+                route: '/(tabs)/transactions?view=drafts',
+                url: '/(tabs)/transactions?view=drafts',
+              },
             },
             trigger: null,
           });
@@ -123,7 +138,7 @@ export const headlessNotificationHandler = async (data: any) => {
       content: {
         title: 'Transaction Alert Captured',
         body: 'Tap to let FinTrack AI draft and file this alert.',
-        data: { url: '/automation' },
+        data: { route: '/automation', url: '/automation' },
       },
       trigger: null,
     });

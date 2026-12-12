@@ -30,7 +30,7 @@ export const useTransactionAutomation = () => {
 
       setIsProcessing(true);
       const res = await runAgenticQueueProcessing();
-      if (res.draftedCount > 0) {
+      if (res.draftedCount > 0 || res.accountProposalCount > 0) {
         invalidateLedger();
       }
     } catch {

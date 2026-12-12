@@ -30,6 +30,17 @@ export const LOCAL_TOOL_DEFINITIONS: AgentToolDef[] = [
     },
   },
   {
+    name: 'list_drafts',
+    description: 'List draft transactions currently waiting for approval in Drafts.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number' },
+      },
+    },
+  },
+  {
     name: 'quick_add_expense',
     description:
       'Record a simple expense in rupees from a specified paying account (bank/cash/credit card) to an expense category. Only call once you know paid_from or have a matching saved memory.',
@@ -120,11 +131,26 @@ export async function executeLocalTool(
         };
       }
 
-      case 'list_transactions': {
+      case 'list_transactions':
+      case 'search_transactions': {
+        const q =
+          typeof args.q === 'string'
+            ? args.q
+            : typeof args.query === 'string'
+              ? args.query
+              : undefined;
         const res = await ledger.listTransactions({
-          q: typeof args.q === 'string' ? args.q : undefined,
+          q,
           limit: typeof args.limit === 'number' ? Math.min(Math.max(1, args.limit), 50) : 15,
           status: typeof args.status === 'string' ? args.status : 'COMPLETED',
+        });
+        return { isError: false, result: res };
+      }
+
+      case 'list_drafts': {
+        const res = await ledger.listTransactions({
+          limit: typeof args.limit === 'number' ? Math.min(Math.max(1, args.limit), 50) : 25,
+          status: 'DRAFT',
         });
         return { isError: false, result: res };
       }
@@ -231,18 +257,39 @@ export async function executeLocalTool(
         };
       }
 
-      case 'post_transaction': {
+      case 'post_transaction':
+      case 'create_transaction': {
         const description = String(args.description ?? '').trim();
-        const rawSplits = Array.isArray(args.splits) ? args.splits : [];
-        if (!description || rawSplits.length < 2) {
+        const rawEntries = Array.isArray(args.splits)
+          ? args.splits
+          : Array.isArray(args.lines)
+            ? args.lines
+            : [];
+        if (!description || rawEntries.length < 2) {
           return { isError: true, result: { error: 'Provide description and at least two splits.' } };
         }
+        const allAccounts = rawEntries.some((entry) => typeof entry?.account === 'string' && !entry?.accountId)
+          ? await ledger.listAccounts()
+          : [];
+        const resolvedSplits = rawEntries.map((entry) => {
+          if (typeof entry?.accountId === 'number') {
+            return { accountId: entry.accountId, amount: Number(entry.amount) };
+          }
+          const query = String(entry?.account ?? '').trim().toLowerCase();
+          const matched = allAccounts.find(
+            (a) => a.name.toLowerCase() === query || a.name.toLowerCase().includes(query),
+          );
+          if (!matched) {
+            throw new Error(`No account matched "${String(entry?.account ?? '')}"`);
+          }
+          return { accountId: matched.id, amount: Number(entry.amount) };
+        });
         const created = await ledger.createTransaction({
           description,
           date: typeof args.date === 'string' && args.date.trim() ? args.date.trim() : new Date().toISOString(),
           status: writeMode === 'DIRECT' ? 'COMPLETED' : 'DRAFT',
           source: 'MCP',
-          splits: rawSplits,
+          splits: resolvedSplits,
         });
         return { isError: false, result: created };
       }
@@ -285,7 +332,10 @@ export function describeMobileToolActivity(
     case 'list_accounts':
       return done ? 'Checked your accounts' : 'Checking your accounts…';
     case 'list_transactions':
+    case 'search_transactions':
       return done ? 'Checked recent transactions' : 'Looking up recent transactions…';
+    case 'list_drafts':
+      return done ? 'Checked pending drafts' : 'Checking pending drafts…';
     case 'list_budgets':
       return done ? 'Checked budgets' : 'Reading your budget status…';
     case 'safe_to_spend':
@@ -300,6 +350,7 @@ export function describeMobileToolActivity(
       return target ? `Preparing ${target} expense…` : 'Preparing expense entry…';
     }
     case 'post_transaction':
+    case 'create_transaction':
       return done
         ? `Prepared "${desc || 'ledger entry'}"`
         : `Preparing "${desc || 'ledger entry'}"…`;

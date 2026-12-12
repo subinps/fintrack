@@ -27,6 +27,11 @@ import api from '../../lib/api';
 import { handleRequest } from '../local/router';
 import { useTestBackend } from '../local/store';
 import { seedLocalData } from '../local/extra';
+import {
+  approveDraftAccountProposal,
+  DraftAccountProposalStore,
+  resolveDraftProposalWithExistingAccount,
+} from '../draftProposals';
 
 const mockStoreMap = new Map<string, string>();
 jest.mock('../../lib/secureStore', () => ({
@@ -483,6 +488,144 @@ describe('Mobile AI agent & BYOK providers', () => {
     } finally {
       getSpy.mockRestore();
       putSpy.mockRestore();
+    }
+  });
+
+  it('stages missing account proposals from notifications and approves them into accounts plus draft transactions', async () => {
+    useTestBackend();
+    await seedLocalData();
+    await DraftAccountProposalStore.clearAll();
+    const existingFood = await handleRequest('post', '/accounts', {
+      name: 'Food & Dining',
+      type: 'EXPENSE',
+      subType: 'Food',
+    });
+    const existingBank = await handleRequest('post', '/accounts', {
+      name: 'HDFC Savings',
+      type: 'ASSET',
+      subType: 'Bank',
+      openingBalance: '5000.00',
+    });
+
+    await saveProviderCredentials('openai', { apiKey: 'sk-test-prop', model: 'gpt-4o-mini' });
+    await setActiveAiEngine('openai');
+    mockStoreMap.set('app_mode', 'local');
+
+    const providerSpy = jest
+      .spyOn(aiProviders, 'callCloudProviderDirect')
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gpt-4o-mini',
+        toolCalls: [
+          { id: 'tc1', name: 'list_accounts', arguments: {} },
+          { id: 'tc2', name: 'list_drafts', arguments: {} },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gpt-4o-mini',
+        toolCalls: [
+          {
+            id: 'tc3',
+            name: 'suggest_create_account',
+            arguments: {
+              accounts: [
+                {
+                  name: 'Kotak Bank',
+                  type: 'ASSET',
+                  subType: 'Bank',
+                  reason: 'Detected debit alert from Kotak Bank not yet in ledger.',
+                },
+              ],
+              pendingTransaction: {
+                kind: 'EXPENSE',
+                amount: 640,
+                description: 'FreshMart order',
+                paid_from: 'Kotak Bank',
+                category: 'Food & Dining',
+                date: '2026-12-12',
+              },
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Staged Kotak Bank creation proposal and ₹640 FreshMart waiting draft.',
+        model: 'gpt-4o-mini',
+        toolCalls: [],
+      });
+
+    try {
+      const result = await processNotificationsWithAgenticAi([
+        {
+          id: 'notif-kotak-1',
+          appName: 'Kotak Bank',
+          title: 'Kotak Debit Alert',
+          text: 'Debited ₹640 from Kotak Bank A/c at FreshMart',
+          timestamp: '2026-12-12T12:15:00.000Z',
+        },
+      ]);
+
+      expect(result.accountProposalCount).toBe(1);
+      const proposals = await DraftAccountProposalStore.getProposals();
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0].accounts[0].name).toBe('Kotak Bank');
+      expect(proposals[0].pendingTransaction?.amount).toBe(640);
+      expect(proposals[0].notificationText).toContain('Kotak Bank');
+
+      // Approve proposal: creates Kotak Bank + stages the ₹640 DRAFT transaction automatically
+      const existingFoodAcc = existingFood.data as { id: number; name: string; type: string };
+      const existingBankAcc = existingBank.data as { id: number; name: string; type: string };
+      const approved = await approveDraftAccountProposal({
+        proposal: proposals[0],
+        existingAccounts: [existingFoodAcc, existingBankAcc],
+        createAccount: async (payload) =>
+          ((await handleRequest('post', '/accounts', payload)).data as {
+            id: number;
+            name: string;
+            type: string;
+          }),
+        createDraftTransaction: async (txPayload) =>
+          ((await handleRequest('post', '/transactions', txPayload as unknown as Record<string, unknown>))
+            .data as { id?: number }),
+      });
+
+      expect(approved.createdAccounts.map((a) => a.name)).toEqual(['Kotak Bank']);
+      expect(typeof approved.draftedTransactionId).toBe('number');
+      expect(await DraftAccountProposalStore.getProposals()).toHaveLength(0);
+
+      // Verify drafted tx appears in list_drafts
+      const draftsOut = await executeLocalTool('list_drafts', { limit: 10 }, 'DRAFT');
+      expect(draftsOut.isError).toBe(false);
+      const draftItems = (draftsOut.result as { data: Array<{ id: number; description: string }> }).data;
+      expect(draftItems.some((d) => d.id === approved.draftedTransactionId && d.description === 'FreshMart order')).toBe(true);
+
+      // Staging another proposal and resolving with an existing account skips account creation
+      const extraProposals = await DraftAccountProposalStore.addProposals([
+        {
+          accounts: [{ name: 'Alt Wallet', type: 'ASSET', subType: 'Cash' }],
+          pendingTransaction: {
+            kind: 'EXPENSE',
+            amount: 120,
+            description: 'Coffee Shop',
+            paidFrom: 'Alt Wallet',
+            category: 'Food & Dining',
+          },
+        },
+      ]);
+      const linked = await resolveDraftProposalWithExistingAccount({
+        proposal: extraProposals[0],
+        selectedAccount: existingBankAcc,
+        existingAccounts: [existingFoodAcc, existingBankAcc],
+        createDraftTransaction: async (txPayload) =>
+          ((await handleRequest('post', '/transactions', txPayload as unknown as Record<string, unknown>))
+            .data as { id?: number }),
+      });
+      expect(typeof linked.draftedTransactionId).toBe('number');
+      expect(await DraftAccountProposalStore.getProposals()).toHaveLength(0);
+    } finally {
+      providerSpy.mockRestore();
+      await DraftAccountProposalStore.clearAll();
     }
   });
 });

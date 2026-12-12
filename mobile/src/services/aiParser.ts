@@ -9,6 +9,10 @@ import { getLocalAiRuntimeStatus, getReadyLocalModel } from './localAi';
 import { type NotificationInput } from './localAiParser';
 import { NotificationStore } from './notificationStore';
 import { AutomationHistoryService } from './automationHistory';
+import {
+  DraftAccountProposalStore,
+  type DraftAccountProposal,
+} from './draftProposals';
 
 export const AUTO_PROCESS_KEY = 'auto_process_notifications';
 
@@ -24,6 +28,8 @@ export interface AgenticNotificationResult {
   model: string;
   reply: string;
   draftedCount: number;
+  accountProposalCount: number;
+  accountProposals: DraftAccountProposal[];
   createdTransactionIds: number[];
   executedTools: MobileExecutedTool[];
 }
@@ -31,6 +37,7 @@ export interface AgenticNotificationResult {
 export interface QueueAutoRunResult {
   processedCount: number;
   draftedCount: number;
+  accountProposalCount: number;
   createdTransactionIds: number[];
   reply: string;
 }
@@ -123,6 +130,8 @@ export async function processNotificationsWithAgenticAi(
       model: '',
       reply: 'No notifications to process.',
       draftedCount: 0,
+      accountProposalCount: 0,
+      accountProposals: [],
       createdTransactionIds: [],
       executedTools: [],
     };
@@ -148,13 +157,13 @@ export async function processNotificationsWithAgenticAi(
     .join('\n\n---\n\n');
 
   const prompt = [
-    `Process these ${notifications.length} captured device notification(s) using your MCP/ledger tools and save every valid financial transaction as a DRAFT for me to review and approve.`,
+    `Process these ${notifications.length} captured device notification(s) using your MCP/ledger tools and save every valid transaction as a DRAFT (or stage missing accounts) for my review.`,
     'Steps:',
-    '1. Call list_accounts (and list_transactions if needed to avoid duplicating an alert already recorded).',
-    '2. Skip OTPs, promos, balance checks, or failed/declined alerts.',
-    '3. Match bank/wallet names and merchants semantically to existing accounts (for example HDFC -> HDFC Savings, Zomato -> Food & Dining).',
-    '4. Merge duplicate alerts for the same payment, and pair debit+credit transfers with post_transaction.',
-    '5. Call quick_add_expense for expenses or post_transaction for income/transfers so every valid entry is saved as a DRAFT immediately.',
+    '1. Call list_accounts, plus list_drafts / search_transactions (or list_transactions) to inspect existing accounts and avoid duplicating alerts already recorded or drafted.',
+    '2. Skip OTPs, promos, balance checks, or failed/declined alerts. Merge duplicate alerts for the same payment, and pair debit+credit transfers cleanly.',
+    '3. Match bank/card/wallet names and merchants semantically to existing accounts and saved user memories (for example HDFC -> HDFC Savings, Zomato -> Food & Dining).',
+    '4. When matching accounts exist, call quick_add_expense (for expenses) or create_transaction / post_transaction (for income or transfers) so the transaction is saved as a DRAFT immediately.',
+    '5. When an alert clearly names a bank account, card, wallet, income source, or distinct expense category that does NOT exist in list_accounts yet, DO NOT guess a wrong account: call suggest_create_account with prefilled accounts (name, type, subType, reason) AND pendingTransaction (kind: EXPENSE|INCOME|TRANSFER, amount, description, paid_from, category, to_account, date, sourceApp, notificationText) so I can approve creating the account + drafting the transaction together.',
     '',
     'Captured notifications:',
     formattedList,
@@ -171,11 +180,18 @@ export async function processNotificationsWithAgenticAi(
   );
 
   const createdTransactionIds = extractCreatedTransactionIds(turn.executedTools);
+  const accountProposals = await DraftAccountProposalStore.addFromPendingActions(
+    turn.pendingActions ?? [],
+    notifications,
+  );
+
   return {
     mode: turn.provider,
     model: turn.model,
     reply: turn.reply,
     draftedCount: createdTransactionIds.length,
+    accountProposalCount: accountProposals.length,
+    accountProposals,
     createdTransactionIds,
     executedTools: turn.executedTools,
   };
@@ -204,6 +220,7 @@ export async function runAgenticQueueProcessing(options?: {
       return {
         processedCount: 0,
         draftedCount: 0,
+        accountProposalCount: 0,
         createdTransactionIds: [],
         reply: 'No pending notifications.',
       };
@@ -220,29 +237,50 @@ export async function runAgenticQueueProcessing(options?: {
       options?.onStatus,
     );
 
+    const hasWriteFailure =
+      result.draftedCount === 0 &&
+      result.accountProposalCount === 0 &&
+      result.executedTools.some((t) => t.access === 'write:transactions' && t.isError);
+
+    const summaryParts: string[] = [];
+    if (result.draftedCount > 0) {
+      summaryParts.push(`${result.draftedCount} transaction draft(s)`);
+    }
+    if (result.accountProposalCount > 0) {
+      summaryParts.push(`${result.accountProposalCount} account proposal(s)`);
+    }
+
     await AutomationHistoryService.addLog({
       notificationText:
         toProcess.length === 1
           ? `${toProcess[0].title || toProcess[0].appName}: ${toProcess[0].text}`
           : `${toProcess.length} notifications (${toProcess.map((n) => n.appName).slice(0, 3).join(', ')})`,
-      status: result.draftedCount > 0 ? 'SUCCESS' : 'IGNORED',
+      status: hasWriteFailure
+        ? 'FAILED'
+        : summaryParts.length > 0
+          ? 'SUCCESS'
+          : 'IGNORED',
       result:
-        result.draftedCount > 0
-          ? `Agent drafted ${result.draftedCount} transaction(s) via MCP tools for review.`
+        summaryParts.length > 0
+          ? `Agent staged ${summaryParts.join(' & ')} for review.`
           : result.reply || 'No financial transactions found in alerts.',
       transactionIds: result.createdTransactionIds,
       details: {
         engine: result.mode,
         model: result.model,
         batchSize: toProcess.length,
+        accountProposalCount: result.accountProposalCount,
       },
     });
 
-    await NotificationStore.removePending(toProcess.map((n) => n.id));
+    if (!hasWriteFailure) {
+      await NotificationStore.removePending(toProcess.map((n) => n.id));
+    }
 
     return {
       processedCount: toProcess.length,
       draftedCount: result.draftedCount,
+      accountProposalCount: result.accountProposalCount,
       createdTransactionIds: result.createdTransactionIds,
       reply: result.reply,
     };

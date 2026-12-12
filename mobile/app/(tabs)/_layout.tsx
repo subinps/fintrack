@@ -16,6 +16,7 @@ import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTransactionDrafts } from '../../src/hooks/useQueries';
+import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
 const TAB_TRANSITION_SPEC = {
   animation: 'timing' as const,
@@ -135,7 +136,8 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
   const { colors, tabLayout } = useTheme();
   const { token, isLocalMode } = useAuth();
   const draftsQuery = useTransactionDrafts({ enabled: Boolean(token || isLocalMode) });
-  const pendingDrafts = draftsQuery.data?.total ?? 0;
+  const { count: accountProposalCount } = useDraftAccountProposals();
+  const pendingDrafts = (draftsQuery.data?.total ?? 0) + accountProposalCount;
   const insets = useSafeAreaInsets();
   const activeTabIds = useMemo(() => visibleTabIds(tabLayout), [tabLayout]);
   const currentRouteName = state.routes[state.index]?.name ?? 'index';

@@ -41,6 +41,8 @@ export function routeFromNotificationData(data: Record<string, unknown> | undefi
   if (!data) return '/notifications';
   const explicit = typeof data.route === 'string' ? data.route.trim() : '';
   if (explicit.startsWith('/')) return explicit;
+  const url = typeof data.url === 'string' ? data.url.trim() : '';
+  if (url.startsWith('/')) return url;
 
   const type = typeof data.type === 'string' ? data.type.trim().toLowerCase() : '';
   const href = typeof data.href === 'string' ? data.href.trim().toLowerCase() : '';

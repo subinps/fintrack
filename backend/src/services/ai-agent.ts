@@ -127,6 +127,21 @@ const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
                         date: { type: 'string' },
                     },
                 },
+                pendingTransaction: {
+                    type: 'object',
+                    description: 'Optional expense, income, or transfer to stage as a DRAFT once this account is approved',
+                    properties: {
+                        kind: { type: 'string', enum: ['EXPENSE', 'INCOME', 'TRANSFER'] },
+                        amount: { type: 'number' },
+                        description: { type: 'string' },
+                        paid_from: { type: 'string' },
+                        category: { type: 'string' },
+                        to_account: { type: 'string' },
+                        date: { type: 'string' },
+                        sourceApp: { type: 'string' },
+                        notificationText: { type: 'string' },
+                    },
+                },
                 question: { type: 'string', description: 'Short friendly prompt introducing the suggested account button(s)' },
             },
             required: ['accounts'],
@@ -336,6 +351,74 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
     ].join('\n');
 }
 
+function buildSuggestCreateAction(
+    id: string,
+    args: Record<string, unknown>,
+    fallbackText?: string,
+): { pendingAction: PendingWriteAction; summary: string; question: string } {
+    const rawList = Array.isArray(args.accounts) ? args.accounts : [];
+    const suggestedAccounts: SuggestedAccountSpec[] = rawList
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+        .map((entry) => {
+            const rawType = String(entry.type ?? 'EXPENSE').toUpperCase();
+            const type: SuggestedAccountSpec['type'] =
+                rawType === 'INCOME' || rawType === 'ASSET' || rawType === 'LIABILITY'
+                    ? rawType
+                    : 'EXPENSE';
+            return {
+                name: String(entry.name ?? '').trim() || 'New Account',
+                type,
+                ...(typeof entry.subType === 'string' && entry.subType.trim()
+                    ? { subType: entry.subType.trim() }
+                    : {}),
+                ...(typeof entry.openingBalance === 'number' && Number.isFinite(entry.openingBalance)
+                    ? { openingBalance: entry.openingBalance }
+                    : {}),
+                ...(typeof entry.reason === 'string' && entry.reason.trim()
+                    ? { reason: entry.reason.trim() }
+                    : {}),
+            };
+        });
+
+    const pendingTx =
+        (args.pendingTransaction && typeof args.pendingTransaction === 'object'
+            ? (args.pendingTransaction as Record<string, unknown>)
+            : null) ??
+        (args.pendingExpense && typeof args.pendingExpense === 'object'
+            ? (args.pendingExpense as Record<string, unknown>)
+            : null);
+
+    const namesSummary = suggestedAccounts.map((a) => `${a.name} (${a.type})`).join(', ');
+    const question =
+        (typeof args.question === 'string' && args.question.trim()) ||
+        fallbackText ||
+        `I could not find ${namesSummary} in your accounts yet. Create ${suggestedAccounts.length > 1 ? 'them' : 'it'} below with one tap:`;
+
+    const followTool =
+        pendingTx && (pendingTx.kind === 'INCOME' || pendingTx.kind === 'TRANSFER')
+            ? 'create_transaction'
+            : 'quick_add_expense';
+
+    const pendingAction: PendingWriteAction = {
+        id,
+        tool: 'suggest_create_account',
+        label: describeToolActivity('suggest_create_account', args, true),
+        arguments: args,
+        suggestedAccounts,
+        ...(pendingTx && pendingTx.amount && pendingTx.description
+            ? {
+                  followUpAction: {
+                      tool: followTool,
+                      label: describeToolActivity(followTool, pendingTx, true),
+                      arguments: pendingTx,
+                  },
+              }
+            : {}),
+    };
+
+    return { pendingAction, summary: namesSummary, question };
+}
+
 export async function runInHouseAgentTurn(params: {
     userId: string;
     config: LlmProviderConfig;
@@ -361,15 +444,22 @@ export async function runInHouseAgentTurn(params: {
         { userId: params.userId, writeMode, ip: params.ip },
         async ({ client, tools }) => {
             const activeTools = autonomous
-                ? tools.filter(
-                      (tool) => tool.name !== 'ask_account_choice' && tool.name !== 'suggest_create_account',
-                  )
+                ? tools.filter((tool) => tool.name !== 'ask_account_choice')
                 : tools;
             const accessByName = new Map(activeTools.map((tool) => [tool.name, tool.access]));
             const descByName = new Map(activeTools.map((tool) => [tool.name, tool.description]));
+            const autonomousPendingActions: PendingWriteAction[] = [];
 
             const autonomousHint = autonomous
-                ? '\nAUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause for chat selection. Use list_accounts and list_transactions to inspect existing accounts and avoid duplicates, match merchants/banks to real accounts (falling back to the closest expense/asset account if ambiguous), and call quick_add_expense or post_transaction directly to save every real transaction as a DRAFT.'
+                ? [
+                      '',
+                      'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications.',
+                      '- NEVER ask open-ended clarifying questions or pause the queue.',
+                      '- Step 1: Call list_accounts, list_drafts, and search_transactions to inspect existing accounts and avoid duplicating alerts already recorded or drafted.',
+                      '- Step 2: Skip OTPs, promotional messages, balance checks, and failed/declined alerts. Merge duplicate alerts for the same transaction.',
+                      '- Step 3: Match bank/card/wallet names and merchants semantically to existing accounts and saved user memories. When both accounts exist (e.g. HDFC Savings and Food & Dining), immediately call quick_add_expense (expenses) or create_transaction (income/transfers) to save a DRAFT.',
+                      '- Step 4: Whenever an alert clearly involves a distinct bank account, card, wallet, income source, or expense category that does NOT exist in list_accounts yet (instead of guessing an unrelated account), call suggest_create_account with prefilled name, type, subType, reason, and pendingTransaction (kind, amount, description, paid_from, category, to_account, date, sourceApp, notificationText) so both the new account and waiting transaction are staged together for approval.',
+                  ].join('\n')
                 : '';
 
             const thread: AgentChatMessage[] = [
@@ -403,75 +493,27 @@ export async function runInHouseAgentTurn(params: {
                         provider: lastProvider,
                         model: lastModel,
                         executedTools,
-                        pendingActions: [],
+                        pendingActions: autonomous ? autonomousPendingActions : [],
                         memoryOperations,
                     };
                 }
 
-                // Handle virtual suggest_create_account call immediately as interactive create-account button(s)
+                // Interactive chat: return immediately on suggest_create_account so UI shows create-account card
                 const suggestCreateCall = !autonomous
                     ? turn.toolCalls.find((call) => call.name === 'suggest_create_account')
                     : undefined;
                 if (suggestCreateCall) {
-                    const args = suggestCreateCall.arguments ?? {};
-                    const rawList = Array.isArray(args.accounts) ? args.accounts : [];
-                    const suggestedAccounts: SuggestedAccountSpec[] = rawList
-                        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-                        .map((entry) => {
-                            const rawType = String(entry.type ?? 'EXPENSE').toUpperCase();
-                            const type: SuggestedAccountSpec['type'] =
-                                rawType === 'INCOME' || rawType === 'ASSET' || rawType === 'LIABILITY'
-                                    ? rawType
-                                    : 'EXPENSE';
-                            return {
-                                name: String(entry.name ?? '').trim() || 'New Account',
-                                type,
-                                ...(typeof entry.subType === 'string' && entry.subType.trim()
-                                    ? { subType: entry.subType.trim() }
-                                    : {}),
-                                ...(typeof entry.openingBalance === 'number' && Number.isFinite(entry.openingBalance)
-                                    ? { openingBalance: entry.openingBalance }
-                                    : {}),
-                                ...(typeof entry.reason === 'string' && entry.reason.trim()
-                                    ? { reason: entry.reason.trim() }
-                                    : {}),
-                            };
-                        });
-
-                    const pendingExpense =
-                        args.pendingExpense && typeof args.pendingExpense === 'object'
-                            ? (args.pendingExpense as Record<string, unknown>)
-                            : null;
-
-                    const namesSummary = suggestedAccounts.map((a) => `${a.name} (${a.type})`).join(', ');
-                    const question =
-                        (typeof args.question === 'string' && args.question.trim()) ||
-                        turn.text ||
-                        `I could not find ${namesSummary} in your accounts yet. Create ${suggestedAccounts.length > 1 ? 'them' : 'it'} below with one tap:`;
-
-                    const pendingAction: PendingWriteAction = {
-                        id: suggestCreateCall.id,
-                        tool: 'suggest_create_account',
-                        label: describeToolActivity('suggest_create_account', args, true),
-                        arguments: args,
-                        suggestedAccounts,
-                        ...(pendingExpense && pendingExpense.amount && pendingExpense.description
-                            ? {
-                                  followUpAction: {
-                                      tool: 'quick_add_expense',
-                                      label: describeToolActivity('quick_add_expense', pendingExpense, true),
-                                      arguments: pendingExpense,
-                                  },
-                              }
-                            : {}),
-                    };
-
+                    const built = buildSuggestCreateAction(
+                        suggestCreateCall.id,
+                        suggestCreateCall.arguments ?? {},
+                        turn.text,
+                    );
                     return {
-                        reply: question,
+                        reply: built.question,
                         provider: lastProvider,
                         model: lastModel,
                         executedTools,
-                        pendingActions: [pendingAction],
+                        pendingActions: [built.pendingAction],
                         memoryOperations,
                     };
                 }
@@ -650,6 +692,31 @@ export async function runInHouseAgentTurn(params: {
                         continue;
                     }
 
+                    if (autonomous && call.name === 'suggest_create_account') {
+                        const built = buildSuggestCreateAction(call.id, call.arguments ?? {}, turn.text);
+                        autonomousPendingActions.push(built.pendingAction);
+                        const stagedOut = {
+                            stagedForApproval: true,
+                            accounts: built.pendingAction.suggestedAccounts ?? [],
+                            message: 'Account creation proposal & waiting transaction staged in Drafts for user approval.',
+                        };
+                        executedTools.push({
+                            id: call.id,
+                            tool: call.name,
+                            label: built.pendingAction.label,
+                            access: 'read',
+                            arguments: call.arguments ?? {},
+                            result: stagedOut,
+                            isError: false,
+                        });
+                        thread.push({
+                            role: 'tool',
+                            toolCallId: call.id,
+                            toolName: call.name,
+                            content: JSON.stringify(stagedOut),
+                        });
+                        continue;
+                    }
                     if (!accessByName.has(call.name)) {
                         const errPayload = JSON.stringify({ error: `Unknown tool "${call.name}"` });
                         thread.push({
@@ -703,7 +770,7 @@ export async function runInHouseAgentTurn(params: {
                 provider: lastProvider,
                 model: lastModel,
                 executedTools,
-                pendingActions: [],
+                pendingActions: autonomous ? autonomousPendingActions : [],
                 memoryOperations,
             };
         },

@@ -27,6 +27,19 @@ import { normalizeTransactionSource, transactionSourceLabel } from '../../lib/tr
 import { relativeDay } from '../../lib/format';
 import { minor } from '../../lib/money';
 import { SourceBadge } from '../../components/SourceBadge';
+import { DraftAccountProposalsSection } from '../automation/DraftAccountProposalsSection';
+import { useDraftAccountProposals } from '../automation/useAccountProposals';
+
+function formatDraftFlow(entry: Transaction): string {
+  const fromName = entry.splits.find((split) => BigInt(split.amount ?? 0) < 0n)?.account?.name;
+  const toName = entry.splits.find((split) => BigInt(split.amount ?? 0) > 0n)?.account?.name;
+  if (fromName && toName) return `${fromName} → ${toName}`;
+  return entry.splits
+    .map((split) => split.account?.name)
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' · ');
+}
 
 /**
  * Everything a machine or rule staged that still awaits human sign-off:
@@ -37,6 +50,7 @@ export function DraftsInboxView() {
   const { colors, locale } = useTheme();
   const snackbar = useSnackbar();
   const drafts = useTransactionDrafts();
+  const { proposals, reload: reloadProposals } = useDraftAccountProposals();
   const bulk = useBulkTransactionAction();
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
 
@@ -45,7 +59,7 @@ export function DraftsInboxView() {
       refreshing={drafts.isRefetching}
       onRefresh={() => {
         void impactHaptic(ImpactFeedbackStyle.Light);
-        void drafts.refetch();
+        void Promise.all([drafts.refetch(), reloadProposals()]);
       }}
       tintColor={colors.primary}
       colors={[colors.primary]}
@@ -111,14 +125,14 @@ export function DraftsInboxView() {
     );
   }
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && proposals.length === 0) {
     return (
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }} refreshControl={draftRefreshControl}>
         <Card>
           <EmptyState
             icon="checkmark-done-outline"
             title="No drafts waiting"
-            body="Pending notification captures, recurring prompts, and agent drafts appear here before hitting your ledger."
+            body="Pending notification captures, recurring prompts, new account proposals, and agent drafts appear here before hitting your ledger."
           />
         </Card>
       </ScrollView>
@@ -127,7 +141,9 @@ export function DraftsInboxView() {
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} refreshControl={draftRefreshControl} contentContainerStyle={styles.listContent}>
-      {bySource.length > 1 ? (
+      <DraftAccountProposalsSection />
+
+      {rows.length > 0 && bySource.length > 1 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -152,41 +168,39 @@ export function DraftsInboxView() {
         </ScrollView>
       ) : null}
 
-      <Card padding={space.lg} style={styles.bulkCard}>
-        <View style={styles.bulkTop}>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text variant="eyebrow" tone="muted">
-              {filtered.length} {filtered.length === 1 ? 'DRAFT WAITING' : 'DRAFTS WAITING'}
-            </Text>
-            <Money value={totalPaise} size="h2" />
+      {rows.length > 0 ? (
+        <Card padding={space.lg} style={styles.bulkCard}>
+          <View style={styles.bulkTop}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text variant="eyebrow" tone="muted">
+                {filtered.length} {filtered.length === 1 ? 'DRAFT WAITING' : 'DRAFTS WAITING'}
+              </Text>
+              <Money value={totalPaise} size="h2" />
+            </View>
+            <View style={styles.bulkActions}>
+              <Button
+                label="Approve all"
+                size="sm"
+                icon="checkmark-done-outline"
+                disabled={bulk.isPending || visibleIds.length === 0}
+                onPress={() => approve(visibleIds)}
+              />
+              <Button
+                label="Reject"
+                size="sm"
+                variant="outline"
+                disabled={bulk.isPending || visibleIds.length === 0}
+                onPress={() => reject(visibleIds)}
+              />
+            </View>
           </View>
-          <View style={styles.bulkActions}>
-            <Button
-              label="Approve all"
-              size="sm"
-              icon="checkmark-done-outline"
-              disabled={bulk.isPending || visibleIds.length === 0}
-              onPress={() => approve(visibleIds)}
-            />
-            <Button
-              label="Reject"
-              size="sm"
-              variant="outline"
-              disabled={bulk.isPending || visibleIds.length === 0}
-              onPress={() => reject(visibleIds)}
-            />
-          </View>
-        </View>
-      </Card>
+        </Card>
+      ) : null}
 
       {filtered.map((entry: Transaction) => {
         const kind = transactionKind(entry);
         const amount = transactionAmount(entry);
-        const accounts = entry.splits
-          .map((split) => split.account?.name)
-          .filter(Boolean)
-          .slice(0, 3)
-          .join(' · ');
+        const flowLabel = formatDraftFlow(entry);
         const signedValue = kind === 'EXPENSE' ? -minor(amount) : minor(amount);
         return (
           <Card key={entry.id} padding={space.lg} style={styles.draftCard}>
@@ -198,9 +212,9 @@ export function DraftsInboxView() {
                   </Text>
                   <SourceBadge source={entry.source} showManual />
                 </View>
-                <Text variant="caption" tone="muted" numberOfLines={1}>
+                <Text variant="caption" tone="muted" numberOfLines={2}>
                   {relativeDay(entry.date, locale)}
-                  {accounts ? ` · ${accounts}` : ''}
+                  {flowLabel ? ` · ${flowLabel}` : ''}
                   {` · ${transactionSourceLabel(entry.source)}`}
                 </Text>
               </View>

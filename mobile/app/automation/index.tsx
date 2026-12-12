@@ -19,12 +19,15 @@ import { space } from '../../src/design-system/tokens';
 import { NotificationStore, type PendingNotification } from '../../src/services/notificationStore';
 import { AutomationHistoryService, type AutomationLog } from '../../src/services/automationHistory';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTransactionDrafts } from '../../src/hooks/useQueries';
 import {
   getActiveAiParserInfo,
   runAgenticQueueProcessing,
   type ActiveAiParserInfo,
 } from '../../src/services/aiParser';
 import { useAlert } from '../../src/context/AlertContext';
+import { DraftAccountProposalsSection } from '../../src/features/automation/DraftAccountProposalsSection';
+import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
 type Tab = 'PENDING' | 'HISTORY';
 
@@ -49,6 +52,8 @@ export default function AutomationHubScreen() {
   const [pending, setPending] = useState<PendingNotification[]>([]);
   const [history, setHistory] = useState<AutomationLog[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const draftsQuery = useTransactionDrafts();
+  const { count: accountProposalCount, reload: reloadProposals } = useDraftAccountProposals();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -57,6 +62,7 @@ export default function AutomationHubScreen() {
         NotificationStore.getPending(),
         AutomationHistoryService.getLogs(),
         getActiveAiParserInfo(),
+        reloadProposals(),
       ]);
       setPending(pendingRows);
       setHistory(logs);
@@ -66,7 +72,7 @@ export default function AutomationHubScreen() {
     } finally {
       setLoading(false);
     }
-  }, [snackbar]);
+  }, [reloadProposals, snackbar]);
 
   useEffect(() => {
     void loadData();
@@ -108,12 +114,19 @@ export default function AutomationHubScreen() {
       });
 
       setSelected(new Set());
-      if (result.draftedCount > 0) {
+      if (result.draftedCount > 0 || result.accountProposalCount > 0) {
         void queryClient.invalidateQueries({ queryKey: ['transactions'] });
         void queryClient.invalidateQueries({ queryKey: ['accounts'] });
         void queryClient.invalidateQueries({ queryKey: ['networth'] });
+        const parts: string[] = [];
+        if (result.draftedCount > 0) {
+          parts.push(`${result.draftedCount} transaction draft${result.draftedCount > 1 ? 's' : ''}`);
+        }
+        if (result.accountProposalCount > 0) {
+          parts.push(`${result.accountProposalCount} account proposal${result.accountProposalCount > 1 ? 's' : ''}`);
+        }
         snackbar.show({
-          message: `Agent drafted ${result.draftedCount} transaction${result.draftedCount > 1 ? 's' : ''} in Drafts`,
+          message: `Staged ${parts.join(' & ')} in Drafts`,
           tone: 'income',
         });
       } else {
@@ -183,13 +196,17 @@ export default function AutomationHubScreen() {
   };
 
   const pendingCount = useMemo(() => pending.length, [pending]);
+  const totalDraftsReady = (draftsQuery.data?.total ?? 0) + accountProposalCount;
 
   return (
     <Screen
       title="Automation"
       eyebrow="Captured purchases"
       refreshing={false}
-      onRefresh={() => void loadData()}
+      onRefresh={() => {
+        void draftsQuery.refetch();
+        void loadData();
+      }}
       right={
         <Button
           label="Rules"
@@ -202,11 +219,12 @@ export default function AutomationHubScreen() {
       headerExtra={
         <View style={{ gap: space.md }}>
           <SegmentedControl<Tab>
+            variant="tabs"
             value={tab}
             onChange={setTab}
             accessibilityLabel="Pending or history"
             options={[
-              { value: 'PENDING', label: 'Queue', count: pendingCount },
+              { value: 'PENDING', label: 'Queue', count: pendingCount + accountProposalCount },
               { value: 'HISTORY', label: 'History', count: history.length },
             ]}
           />
@@ -242,50 +260,76 @@ export default function AutomationHubScreen() {
       {loading ? (
         <SkeletonList rows={5} />
       ) : tab === 'PENDING' ? (
-        pendingCount === 0 ? (
-          <EmptyState
-            icon="sparkles-outline"
-            title="Queue is clear"
-            body="Captured payment alerts automatically run through FinTrack AI using your ledger tools and appear as Drafts in Activity."
-            actionLabel="Review Drafts in Activity"
-            onAction={() => router.push('/(tabs)/transactions')}
-          />
-        ) : (
-          <View style={{ gap: space.sm }}>
-            <SectionHeader title="New notifications" hint="Tick the ones worth turning into drafts" />
-            <Card padding={0}>
-              {pending.map((entry, index) => (
-                <ListItem
-                  key={entry.id}
-                  title={entry.title || entry.appName}
-                  subtitle={entry.text}
-                  meta={new Date(entry.timestamp).toLocaleString('en-IN', {
-                    day: '2-digit',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  icon={selected.has(entry.id) ? 'checkbox' : 'square-outline'}
-                  iconTone={selected.has(entry.id) ? colors.primary : colors.mutedForeground}
-                  divider={index < pending.length - 1}
-                  onPress={() => toggle(entry.id)}
-                  trailing={
-                    <Button label="Skip" variant="ghost" size="sm" onPress={() => void removePending(entry.id)} />
-                  }
+        <View style={{ gap: space.md }}>
+          {totalDraftsReady > 0 ? (
+            <Card padding={space.md}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text variant="label">
+                    {totalDraftsReady} item{totalDraftsReady === 1 ? '' : 's'} ready in Drafts
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {draftsQuery.data?.total ?? 0} transaction{(draftsQuery.data?.total ?? 0) === 1 ? '' : 's'} · {accountProposalCount} suggested account{accountProposalCount === 1 ? '' : 's'}
+                  </Text>
+                </View>
+                <Button
+                  label="Review Drafts"
+                  size="sm"
+                  variant="tonal"
+                  icon="checkmark-done-outline"
+                  onPress={() => router.push('/(tabs)/transactions?view=drafts')}
                 />
-              ))}
+              </View>
             </Card>
-            <Button
-              label={processing ? (progressLabel ?? 'Running AI agent…') : `Draft ${selected.size || 0} with AI Agent`}
-              fullWidth
-              size="lg"
+          ) : null}
+
+          <DraftAccountProposalsSection />
+
+          {pendingCount === 0 && accountProposalCount === 0 ? (
+            <EmptyState
               icon="sparkles-outline"
-              loading={processing}
-              disabled={selected.size === 0}
-              onPress={() => void process()}
+              title="Queue is clear"
+              body="Captured payment alerts automatically run through FinTrack AI using your ledger tools and appear as Drafts in Activity."
+              actionLabel={totalDraftsReady > 0 ? `Review Drafts (${totalDraftsReady})` : 'Open Drafts'}
+              onAction={() => router.push('/(tabs)/transactions?view=drafts')}
             />
-          </View>
-        )
+          ) : pendingCount > 0 ? (
+            <View style={{ gap: space.sm }}>
+              <SectionHeader title="New notifications" hint="Tick the ones worth turning into drafts" />
+              <Card padding={0}>
+                {pending.map((entry, index) => (
+                  <ListItem
+                    key={entry.id}
+                    title={entry.title || entry.appName}
+                    subtitle={entry.text}
+                    meta={new Date(entry.timestamp).toLocaleString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    icon={selected.has(entry.id) ? 'checkbox' : 'square-outline'}
+                    iconTone={selected.has(entry.id) ? colors.primary : colors.mutedForeground}
+                    divider={index < pending.length - 1}
+                    onPress={() => toggle(entry.id)}
+                    trailing={
+                      <Button label="Skip" variant="ghost" size="sm" onPress={() => void removePending(entry.id)} />
+                    }
+                  />
+                ))}
+              </Card>
+              <Button
+                label={processing ? (progressLabel ?? 'Running AI agent…') : `Draft ${selected.size || 0} with AI Agent`}
+                fullWidth
+                size="lg"
+                icon="sparkles-outline"
+                loading={processing}
+                disabled={selected.size === 0}
+                onPress={() => void process()}
+              />
+            </View>
+          ) : null}
+        </View>
       ) : history.length === 0 ? (
         <EmptyState
           icon="time-outline"
@@ -315,11 +359,11 @@ export default function AutomationHubScreen() {
             ))}
           </Card>
           <Button
-            label="Review & Approve Drafts"
+            label={totalDraftsReady > 0 ? `Review & Approve Drafts (${totalDraftsReady})` : 'Review & Approve Drafts'}
             variant="tonal"
             icon="checkmark-done-outline"
             fullWidth
-            onPress={() => router.push('/(tabs)/transactions')}
+            onPress={() => router.push('/(tabs)/transactions?view=drafts')}
           />
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
             Tap any run above to edit its draft, or review all pending Drafts in Activity.

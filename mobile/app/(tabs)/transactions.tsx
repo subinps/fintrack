@@ -1,7 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Keyboard, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import {
@@ -52,6 +52,7 @@ import { transactionSourceLabel } from '../../src/lib/transactionSources';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { SourceBadge } from '../../src/components/SourceBadge';
 import { DraftsInboxView } from '../../src/features/transaction/DraftsInboxView';
+import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
 type ActivityView = 'LEDGER' | 'DRAFTS';
 type Kind = 'ALL' | 'EXPENSE' | 'INCOME' | 'TRANSFER';
@@ -81,12 +82,20 @@ function shortIso(iso: string, locale: string) {
 
 function ActivityScreenContent() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ view?: string }>();
   const { colors, dark, shadow, currency, locale, screenWidth } = useTheme();
   const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
-  const [view, setView] = useState<ActivityView>('LEDGER');
+  const [view, setView] = useState<ActivityView>(
+    params.view?.toLowerCase() === 'drafts' ? 'DRAFTS' : 'LEDGER',
+  );
+  useEffect(() => {
+    if (params.view?.toLowerCase() === 'drafts') {
+      setView('DRAFTS');
+    }
+  }, [params.view]);
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [kind, setKind] = useState<Kind>('ALL');
@@ -109,6 +118,7 @@ function ActivityScreenContent() {
   const tagsQuery = useTransactionTags();
   const sourcesQuery = useTransactionSources();
   const draftsQuery = useTransactionDrafts();
+  const { count: accountProposalCount } = useDraftAccountProposals();
   const addAccount = useAddAccount();
 
   const fromDate = useMemo(() => {
@@ -286,7 +296,11 @@ function ActivityScreenContent() {
         accessibilityLabel="Activity view"
         options={[
           { value: 'LEDGER', label: 'Ledger' },
-          { value: 'DRAFTS', label: 'Drafts', count: draftsQuery.data?.total ?? 0 },
+          {
+            value: 'DRAFTS',
+            label: 'Drafts',
+            count: (draftsQuery.data?.total ?? 0) + accountProposalCount,
+          },
         ]}
       />
 
