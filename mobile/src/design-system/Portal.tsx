@@ -159,7 +159,7 @@ export function Portal({ active = true, children }: { active?: boolean; children
       return;
     }
     store.set(id, children);
-  });
+  }, [store, id, active, children]);
 
   useLayoutEffect(() => {
     return () => {

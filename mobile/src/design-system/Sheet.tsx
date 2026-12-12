@@ -61,13 +61,15 @@ export function Sheet({
   const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const [mounted, setMounted] = useState(visible);
-  const { keyboardTopY } = useKeyboardMetrics();
+  const activeForKeyboard = mounted && visible;
+  const { keyboardTopY } = useKeyboardMetrics(activeForKeyboard);
   const keyboardContainerRef = useRef<View>(null);
   const [androidKeyboardLift, setAndroidKeyboardLift] = useState(0);
   const [androidMaxHeight, setAndroidMaxHeight] = useState<number | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const { viewportRef, extraPaddingBottom, onScrollTrack, contextValue } = useKeyboardScrollHost({
     scrollRef,
+    enabled: scroll && activeForKeyboard,
   });
 
   const translateY = useSharedValue(reduceMotion ? 0 : 280);
@@ -99,8 +101,8 @@ export function Sheet({
       setMounted(true);
       return;
     }
-    setAndroidKeyboardLift(0);
-    setAndroidMaxHeight(null);
+    setAndroidKeyboardLift((prev) => (prev === 0 ? prev : 0));
+    setAndroidMaxHeight((prev) => (prev === null ? prev : null));
     if (!mounted) return;
     const dur = reduceMotion ? 0 : 140;
     translateY.value = withTiming(240, { duration: dur, easing: Easing.in(Easing.cubic) });

@@ -156,29 +156,46 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   const { colors, currency, locale, privacy } = useTheme();
   const listScrollRef = useRef<ScrollView>(null);
   const createScrollRef = useRef<ScrollView>(null);
-  const createKeyboard = useKeyboardScrollHost({ scrollRef: createScrollRef });
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [step, setStep] = useState<'list' | 'create' | 'category'>('list');
+  const createKeyboard = useKeyboardScrollHost({
+    scrollRef: createScrollRef,
+    enabled: visible && step === 'create',
+  });
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<string>(types?.[0] ?? 'EXPENSE');
   const [newSubType, setNewSubType] = useState<string>('Food');
   const [catQuery, setCatQuery] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  const typesRef = useRef(types);
+  typesRef.current = types;
+  const wasVisibleRef = useRef(false);
+
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      wasVisibleRef.current = false;
+      return;
+    }
+    if (wasVisibleRef.current) return;
+    wasVisibleRef.current = true;
+
+    const currentAccounts = accountsRef.current;
+    const currentTypes = typesRef.current;
     setQuery('');
     const hasFilter =
-      defaultFilter && defaultFilter !== 'ALL' && accounts.some((a) => a.type === defaultFilter);
+      defaultFilter && defaultFilter !== 'ALL' && currentAccounts.some((a) => a.type === defaultFilter);
     setTypeFilter(hasFilter ? defaultFilter : 'ALL');
     setStep('list');
     setNewName('');
     setCatQuery('');
-    const defaultType = (hasFilter ? defaultFilter : undefined) ?? types?.[0] ?? 'EXPENSE';
+    const defaultType = (hasFilter ? defaultFilter : undefined) ?? currentTypes?.[0] ?? 'EXPENSE';
     setNewType(defaultType);
     setNewSubType(DEFAULT_SUBTYPES[defaultType]?.[0] ?? 'Other');
-  }, [visible, types, defaultFilter, accounts]);
+  }, [visible, defaultFilter]);
 
   useEffect(() => {
     if (!visible || step !== 'list') return;

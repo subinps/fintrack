@@ -25,49 +25,100 @@ interface KeyboardScrollContextValue {
 
 const KeyboardScrollContext = createContext<KeyboardScrollContextValue | null>(null);
 
-/** Tracks the active virtual keyboard top screen-Y coordinate and height across Android/iOS. */
-export function useKeyboardMetrics(): KeyboardMetrics {
-  const [metrics, setMetrics] = useState<KeyboardMetrics>({ keyboardTopY: null, keyboardHeight: 0 });
+const DEFAULT_KEYBOARD_METRICS: KeyboardMetrics = { keyboardTopY: null, keyboardHeight: 0 };
+
+type KeyboardMetricsListener = (metrics: KeyboardMetrics) => void;
+
+const keyboardSubscribers = new Set<KeyboardMetricsListener>();
+let sharedMetrics: KeyboardMetrics = DEFAULT_KEYBOARD_METRICS;
+let sharedShowSub: { remove: () => void } | null = null;
+let sharedHideSub: { remove: () => void } | null = null;
+
+function ensureSharedKeyboardListeners() {
+  if (sharedShowSub && sharedHideSub) return;
+
+  const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+  const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+  sharedShowSub = Keyboard.addListener(showEvent, (event) => {
+    const windowHeight = Dimensions.get('window').height;
+    const rawHeight = event.endCoordinates?.height ?? 0;
+    const rawScreenY =
+      event.endCoordinates?.screenY && event.endCoordinates.screenY > 0
+        ? event.endCoordinates.screenY
+        : windowHeight - rawHeight;
+    const height = Math.round(rawHeight);
+    const screenY = Math.round(rawScreenY);
+
+    if (
+      sharedMetrics.keyboardTopY !== null &&
+      Math.abs(sharedMetrics.keyboardTopY - screenY) <= 3 &&
+      Math.abs(sharedMetrics.keyboardHeight - height) <= 3
+    ) {
+      return;
+    }
+    sharedMetrics = { keyboardTopY: screenY, keyboardHeight: height };
+    keyboardSubscribers.forEach((listener) => listener(sharedMetrics));
+  });
+
+  sharedHideSub = Keyboard.addListener(hideEvent, () => {
+    if (sharedMetrics.keyboardTopY === null && sharedMetrics.keyboardHeight === 0) {
+      return;
+    }
+    sharedMetrics = DEFAULT_KEYBOARD_METRICS;
+    keyboardSubscribers.forEach((listener) => listener(sharedMetrics));
+  });
+}
+
+function teardownSharedKeyboardListenersIfUnused() {
+  if (keyboardSubscribers.size > 0) return;
+  sharedShowSub?.remove();
+  sharedHideSub?.remove();
+  sharedShowSub = null;
+  sharedHideSub = null;
+  sharedMetrics = DEFAULT_KEYBOARD_METRICS;
+}
+
+/**
+ * Tracks the active virtual keyboard top screen-Y coordinate and height across Android/iOS
+ * using a single shared listener so mounted screens and hidden sheets do not multiply native
+ * Keyboard.addListener subscriptions or fire redundant setState calls on <=3px jitter.
+ */
+export function useKeyboardMetrics(enabled = true): KeyboardMetrics {
+  const [metrics, setMetrics] = useState<KeyboardMetrics>(() =>
+    enabled ? sharedMetrics : DEFAULT_KEYBOARD_METRICS,
+  );
+  const latestMetricsRef = useRef(metrics);
+  latestMetricsRef.current = metrics;
 
   useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const updateIfChanged = (next: KeyboardMetrics) => {
+      const cur = latestMetricsRef.current;
+      if (cur.keyboardTopY === next.keyboardTopY && cur.keyboardHeight === next.keyboardHeight) {
+        return;
+      }
+      latestMetricsRef.current = next;
+      setMetrics(next);
+    };
 
-    const showSub = Keyboard.addListener(showEvent, (event) => {
-      const windowHeight = Dimensions.get('window').height;
-      const rawHeight = event.endCoordinates?.height ?? 0;
-      const rawScreenY =
-        event.endCoordinates?.screenY && event.endCoordinates.screenY > 0
-          ? event.endCoordinates.screenY
-          : windowHeight - rawHeight;
-      const height = Math.round(rawHeight);
-      const screenY = Math.round(rawScreenY);
+    if (!enabled) {
+      updateIfChanged(DEFAULT_KEYBOARD_METRICS);
+      return;
+    }
 
-      setMetrics((prev) => {
-        if (
-          prev.keyboardTopY !== null &&
-          Math.abs(prev.keyboardTopY - screenY) <= 3 &&
-          Math.abs(prev.keyboardHeight - height) <= 3
-        ) {
-          return prev;
-        }
-        return { keyboardTopY: screenY, keyboardHeight: height };
-      });
-    });
+    const listener: KeyboardMetricsListener = (next) => {
+      updateIfChanged(next);
+    };
 
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setMetrics((prev) =>
-        prev.keyboardTopY === null && prev.keyboardHeight === 0
-          ? prev
-          : { keyboardTopY: null, keyboardHeight: 0 },
-      );
-    });
+    keyboardSubscribers.add(listener);
+    ensureSharedKeyboardListeners();
+    updateIfChanged(sharedMetrics);
 
     return () => {
-      showSub.remove();
-      hideSub.remove();
+      keyboardSubscribers.delete(listener);
+      teardownSharedKeyboardListenersIfUnused();
     };
-  }, []);
+  }, [enabled]);
 
   return metrics;
 }
@@ -79,9 +130,11 @@ export function useKeyboardMetrics(): KeyboardMetrics {
 export function useKeyboardScrollHost({
   scrollRef,
   getScrollY,
+  enabled = true,
 }: {
   scrollRef: React.RefObject<ScrollableLike | null>;
   getScrollY?: () => number;
+  enabled?: boolean;
 }) {
   const viewportRef = useRef<View | null>(null);
   const internalScrollYRef = useRef(0);
@@ -89,7 +142,9 @@ export function useKeyboardScrollHost({
   const focusedTargetRef = useRef<React.RefObject<View | null> | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [extraPaddingBottom, setExtraPaddingBottom] = useState(0);
-  const { keyboardTopY } = useKeyboardMetrics();
+  const extraPaddingRef = useRef(0);
+  extraPaddingRef.current = extraPaddingBottom;
+  const { keyboardTopY } = useKeyboardMetrics(enabled);
 
   // Keep latest callbacks/values in refs so contextValue and effect dependencies remain stable
   // even when callers pass inline getScrollY arrows (e.g. `() => y.value` in Screen.tsx).
@@ -138,8 +193,10 @@ export function useKeyboardScrollHost({
   );
 
   useEffect(() => {
-    if (keyboardTopY === null) {
-      setExtraPaddingBottom((prev) => (prev === 0 ? prev : 0));
+    if (!enabled || keyboardTopY === null) {
+      if (extraPaddingRef.current !== 0) {
+        setExtraPaddingBottom(0);
+      }
       return;
     }
 
@@ -149,16 +206,18 @@ export function useKeyboardScrollHost({
         viewportTopRef.current = y;
         const overlap = h > 0 ? Math.max(0, y + h - keyboardTopY) : 0;
         const nextPadding = Math.round(overlap > 0 ? overlap + 32 : 24);
-        setExtraPaddingBottom((prev) => (prev === nextPadding ? prev : nextPadding));
+        if (extraPaddingRef.current !== nextPadding) {
+          setExtraPaddingBottom(nextPadding);
+        }
       });
-    } else {
-      setExtraPaddingBottom((prev) => (prev === 24 ? prev : 24));
+    } else if (extraPaddingRef.current !== 24) {
+      setExtraPaddingBottom(24);
     }
 
     if (focusedTargetRef.current) {
       scrollTargetIntoView(focusedTargetRef.current, keyboardTopY);
     }
-  }, [keyboardTopY, scrollTargetIntoView]);
+  }, [enabled, keyboardTopY, scrollTargetIntoView]);
 
   useEffect(() => {
     return () => {

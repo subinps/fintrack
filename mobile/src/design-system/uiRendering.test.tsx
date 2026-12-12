@@ -14,7 +14,8 @@ import { Money } from './Money';
 import { CalendarSheet, toLocalIsoDate } from './CalendarSheet';
 import { SelectField } from './SelectField';
 import { TextField } from './TextField';
-import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { KeyboardScrollProvider, useKeyboardMetrics, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { Sheet } from './Sheet';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { SwipeDeck } from './SwipeDeck';
 import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
@@ -611,5 +612,60 @@ describe('UI rendering and native interaction components', () => {
       }
       expect(alignSelf).toBe('center');
     });
+  });
+
+  it('shares a single Keyboard.addListener pair across hosts and skips listeners for closed Sheets', async () => {
+    const showHandlers: Array<(event: { endCoordinates: { height: number; screenY: number } }) => void> = [];
+    const hideHandlers: Array<() => void> = [];
+    const addListenerSpy = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, fn: any) => {
+      if (event === 'keyboardWillShow' || event === 'keyboardDidShow') showHandlers.push(fn);
+      if (event === 'keyboardWillHide' || event === 'keyboardDidHide') hideHandlers.push(fn);
+      return { remove: jest.fn() };
+    }) as any);
+    const consoleErrSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      // Closed sheets must not subscribe to native Keyboard events
+      const closedTree = wrap(
+        <Sheet visible={false} onClose={() => {}} title="Closed sheet">
+          <TextField placeholder="Hidden" />
+        </Sheet>,
+      );
+      expect(addListenerSpy).not.toHaveBeenCalled();
+      closedTree.unmount();
+
+      function MultiHost() {
+        const ref1 = useRef(null);
+        const ref2 = useRef(null);
+        useKeyboardScrollHost({ scrollRef: ref1 });
+        useKeyboardScrollHost({ scrollRef: ref2 });
+        useKeyboardMetrics(true);
+        return (
+          <Sheet visible onClose={() => {}} title="Open sheet">
+            <TextField placeholder="Sheet field" />
+          </Sheet>
+        );
+      }
+
+      const openTree = wrap(<MultiHost />);
+      expect(showHandlers).toHaveLength(1);
+      expect(hideHandlers).toHaveLength(1);
+
+      await act(async () => {
+        for (let i = 0; i < 65; i += 1) {
+          showHandlers[0]?.({ endCoordinates: { height: 290 + (i % 2), screenY: 540 + (i % 2) } });
+          if (i % 10 === 0) hideHandlers[0]?.();
+        }
+      });
+
+      const loopErrors = consoleErrSpy.mock.calls.filter((args) =>
+        String(args[0] ?? '').includes('Maximum update depth exceeded'),
+      );
+      expect(loopErrors).toHaveLength(0);
+      openTree.unmount();
+    } finally {
+      addListenerSpy.mockRestore();
+      consoleErrSpy.mockRestore();
+    }
   });
 });

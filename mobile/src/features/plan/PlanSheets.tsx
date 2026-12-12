@@ -1241,14 +1241,18 @@ export function ContributeGoalSheet({
     [sourceAccounts, fromAccountId],
   );
 
+  const sourceAccountsRef = useRef(sourceAccounts);
+  sourceAccountsRef.current = sourceAccounts;
+  const goalId = goal?.id ?? null;
+
   useEffect(() => {
-    if (!goal) return;
+    if (goalId === null) return;
     setStep('form');
     setAmount('');
     setMode('once');
     setDay('5');
-    setFromAccountId(sourceAccounts[0]?.id ?? null);
-  }, [goal, sourceAccounts]);
+    setFromAccountId(sourceAccountsRef.current[0]?.id ?? null);
+  }, [goalId]);
 
   const submit = async () => {
     if (!goal) return;
