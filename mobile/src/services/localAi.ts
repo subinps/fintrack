@@ -1,5 +1,6 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 import * as FileSystem from 'expo-file-system';
+import type { CompletionParams, ContextParams, LlamaContext, NativeCompletionResult } from 'llama.rn';
 import * as SecureStore from '../lib/secureStore';
 import {
   type AiParserMode,
@@ -183,9 +184,43 @@ export async function deleteLocalModel(modelId: string): Promise<void> {
   await FileSystem.deleteAsync(`${uri}.part`, { idempotent: true });
 }
 
-async function loadLlamaModule(): Promise<typeof import('llama.rn')> {
+export interface LocalAiRuntimeStatus {
+  available: boolean;
+  reason?: string;
+}
+
+export function getLocalAiRuntimeStatus(): LocalAiRuntimeStatus {
   if (Platform.OS === 'web') {
-    throw new Error('Local AI only runs on native mobile builds.');
+    return {
+      available: false,
+      reason: 'On-device GGUF models only run in compiled Android/iOS builds (not web). Use Cloud API here.',
+    };
+  }
+  const hasNative =
+    Boolean(TurboModuleRegistry?.get?.('RNLlama')) ||
+    Boolean((NativeModules as Record<string, unknown> | undefined)?.RNLlama);
+  if (!hasNative) {
+    return {
+      available: false,
+      reason:
+        'Native Local AI runtime (llama.rn) is not bundled in this build (e.g. Expo Go). Install a compiled 64-bit APK/IPA or switch to Cloud API.',
+    };
+  }
+  if (!FileSystem.documentDirectory) {
+    return {
+      available: false,
+      reason: 'Device file storage is unavailable for offline GGUF models.',
+    };
+  }
+  return { available: true };
+}
+
+async function loadLlamaModule(): Promise<typeof import('llama.rn')> {
+  const status = getLocalAiRuntimeStatus();
+  if (!status.available) {
+    throw new Error(
+      status.reason || 'Local AI native runtime is unavailable in this app build.',
+    );
   }
   try {
     // Lazy require avoids initializing native EventEmitters at bundle startup in Jest/Expo Go.
@@ -202,6 +237,56 @@ async function loadLlamaModule(): Promise<typeof import('llama.rn')> {
   }
 }
 
+function isFrozenMutationError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return /cannot add new property|cannot set propert|read-only|not extensible/i.test(msg);
+}
+
+/**
+ * Initialize a llama.rn context and guard against frozen native objects returned over the bridge.
+ */
+export async function initSafeLlamaContext(params: ContextParams): Promise<LlamaContext> {
+  const { initLlama } = await loadLlamaModule();
+  const context = await initLlama(params);
+
+  if (context && typeof context.getFormattedChat === 'function' && Object.isExtensible(context)) {
+    const rawGetFormattedChat = context.getFormattedChat.bind(context);
+    context.getFormattedChat = async (...args) => {
+      const formatted = await rawGetFormattedChat(...args);
+      if (formatted && typeof formatted === 'object') {
+        return { ...formatted };
+      }
+      return formatted;
+    };
+  }
+
+  return context;
+}
+
+/**
+ * Run llama.rn completion with clean mutable inputs and fallback to plain chat formatting
+ * if a runtime build rejects property additions on Jinja-formatted native bridge maps.
+ */
+export async function runSafeLlamaCompletion(
+  context: Pick<LlamaContext, 'completion'>,
+  params: CompletionParams,
+): Promise<NativeCompletionResult> {
+  const safeParams: CompletionParams = {
+    ...params,
+    ...(params.messages ? { messages: params.messages.map((m) => ({ ...m })) } : {}),
+    ...(Array.isArray(params.stop) ? { stop: [...params.stop] } : {}),
+  };
+
+  try {
+    return await context.completion(safeParams);
+  } catch (error) {
+    if (safeParams.jinja !== false && isFrozenMutationError(error)) {
+      return await context.completion({ ...safeParams, jinja: false });
+    }
+    throw error;
+  }
+}
+
 export async function processBatchWithLocalAi(
   notifications: NotificationInput[],
   accountNames: string[] = [],
@@ -211,11 +296,10 @@ export async function processBatchWithLocalAi(
 
   const model = await getReadyLocalModel();
   if (!model) {
-    throw new Error('No Local AI model is downloaded. Download one in Automation settings first.');
+    throw new Error('No Local AI model is downloaded. Download one in AI & Automation settings first.');
   }
 
-  const { initLlama } = await loadLlamaModule();
-  const context = await initLlama({
+  const context = await initSafeLlamaContext({
     model: model.localUri,
     n_ctx: 1536,
     n_threads: 4,
@@ -231,7 +315,7 @@ export async function processBatchWithLocalAi(
       onProgress?.(index, notifications.length);
 
       await context.clearCache(false).catch(() => undefined);
-      const completion = await context.completion({
+      const completion = await runSafeLlamaCompletion(context, {
         messages: buildNotificationExtractionMessages(notification, accountNames),
         temperature: 0.1,
         n_predict: 180,

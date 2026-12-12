@@ -400,6 +400,21 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(getByTestId('pad-332')).toBeTruthy());
     await waitFor(() => expect(scrollToMock).toHaveBeenCalledWith({ y: 288, animated: true }));
 
+    // Repeated keyboard events (or <=3px Android jitter) should not trigger state churn loops
+    let rendersBefore = 0;
+    const TrackedHarness = () => {
+      rendersBefore += 1;
+      return <Harness />;
+    };
+    wrap(<TrackedHarness />);
+    const baseline = rendersBefore;
+    await act(async () => {
+      for (let i = 0; i < 60; i += 1) {
+        capturedHandler?.({ endCoordinates: { height: 300 + (i % 2), screenY: 520 + (i % 2) } });
+      }
+    });
+    expect(rendersBefore - baseline).toBeLessThanOrEqual(2);
+
     addListenerSpy.mockRestore();
     View.prototype.measureInWindow = originalMeasure;
   });

@@ -1,0 +1,378 @@
+diff --git a/node_modules/llama.rn/android/build/generated/source/buildConfig/debug/com/rnllama/BuildConfig.java b/node_modules/llama.rn/android/build/generated/source/buildConfig/debug/com/rnllama/BuildConfig.java
+new file mode 100644
+index 0000000..9784bec
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/generated/source/buildConfig/debug/com/rnllama/BuildConfig.java
+@@ -0,0 +1,12 @@
++/**
++ * Automatically generated file. DO NOT MODIFY
++ */
++package com.rnllama;
++
++public final class BuildConfig {
++  public static final boolean DEBUG = Boolean.parseBoolean("true");
++  public static final String LIBRARY_PACKAGE_NAME = "com.rnllama";
++  public static final String BUILD_TYPE = "debug";
++  // Field from default config.
++  public static final boolean IS_NEW_ARCHITECTURE_ENABLED = false;
++}
+diff --git a/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/AndroidManifest.xml b/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/AndroidManifest.xml
+new file mode 100644
+index 0000000..c320365
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/AndroidManifest.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.rnllama" >
++
++    <uses-sdk android:minSdkVersion="24" />
++
++</manifest>
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/output-metadata.json b/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/output-metadata.json
+new file mode 100644
+index 0000000..08a223c
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/aapt_friendly_merged_manifests/debug/processDebugManifest/aapt/output-metadata.json
+@@ -0,0 +1,18 @@
++{
++  "version": 3,
++  "artifactType": {
++    "type": "AAPT_FRIENDLY_MERGED_MANIFESTS",
++    "kind": "Directory"
++  },
++  "applicationId": "com.rnllama",
++  "variantName": "debug",
++  "elements": [
++    {
++      "type": "SINGLE",
++      "filters": [],
++      "attributes": [],
++      "outputFile": "AndroidManifest.xml"
++    }
++  ],
++  "elementType": "File"
++}
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/aar_metadata/debug/writeDebugAarMetadata/aar-metadata.properties b/node_modules/llama.rn/android/build/intermediates/aar_metadata/debug/writeDebugAarMetadata/aar-metadata.properties
+new file mode 100644
+index 0000000..1211b1e
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/aar_metadata/debug/writeDebugAarMetadata/aar-metadata.properties
+@@ -0,0 +1,6 @@
++aarFormatVersion=1.0
++aarMetadataVersion=1.0
++minCompileSdk=1
++minCompileSdkExtension=0
++minAndroidGradlePluginVersion=1.0.0
++coreLibraryDesugaringEnabled=false
+diff --git a/node_modules/llama.rn/android/build/intermediates/annotation_processor_list/debug/javaPreCompileDebug/annotationProcessors.json b/node_modules/llama.rn/android/build/intermediates/annotation_processor_list/debug/javaPreCompileDebug/annotationProcessors.json
+new file mode 100644
+index 0000000..9e26dfe
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/annotation_processor_list/debug/javaPreCompileDebug/annotationProcessors.json
+@@ -0,0 +1 @@
++{}
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar b/node_modules/llama.rn/android/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar
+new file mode 100644
+index 0000000..7786516
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/compile_r_class_jar/debug/generateDebugRFile/R.jar b/node_modules/llama.rn/android/build/intermediates/compile_r_class_jar/debug/generateDebugRFile/R.jar
+new file mode 100644
+index 0000000..1828bb6
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/compile_r_class_jar/debug/generateDebugRFile/R.jar differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/compile_symbol_list/debug/generateDebugRFile/R.txt b/node_modules/llama.rn/android/build/intermediates/compile_symbol_list/debug/generateDebugRFile/R.txt
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/compile-file-map.properties b/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/compile-file-map.properties
+new file mode 100644
+index 0000000..f31d369
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/compile-file-map.properties
+@@ -0,0 +1 @@
++#Mon Dec 07 23:45:42 IST 2026
+diff --git a/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/merger.xml b/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/merger.xml
+new file mode 100644
+index 0000000..2911c68
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/incremental/debug/packageDebugResources/merger.xml
+@@ -0,0 +1,2 @@
++<?xml version="1.0" encoding="utf-8"?>
++<merger version="3"><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="main$Generated" generated="true" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\res"/></dataSet><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="main" generated-set="main$Generated" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\res"/></dataSet><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="debug$Generated" generated="true" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\debug\res"/></dataSet><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="debug" generated-set="debug$Generated" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\debug\res"/></dataSet><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="generated$Generated" generated="true" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\build\generated\res\resValues\debug"/></dataSet><dataSet aapt-namespace="http://schemas.android.com/apk/res-auto" config="generated" generated-set="generated$Generated" ignore_pattern="!.svn:!.git:!.ds_store:!*.scc:.*:&lt;dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"><source path="C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\build\generated\res\resValues\debug"/></dataSet><mergedItems/></merger>
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/BuildConfig.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/BuildConfig.class
+new file mode 100644
+index 0000000..29be8e1
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/BuildConfig.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$CompletionCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$CompletionCallback.class
+new file mode 100644
+index 0000000..5c4ebcd
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$CompletionCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$EmbeddingCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$EmbeddingCallback.class
+new file mode 100644
+index 0000000..4d3b0fb
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$EmbeddingCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$LoadProgressCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$LoadProgressCallback.class
+new file mode 100644
+index 0000000..4b536b9
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$LoadProgressCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$NativeLogCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$NativeLogCallback.class
+new file mode 100644
+index 0000000..f916df0
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$NativeLogCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$PartialCompletionCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$PartialCompletionCallback.class
+new file mode 100644
+index 0000000..616cf8c
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$PartialCompletionCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$RerankCallback.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$RerankCallback.class
+new file mode 100644
+index 0000000..832b26c
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext$RerankCallback.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext.class
+new file mode 100644
+index 0000000..be553f0
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/LlamaContext.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlama.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlama.class
+new file mode 100644
+index 0000000..281deb8
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlama.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaModule.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaModule.class
+new file mode 100644
+index 0000000..c71d24b
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaModule.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaPackage.class b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaPackage.class
+new file mode 100644
+index 0000000..1830960
+Binary files /dev/null and b/node_modules/llama.rn/android/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes/com/rnllama/RNLlamaPackage.class differ
+diff --git a/node_modules/llama.rn/android/build/intermediates/local_only_symbol_list/debug/parseDebugLocalResources/R-def.txt b/node_modules/llama.rn/android/build/intermediates/local_only_symbol_list/debug/parseDebugLocalResources/R-def.txt
+new file mode 100644
+index 0000000..78ac5b8
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/local_only_symbol_list/debug/parseDebugLocalResources/R-def.txt
+@@ -0,0 +1,2 @@
++R_DEF: Internal format may change without notice
++local
+diff --git a/node_modules/llama.rn/android/build/intermediates/manifest_merge_blame_file/debug/processDebugManifest/manifest-merger-blame-debug-report.txt b/node_modules/llama.rn/android/build/intermediates/manifest_merge_blame_file/debug/processDebugManifest/manifest-merger-blame-debug-report.txt
+new file mode 100644
+index 0000000..325bf25
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/manifest_merge_blame_file/debug/processDebugManifest/manifest-merger-blame-debug-report.txt
+@@ -0,0 +1,7 @@
++1<?xml version="1.0" encoding="utf-8"?>
++2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++3    package="com.rnllama" >
++4
++5    <uses-sdk android:minSdkVersion="24" />
++6
++7</manifest>
+diff --git a/node_modules/llama.rn/android/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml b/node_modules/llama.rn/android/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml
+new file mode 100644
+index 0000000..c320365
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.rnllama" >
++
++    <uses-sdk android:minSdkVersion="24" />
++
++</manifest>
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/navigation_json/debug/extractDeepLinksDebug/navigation.json b/node_modules/llama.rn/android/build/intermediates/navigation_json/debug/extractDeepLinksDebug/navigation.json
+new file mode 100644
+index 0000000..0637a08
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/navigation_json/debug/extractDeepLinksDebug/navigation.json
+@@ -0,0 +1 @@
++[]
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/nested_resources_validation_report/debug/generateDebugResources/nestedResourcesValidationReport.txt b/node_modules/llama.rn/android/build/intermediates/nested_resources_validation_report/debug/generateDebugResources/nestedResourcesValidationReport.txt
+new file mode 100644
+index 0000000..08f4ebe
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/nested_resources_validation_report/debug/generateDebugResources/nestedResourcesValidationReport.txt
+@@ -0,0 +1 @@
++0 Warning/Error
+\ No newline at end of file
+diff --git a/node_modules/llama.rn/android/build/intermediates/symbol_list_with_package_name/debug/generateDebugRFile/package-aware-r.txt b/node_modules/llama.rn/android/build/intermediates/symbol_list_with_package_name/debug/generateDebugRFile/package-aware-r.txt
+new file mode 100644
+index 0000000..d231c2f
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/intermediates/symbol_list_with_package_name/debug/generateDebugRFile/package-aware-r.txt
+@@ -0,0 +1 @@
++com.rnllama
+diff --git a/node_modules/llama.rn/android/build/outputs/logs/manifest-merger-debug-report.txt b/node_modules/llama.rn/android/build/outputs/logs/manifest-merger-debug-report.txt
+new file mode 100644
+index 0000000..e5e41a3
+--- /dev/null
++++ b/node_modules/llama.rn/android/build/outputs/logs/manifest-merger-debug-report.txt
+@@ -0,0 +1,17 @@
++-- Merging decision tree log ---
++manifest
++ADDED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml:1:1-4:12
++INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml:1:1-4:12
++	package
++		ADDED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml:2:11-32
++		INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml
++	xmlns:android
++		ADDED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml:1:11-69
++uses-sdk
++INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml reason: use-sdk injection requested
++INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml
++INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml
++	android:targetSdkVersion
++		INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml
++	android:minSdkVersion
++		INJECTED from C:\Users\subin\Documents\workingFolder\fintrackWeb\mobile\node_modules\llama.rn\android\src\main\AndroidManifest.xml
+diff --git a/node_modules/llama.rn/android/build/tmp/compileDebugJavaWithJavac/previous-compilation-data.bin b/node_modules/llama.rn/android/build/tmp/compileDebugJavaWithJavac/previous-compilation-data.bin
+new file mode 100644
+index 0000000..705f90a
+Binary files /dev/null and b/node_modules/llama.rn/android/build/tmp/compileDebugJavaWithJavac/previous-compilation-data.bin differ
+diff --git a/node_modules/llama.rn/lib/commonjs/index.js b/node_modules/llama.rn/lib/commonjs/index.js
+index f72372f..ca1d50c 100644
+--- a/node_modules/llama.rn/lib/commonjs/index.js
++++ b/node_modules/llama.rn/lib/commonjs/index.js
+@@ -97,8 +97,10 @@ class LlamaContext {
+           if (jinjaResult.grammar_triggers) nativeParams.grammar_triggers = jinjaResult.grammar_triggers;
+           if (jinjaResult.preserved_tokens) nativeParams.preserved_tokens = jinjaResult.preserved_tokens;
+           if (jinjaResult.additional_stops) {
+-            if (!nativeParams.stop) nativeParams.stop = [];
+-            nativeParams.stop.push(...jinjaResult.additional_stops);
++            nativeParams.stop = [
++              ...(nativeParams.stop ?? []),
++              ...jinjaResult.additional_stops,
++            ];
+           }
+           if (jinjaResult.has_media) {
+             nativeParams.media_paths = jinjaResult.media_paths;
+@@ -416,10 +418,13 @@ class LlamaContext {
+         media_paths: mediaPaths
+       };
+     }
+-    const jinjaResult = result;
+-    jinjaResult.type = 'jinja';
+-    jinjaResult.has_media = mediaPaths.length > 0;
+-    jinjaResult.media_paths = mediaPaths;
++    const baseResult = result && typeof result === 'object' ? result : {};
++    const jinjaResult = {
++      ...baseResult,
++      type: 'jinja',
++      has_media: mediaPaths.length > 0,
++      media_paths: mediaPaths
++    };
+     return jinjaResult;
+   }
+ 
+@@ -459,8 +464,10 @@ class LlamaContext {
+         if (jinjaResult.grammar_triggers) nativeParams.grammar_triggers = jinjaResult.grammar_triggers;
+         if (jinjaResult.preserved_tokens) nativeParams.preserved_tokens = jinjaResult.preserved_tokens;
+         if (jinjaResult.additional_stops) {
+-          if (!nativeParams.stop) nativeParams.stop = [];
+-          nativeParams.stop.push(...jinjaResult.additional_stops);
++          nativeParams.stop = [
++            ...(nativeParams.stop ?? []),
++            ...jinjaResult.additional_stops,
++          ];
+         }
+         if (jinjaResult.has_media) {
+           nativeParams.media_paths = jinjaResult.media_paths;
+diff --git a/node_modules/llama.rn/lib/module/index.js b/node_modules/llama.rn/lib/module/index.js
+index 6e7898e..55266df 100644
+--- a/node_modules/llama.rn/lib/module/index.js
++++ b/node_modules/llama.rn/lib/module/index.js
+@@ -85,8 +85,10 @@ export class LlamaContext {
+           if (jinjaResult.grammar_triggers) nativeParams.grammar_triggers = jinjaResult.grammar_triggers;
+           if (jinjaResult.preserved_tokens) nativeParams.preserved_tokens = jinjaResult.preserved_tokens;
+           if (jinjaResult.additional_stops) {
+-            if (!nativeParams.stop) nativeParams.stop = [];
+-            nativeParams.stop.push(...jinjaResult.additional_stops);
++            nativeParams.stop = [
++              ...(nativeParams.stop ?? []),
++              ...jinjaResult.additional_stops,
++            ];
+           }
+           if (jinjaResult.has_media) {
+             nativeParams.media_paths = jinjaResult.media_paths;
+@@ -404,10 +406,13 @@ export class LlamaContext {
+         media_paths: mediaPaths
+       };
+     }
+-    const jinjaResult = result;
+-    jinjaResult.type = 'jinja';
+-    jinjaResult.has_media = mediaPaths.length > 0;
+-    jinjaResult.media_paths = mediaPaths;
++    const baseResult = result && typeof result === 'object' ? result : {};
++    const jinjaResult = {
++      ...baseResult,
++      type: 'jinja',
++      has_media: mediaPaths.length > 0,
++      media_paths: mediaPaths
++    };
+     return jinjaResult;
+   }
+ 
+@@ -447,8 +452,10 @@ export class LlamaContext {
+         if (jinjaResult.grammar_triggers) nativeParams.grammar_triggers = jinjaResult.grammar_triggers;
+         if (jinjaResult.preserved_tokens) nativeParams.preserved_tokens = jinjaResult.preserved_tokens;
+         if (jinjaResult.additional_stops) {
+-          if (!nativeParams.stop) nativeParams.stop = [];
+-          nativeParams.stop.push(...jinjaResult.additional_stops);
++          nativeParams.stop = [
++            ...(nativeParams.stop ?? []),
++            ...jinjaResult.additional_stops,
++          ];
+         }
+         if (jinjaResult.has_media) {
+           nativeParams.media_paths = jinjaResult.media_paths;
+diff --git a/node_modules/llama.rn/src/index.ts b/node_modules/llama.rn/src/index.ts
+index 43bbc9a..cbacaa9 100644
+--- a/node_modules/llama.rn/src/index.ts
++++ b/node_modules/llama.rn/src/index.ts
+@@ -318,8 +318,10 @@ export class LlamaContext {
+           if (jinjaResult.preserved_tokens)
+             nativeParams.preserved_tokens = jinjaResult.preserved_tokens
+           if (jinjaResult.additional_stops) {
+-            if (!nativeParams.stop) nativeParams.stop = []
+-            nativeParams.stop.push(...jinjaResult.additional_stops)
++            nativeParams.stop = [
++              ...(nativeParams.stop ?? []),
++              ...jinjaResult.additional_stops,
++            ]
+           }
+           if (jinjaResult.has_media) {
+             nativeParams.media_paths = jinjaResult.media_paths
+@@ -692,10 +694,14 @@ export class LlamaContext {
+         media_paths: mediaPaths,
+       }
+     }
+-    const jinjaResult = result as JinjaFormattedChatResult
+-    jinjaResult.type = 'jinja'
+-    jinjaResult.has_media = mediaPaths.length > 0
+-    jinjaResult.media_paths = mediaPaths
++    const baseResult =
++      result && typeof result === 'object' ? (result as Record<string, unknown>) : {}
++    const jinjaResult: JinjaFormattedChatResult = {
++      ...(baseResult as JinjaFormattedChatResult),
++      type: 'jinja',
++      has_media: mediaPaths.length > 0,
++      media_paths: mediaPaths,
++    }
+     return jinjaResult
+   }
+ 
+@@ -748,8 +754,10 @@ export class LlamaContext {
+         if (jinjaResult.preserved_tokens)
+           nativeParams.preserved_tokens = jinjaResult.preserved_tokens
+         if (jinjaResult.additional_stops) {
+-          if (!nativeParams.stop) nativeParams.stop = []
+-          nativeParams.stop.push(...jinjaResult.additional_stops)
++          nativeParams.stop = [
++            ...(nativeParams.stop ?? []),
++            ...jinjaResult.additional_stops,
++          ]
+         }
+         if (jinjaResult.has_media) {
+           nativeParams.media_paths = jinjaResult.media_paths

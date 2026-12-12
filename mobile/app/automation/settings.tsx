@@ -1,22 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Platform, Switch, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
   Chip,
+  ChoiceCard,
   EmptyState,
+  IconButton,
   ListItem,
   Screen,
   SectionHeader,
   SegmentedControl,
   SkeletonList,
+  SubTabScene,
   Text,
   TextField,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
-import { radius, space } from '../../src/design-system/tokens';
-import { useRouter } from 'expo-router';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { NotificationStore, type AppInfo } from '../../src/services/notificationStore';
 import * as SecureStore from '../../src/lib/secureStore';
 import {
@@ -28,6 +32,7 @@ import {
   saveProviderCredentials,
   setActiveAiEngine,
   setAiAgentPreferences,
+  testCloudProviderConnection,
   type AiEngineId,
   type AiWriteMode,
   type AiWritePolicy,
@@ -38,6 +43,7 @@ import {
   deleteLocalModel,
   downloadLocalModel,
   getActiveLocalModelId,
+  getLocalAiRuntimeStatus,
   listLocalModels,
   setActiveLocalModelId,
   type DownloadProgress,
@@ -48,28 +54,52 @@ import { useTransactionAutomation } from '../../src/hooks/useTransactionAutomati
 import { useInstalledApps, type InstalledApp } from '../../src/hooks/useInstalledApps';
 import { useAlert } from '../../src/context/AlertContext';
 
+type SettingsTab = 'ENGINE' | 'SAFETY' | 'ALERTS';
+const TAB_ORDER: readonly SettingsTab[] = ['ENGINE', 'SAFETY', 'ALERTS'];
+
 export default function AutomationSettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, screenWidth } = useTheme();
+  const compact = screenWidth < 360;
   const router = useRouter();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
   const { hasPermission, requestPermission, isProcessing } = useTransactionAutomation();
+
+  const [tab, setTab] = useState<SettingsTab>('ENGINE');
+  const [tabDirection, setTabDirection] = useState<'next' | 'prev' | 'none'>('none');
+
   const [showSystemApps, setShowSystemApps] = useState(false);
   const { apps: installedApps, isLoading: isLoadingApps } = useInstalledApps(showSystemApps);
 
   const [whitelisted, setWhitelisted] = useState<AppInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [engineMode, setEngineMode] = useState<AiEngineId>('gemini');
+  const [activeCloudProvider, setActiveCloudProvider] = useState<CloudProviderId>('gemini');
   const [activeModelId, setActiveModelId] = useState('qwen2.5-0.5b');
   const [localModels, setLocalModels] = useState<InstalledModelInfo[]>([]);
   const [downloading, setDownloading] = useState<DownloadProgress | null>(null);
   const [providerApiKey, setProviderApiKey] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
   const [providerModel, setProviderModel] = useState('gemini-2.5-flash');
   const [providerBaseUrl, setProviderBaseUrl] = useState('');
   const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
   const [keywords, setKeywords] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const runtimeStatus = useMemo(() => getLocalAiRuntimeStatus(), []);
+
+  const switchTab = (next: SettingsTab) => {
+    const prevIdx = TAB_ORDER.indexOf(tab);
+    const nextIdx = TAB_ORDER.indexOf(next);
+    setTabDirection(nextIdx >= prevIdx ? 'next' : 'prev');
+    setTab(next);
+  };
 
   const refreshModels = useCallback(async () => {
     const [models, activeId] = await Promise.all([listLocalModels(), getActiveLocalModelId()]);
@@ -77,12 +107,12 @@ export default function AutomationSettingsScreen() {
     setActiveModelId(activeId);
   }, []);
 
-  const loadProviderFields = useCallback(async (provider: AiEngineId) => {
-    if (provider === 'local') return;
+  const loadProviderFields = useCallback(async (provider: CloudProviderId) => {
     const creds = await getProviderCredentials(provider);
     setProviderApiKey(creds.apiKey);
     setProviderModel(creds.model);
     setProviderBaseUrl(creds.baseUrl);
+    setConnectionStatus(null);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -96,11 +126,13 @@ export default function AutomationSettingsScreen() {
       setWhitelisted(apps);
       if (savedKeywords) setKeywords(savedKeywords);
       setEngineMode(savedMode);
+      const initialCloud: CloudProviderId = savedMode === 'local' ? 'gemini' : savedMode;
+      setActiveCloudProvider(initialCloud);
       setWritePolicy(agentPrefs.writePolicy);
       setWriteMode(agentPrefs.writeMode);
-      await Promise.all([loadProviderFields(savedMode), refreshModels()]);
+      await Promise.all([loadProviderFields(initialCloud), refreshModels()]);
     } catch {
-      snackbar.show({ message: 'Could not read the automation settings', tone: 'expense' });
+      snackbar.show({ message: 'Could not read AI settings', tone: 'expense' });
     }
   }, [loadProviderFields, refreshModels, snackbar]);
 
@@ -108,20 +140,28 @@ export default function AutomationSettingsScreen() {
     void loadData();
   }, [loadData]);
 
-  const toggleWhitelist = async (app: InstalledApp | AppInfo, enable: boolean) => {
-    if (enable) {
-      await NotificationStore.addWhitelistedApp({
-        packageName: app.packageName,
-        appName: app.appName,
-        lastSeen: new Date().toISOString(),
-      });
-    } else {
-      await NotificationStore.removeWhitelistedApp(app.packageName);
+  const handleEngineCategoryChange = async (category: 'cloud' | 'local') => {
+    if (category === 'local') {
+      if (engineMode !== 'local') {
+        await saveProviderCredentials(engineMode, {
+          apiKey: providerApiKey,
+          model: providerModel,
+          baseUrl: providerBaseUrl,
+        });
+      }
+      setEngineMode('local');
+      await setActiveAiEngine('local');
+      snackbar.show({ message: 'Switched to On-Device Local AI' });
+      return;
     }
-    await loadData();
+    const target = activeCloudProvider;
+    setEngineMode(target);
+    await setActiveAiEngine(target);
+    await loadProviderFields(target);
+    snackbar.show({ message: `Switched to ${getCloudProviderPreset(target).shortLabel}` });
   };
 
-  const handleModeChange = async (nextMode: AiEngineId) => {
+  const handleCloudProviderChange = async (nextProvider: CloudProviderId) => {
     if (engineMode !== 'local') {
       await saveProviderCredentials(engineMode, {
         apiKey: providerApiKey,
@@ -129,9 +169,62 @@ export default function AutomationSettingsScreen() {
         baseUrl: providerBaseUrl,
       });
     }
-    setEngineMode(nextMode);
-    await setActiveAiEngine(nextMode);
-    await loadProviderFields(nextMode);
+    setActiveCloudProvider(nextProvider);
+    setEngineMode(nextProvider);
+    await setActiveAiEngine(nextProvider);
+    await loadProviderFields(nextProvider);
+  };
+
+  const handleSaveCloudSettings = async () => {
+    setIsSaving(true);
+    try {
+      await Promise.all([
+        setActiveAiEngine(activeCloudProvider),
+        saveProviderCredentials(activeCloudProvider, {
+          apiKey: providerApiKey,
+          model: providerModel,
+          baseUrl: providerBaseUrl,
+        }),
+      ]);
+      setEngineMode(activeCloudProvider);
+      snackbar.show({
+        message: `${getCloudProviderPreset(activeCloudProvider).shortLabel} settings saved`,
+        tone: 'income',
+      });
+    } catch {
+      snackbar.show({ message: 'Could not save provider settings', tone: 'expense' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    if (testingConnection) return;
+    setTestingConnection(true);
+    setConnectionStatus(null);
+    try {
+      const res = await testCloudProviderConnection({
+        provider: activeCloudProvider,
+        apiKey: providerApiKey,
+        model: providerModel,
+        baseUrl: providerBaseUrl,
+      });
+      await saveProviderCredentials(activeCloudProvider, {
+        apiKey: providerApiKey,
+        model: providerModel,
+        baseUrl: providerBaseUrl,
+      });
+      await setActiveAiEngine(activeCloudProvider);
+      setEngineMode(activeCloudProvider);
+      setConnectionStatus({ ok: true, message: `Connected cleanly using ${res.model}.` });
+      snackbar.show({ message: 'Connection verified & saved', tone: 'income' });
+    } catch (error) {
+      const msg =
+        error instanceof Error && error.message ? error.message : 'Connection failed. Check key & model.';
+      setConnectionStatus({ ok: false, message: msg });
+    } finally {
+      setTestingConnection(false);
+    }
   };
 
   const startDownload = async (model: InstalledModelInfo) => {
@@ -145,7 +238,7 @@ export default function AutomationSettingsScreen() {
       setEngineMode('local');
       setActiveModelId(installed.id);
       await refreshModels();
-      snackbar.show({ message: `${model.name} downloaded and ready offline` });
+      snackbar.show({ message: `${model.name} ready offline`, tone: 'income' });
     } catch (error) {
       const message = error instanceof Error && error.message ? error.message : 'Model download failed';
       if (!message.toLowerCase().includes('cancel')) {
@@ -167,7 +260,7 @@ export default function AutomationSettingsScreen() {
     await setActiveAiEngine('local');
     setEngineMode('local');
     setActiveModelId(modelId);
-    snackbar.show({ message: 'Active offline model updated' });
+    snackbar.show({ message: 'Active offline model updated', tone: 'income' });
   };
 
   const confirmDeleteModel = (model: InstalledModelInfo) => {
@@ -185,34 +278,63 @@ export default function AutomationSettingsScreen() {
     ]);
   };
 
-  const saveSettings = async () => {
+  const handlePolicyChange = async (next: AiWritePolicy) => {
+    setWritePolicy(next);
+    await setAiAgentPreferences({ writePolicy: next });
+    snackbar.show({
+      message: next === 'CONFIRM' ? 'AI will ask before writing' : 'AI will auto-run matched entries',
+    });
+  };
+
+  const handleModeChange = async (next: AiWriteMode) => {
+    setWriteMode(next);
+    await setAiAgentPreferences({ writeMode: next });
+    snackbar.show({
+      message: next === 'DRAFT' ? 'New entries save as Drafts' : 'New entries post directly',
+    });
+  };
+
+  const saveKeywords = async () => {
     setIsSaving(true);
     try {
-      const ops: Promise<unknown>[] = [
-        setActiveAiEngine(engineMode),
-        setActiveLocalModelId(activeModelId),
-        setAiAgentPreferences({ writePolicy, writeMode }),
-        SecureStore.setItemAsync('notification_keywords', keywords),
-      ];
-      if (engineMode !== 'local') {
-        ops.push(
-          saveProviderCredentials(engineMode, {
-            apiKey: providerApiKey,
-            model: providerModel,
-            baseUrl: providerBaseUrl,
-          }),
-        );
-      }
-      await Promise.all(ops);
-      snackbar.show({ message: 'AI & automation settings saved', tone: 'income' });
+      await SecureStore.setItemAsync('notification_keywords', keywords);
+      snackbar.show({ message: 'Alert keywords saved', tone: 'income' });
     } catch {
-      snackbar.show({ message: 'Could not save the settings', tone: 'expense' });
+      snackbar.show({ message: 'Could not save keywords', tone: 'expense' });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const cloudPreset = engineMode !== 'local' ? getCloudProviderPreset(engineMode) : null;
+  const toggleWhitelist = async (app: InstalledApp | AppInfo, enable: boolean) => {
+    if (enable) {
+      await NotificationStore.addWhitelistedApp({
+        packageName: app.packageName,
+        appName: app.appName,
+        lastSeen: new Date().toISOString(),
+      });
+    } else {
+      await NotificationStore.removeWhitelistedApp(app.packageName);
+    }
+    setWhitelisted(await NotificationStore.getWhitelistedApps());
+  };
+
+  const cloudPreset = getCloudProviderPreset(activeCloudProvider);
+  const installedActiveModel = localModels.find((m) => m.installed && m.id === activeModelId) ?? localModels.find((m) => m.installed);
+
+  const engineReady =
+    engineMode === 'local'
+      ? Boolean(runtimeStatus.available && installedActiveModel)
+      : cloudPreset.requiresApiKey
+        ? Boolean(providerApiKey.trim())
+        : Boolean(providerBaseUrl.trim());
+
+  const activeSummaryLabel =
+    engineMode === 'local'
+      ? installedActiveModel
+        ? `Offline · ${installedActiveModel.name}`
+        : 'Offline AI · Download a model'
+      : `${cloudPreset.shortLabel} · ${providerModel || cloudPreset.defaultModel}`;
 
   const filteredApps = installedApps.filter(
     (app) =>
@@ -222,316 +344,564 @@ export default function AutomationSettingsScreen() {
 
   return (
     <Screen
-      title="AI & Automation"
-      eyebrow="BYOK, local LLM & alerts"
+      title="AI Settings"
+      eyebrow="Assistant, safety & alerts"
       right={
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          <Button
-            label="AI Chat"
-            variant="outline"
-            size="sm"
-            icon="sparkles-outline"
-            onPress={() => router.push('/ai-agent')}
-          />
-          <Button
-            label="Save"
-            variant="tonal"
-            size="sm"
-            icon="checkmark"
-            loading={isSaving}
-            onPress={() => void saveSettings()}
+        <Button
+          label="AI Chat"
+          variant="tonal"
+          size="sm"
+          icon="sparkles-outline"
+          onPress={() => router.push('/ai-agent')}
+        />
+      }
+      headerExtra={
+        <View style={{ gap: space.sm }}>
+          <Card padding={space.md} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: alpha(engineReady ? colors.income : colors.warning, 0.14),
+              }}
+            >
+              <Ionicons
+                name={engineMode === 'local' ? 'phone-portrait-outline' : 'sparkles-outline'}
+                size={18}
+                color={engineReady ? colors.income : colors.warning}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text variant="label" numberOfLines={1}>
+                {activeSummaryLabel}
+              </Text>
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {writePolicy === 'CONFIRM' ? 'Ask before writing' : 'Auto-run'} ·{' '}
+                {writeMode === 'DRAFT' ? 'Save as Draft' : 'Post directly'}
+              </Text>
+            </View>
+            <Chip
+              label={engineReady ? 'Ready' : 'Setup'}
+              compact
+              selected={engineReady}
+              tone={engineReady ? colors.income : colors.warning}
+              toneText={colors.surface}
+            />
+          </Card>
+
+          <SegmentedControl<SettingsTab>
+            value={tab}
+            onChange={switchTab}
+            accessibilityLabel="AI settings sections"
+            options={[
+              { value: 'ENGINE', label: 'AI Engine', icon: 'hardware-chip-outline' },
+              { value: 'SAFETY', label: 'Safety', icon: 'shield-checkmark-outline' },
+              { value: 'ALERTS', label: 'Alerts', icon: 'notifications-outline' },
+            ]}
           />
         </View>
       }
     >
-      <View style={{ gap: space.sm }}>
-        <SectionHeader
-          title="AI engine"
-          hint={
-            engineMode === 'local'
-              ? 'Runs offline on this device using a downloaded GGUF model'
-              : cloudPreset?.hint
-          }
-        />
-        <Card padding={space.lg} style={{ gap: space.md }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {CLOUD_PROVIDER_PRESETS.map((preset) => (
-              <Chip
-                key={preset.id}
-                label={preset.shortLabel}
-                selected={engineMode === preset.id}
-                compact
-                onPress={() => void handleModeChange(preset.id as CloudProviderId)}
-              />
-            ))}
-            <Chip
-              label="Local AI (Offline)"
-              icon="phone-portrait-outline"
-              selected={engineMode === 'local'}
-              compact
-              onPress={() => void handleModeChange('local')}
-            />
-          </View>
-
-          {engineMode !== 'local' && cloudPreset ? (
+      <SubTabScene tabKey={tab} direction={tabDirection}>
+        {tab === 'ENGINE' ? (
+          <View style={{ gap: space.lg }}>
             <View style={{ gap: space.sm }}>
-              {cloudPreset.supportsBaseUrl ? (
-                <TextField
-                  label="Base URL (OpenAI-compatible)"
-                  value={providerBaseUrl}
-                  onChangeText={setProviderBaseUrl}
-                  placeholder="https://openrouter.ai/api/v1"
-                  autoCapitalize="none"
-                  hint="Supports OpenRouter, Groq, DeepSeek, Together, Mistral, LM Studio, or Ollama."
+              <SectionHeader
+                title="1. Where AI runs"
+                hint="Pick Cloud BYOK for speed or On-Device for offline privacy"
+                info="aiEngineModes"
+              />
+              <View style={{ flexDirection: compact ? 'column' : 'row', gap: space.sm }}>
+                <ChoiceCard
+                  title="Cloud API"
+                  subtitle="Gemini, OpenAI, Claude or custom key"
+                  icon="cloud-outline"
+                  selected={engineMode !== 'local'}
+                  badge={engineMode !== 'local' ? 'Active' : undefined}
+                  onPress={() => void handleEngineCategoryChange('cloud')}
+                  style={compact ? undefined : { flex: 1 }}
                 />
-              ) : null}
-              <TextField
-                label={`${cloudPreset.shortLabel} API key${cloudPreset.requiresApiKey ? '' : ' (optional)'}`}
-                value={providerApiKey}
-                onChangeText={setProviderApiKey}
-                placeholder="Paste your key"
-                secureTextEntry
-                autoCapitalize="none"
-                hint="Stored securely on this device only."
-              />
-              <TextField
-                label="Model"
-                value={providerModel}
-                onChangeText={setProviderModel}
-                placeholder={cloudPreset.defaultModel}
-                autoCapitalize="none"
-              />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                {cloudPreset.suggestedModels.map((candidate) => (
-                  <Chip
-                    key={candidate}
-                    label={candidate}
-                    compact
-                    selected={providerModel === candidate}
-                    onPress={() => setProviderModel(candidate)}
-                  />
-                ))}
+                <ChoiceCard
+                  title="Offline AI"
+                  subtitle="GGUF model stored on this phone"
+                  icon="phone-portrait-outline"
+                  selected={engineMode === 'local'}
+                  badge={engineMode === 'local' ? 'Active' : undefined}
+                  onPress={() => void handleEngineCategoryChange('local')}
+                  style={compact ? undefined : { flex: 1 }}
+                />
               </View>
             </View>
-          ) : (
-            <View style={{ gap: space.sm }}>
-              <Text variant="caption" tone="muted">
-                Download a compact GGUF model once over Wi-Fi. It loads only while tapping Create drafts, then frees memory.
-              </Text>
-              {localModels.map((model) => {
-                const isDownloadingThis = downloading?.modelId === model.id;
-                const isActive = model.installed && activeModelId === model.id;
-                const percent = isDownloadingThis ? Math.round(downloading.progress * 100) : 0;
 
-                return (
-                  <View
-                    key={model.id}
+            {engineMode !== 'local' ? (
+              <View style={{ gap: space.sm }}>
+                <SectionHeader
+                  title="2. Provider & API key"
+                  hint={cloudPreset.hint}
+                />
+                <Card padding={space.lg} style={{ gap: space.md }}>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {CLOUD_PROVIDER_PRESETS.map((preset) => (
+                      <Chip
+                        key={preset.id}
+                        label={preset.shortLabel}
+                        selected={activeCloudProvider === preset.id}
+                        compact
+                        onPress={() => void handleCloudProviderChange(preset.id)}
+                      />
+                    ))}
+                  </View>
+
+                  {cloudPreset.supportsBaseUrl ? (
+                    <TextField
+                      label="Base URL (OpenAI-compatible)"
+                      value={providerBaseUrl}
+                      onChangeText={setProviderBaseUrl}
+                      placeholder="https://openrouter.ai/api/v1"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      hint="Works with OpenRouter, Groq, DeepSeek, Together, Mistral, or Ollama."
+                    />
+                  ) : null}
+
+                  <TextField
+                    label={`${cloudPreset.shortLabel} API key${cloudPreset.requiresApiKey ? '' : ' (optional)'}`}
+                    value={providerApiKey}
+                    onChangeText={(next) => {
+                      setProviderApiKey(next);
+                      setConnectionStatus(null);
+                    }}
+                    placeholder="Paste your API key"
+                    secureTextEntry={!showApiKey}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    hint="Encrypted in device SecureStore — never uploaded to FinTrack servers."
+                    trailing={
+                      <IconButton
+                        icon={showApiKey ? 'eye-off-outline' : 'eye-outline'}
+                        label={showApiKey ? 'Hide API key' : 'Show API key'}
+                        onPress={() => setShowApiKey((v) => !v)}
+                      />
+                    }
+                  />
+
+                  <TextField
+                    label="Model name"
+                    value={providerModel}
+                    onChangeText={setProviderModel}
+                    placeholder={cloudPreset.defaultModel}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {cloudPreset.suggestedModels.map((candidate) => (
+                      <Chip
+                        key={candidate}
+                        label={candidate}
+                        compact
+                        selected={providerModel === candidate}
+                        onPress={() => setProviderModel(candidate)}
+                      />
+                    ))}
+                  </View>
+
+                  {connectionStatus ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: space.xs,
+                        padding: space.sm,
+                        borderRadius: radius.sm,
+                        backgroundColor: alpha(
+                          connectionStatus.ok ? colors.income : colors.expense,
+                          0.12,
+                        ),
+                      }}
+                    >
+                      <Ionicons
+                        name={connectionStatus.ok ? 'checkmark-circle' : 'alert-circle'}
+                        size={16}
+                        color={connectionStatus.ok ? colors.income : colors.expense}
+                      />
+                      <Text
+                        variant="caption"
+                        color={connectionStatus.ok ? colors.income : colors.expense}
+                        style={{ flex: 1 }}
+                      >
+                        {connectionStatus.message}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View style={{ flexDirection: 'row', gap: space.sm }}>
+                    <Button
+                      label="Test key"
+                      variant="outline"
+                      icon="pulse-outline"
+                      loading={testingConnection}
+                      disabled={testingConnection || isSaving}
+                      onPress={() => void handleTestConnection()}
+                      style={{ flex: 1 }}
+                    />
+                    <Button
+                      label="Save engine"
+                      icon="checkmark"
+                      loading={isSaving}
+                      disabled={isSaving || testingConnection}
+                      onPress={() => void handleSaveCloudSettings()}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                </Card>
+              </View>
+            ) : (
+              <View style={{ gap: space.sm }}>
+                <SectionHeader
+                  title="2. Offline GGUF models"
+                  hint="Download once over Wi-Fi; runs 100% locally"
+                />
+
+                {!runtimeStatus.available ? (
+                  <Card
+                    padding={space.md}
                     style={{
-                      borderWidth: 1,
-                      borderColor: isActive ? colors.primary : colors.border,
-                      borderRadius: radius.md,
-                      padding: space.md,
-                      gap: space.xs,
-                      backgroundColor: colors.surface,
+                      gap: space.sm,
+                      backgroundColor: alpha(colors.warning, 0.1),
+                      borderColor: alpha(colors.warning, 0.35),
                     }}
                   >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
-                      <View style={{ flex: 1 }}>
-                        <Text variant="title">{model.name}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
+                      <Ionicons name="warning-outline" size={18} color={colors.warning} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text variant="label">Native build required for Offline AI</Text>
                         <Text variant="caption" tone="muted">
-                          {model.summary}
+                          {runtimeStatus.reason}
                         </Text>
                       </View>
-                      {isActive ? (
-                        <Chip label="Active" selected />
-                      ) : model.recommended && !model.installed ? (
-                        <Chip label="Recommended" />
-                      ) : null}
                     </View>
+                    <Button
+                      label="Use Cloud API instead"
+                      variant="tonal"
+                      size="sm"
+                      icon="cloud-outline"
+                      onPress={() => void handleEngineCategoryChange('cloud')}
+                    />
+                  </Card>
+                ) : (
+                  <Card
+                    padding={space.md}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: space.sm,
+                      backgroundColor: alpha(colors.income, 0.08),
+                      borderColor: alpha(colors.income, 0.25),
+                    }}
+                  >
+                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.income} />
+                    <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                      Native runtime detected. Models load into RAM only while chatting or parsing alerts, then release cleanly.
+                    </Text>
+                  </Card>
+                )}
 
-                    {isDownloadingThis ? (
-                      <View style={{ gap: space.xs, marginTop: space.xs }}>
-                        <View
-                          style={{
-                            height: 6,
-                            borderRadius: 999,
-                            backgroundColor: colors.surfaceStrong,
-                            overflow: 'hidden',
-                          }}
-                        >
+                {localModels.map((model) => {
+                  const isDownloadingThis = downloading?.modelId === model.id;
+                  const isActive = model.installed && activeModelId === model.id;
+                  const percent = isDownloadingThis ? Math.round(downloading.progress * 100) : 0;
+
+                  return (
+                    <Card
+                      key={model.id}
+                      padding={space.md}
+                      style={{
+                        gap: space.sm,
+                        borderColor: isActive ? colors.primary : colors.border,
+                        borderWidth: isActive ? 1.5 : 1,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: space.sm }}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text variant="title">{model.name}</Text>
+                          <Text variant="caption" tone="muted">
+                            {model.summary}
+                          </Text>
+                        </View>
+                        {isActive ? (
+                          <Chip label="Active" selected compact />
+                        ) : model.recommended ? (
+                          <Chip label="Recommended" compact />
+                        ) : null}
+                      </View>
+
+                      {isDownloadingThis ? (
+                        <View style={{ gap: space.xs }}>
                           <View
                             style={{
-                              width: `${percent}%`,
-                              height: '100%',
-                              backgroundColor: colors.primary,
+                              height: 6,
+                              borderRadius: 999,
+                              backgroundColor: colors.surfaceStrong,
+                              overflow: 'hidden',
                             }}
-                          />
+                          >
+                            <View
+                              style={{
+                                width: `${percent}%`,
+                                height: '100%',
+                                backgroundColor: colors.primary,
+                              }}
+                            />
+                          </View>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Text variant="caption" tone="muted">
+                              {`${formatBytes(downloading.writtenBytes)} / ${formatBytes(downloading.totalBytes)} (${percent}%)`}
+                            </Text>
+                            <Button label="Cancel" variant="ghost" size="sm" onPress={() => void cancelDownload()} />
+                          </View>
                         </View>
+                      ) : (
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                           <Text variant="caption" tone="muted">
-                            {`${formatBytes(downloading.writtenBytes)} / ${formatBytes(downloading.totalBytes)} (${percent}%)`}
+                            {model.installed
+                              ? `Stored · ${formatBytes(model.installedBytes)}`
+                              : `Size · ${formatBytes(model.sizeBytes)}`}
                           </Text>
-                          <Button label="Cancel" variant="ghost" size="sm" onPress={() => void cancelDownload()} />
+                          {model.installed ? (
+                            <View style={{ flexDirection: 'row', gap: space.xs }}>
+                              {!isActive ? (
+                                <Button
+                                  label="Use model"
+                                  variant="tonal"
+                                  size="sm"
+                                  onPress={() => void selectModel(model.id)}
+                                />
+                              ) : null}
+                              <Button
+                                label="Delete"
+                                variant="ghost"
+                                size="sm"
+                                onPress={() => confirmDeleteModel(model)}
+                              />
+                            </View>
+                          ) : (
+                            <Button
+                              label="Download"
+                              variant="tonal"
+                              size="sm"
+                              icon="cloud-download-outline"
+                              disabled={Boolean(downloading) || !runtimeStatus.available}
+                              onPress={() => void startDownload(model)}
+                            />
+                          )}
                         </View>
-                      </View>
-                    ) : (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.xs }}>
-                        <Text variant="caption" tone="muted">
-                          {model.installed
-                            ? `Downloaded · ${formatBytes(model.installedBytes)}`
-                            : `Download · ${formatBytes(model.sizeBytes)}`}
-                        </Text>
-                        {model.installed ? (
-                          <View style={{ flexDirection: 'row', gap: space.xs }}>
-                            {!isActive ? (
-                              <Button label="Use" variant="tonal" size="sm" onPress={() => void selectModel(model.id)} />
-                            ) : null}
-                            <Button label="Delete" variant="ghost" size="sm" onPress={() => confirmDeleteModel(model)} />
-                          </View>
-                        ) : (
-                          <Button
-                            label="Download"
-                            variant="tonal"
-                            size="sm"
-                            icon="cloud-download-outline"
-                            disabled={Boolean(downloading)}
-                            onPress={() => void startDownload(model)}
-                          />
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          )}
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              AI AGENT WRITE SAFETY
-            </Text>
-            <SegmentedControl<AiWritePolicy>
-              value={writePolicy}
-              onChange={(next) => setWritePolicy(next)}
-              options={[
-                { value: 'CONFIRM', label: 'Ask before writing' },
-                { value: 'AUTO', label: 'Run automatically' },
-              ]}
-            />
-            <SegmentedControl<AiWriteMode>
-              value={writeMode}
-              onChange={(next) => setWriteMode(next)}
-              options={[
-                { value: 'DRAFT', label: 'Save as Draft' },
-                { value: 'DIRECT', label: 'Post directly' },
-              ]}
-            />
+                      )}
+                    </Card>
+                  );
+                })}
+              </View>
+            )}
           </View>
-          <TextField
-            label="Trigger keywords"
-            value={keywords}
-            onChangeText={setKeywords}
-            placeholder="spent, debited, credited…"
-            multiline
-            numberOfLines={4}
-            hint="Comma separated. A notification must contain one to be parsed."
-          />
-        </Card>
-      </View>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Permissions" />
-        <Card padding={0}>
-          <ListItem
-            title="Notification access"
-            subtitle={hasPermission ? 'Active' : 'Required to read notifications'}
-            icon="notifications-outline"
-            iconTone={hasPermission ? colors.income : colors.warning}
-            trailing={
-              isProcessing ? (
-                <Chip label="Checking" />
-              ) : hasPermission ? (
-                <Chip label="On" tone={colors.surfaceStrong} toneText={colors.income} />
-              ) : (
-                <Button label="Enable" variant="tonal" size="sm" onPress={() => void requestPermission()} />
-              )
-            }
-          />
-        </Card>
-      </View>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Apps to read" hint="Only whitelisted apps are parsed" />
-        <Card padding={space.lg} style={{ gap: space.md }}>
-          <TextField
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search apps"
-            icon="search"
-          />
-          <ListItem
-            title="Show system apps"
-            subtitle="Include pre-installed applications"
-            icon="layers-outline"
-            iconTone={colors.mutedForeground}
-            trailing={
-              <Switch
-                value={showSystemApps}
-                onValueChange={setShowSystemApps}
-                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                thumbColor={colors.onPrimary}
+        ) : tab === 'SAFETY' ? (
+          <View style={{ gap: space.lg }}>
+            <View style={{ gap: space.sm }}>
+              <SectionHeader
+                title="Approval before saving"
+                hint="Decide if AI shows a review card first"
+                info="aiSafetyRules"
               />
-            }
-          />
-        </Card>
+              <View style={{ gap: space.sm }}>
+                <ChoiceCard
+                  title="Ask before saving"
+                  subtitle="Preview paying account & category in chat before anything saves."
+                  icon="hand-left-outline"
+                  badge="Recommended"
+                  selected={writePolicy === 'CONFIRM'}
+                  onPress={() => void handlePolicyChange('CONFIRM')}
+                />
+                <ChoiceCard
+                  title="Run automatically"
+                  subtitle="Save right away whenever both paying account & category match."
+                  icon="flash-outline"
+                  selected={writePolicy === 'AUTO'}
+                  onPress={() => void handlePolicyChange('AUTO')}
+                />
+              </View>
+            </View>
 
-        {isLoadingApps ? (
-          <SkeletonList rows={5} />
-        ) : filteredApps.length === 0 ? (
-          <EmptyState
-            icon="apps-outline"
-            title={searchQuery ? 'No app matches' : 'No apps found'}
-            body={
-              searchQuery
-                ? 'Try a shorter search term.'
-                : 'Allow notification access so FinTrack can list the apps on this device.'
-            }
-          />
-        ) : (
-          <Card padding={0}>
-            {filteredApps.map((app, index) => {
-              const enabled = whitelisted.some((entry) => entry.packageName === app.packageName);
-              return (
+            <View style={{ gap: space.sm }}>
+              <SectionHeader
+                title="Where new entries land"
+                hint="Applies to both AI Chat and Auto-run"
+              />
+              <View style={{ gap: space.sm }}>
+                <ChoiceCard
+                  title="Save as Draft"
+                  subtitle="Review drafted entries in Activity and tap Post to Ledger when ready."
+                  icon="document-text-outline"
+                  badge="Recommended"
+                  selected={writeMode === 'DRAFT'}
+                  onPress={() => void handleModeChange('DRAFT')}
+                />
+                <ChoiceCard
+                  title="Post directly"
+                  subtitle="Immediately update account balances as Completed transactions."
+                  icon="checkmark-done-outline"
+                  selected={writeMode === 'DIRECT'}
+                  onPress={() => void handleModeChange('DIRECT')}
+                />
+              </View>
+            </View>
+
+            <View style={{ gap: space.sm }}>
+              <SectionHeader title="Memories & default account" />
+              <Card padding={0}>
                 <ListItem
-                  key={app.packageName}
-                  title={app.appName}
-                  subtitle={app.packageName}
-                  icon="cube-outline"
-                  iconTone={enabled ? colors.income : colors.mutedForeground}
-                  divider={index < filteredApps.length - 1}
+                  title="Manage AI Memories"
+                  subtitle="Set a default paying account (e.g. HDFC or Cash) and category rules"
+                  icon="bookmark-outline"
+                  iconTone={colors.primaryStrong}
+                  chevron
+                  onPress={() => router.push('/ai-agent')}
+                />
+              </Card>
+            </View>
+          </View>
+        ) : (
+          <View style={{ gap: space.lg }}>
+            {Platform.OS !== 'android' ? (
+              <Card padding={space.md} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <Ionicons name="information-circle-outline" size={20} color={colors.mutedForeground} />
+                <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                  Automatic bank notification capture is available on Android devices. You can still record expenses via FinTrack AI Chat anytime.
+                </Text>
+              </Card>
+            ) : null}
+
+            <View style={{ gap: space.sm }}>
+              <SectionHeader title="1. Device permission" />
+              <Card padding={0}>
+                <ListItem
+                  title="Notification listener"
+                  subtitle={hasPermission ? 'Reading alerts from chosen apps' : 'Required to capture bank & UPI alerts'}
+                  icon="notifications-outline"
+                  iconTone={hasPermission ? colors.income : colors.warning}
+                  trailing={
+                    isProcessing ? (
+                      <Chip label="Checking" compact />
+                    ) : hasPermission ? (
+                      <Chip label="On" compact selected tone={colors.income} toneText={colors.surface} />
+                    ) : (
+                      <Button label="Enable" variant="tonal" size="sm" onPress={() => void requestPermission()} />
+                    )
+                  }
+                />
+              </Card>
+            </View>
+
+            <View style={{ gap: space.sm }}>
+              <SectionHeader title="2. Trigger keywords" hint="Alerts must include at least one word" />
+              <Card padding={space.lg} style={{ gap: space.md }}>
+                <TextField
+                  label="Keywords (comma separated)"
+                  value={keywords}
+                  onChangeText={setKeywords}
+                  placeholder="spent, debited, credited, paid, upi…"
+                  multiline
+                  numberOfLines={3}
+                />
+                <Button
+                  label="Save keywords"
+                  variant="tonal"
+                  icon="checkmark"
+                  loading={isSaving}
+                  onPress={() => void saveKeywords()}
+                />
+              </Card>
+            </View>
+
+            <View style={{ gap: space.sm }}>
+              <SectionHeader
+                title="3. Monitored apps"
+                hint={`${whitelisted.length} selected`}
+              />
+              <Card padding={space.lg} style={{ gap: space.md }}>
+                <TextField
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search bank or UPI apps…"
+                  icon="search"
+                />
+                <ListItem
+                  title="Show system apps"
+                  subtitle="Include pre-installed messaging/SMS apps"
+                  icon="layers-outline"
+                  iconTone={colors.mutedForeground}
+                  padded={false}
                   trailing={
                     <Switch
-                      value={enabled}
-                      onValueChange={(value) => void toggleWhitelist(app, value)}
+                      value={showSystemApps}
+                      onValueChange={setShowSystemApps}
                       trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
                       thumbColor={colors.onPrimary}
                     />
                   }
                 />
-              );
-            })}
-          </Card>
+              </Card>
+
+              {isLoadingApps ? (
+                <SkeletonList rows={5} />
+              ) : filteredApps.length === 0 ? (
+                <EmptyState
+                  icon="apps-outline"
+                  title={searchQuery ? 'No matching app' : 'No apps listed'}
+                  body={
+                    searchQuery
+                      ? 'Try a shorter search term.'
+                      : 'Allow Notification listener access on Android so FinTrack can list installed payment apps.'
+                  }
+                />
+              ) : (
+                <Card padding={0}>
+                  {filteredApps.map((app, index) => {
+                    const enabled = whitelisted.some((entry) => entry.packageName === app.packageName);
+                    return (
+                      <ListItem
+                        key={app.packageName}
+                        title={app.appName}
+                        subtitle={app.packageName}
+                        icon="cube-outline"
+                        iconTone={enabled ? colors.income : colors.mutedForeground}
+                        divider={index < filteredApps.length - 1}
+                        trailing={
+                          <Switch
+                            value={enabled}
+                            onValueChange={(value) => void toggleWhitelist(app, value)}
+                            trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                            thumbColor={colors.onPrimary}
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+
+              <Button
+                label="Open Captured Queue & History"
+                variant="outline"
+                icon="list-outline"
+                fullWidth
+                onPress={() => router.push('/automation')}
+              />
+            </View>
+          </View>
         )}
-        <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-          {whitelisted.length} apps whitelisted. Review every run in the automation log.
-        </Text>
-        <Button
-          label="Open automation log"
-          variant="outline"
-          icon="list-outline"
-          fullWidth
-          onPress={() => void 0}
-        />
-      </View>
+      </SubTabScene>
     </Screen>
   );
 }

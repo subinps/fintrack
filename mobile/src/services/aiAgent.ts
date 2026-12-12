@@ -14,7 +14,7 @@ import {
   type AiWritePolicy,
   type MobileMemoryMutation,
 } from './aiProviders';
-import { getReadyLocalModel } from './localAi';
+import { getReadyLocalModel, initSafeLlamaContext, runSafeLlamaCompletion } from './localAi';
 import { AGENT_STEP_SCHEMA, parseLocalAgentStep } from './localAiParser';
 import {
   describeMobileToolActivity,
@@ -402,16 +402,7 @@ async function runOnDeviceLlamaLoop(params: {
   }
   const model = await getReadyLocalModel();
   if (!model) {
-    throw new Error('Download a Local AI model in Automation & AI settings first.');
-  }
-
-  let llamaMod: typeof import('llama.rn');
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    llamaMod = require('llama.rn') as typeof import('llama.rn');
-    if (!llamaMod || typeof llamaMod.initLlama !== 'function') throw new Error('missing initLlama');
-  } catch {
-    throw new Error('Local AI runtime requires a compiled native mobile APK (64-bit arm64).');
+    throw new Error('Download a Local AI model in AI & Automation settings first.');
   }
 
   params.onStatus?.(`Loading ${model.name} on device…`);
@@ -441,12 +432,12 @@ async function runOnDeviceLlamaLoop(params: {
     'Rule 2: If category is matched but paid_from is missing (and no memory sets a default account), call ask_account_choice WITH category filled in and omit paid_from so chat asks ONLY for paid_from.',
     'Rule 3: If list_accounts has NO matching EXPENSE, INCOME, ASSET, or LIABILITY account, call suggest_create_account with prefilled name, type, subType (and optional pendingExpense) so user can create it in 1 tap.',
     'Rule 4: If BOTH category and paid_from are known (or remembered), call quick_add_expense immediately so the chat drafts it with a Post button.',
-    'Rule 4: If the user asks you to remember a preference, call save_memory.',
+    'Rule 5: If the user asks you to remember a preference, call save_memory.',
     'Available tools:',
     toolSummary,
   ].join('\n');
 
-  const context = await llamaMod.initLlama({
+  const context = await initSafeLlamaContext({
     model: model.localUri,
     n_ctx: 2048,
     n_threads: 4,
@@ -465,7 +456,7 @@ async function runOnDeviceLlamaLoop(params: {
     for (let step = 0; step < 5; step += 1) {
       params.onStatus?.(step === 0 ? 'Thinking on device…' : 'Reviewing findings on device…');
       await context.clearCache(false).catch(() => undefined);
-      const completion = await context.completion({
+      const completion = await runSafeLlamaCompletion(context, {
         messages: transcript,
         temperature: 0.15,
         n_predict: 260,

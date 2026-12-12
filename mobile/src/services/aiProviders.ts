@@ -587,3 +587,22 @@ export async function callCloudProviderDirect(params: {
 
   return { text: (msg?.content ?? '').trim(), toolCalls, model };
 }
+
+/**
+ * Verify a user-supplied Cloud AI key / endpoint with a minimal read-only ping.
+ */
+export async function testCloudProviderConnection(params: {
+  provider: CloudProviderId;
+  apiKey: string;
+  model?: string;
+  baseUrl?: string;
+}): Promise<{ ok: true; model: string }> {
+  const result = await callCloudProviderDirect({
+    provider: params.provider,
+    apiKey: params.apiKey,
+    model: params.model,
+    baseUrl: params.baseUrl,
+    messages: [{ role: 'user', content: 'Reply with OK.' }],
+  });
+  return { ok: true, model: result.model };
+}

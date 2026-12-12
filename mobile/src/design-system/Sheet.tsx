@@ -77,17 +77,17 @@ export function Sheet({
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     if (!visible || keyboardTopY === null) {
-      setAndroidKeyboardLift(0);
-      setAndroidMaxHeight(null);
+      setAndroidKeyboardLift((prev) => (prev === 0 ? prev : 0));
+      setAndroidMaxHeight((prev) => (prev === null ? prev : null));
       return;
     }
     const frame = requestAnimationFrame(() => {
       keyboardContainerRef.current?.measureInWindow((_x, y, _w, h) => {
         if (!h) return;
-        const overlap = Math.max(0, y + h - keyboardTopY);
-        const available = Math.max(220, keyboardTopY - Math.max(y, insets.top) - space.sm);
-        setAndroidKeyboardLift(overlap);
-        setAndroidMaxHeight(available);
+        const overlap = Math.round(Math.max(0, y + h - keyboardTopY));
+        const available = Math.round(Math.max(220, keyboardTopY - Math.max(y, insets.top) - space.sm));
+        setAndroidKeyboardLift((prev) => (prev === overlap ? prev : overlap));
+        setAndroidMaxHeight((prev) => (prev === available ? prev : available));
       });
     });
     return () => cancelAnimationFrame(frame);

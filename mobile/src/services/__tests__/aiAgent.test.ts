@@ -1,5 +1,6 @@
 import { parseLocalAgentStep } from '../localAiParser';
 import { describeMobileToolActivity, executeLocalTool } from '../localAiTools';
+import { getLocalAiRuntimeStatus, runSafeLlamaCompletion } from '../localAi';
 import {
   applyMobileMemoryMutations,
   getActiveAiConfig,
@@ -158,5 +159,67 @@ describe('Mobile AI agent & BYOK providers', () => {
     expect(describeMobileToolActivity('suggest_create_account', {}, true)).toBe(
       'Suggested creating missing account',
     );
+  });
+
+  it('safely handles frozen native bridge objects in Local AI completion without throwing cannot add new property', async () => {
+    const runtime = getLocalAiRuntimeStatus();
+    expect(typeof runtime.available).toBe('boolean');
+
+    // Simulate an unpatched native runtime rejecting property mutation during Jinja formatting
+    const mockCtx = {
+      completion: jest.fn(async (params: { jinja?: boolean }) => {
+        if (params.jinja !== false) {
+          throw new TypeError("Cannot add new property 'type'");
+        }
+        return { text: '{"action":"final","tool":null,"argumentsJson":null,"reply":"OK"}' } as never;
+      }),
+    };
+
+    const res = await runSafeLlamaCompletion(mockCtx, {
+      messages: Object.freeze([{ role: 'user', content: 'hi' }]) as never,
+      stop: Object.freeze(['<|im_end|>']) as never,
+    });
+    expect(res.text).toContain('"reply":"OK"');
+    expect(mockCtx.completion).toHaveBeenCalledTimes(2);
+    expect(mockCtx.completion.mock.calls[1][0].jinja).toBe(false);
+  });
+
+  it('patched llama.rn getFormattedChat clones frozen native maps cleanly', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const nativeMod = require('llama.rn/lib/commonjs/NativeRNLlama');
+    const prevDefault = nativeMod.default;
+    nativeMod.default = {
+      getFormattedChat: jest.fn(async () =>
+        Object.freeze({
+          prompt: '<|im_start|>user\nhi<|im_end|>',
+          chat_format: 0,
+          additional_stops: Object.freeze(['<|im_end|>']),
+        }),
+      ),
+    };
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { LlamaContext } = require('llama.rn/lib/commonjs/index');
+      const ctx = new LlamaContext({
+        contextId: 1,
+        gpu: false,
+        devices: [],
+        reasonNoGPU: '',
+        model: {
+          chatTemplates: {
+            llamaChat: true,
+            minja: { default: true, toolUse: true },
+          },
+        },
+        androidLib: '',
+        systemInfo: '',
+      });
+      const formatted = await ctx.getFormattedChat([{ role: 'user', content: 'hi' }]);
+      expect(formatted.type).toBe('jinja');
+      expect(formatted.prompt).toContain('<|im_start|>');
+      expect(formatted.has_media).toBe(false);
+    } finally {
+      nativeMod.default = prevDefault;
+    }
   });
 });

@@ -35,16 +35,32 @@ export function useKeyboardMetrics(): KeyboardMetrics {
 
     const showSub = Keyboard.addListener(showEvent, (event) => {
       const windowHeight = Dimensions.get('window').height;
-      const height = event.endCoordinates?.height ?? 0;
-      const screenY =
+      const rawHeight = event.endCoordinates?.height ?? 0;
+      const rawScreenY =
         event.endCoordinates?.screenY && event.endCoordinates.screenY > 0
           ? event.endCoordinates.screenY
-          : windowHeight - height;
-      setMetrics({ keyboardTopY: screenY, keyboardHeight: height });
+          : windowHeight - rawHeight;
+      const height = Math.round(rawHeight);
+      const screenY = Math.round(rawScreenY);
+
+      setMetrics((prev) => {
+        if (
+          prev.keyboardTopY !== null &&
+          Math.abs(prev.keyboardTopY - screenY) <= 3 &&
+          Math.abs(prev.keyboardHeight - height) <= 3
+        ) {
+          return prev;
+        }
+        return { keyboardTopY: screenY, keyboardHeight: height };
+      });
     });
 
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setMetrics({ keyboardTopY: null, keyboardHeight: 0 });
+      setMetrics((prev) =>
+        prev.keyboardTopY === null && prev.keyboardHeight === 0
+          ? prev
+          : { keyboardTopY: null, keyboardHeight: 0 },
+      );
     });
 
     return () => {
@@ -75,9 +91,18 @@ export function useKeyboardScrollHost({
   const [extraPaddingBottom, setExtraPaddingBottom] = useState(0);
   const { keyboardTopY } = useKeyboardMetrics();
 
+  // Keep latest callbacks/values in refs so contextValue and effect dependencies remain stable
+  // even when callers pass inline getScrollY arrows (e.g. `() => y.value` in Screen.tsx).
+  const getScrollYRef = useRef(getScrollY);
+  getScrollYRef.current = getScrollY;
+  const scrollRefLatest = useRef(scrollRef);
+  scrollRefLatest.current = scrollRef;
+  const keyboardTopYRef = useRef(keyboardTopY);
+  keyboardTopYRef.current = keyboardTopY;
+
   const readScrollY = useCallback(
-    () => (getScrollY ? getScrollY() : internalScrollYRef.current),
-    [getScrollY],
+    () => (getScrollYRef.current ? getScrollYRef.current() : internalScrollYRef.current),
+    [],
   );
 
   const onScrollTrack = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -92,7 +117,7 @@ export function useKeyboardScrollHost({
       scrollTimerRef.current = setTimeout(() => {
         scrollTimerRef.current = null;
         const target = targetRef.current;
-        const scroller = scrollRef.current;
+        const scroller = scrollRefLatest.current.current;
         if (!target || !scroller || typeof target.measureInWindow !== 'function') return;
         target.measureInWindow((_x, y, _w, h) => {
           if (h <= 0) return;
@@ -109,12 +134,12 @@ export function useKeyboardScrollHost({
         });
       }, 70);
     },
-    [readScrollY, scrollRef],
+    [readScrollY],
   );
 
   useEffect(() => {
     if (keyboardTopY === null) {
-      setExtraPaddingBottom(0);
+      setExtraPaddingBottom((prev) => (prev === 0 ? prev : 0));
       return;
     }
 
@@ -123,10 +148,11 @@ export function useKeyboardScrollHost({
       vp.measureInWindow((_x, y, _w, h) => {
         viewportTopRef.current = y;
         const overlap = h > 0 ? Math.max(0, y + h - keyboardTopY) : 0;
-        setExtraPaddingBottom(overlap > 0 ? overlap + 32 : 24);
+        const nextPadding = Math.round(overlap > 0 ? overlap + 32 : 24);
+        setExtraPaddingBottom((prev) => (prev === nextPadding ? prev : nextPadding));
       });
     } else {
-      setExtraPaddingBottom(24);
+      setExtraPaddingBottom((prev) => (prev === 24 ? prev : 24));
     }
 
     if (focusedTargetRef.current) {
@@ -145,11 +171,11 @@ export function useKeyboardScrollHost({
   const ensureVisible = useCallback(
     (targetRef: React.RefObject<View | null>) => {
       focusedTargetRef.current = targetRef;
-      if (keyboardTopY !== null) {
-        scrollTargetIntoView(targetRef, keyboardTopY);
+      if (keyboardTopYRef.current !== null) {
+        scrollTargetIntoView(targetRef, keyboardTopYRef.current);
       }
     },
-    [keyboardTopY, scrollTargetIntoView],
+    [scrollTargetIntoView],
   );
 
   const clearFocusedTarget = useCallback((targetRef: React.RefObject<View | null>) => {

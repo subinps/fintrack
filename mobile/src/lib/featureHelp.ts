@@ -127,6 +127,26 @@ export const FEATURE_HELP = {
       'Audit log tracks every tool call and can be paused anytime to reduce database storage.',
     ],
   },
+  aiEngineModes: {
+    title: 'Cloud API vs On-Device AI',
+    summary:
+      'Pick how FinTrack AI thinks. Keys and models stay on your device only.',
+    bullets: [
+      'Cloud API (BYOK): Use your own Gemini, OpenAI, Claude, OpenRouter, Groq, or Ollama key for the fastest, highest-accuracy assistant and tool calling.',
+      'On-Device Local AI: Downloads a compact GGUF model onto your phone so AI chat and alert parsing work completely offline (requires a compiled 64-bit APK/IPA build).',
+    ],
+    tip: 'If you have internet, Gemini 2.5 Flash or GPT-4o mini works great with a free/low-cost API key. Use Local AI when you want zero external API calls.',
+  },
+  aiSafetyRules: {
+    title: 'AI safety & draft mode',
+    summary:
+      'Control how much FinTrack AI asks before updating your ledger:',
+    bullets: [
+      'Ask before saving: Shows an interactive preview card in chat where you can confirm or change the paying bank/card and category.',
+      'Run automatically: Saves matched entries right away when both paying account and category are clear.',
+      'Save as Draft: Holds new entries in Drafts until you tap Post to Ledger — recommended while trying out a new model.',
+    ],
+  },
   modulesAndNav: {
     title: 'Modules & layout customization',
     summary:
