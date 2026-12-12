@@ -1030,4 +1030,57 @@ describe('UI rendering and native interaction components', () => {
       global.fetch = originalFetch;
     }
   });
+
+  it('opens 2-leg DRAFT entries in normal Quick entry mode with Save draft and Save & post', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            { id: 2, name: 'Food Expense', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/42') {
+        return {
+          data: {
+            id: 42,
+            description: 'Coffee Shop',
+            date: '2026-12-12T00:00:00.000Z',
+            status: 'DRAFT',
+            source: 'MCP',
+            tags: [],
+            splits: [
+              { id: 1, accountId: 2, amount: '24000', account: { id: 2, name: 'Food Expense', type: 'EXPENSE' } },
+              { id: 2, accountId: 1, amount: '-24000', account: { id: 1, name: 'HDFC Bank', type: 'ASSET' } },
+            ],
+          },
+        } as any;
+      }
+      return { data: [] } as any;
+    });
+    const putSpy = jest.spyOn(api, 'put').mockResolvedValue({ data: { id: 42, status: 'COMPLETED' } } as any);
+
+    try {
+      const { getByDisplayValue, getByRole, queryByText } = wrap(
+        <EntryScreen mode="edit" transactionId={42} />,
+      );
+
+      await waitFor(() => expect(getByDisplayValue('240')).toBeTruthy());
+      expect(getByDisplayValue('Coffee Shop')).toBeTruthy();
+      expect(queryByText('Add posting')).toBeNull();
+      expect(getByRole('button', { name: 'Save draft' })).toBeTruthy();
+      expect(getByRole('button', { name: 'Save & post' })).toBeTruthy();
+
+      fireEvent.changeText(getByDisplayValue('240'), '250');
+      fireEvent.press(getByRole('button', { name: 'Save & post' }));
+
+      await waitFor(() => expect(putSpy.mock.calls.length).toBeGreaterThanOrEqual(2));
+      expect(putSpy.mock.calls[0][0]).toBe('/transactions/42');
+      expect(putSpy.mock.calls[1][0]).toBe('/transactions/42/approve');
+    } finally {
+      getSpy.mockRestore();
+      putSpy.mockRestore();
+    }
+  });
 });

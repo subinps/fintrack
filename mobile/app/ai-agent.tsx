@@ -104,7 +104,15 @@ interface ChatBubble {
 interface DraftedTxInfo {
   id: number;
   description: string;
+  status: 'DRAFT' | 'COMPLETED';
 }
+
+const WRITE_TX_TOOLS = new Set([
+  'quick_add_expense',
+  'post_transaction',
+  'create_transaction',
+  'update_transaction',
+]);
 
 function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[] {
   if (!tools?.length) return [];
@@ -113,7 +121,7 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
   for (const tool of tools) {
     if (
       tool.isError ||
-      tool.access !== 'write:transactions' ||
+      (tool.access !== 'write:transactions' && !WRITE_TX_TOOLS.has(tool.tool)) ||
       !tool.result ||
       typeof tool.result !== 'object'
     ) {
@@ -122,14 +130,19 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
     const res = tool.result as Record<string, unknown>;
     const createdObj =
       res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
-    const status = String(res.status ?? createdObj?.status ?? '').toUpperCase();
+    const status = String(res.status ?? createdObj?.status ?? 'DRAFT').toUpperCase();
+    if (status === 'VOIDED') continue;
     const rawId = Number(res.id ?? createdObj?.id);
-    if (status !== 'DRAFT' || !Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
+    if (!Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
     seen.add(rawId);
     const description = String(
       res.description ?? createdObj?.description ?? tool.arguments?.description ?? tool.label ?? 'Draft entry',
     );
-    out.push({ id: rawId, description });
+    out.push({
+      id: rawId,
+      description,
+      status: status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT',
+    });
   }
   return out;
 }
@@ -1378,31 +1391,49 @@ export default function AiAgentScreen() {
                   ) : null}
 
                   {extractDraftTransactions(msg.executedTools).map((draftTx) => {
-                    const posted = Boolean(msg.postedDraftIds?.includes(draftTx.id));
+                    const posted =
+                      draftTx.status === 'COMPLETED' ||
+                      Boolean(msg.postedDraftIds?.includes(draftTx.id));
                     return (
-                      <View
+                      <Pressable
                         key={`draft-${draftTx.id}`}
-                        style={[
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${draftTx.description}`}
+                        onPress={() => router.push(`/edit-transaction/${draftTx.id}`)}
+                        android_ripple={{ color: alpha(colors.primary, 0.14) }}
+                        style={({ pressed }) => [
                           styles.draftBanner,
                           {
                             backgroundColor: alpha(colors.primary, 0.08),
                             borderColor: alpha(colors.primary, 0.28),
+                            opacity: pressed ? 0.85 : 1,
                           },
                         ]}
                       >
                         <View style={styles.flex}>
-                          <Text variant="label" numberOfLines={1}>
-                            {draftTx.description}
-                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            <Text variant="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+                              {draftTx.description}
+                            </Text>
+                            <Ionicons name="chevron-forward" size={14} color={colors.primaryStrong} />
+                          </View>
                           <Text variant="caption" tone="muted">
-                            {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts — ready to post'}
+                            {posted
+                              ? 'Posted to ledger · Tap to review'
+                              : 'Saved in Drafts · Tap to edit & post'}
                           </Text>
                         </View>
                         {posted ? (
-                          <Chip label="Posted" icon="checkmark-circle" compact selected />
+                          <Chip
+                            label="Posted"
+                            icon="checkmark-circle"
+                            compact
+                            selected
+                            onPress={() => router.push(`/edit-transaction/${draftTx.id}`)}
+                          />
                         ) : (
                           <Button
-                            label="Post to Ledger"
+                            label="Post"
                             size="sm"
                             icon="checkmark"
                             loading={postingDraftId === draftTx.id}
@@ -1410,7 +1441,7 @@ export default function AiAgentScreen() {
                             onPress={() => void handlePostDraft(msg.id, draftTx.id)}
                           />
                         )}
-                      </View>
+                      </Pressable>
                     );
                   })}
 

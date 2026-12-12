@@ -314,6 +314,9 @@ export function EntryScreen({
   useEffect(() => {
     const transaction = loaded.data;
     if (seeded || !transaction) return;
+    if (accountsQuery.isLoading && !transaction.splits.every((s) => Boolean(s.account?.type))) {
+      return;
+    }
     setDescription(transaction.description ?? '');
     setDate(mode === 'edit' ? (transaction.date ?? todayIso()).slice(0, 10) : todayIso());
     const loadedTags = Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : [];
@@ -332,9 +335,39 @@ export function EntryScreen({
     });
     while (seededRows.length < 2) seededRows.push(newRow());
     commitRowsNow(seededRows);
-    setTab('advanced');
+
+    let openSimple = false;
+    if (transaction.splits.length === 2) {
+      const drSplit = transaction.splits.find((s) => minor(s.amount) > 0n);
+      const crSplit = transaction.splits.find((s) => minor(s.amount) < 0n);
+      if (drSplit && crSplit && minor(drSplit.amount) === -minor(crSplit.amount)) {
+        const drType = drSplit.account?.type ?? accountById.get(drSplit.accountId)?.type;
+        const crType = crSplit.account?.type ?? accountById.get(crSplit.accountId)?.type;
+        if (crType === 'INCOME' || drType === 'EXPENSE') {
+          setIntent(crType === 'INCOME' ? 'INCOME' : 'EXPENSE');
+          setFromId(crSplit.accountId);
+          setToId(drSplit.accountId);
+          commitAmountNow(cleanDecimalDisplay(minor(drSplit.amount), currency));
+          const u = drSplit.units || crSplit.units;
+          commitUnitsNow(u ? String(Math.abs(Number(u))) : '');
+          openSimple = true;
+        }
+      }
+    }
+
+    setTab(openSimple ? 'simple' : 'advanced');
     setSeeded(true);
-  }, [loaded.data, seeded, currency, mode, commitRowsNow]);
+  }, [
+    loaded.data,
+    seeded,
+    currency,
+    mode,
+    commitRowsNow,
+    commitAmountNow,
+    commitUnitsNow,
+    accountById,
+    accountsQuery.isLoading,
+  ]);
 
   const createAccount = useCallback(
     async (input: { name: string; type: string; subType?: string }) => {
@@ -614,7 +647,7 @@ export function EntryScreen({
     setTagDraft('');
   };
 
-  const save = async (repeat = false) => {
+  const save = async (repeat = false, approveAfterSave = false) => {
     flushPendingNumericEdits();
     setAttempted(true);
     const validated = validateLive();
@@ -665,7 +698,12 @@ export function EntryScreen({
     try {
       if (mode === 'edit' && transactionId) {
         await editTransaction.mutateAsync({ id: transactionId, ...body });
-        notifySuccess('Transaction updated');
+        if (approveAfterSave) {
+          await approveTransaction.mutateAsync(transactionId);
+          notifySuccess('Saved and posted to ledger');
+        } else {
+          notifySuccess('Transaction updated');
+        }
         router.back();
         return;
       }
@@ -1497,33 +1535,37 @@ export function EntryScreen({
             onPress={() => void save(true)}
           />
         ) : loaded.data?.status === 'DRAFT' && transactionId ? (
+          <>
+            <Button
+              label={saving ? 'Saving…' : 'Save draft'}
+              variant="outline"
+              size="md"
+              loading={editTransaction.isPending && !approveTransaction.isPending}
+              disabled={saving || loading || approveTransaction.isPending}
+              onPress={() => void save(false, false)}
+            />
+            <Button
+              label={approveTransaction.isPending || saving ? 'Posting…' : 'Save & post'}
+              size="md"
+              icon="checkmark-done-outline"
+              loading={approveTransaction.isPending || (saving && editTransaction.isPending)}
+              disabled={saving || loading || approveTransaction.isPending}
+              onPress={() => void save(false, true)}
+              style={styles.flex}
+            />
+          </>
+        ) : null}
+        {!(mode === 'edit' && loaded.data?.status === 'DRAFT' && transactionId) ? (
           <Button
-            label={approveTransaction.isPending ? 'Posting…' : 'Approve & post'}
-            variant="tonal"
+            label={saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Record entry'}
             size="md"
-            icon="checkmark-done-outline"
-            loading={approveTransaction.isPending}
-            disabled={saving || loading || approveTransaction.isPending}
-            onPress={async () => {
-              try {
-                await approveTransaction.mutateAsync(transactionId);
-                notifySuccess('Draft approved and posted');
-                router.back();
-              } catch (err) {
-                notifyError(errorMessage(err, 'Could not approve draft'));
-              }
-            }}
+            icon="checkmark"
+            loading={saving}
+            disabled={saving || loading}
+            onPress={() => void save(false)}
+            style={styles.flex}
           />
         ) : null}
-        <Button
-          label={saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Record entry'}
-          size="md"
-          icon="checkmark"
-          loading={saving}
-          disabled={saving || loading}
-          onPress={() => void save(false)}
-          style={styles.flex}
-        />
       </View>
 
       <AccountPickerSheet
