@@ -767,7 +767,7 @@ function PlanScreenContent() {
               </Card>
             ) : null}
 
-            <View style={{ gap: space.xs }}>
+            <View style={{ gap: space.sm }}>
               <SectionHeader title="Contribution history" />
               {goalDetail.data.history.length === 0 ? (
                 <Text variant="caption" tone="muted">

@@ -797,7 +797,7 @@ function HomeScreenContent() {
 
   const insightsCard = insightList.length > 0 ? (
     <Card accent={colors.primary} variant="tonal">
-      <View style={{ gap: space.xs }}>
+      <View style={{ gap: space.sm }}>
         <Text variant="caption" color={colors.primaryStrong}>
           {insightList[0].title ?? 'Insight'}
         </Text>
@@ -806,9 +806,9 @@ function HomeScreenContent() {
           onPress={() => router.push('/insights')} accessibilityRole="button" accessibilityLabel="Open insights"
           hitSlop={8}
           android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-          style={({ pressed }) => [{ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start', opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text variant="label" color={colors.primaryStrong} style={{ marginTop: space.xs }}>
+          <Text variant="label" color={colors.primaryStrong}>
             All insights
           </Text>
         </Pressable>
@@ -922,7 +922,7 @@ function HomeScreenContent() {
           </View>
         }
       >
-        <View style={{ gap: space.xs }}>
+        <View style={{ gap: space.md }}>
           <Button
             label="Rearrange tabs & screens"
             variant="outline"

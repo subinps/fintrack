@@ -178,8 +178,9 @@ function InvestmentsScreenContent() {
   }
 
   return (
-    <Screen
-      title="Portfolio"
+    <View style={{ flex: 1 }}>
+      <Screen
+        title="Portfolio"
       eyebrow="Investments"
       refreshing={busy || isRefetching}
       onRefresh={onRefresh}
@@ -312,8 +313,14 @@ function InvestmentsScreenContent() {
           })}
         </View>
       )}
-      <Fab label="Add investment" icon="add" onPress={() => router.push('/add-investment')} style={{ alignSelf: 'flex-start' }} />
-    </Screen>
+      </Screen>
+      <Fab
+        label="Add investment"
+        icon="add"
+        onPress={() => router.push('/add-investment')}
+        style={{ position: 'absolute', right: space.lg, bottom: space.lg }}
+      />
+    </View>
   );
 }
 

@@ -277,9 +277,9 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
   bulkCard: { gap: space.sm },
   bulkTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
-  bulkActions: { flexDirection: 'row', gap: space.xs },
+  bulkActions: { flexDirection: 'row', gap: space.sm },
   draftCard: { gap: space.md },
   draftHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
-  cardActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
+  cardActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });

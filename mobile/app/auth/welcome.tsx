@@ -68,14 +68,14 @@ const SLIDES: Slide[] = [
   },
   {
     id: 'ai',
-    eyebrow: 'LOCAL AI & PRIVACY',
-    title: 'Auto-capture receipts offline',
-    subtitle: 'Parse bank & UPI alerts on-device into clean entries with zero cloud lock-in.',
-    icon: 'sparkles-outline',
+    eyebrow: 'SMART AI ASSISTANT',
+    title: 'Turn alerts into clean entries',
+    subtitle: 'Parse bank & UPI alerts and chat with your ledger using your own AI API key.',
+    icon: 'chatbubble-ellipses-outline',
     accentKey: 'equity',
     highlights: [
-      { icon: 'hardware-chip-outline', label: 'On-device parsing' },
-      { icon: 'lock-closed-outline', label: 'Private by default' },
+      { icon: 'key-outline', label: 'Bring your own key' },
+      { icon: 'lock-closed-outline', label: 'Encrypted local storage' },
     ],
   },
   {
@@ -202,7 +202,7 @@ function FeaturePreviewCard({ slideId }: { slideId: string }) {
         <View style={styles.arrowRow}>
           <Ionicons name="sparkles" size={16} color={colors.equity} />
           <Text variant="caption" color={colors.equity}>
-            Parsed cleanly on-device in milliseconds
+            Drafted automatically into your ledger
           </Text>
         </View>
         <View style={[styles.parsedEntry, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -498,7 +498,7 @@ export default function WelcomeScreen() {
         style={[
           styles.dock,
           {
-            paddingBottom: Math.max(insets.bottom, space.md) + space.xs,
+            paddingBottom: Math.max(insets.bottom, space.md) + space.sm,
             backgroundColor: alpha(colors.card, 0.94),
             borderTopColor: colors.border,
           },

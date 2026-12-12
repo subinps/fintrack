@@ -81,13 +81,11 @@ export const Card = React.memo(function Card({
   const effectivePadding =
     padding === 0
       ? 0
-      : isNarrow
-        ? Math.max(space.md, padding - space.xs - 2)
-        : density === 'compact'
-          ? Math.max(space.sm, padding - space.xs)
-          : wide
-            ? padding + space.xs
-            : padding;
+      : isNarrow || density === 'compact'
+        ? Math.max(space.md, padding - space.xs)
+        : wide
+          ? padding + space.xs
+          : padding;
   const background = {
     solid: colors.card,
     tonal: colors.surfaceStrong,
@@ -156,6 +154,7 @@ export const Card = React.memo(function Card({
           borderColor: surfaceBorderColor,
           borderWidth: surfaceBorderWidth,
           padding: effectivePadding,
+          ...(accent && effectivePadding > 0 ? { paddingLeft: effectivePadding + space.xs } : null),
           ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
         },
         hasWrapper

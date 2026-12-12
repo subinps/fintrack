@@ -69,12 +69,12 @@ export const ListItem = React.memo(function ListItem({
           paddingVertical: compact ? space.sm + 2 : space.md + 2,
           minHeight: compact ? 54 : wide ? 64 : 60,
         },
-        padded ? { paddingHorizontal: compact ? space.md : space.lg + 2 } : null,
+        padded ? { paddingHorizontal: compact ? space.md : space.lg } : null,
         divider ? { borderBottomColor: alpha(colors.foreground, 0.08), borderBottomWidth: StyleSheet.hairlineWidth } : null,
         style,
       ]}
     >
-      <View style={[styles.row, { gap: compact ? space.sm + 2 : space.md + 2 }]}>
+      <View style={[styles.row, { gap: compact ? space.sm + 2 : space.md }]}>
         {leading ??
           (icon ? (
             <View
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  middle: { flex: 1, minWidth: 0, gap: 2 },
+  middle: { flex: 1, minWidth: 0, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs + 2 },
   title: { flexShrink: 1, minWidth: 0 },
   trailing: { alignItems: 'flex-end', flexShrink: 0 },

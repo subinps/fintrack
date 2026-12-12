@@ -288,7 +288,7 @@ describe('UI rendering and native interaction components', () => {
       const rowView = rowButton.find(
         (node: { props?: { style?: unknown } }) => (StyleSheet.flatten(node.props?.style as any)?.minHeight ?? 0) >= 60,
       );
-      expect(StyleSheet.flatten(rowView.props.style).paddingHorizontal).toBe(space.lg + 2);
+      expect(StyleSheet.flatten(rowView.props.style).paddingHorizontal).toBe(space.lg);
     });
   });
 

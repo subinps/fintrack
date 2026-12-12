@@ -866,7 +866,7 @@ export default function SplitGroupScreen() {
                   }
                 />
                 {payableTransfers.length === 0 ? (
-                  <Card padding={space.md}>
+                  <Card padding={space.lg}>
                     <Text variant="body" tone="muted">
                       You have no pending payables in this group.
                     </Text>
@@ -901,7 +901,7 @@ export default function SplitGroupScreen() {
                   }
                 />
                 {receivableTransfers.length === 0 ? (
-                  <Card padding={space.md}>
+                  <Card padding={space.lg}>
                     <Text variant="body" tone="muted">
                       No pending receivables from members right now.
                     </Text>

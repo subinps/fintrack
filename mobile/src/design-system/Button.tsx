@@ -62,8 +62,8 @@ export function Button({
   const minHeight = isCompactScreen ? compactHeights[size] : heights[size];
   const padX =
     size === 'sm'
-      ? isCompactScreen ? space.md : space.lg - 2
-      : isCompactScreen ? space.lg - 2 : space.xl - 2;
+      ? isCompactScreen ? space.md : space.lg
+      : isCompactScreen ? space.lg : space.xl;
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs + 2, maxWidth: '100%', minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, maxWidth: '100%', minWidth: 0 },
   labelText: { flexShrink: 1, minWidth: 0 },
   iconButton: { alignItems: 'center', justifyContent: 'center' },
   badge: {

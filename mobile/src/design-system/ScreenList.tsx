@@ -72,8 +72,7 @@ export function ScreenList<T>({
 
   const maxWidth = wide ? 880 : undefined;
   const isNarrow = screenWidth < 360;
-  const compactScreen = isNarrow || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : compactScreen ? space.lg : space.xl - 2);
+  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : space.lg);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
@@ -103,13 +102,13 @@ export function ScreenList<T>({
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           contentContainerStyle={{
             paddingHorizontal: side,
-            paddingBottom: insets.bottom + space.giant,
+            paddingBottom: insideTab ? space.giant + space.xxl : insets.bottom + space.giant,
           }}
           ItemSeparatorComponent={
             itemGap ? () => <View style={{ height: itemGap }} /> : undefined
           }
           ListHeaderComponent={
-            <View>
+            <View style={{ marginBottom: data.length > 0 ? space.sm : 0 }}>
               <ScreenHeader
                 title={title}
                 eyebrow={eyebrow}

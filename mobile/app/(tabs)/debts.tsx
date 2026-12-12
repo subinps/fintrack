@@ -140,8 +140,9 @@ function DebtsScreenContent() {
   const tone = isDebt ? colors.expense : colors.income;
 
   return (
-    <Screen
-      title="Debts & receivables"
+    <View style={{ flex: 1 }}>
+      <Screen
+        title="Debts & receivables"
       eyebrow="Owed both ways"
       refreshing={debts.isRefetching || receivables.isRefetching || people.isRefetching}
       onRefresh={onRefresh}
@@ -248,7 +249,7 @@ function DebtsScreenContent() {
                         />
                       }
                       footer={
-                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm }}>
                           <Button
                             label="Ledger"
                             size="sm"
@@ -320,16 +321,6 @@ function DebtsScreenContent() {
           </Card>
         </SubTabScene>
       )}
-      <Fab
-        label={isPeople ? 'Open splits' : isDebt ? 'Add debt' : 'Add receivable'}
-        onPress={() =>
-          isPeople
-            ? router.push('/splits')
-            : router.push({ pathname: '/add-account', params: { type: isDebt ? 'LIABILITY' : 'ASSET' } })
-        }
-        style={{ alignSelf: 'flex-start' }}
-      />
-
       <Sheet
         visible={settleTarget !== null}
         onClose={() => setSettleTarget(null)}
@@ -435,7 +426,17 @@ function DebtsScreenContent() {
           }
         }}
       />
-    </Screen>
+      </Screen>
+      <Fab
+        label={isPeople ? 'Open splits' : isDebt ? 'Add debt' : 'Add receivable'}
+        onPress={() =>
+          isPeople
+            ? router.push('/splits')
+            : router.push({ pathname: '/add-account', params: { type: isDebt ? 'LIABILITY' : 'ASSET' } })
+        }
+        style={{ position: 'absolute', right: space.lg, bottom: space.lg }}
+      />
+    </View>
   );
 }
 

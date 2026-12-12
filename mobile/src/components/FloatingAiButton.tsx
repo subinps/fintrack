@@ -37,7 +37,7 @@ const HIDDEN_PREFIXES = [
   '/budgets/',
 ];
 
-const TAB_ROUTES_WITH_RIGHT_FAB = new Set(['transactions', 'accounts', 'debts']);
+const TAB_ROUTES_WITH_RIGHT_FAB = new Set(['transactions', 'accounts', 'investments', 'debts']);
 
 export function shouldShowFloatingAi(pathname: string, isSignedIn: boolean, keyboardOpen: boolean): boolean {
   if (!isSignedIn || keyboardOpen) return false;

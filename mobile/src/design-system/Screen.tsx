@@ -180,7 +180,7 @@ export function ScreenHeader({
     <View
       style={[
         styles.largeHeader,
-        isCompactHeader ? { paddingTop: space.xs, paddingBottom: space.xs + 2 } : null,
+        isCompactHeader ? { paddingTop: space.xs, paddingBottom: space.md } : null,
       ]}
     >
       {eyebrow ? (
@@ -268,8 +268,8 @@ export function Screen({
   const maxWidth = wide ? 880 : undefined;
   const isNarrow = screenWidth < 360;
   const compactScreen = isNarrow || density === 'compact';
-  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : compactScreen ? space.lg : space.xl - 2);
-  const sectionGap = compactScreen ? space.lg : space.xl + 2;
+  const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : space.lg);
+  const sectionGap = compactScreen ? space.lg : space.xl;
 
   const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
 
@@ -293,7 +293,11 @@ export function Screen({
                 onScroll={handler}
                 scrollEventThrottle={16}
                 contentContainerStyle={[
-                  { paddingBottom: insets.bottom + space.giant + extraPaddingBottom },
+                  {
+                    paddingBottom:
+                      (insideTab ? space.giant + space.xxl : insets.bottom + space.giant) +
+                      extraPaddingBottom,
+                  },
                   scrollContentStyle,
                 ]}
                 keyboardShouldPersistTaps="handled"
@@ -373,7 +377,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 },
-  largeHeader: { paddingTop: space.xs + 2, paddingBottom: space.sm + 2, overflow: 'hidden' },
+  largeHeader: { paddingTop: space.xs + 2, paddingBottom: space.lg, overflow: 'hidden' },
   eyebrow: { textTransform: 'uppercase', letterSpacing: 0.7 },
   largeTitle: {
     fontFamily: fontFamily.bold,

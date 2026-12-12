@@ -51,7 +51,7 @@ export default function LedgerScreen() {
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={
-        <View style={{ flexDirection: 'row', gap: space.xs }}>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
           <Button
             label="History"
             variant="ghost"
