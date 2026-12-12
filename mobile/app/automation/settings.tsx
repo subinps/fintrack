@@ -24,7 +24,6 @@ import {
   type AiWriteMode,
   type AiWritePolicy,
 } from '../../src/services/aiProviders';
-import { getLocalAiRuntimeStatus } from '../../src/services/localAi';
 import { getAutoProcessNotificationsEnabled } from '../../src/services/aiParser';
 import { loadNotificationFilterSettings } from '../../src/services/notificationFilter';
 
@@ -65,16 +64,12 @@ export default function AutomationSettingsHubScreen() {
       setKeywordFilterEnabled(filterSettings.keywordFilterEnabled);
       setMemoryCount(memories.length);
 
-      if (config.provider === 'local') {
-        setEngineReady(getLocalAiRuntimeStatus().available);
-      } else {
-        const preset = getCloudProviderPreset(config.provider);
-        setEngineReady(
-          preset.requiresApiKey ? Boolean(config.apiKey.trim()) : Boolean(config.baseUrl.trim()),
-        );
-      }
+      const preset = getCloudProviderPreset(config.provider);
+      setEngineReady(
+        preset.requiresApiKey ? Boolean(config.apiKey.trim()) : Boolean(config.baseUrl.trim()),
+      );
     } catch {
-      // Keep default fallback state on read failure
+      // Keep fallback summary state when local read fails
     }
   }, []);
 
@@ -85,7 +80,6 @@ export default function AutomationSettingsHubScreen() {
   );
 
   useEffect(() => {
-    // Hydrate from server silently in the background without blocking navigation transitions
     void syncAiSettingsFromServer()
       .then((res) => {
         if (res.synced) void readCachedSummary();
@@ -103,15 +97,11 @@ export default function AutomationSettingsHubScreen() {
     }
   };
 
-  const activeCloudPreset =
-    engineMode === 'local' ? null : getCloudProviderPreset(engineMode);
-  const activeTitle =
-    engineMode === 'local' ? 'Offline AI' : `${activeCloudPreset?.shortLabel ?? 'Cloud AI'}`;
-  const activeSubtitle = modelName || (engineMode === 'local' ? 'On-device GGUF' : 'Not configured');
+  const activePreset = getCloudProviderPreset(engineMode);
 
   return (
     <Screen
-      title="AI Settings"
+      title="AI & Alerts"
       eyebrow="Assistant & capture"
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
@@ -120,7 +110,7 @@ export default function AutomationSettingsHubScreen() {
           label="Open chat"
           variant="tonal"
           size="sm"
-          icon="sparkles-outline"
+          icon="chatbubble-ellipses-outline"
           onPress={() => router.push('/ai-agent')}
         />
       }
@@ -139,17 +129,17 @@ export default function AutomationSettingsHubScreen() {
             }}
           >
             <Ionicons
-              name={engineMode === 'local' ? 'phone-portrait-outline' : 'sparkles-outline'}
+              name="chatbubble-ellipses-outline"
               size={22}
               color={engineReady ? colors.income : colors.warning}
             />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text variant="title" numberOfLines={1}>
-              {activeTitle}
+              {activePreset.shortLabel}
             </Text>
             <Text variant="caption" tone="muted" numberOfLines={1}>
-              {activeSubtitle}
+              {engineReady ? modelName || activePreset.defaultModel : 'Add an API key to activate'}
             </Text>
           </View>
           <Chip
@@ -161,80 +151,41 @@ export default function AutomationSettingsHubScreen() {
           />
         </View>
 
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
+        {!engineReady ? (
           <Button
-            label="Change engine"
-            variant="tonal"
+            label="Add API key"
+            variant="filled"
             size="sm"
-            icon={engineMode === 'local' ? 'phone-portrait-outline' : 'cloud-outline'}
-            onPress={() =>
-              router.push(engineMode === 'local' ? '/automation/engine-local' : '/automation/engine-cloud')
-            }
-            style={{ flex: 1 }}
+            icon="key-outline"
+            onPress={() => router.push('/automation/engine-cloud')}
           />
-          <Button
-            label="Writing rules"
-            variant="outline"
-            size="sm"
-            icon="shield-checkmark-outline"
-            onPress={() => router.push('/automation/safety')}
-            style={{ flex: 1 }}
-          />
-        </View>
+        ) : null}
       </Card>
 
-      <View style={{ gap: space.sm }}>
+      <View style={{ gap: space.xs }}>
         <SectionHeader
-          title="Engine"
-          hint="Choose between cloud APIs or private offline models"
-          icon="hardware-chip-outline"
+          title="AI Assistant"
+          icon="chatbubble-ellipses-outline"
           iconTone={colors.primary}
         />
         <Card padding={0}>
           <ListItem
-            title="Cloud AI (BYOK)"
+            title="Provider & API key"
             subtitle={
-              engineMode !== 'local'
-                ? `${activeCloudPreset?.shortLabel} · ${modelName || 'ready'}`
-                : 'Gemini, OpenAI, Claude, or custom endpoint'
+              engineReady
+                ? `${activePreset.shortLabel} · ${modelName || activePreset.defaultModel}`
+                : `${activePreset.shortLabel} · Key needed`
             }
-            icon="cloud-outline"
-            iconTone={engineMode !== 'local' ? colors.income : colors.primary}
-            badge={engineMode !== 'local' ? 'Active' : undefined}
-            badgeTone={colors.income}
+            icon="key-outline"
+            iconTone={engineReady ? colors.income : colors.primary}
             chevron
             divider
             onPress={() => router.push('/automation/engine-cloud')}
           />
           <ListItem
-            title="Offline Local AI"
-            subtitle={
-              engineMode === 'local'
-                ? 'On-device GGUF inference enabled'
-                : 'Download a local model for offline use'
-            }
-            icon="phone-portrait-outline"
-            iconTone={engineMode === 'local' ? colors.income : colors.investments}
-            badge={engineMode === 'local' ? 'Active' : undefined}
-            badgeTone={colors.income}
-            chevron
-            onPress={() => router.push('/automation/engine-local')}
-          />
-        </Card>
-      </View>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader
-          title="Behavior & memory"
-          hint="Approval rules and learned categorization preferences"
-          icon="bookmark-outline"
-          iconTone={colors.income}
-        />
-        <Card padding={0}>
-          <ListItem
-            title="Safety & writing rules"
-            subtitle={`${writePolicy === 'CONFIRM' ? 'Ask first' : 'Auto-run'} · ${
-              writeMode === 'DRAFT' ? 'Save as Draft' : 'Post directly'
+            title="Approval & writing"
+            subtitle={`${writePolicy === 'CONFIRM' ? 'Ask before saving' : 'Auto-save'} · ${
+              writeMode === 'DRAFT' ? 'Drafts first' : 'Direct ledger'
             }`}
             icon="shield-checkmark-outline"
             iconTone={colors.income}
@@ -246,23 +197,20 @@ export default function AutomationSettingsHubScreen() {
             title="Saved memories"
             subtitle={
               memoryCount === 0
-                ? 'Default paying account & custom rules'
-                : `${memoryCount} ${memoryCount === 1 ? 'rule' : 'rules'} active`
+                ? 'Default account & custom rules'
+                : `${memoryCount} ${memoryCount === 1 ? 'rule' : 'rules'} saved`
             }
-            icon="bookmark-outline"
+            icon="bulb-outline"
             iconTone={colors.primaryStrong}
-            badge={memoryCount > 0 ? String(memoryCount) : undefined}
-            badgeTone={colors.primaryStrong}
             chevron
             onPress={() => router.push('/automation/memories')}
           />
         </Card>
       </View>
 
-      <View style={{ gap: space.sm }}>
+      <View style={{ gap: space.xs }}>
         <SectionHeader
-          title="Alert auto-capture"
-          hint="Turn bank & UPI alerts into draft entries on Android"
+          title="Alert Auto-Capture"
           icon="notifications-outline"
           iconTone={colors.warning}
         />
@@ -271,8 +219,10 @@ export default function AutomationSettingsHubScreen() {
             title="Monitored apps"
             subtitle={
               appCount === 0
-                ? 'None selected yet'
-                : `${appCount} ${appCount === 1 ? 'app' : 'apps'} · ${autoProcess ? 'Auto-draft on' : 'Queue only'}`
+                ? 'Choose bank & UPI apps'
+                : `${appCount} ${appCount === 1 ? 'app' : 'apps'} · ${
+                    autoProcess ? 'Auto-drafting' : 'Manual queue'
+                  }`
             }
             icon="apps-outline"
             iconTone={appCount > 0 ? colors.primary : colors.warning}
@@ -285,7 +235,7 @@ export default function AutomationSettingsHubScreen() {
             subtitle={
               keywordFilterEnabled
                 ? `${keywordCount} active ${keywordCount === 1 ? 'keyword' : 'keywords'}`
-                : 'Disabled · capture all alerts'
+                : 'Off · capturing all alerts'
             }
             icon="funnel-outline"
             iconTone={colors.info}
@@ -294,8 +244,8 @@ export default function AutomationSettingsHubScreen() {
             onPress={() => router.push('/automation/keywords')}
           />
           <ListItem
-            title="Captured alerts queue"
-            subtitle="Review captured SMS & notification runs"
+            title="Captured queue"
+            subtitle="Review detected payment alerts"
             icon="list-outline"
             iconTone={colors.mutedForeground}
             chevron

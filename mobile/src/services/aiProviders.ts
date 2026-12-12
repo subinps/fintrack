@@ -2,7 +2,7 @@ import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
 export type CloudProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
-export type AiEngineId = CloudProviderId | 'local';
+export type AiEngineId = CloudProviderId;
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
 export type AiWriteMode = 'DRAFT' | 'DIRECT';
 
@@ -15,6 +15,9 @@ export interface CloudProviderPreset {
   requiresApiKey: boolean;
   supportsBaseUrl: boolean;
   defaultBaseUrl?: string;
+  keyUrl: string;
+  keyPortalLabel: string;
+  howToGetKey: string[];
   hint: string;
 }
 
@@ -27,7 +30,14 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
     requiresApiKey: true,
     supportsBaseUrl: false,
-    hint: 'Uses Google AI Studio API key.',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get free Gemini key',
+    howToGetKey: [
+      'Open Google AI Studio and sign in with Google.',
+      'Tap "Create API key" (free tier works great for personal finance).',
+      'Copy the key starting with AIza… and paste it below.',
+    ],
+    hint: 'Fast, generous free tier via Google AI Studio.',
   },
   {
     id: 'openai',
@@ -37,6 +47,13 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
     requiresApiKey: true,
     supportsBaseUrl: false,
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keyPortalLabel: 'Open OpenAI API keys',
+    howToGetKey: [
+      'Sign in to platform.openai.com and open API Keys.',
+      'Click "Create new secret key" (requires API billing balance).',
+      'Copy the sk-… key and paste it below.',
+    ],
     hint: 'Uses OpenAI Chat Completions.',
   },
   {
@@ -47,6 +64,13 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
     requiresApiKey: true,
     supportsBaseUrl: false,
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+    keyPortalLabel: 'Open Anthropic Console',
+    howToGetKey: [
+      'Sign in to console.anthropic.com -> API Keys.',
+      'Tap "Create Key", name it FinTrack, and copy it.',
+      'Paste the sk-ant-… key below.',
+    ],
     hint: 'Uses Anthropic Messages API.',
   },
   {
@@ -58,7 +82,14 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     requiresApiKey: false,
     supportsBaseUrl: true,
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, Ollama, or LM Studio.',
+    keyUrl: 'https://openrouter.ai/keys',
+    keyPortalLabel: 'Get OpenRouter key',
+    howToGetKey: [
+      'Choose any OpenAI-compatible host (Groq, OpenRouter, DeepSeek, Together).',
+      'Copy the Base URL (ending in /v1) and API key from your provider dashboard.',
+      'Enter both and pick the matching model ID.',
+    ],
+    hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, or self-hosted.',
   },
 ];
 
@@ -200,15 +231,18 @@ export function getCloudProviderPreset(provider: CloudProviderId): CloudProvider
 }
 
 export async function getActiveAiEngine(): Promise<AiEngineId> {
-  const saved = await SecureStore.getItemAsync(PROVIDER_STORAGE_KEY);
+  const [saved, savedCloud] = await Promise.all([
+    SecureStore.getItemAsync(PROVIDER_STORAGE_KEY),
+    SecureStore.getItemAsync(CLOUD_PROVIDER_STORAGE_KEY),
+  ]);
+  const candidate = saved === 'local' ? savedCloud : saved;
   if (
-    saved === 'local' ||
-    saved === 'gemini' ||
-    saved === 'openai' ||
-    saved === 'anthropic' ||
-    saved === 'openai_compatible'
+    candidate === 'gemini' ||
+    candidate === 'openai' ||
+    candidate === 'anthropic' ||
+    candidate === 'openai_compatible'
   ) {
-    return saved;
+    return candidate;
   }
   return 'gemini';
 }
@@ -217,12 +251,12 @@ export async function setActiveAiEngine(
   provider: AiEngineId,
   options?: { skipSync?: boolean },
 ): Promise<void> {
-  await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, provider);
-  if (provider !== 'local') {
-    await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, provider);
-    if (!options?.skipSync) {
-      void pushAiSettingsToServer();
-    }
+  await Promise.all([
+    SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, provider),
+    SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, provider),
+  ]);
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
   }
 }
 
@@ -338,10 +372,9 @@ async function isSyncSupported(): Promise<boolean> {
 }
 
 async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
-  const [activeEngine, savedCloud, prefs, memories, gemini, openai, anthropic, openaiCompatible] =
+  const [provider, prefs, memories, gemini, openai, anthropic, openaiCompatible] =
     await Promise.all([
       getActiveAiEngine(),
-      SecureStore.getItemAsync(CLOUD_PROVIDER_STORAGE_KEY),
       getAiAgentPreferences(),
       getAiMemories(),
       getProviderCredentials('gemini'),
@@ -349,15 +382,6 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
       getProviderCredentials('anthropic'),
       getProviderCredentials('openai_compatible'),
     ]);
-
-  const provider: CloudProviderId =
-    activeEngine !== 'local'
-      ? activeEngine
-      : savedCloud === 'openai' ||
-          savedCloud === 'anthropic' ||
-          savedCloud === 'openai_compatible'
-        ? savedCloud
-        : 'gemini';
 
   return {
     provider,
@@ -402,7 +426,6 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
       return { synced: false };
     }
 
-    const currentEngine = await getActiveAiEngine();
     for (const p of CLOUD_PROVIDERS) {
       const entry = remote.entries?.[p];
       if (entry) {
@@ -410,9 +433,7 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
       }
     }
     await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, remote.provider);
-    if (currentEngine !== 'local') {
-      await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, remote.provider);
-    }
+    await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, remote.provider);
     await setAiAgentPreferences(
       {
         writePolicy: remote.writePolicy,
@@ -429,15 +450,6 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
 
 export async function getActiveAiConfig(): Promise<AiEngineConfig> {
   const [provider, prefs] = await Promise.all([getActiveAiEngine(), getAiAgentPreferences()]);
-  if (provider === 'local') {
-    return {
-      provider: 'local',
-      apiKey: '',
-      model: '',
-      baseUrl: '',
-      ...prefs,
-    };
-  }
   const creds = await getProviderCredentials(provider);
   return {
     provider,

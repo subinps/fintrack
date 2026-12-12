@@ -1,6 +1,4 @@
-import { parseLocalAgentStep } from '../localAiParser';
 import { describeMobileToolActivity, executeLocalTool } from '../localAiTools';
-import { getLocalAiRuntimeStatus, runSafeLlamaCompletion } from '../localAi';
 import {
   getAutoProcessNotificationsEnabled,
   processNotificationsWithAgenticAi,
@@ -48,28 +46,6 @@ describe('Mobile AI agent & BYOK providers', () => {
   beforeEach(() => {
     mockStoreMap.clear();
     jest.clearAllMocks();
-  });
-
-  it('parses local LLM tool_call and final JSON responses cleanly', () => {
-    const step = parseLocalAgentStep(
-      '<think>checking</think>```json\n{"action":"tool_call","tool":"quick_add_expense","argumentsJson":"{\\"amount\\":240,\\"description\\":\\"Coffee\\"}","reply":""}\n```',
-    );
-    expect(step).toEqual({
-      action: 'tool_call',
-      tool: 'quick_add_expense',
-      arguments: { amount: 240, description: 'Coffee' },
-      reply: '',
-    });
-
-    const finalStep = parseLocalAgentStep(
-      '{"action":"final","tool":null,"argumentsJson":null,"reply":"Recorded Rs 240 for Coffee."}',
-    );
-    expect(finalStep).toEqual({
-      action: 'final',
-      tool: null,
-      arguments: {},
-      reply: 'Recorded Rs 240 for Coffee.',
-    });
   });
 
   it('stores and switches BYOK provider credentials and preferences independently', async () => {
@@ -178,68 +154,6 @@ describe('Mobile AI agent & BYOK providers', () => {
     expect(describeMobileToolActivity('suggest_create_account', {}, true)).toBe(
       'Suggested creating missing account',
     );
-  });
-
-  it('safely handles frozen native bridge objects in Local AI completion without throwing cannot add new property', async () => {
-    const runtime = getLocalAiRuntimeStatus();
-    expect(typeof runtime.available).toBe('boolean');
-
-    // Simulate an unpatched native runtime rejecting property mutation during Jinja formatting
-    const mockCtx = {
-      completion: jest.fn(async (params: { jinja?: boolean }) => {
-        if (params.jinja !== false) {
-          throw new TypeError("Cannot add new property 'type'");
-        }
-        return { text: '{"action":"final","tool":null,"argumentsJson":null,"reply":"OK"}' } as never;
-      }),
-    };
-
-    const res = await runSafeLlamaCompletion(mockCtx, {
-      messages: Object.freeze([{ role: 'user', content: 'hi' }]) as never,
-      stop: Object.freeze(['<|im_end|>']) as never,
-    });
-    expect(res.text).toContain('"reply":"OK"');
-    expect(mockCtx.completion).toHaveBeenCalledTimes(2);
-    expect(mockCtx.completion.mock.calls[1][0].jinja).toBe(false);
-  });
-
-  it('patched llama.rn getFormattedChat clones frozen native maps cleanly', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const nativeMod = require('llama.rn/lib/commonjs/NativeRNLlama');
-    const prevDefault = nativeMod.default;
-    nativeMod.default = {
-      getFormattedChat: jest.fn(async () =>
-        Object.freeze({
-          prompt: '<|im_start|>user\nhi<|im_end|>',
-          chat_format: 0,
-          additional_stops: Object.freeze(['<|im_end|>']),
-        }),
-      ),
-    };
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { LlamaContext } = require('llama.rn/lib/commonjs/index');
-      const ctx = new LlamaContext({
-        contextId: 1,
-        gpu: false,
-        devices: [],
-        reasonNoGPU: '',
-        model: {
-          chatTemplates: {
-            llamaChat: true,
-            minja: { default: true, toolUse: true },
-          },
-        },
-        androidLib: '',
-        systemInfo: '',
-      });
-      const formatted = await ctx.getFormattedChat([{ role: 'user', content: 'hi' }]);
-      expect(formatted.type).toBe('jinja');
-      expect(formatted.prompt).toContain('<|im_start|>');
-      expect(formatted.has_media).toBe(false);
-    } finally {
-      nativeMod.default = prevDefault;
-    }
   });
 
   it('auto-drafts captured notifications via agentic AI + MCP/local tools', async () => {
@@ -409,7 +323,7 @@ describe('Mobile AI agent & BYOK providers', () => {
     });
   });
 
-  it('syncs AI keys, provider, preferences, and memories from server while preserving local GGUF engine', async () => {
+  it('syncs AI keys, provider, preferences, and memories from server', async () => {
     mockStoreMap.set('accessToken', 'jwt-token-1');
     const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({
       data: {
@@ -429,26 +343,21 @@ describe('Mobile AI agent & BYOK providers', () => {
     const putSpy = jest.spyOn(api, 'put').mockResolvedValue({ data: { data: {} } } as never);
 
     try {
-      // Simulate device already preferring on-device local LLM before sync runs
-      await setActiveAiEngine('local', { skipSync: true });
+      await setActiveAiEngine('gemini', { skipSync: true });
       const pulled = await syncAiSettingsFromServer();
       expect(pulled).toEqual({ synced: true });
 
-      // Device stays on local GGUF engine, while cloud creds/prefs/memories hydrate from server
       const activeCfg = await getActiveAiConfig();
-      expect(activeCfg.provider).toBe('local');
+      expect(activeCfg.provider).toBe('openai');
+      expect(activeCfg.apiKey).toBe('sk-synced-key');
       expect(activeCfg.writePolicy).toBe('AUTO');
       expect(activeCfg.writeMode).toBe('DRAFT');
-      expect(await getProviderCredentials('openai')).toEqual({
-        apiKey: 'sk-synced-key',
-        model: 'gpt-4o-mini',
+      expect(await getProviderCredentials('gemini')).toEqual({
+        apiKey: 'gm-synced-key',
+        model: 'gemini-2.5-flash',
         baseUrl: '',
       });
       expect(await getAiMemories()).toEqual(['Use HDFC Savings for UPI']);
-
-      // Switching away from local switches to synced cloud provider
-      await setActiveAiEngine('openai', { skipSync: true });
-      expect((await getActiveAiConfig()).provider).toBe('openai');
       expect(putSpy).not.toHaveBeenCalled();
     } finally {
       getSpy.mockRestore();

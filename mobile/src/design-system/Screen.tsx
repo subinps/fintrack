@@ -212,7 +212,7 @@ export function ScreenHeader({
           {subtitle}
         </Text>
       ) : null}
-      {headerExtra}
+      {headerExtra ? <View style={styles.headerExtra}>{headerExtra}</View> : null}
     </View>
   );
 }
@@ -293,7 +293,7 @@ export function Screen({
                 onScroll={handler}
                 scrollEventThrottle={16}
                 contentContainerStyle={[
-                  { paddingBottom: insets.bottom + space.xxxl + extraPaddingBottom },
+                  { paddingBottom: insets.bottom + space.giant + extraPaddingBottom },
                   scrollContentStyle,
                 ]}
                 keyboardShouldPersistTaps="handled"
@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
   back: {
     width: 44,
     height: 44,
-    marginLeft: -space.sm,
+    marginLeft: -space.sm - 2,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
@@ -379,4 +379,5 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
   },
   subtitle: { marginTop: 2 },
+  headerExtra: { marginTop: space.md },
 });

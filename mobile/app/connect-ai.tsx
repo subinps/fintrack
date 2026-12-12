@@ -158,7 +158,7 @@ export default function ConnectAiScreen() {
         <Card padding={space.lg} style={{ gap: space.sm }}>
           <Text variant="title">In-House FinTrack AI works offline</Text>
           <Text variant="body" tone="muted">
-            Use an offline GGUF model (via llama.rn) or your own API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to record transactions and query your local ledger directly on this phone.
+            Bring your own API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to record transactions and query your local ledger directly from this phone.
           </Text>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button

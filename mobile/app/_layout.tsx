@@ -298,7 +298,6 @@ function Shell() {
           <Stack.Screen name="automation/index" />
           <Stack.Screen name="automation/settings" />
           <Stack.Screen name="automation/engine-cloud" />
-          <Stack.Screen name="automation/engine-local" />
           <Stack.Screen name="automation/safety" />
           <Stack.Screen name="automation/alert-apps" />
           <Stack.Screen name="automation/keywords" />

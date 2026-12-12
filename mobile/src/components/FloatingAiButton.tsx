@@ -26,11 +26,18 @@ const HIDDEN_PREFIXES = [
   '/add-',
   '/edit-',
   '/setup-modules',
-  '/customize-navigation',
+  '/customize',
   '/search',
+  '/reconcile',
+  '/import',
+  '/receipts',
+  '/settings/',
+  '/splits/',
+  '/goals/',
+  '/budgets/',
 ];
 
-const TAB_ROUTES_WITH_FAB = new Set(['transactions', 'accounts', 'investments', 'debts']);
+const TAB_ROUTES_WITH_RIGHT_FAB = new Set(['transactions', 'accounts', 'debts']);
 
 export function shouldShowFloatingAi(pathname: string, isSignedIn: boolean, keyboardOpen: boolean): boolean {
   if (!isSignedIn || keyboardOpen) return false;
@@ -57,17 +64,18 @@ export function FloatingAiButton() {
   const segmentList = segments as readonly string[];
   const inTabs = segmentList[0] === '(tabs)';
   const activeTabSegment = inTabs ? String(segmentList[1] ?? 'index') : '';
-  const hasExistingFab = inTabs && TAB_ROUTES_WITH_FAB.has(activeTabSegment);
+  const alignLeft = inTabs && TAB_ROUTES_WITH_RIGHT_FAB.has(activeTabSegment);
 
   const bottomOffset = useMemo(() => {
-    const tabDockClearance = (density === 'compact' ? 68 : 74) + insets.bottom;
+    const safeBottom = Math.max(insets.bottom, space.xs + 2);
+    const tabDockClearance = (density === 'compact' ? 62 : 68) + safeBottom;
     if (inTabs) {
-      return hasExistingFab ? tabDockClearance + 70 : tabDockClearance + space.xs;
+      return tabDockClearance + space.lg;
     }
     return Math.max(insets.bottom, space.md) + space.md;
-  }, [density, hasExistingFab, inTabs, insets.bottom]);
+  }, [density, inTabs, insets.bottom]);
 
-  const size = screenWidth < 360 ? 48 : 52;
+  const size = screenWidth < 360 ? 44 : 48;
 
   const scaleAnim = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -80,8 +88,8 @@ export function FloatingAiButton() {
       pointerEvents="box-none"
       style={[
         styles.anchor,
+        alignLeft ? { left: space.lg } : { right: space.lg },
         {
-          right: space.lg,
           bottom: bottomOffset,
         },
       ]}
@@ -98,7 +106,7 @@ export function FloatingAiButton() {
             accessibilityHint="Opens the FinTrack AI assistant chat"
             unstable_pressDelay={0}
             pressRetentionOffset={8}
-            android_ripple={{ color: 'rgba(255,255,255,0.26)', foreground: true }}
+            android_ripple={{ color: alpha(colors.primary, 0.2), foreground: true }}
             onPressIn={() => {
               if (!reduceMotion) scale.value = withSpring(0.93, motion.pressSpring);
             }}
@@ -114,15 +122,19 @@ export function FloatingAiButton() {
               {
                 width: size,
                 height: size,
-                borderRadius: Math.round(size * 0.36),
-                backgroundColor: colors.primarySolid,
-                borderColor: alpha(colors.onPrimary, 0.24),
-                opacity: Platform.OS !== 'android' && pressed ? 0.9 : 1,
+                borderRadius: size / 2,
+                backgroundColor: colors.primarySoft,
+                borderColor: alpha(colors.primary, 0.34),
+                opacity: Platform.OS !== 'android' && pressed ? 0.88 : 1,
               },
               shadow(2),
             ]}
           >
-            <Ionicons name="sparkles" size={screenWidth < 360 ? 21 : 23} color={colors.onPrimary} />
+            <Ionicons
+              name="chatbubble-ellipses"
+              size={screenWidth < 360 ? 20 : 22}
+              color={colors.primaryStrong}
+            />
           </Pressable>
         </Animated.View>
       </Animated.View>

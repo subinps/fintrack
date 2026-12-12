@@ -133,7 +133,7 @@ const QUICK_ACTIONS = [
   {
     title: 'Set Cash as default',
     subtitle: 'Remember which account to use automatically',
-    icon: 'bookmark-outline' as const,
+    icon: 'bulb-outline' as const,
     prompt: 'Remember to use Cash when no account is specified',
   },
 ] as const;
@@ -663,6 +663,7 @@ export default function AiAgentScreen() {
   const queryClient = useQueryClient();
   const { isLocalMode } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
+  const composerInputRef = useRef<TextInput>(null);
 
   const { data: accounts = [] } = useGetAccounts();
   const { data: dynamicCategories = [] } = useGetCategories();
@@ -745,6 +746,13 @@ export default function AiAgentScreen() {
   const handleResetChat = () => {
     setMessages((prev) => (prev.length > 0 ? [prev[0]] : []));
     setDraft('');
+  };
+
+  const draftFromSuggestion = (prompt: string) => {
+    setDraft(prompt);
+    setTimeout(() => {
+      composerInputRef.current?.focus();
+    }, 40);
   };
 
   const handleSend = async (overrideText?: string) => {
@@ -935,9 +943,8 @@ export default function AiAgentScreen() {
               />
             ) : null}
             <IconButton
-              icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
+              icon={memories.length > 0 ? 'bulb' : 'bulb-outline'}
               label="Saved memories"
-              badge={memories.length > 0 ? memories.length : undefined}
               onPress={() => router.push('/automation/memories')}
             />
             <IconButton
@@ -977,19 +984,19 @@ export default function AiAgentScreen() {
                   },
                 ]}
               >
-                <Ionicons name="sparkles" size={28} color={colors.primaryStrong} />
+                <Ionicons name="chatbubble-ellipses" size={28} color={colors.primaryStrong} />
               </View>
               <Text variant="h2" style={styles.heroTitle}>
                 How can I help today?
               </Text>
               <Text variant="body" tone="muted" style={styles.heroSubtitle}>
-                Log expenses in plain English, check safe-to-spend, or manage default account rules.
+                Log expenses in plain English, check safe-to-spend, or teach FinTrack AI your rules.
               </Text>
 
               {engineInfo?.ready ? (
                 <Chip
                   label={`${engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}`}
-                  icon="hardware-chip-outline"
+                  icon="key-outline"
                   compact
                   onPress={() => router.push('/automation/settings')}
                 />
@@ -1002,24 +1009,29 @@ export default function AiAgentScreen() {
                   ]}
                 >
                   <View style={styles.setupBannerText}>
-                    <Text variant="label">Connect an AI engine to start</Text>
+                    <Text variant="label">Connect an API key to start</Text>
                     <Text variant="caption" tone="muted">
-                      {engineInfo?.setupHint || 'Add your Gemini, OpenAI, Claude key or download an offline model.'}
+                      {engineInfo?.setupHint || 'Add your Gemini, OpenAI, Claude, or custom API key.'}
                     </Text>
                   </View>
                   <Button
-                    label="Set up AI Engine"
-                    icon="settings-outline"
+                    label="Set up API key"
+                    icon="key-outline"
                     fullWidth
-                    onPress={() => router.push('/automation/settings')}
+                    onPress={() => router.push('/automation/engine-cloud')}
                   />
                 </Card>
               )}
 
               <View style={styles.suggestionList}>
-                <Text variant="eyebrow" tone="muted" style={{ paddingHorizontal: 2 }}>
-                  TRY ASKING
-                </Text>
+                <View style={styles.suggestionHeaderRow}>
+                  <Text variant="eyebrow" tone="muted">
+                    TRY ASKING
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    Tap to draft & edit
+                  </Text>
+                </View>
                 {QUICK_ACTIONS.map((item) => (
                   <Pressable
                     key={item.title}
@@ -1027,7 +1039,7 @@ export default function AiAgentScreen() {
                     accessibilityLabel={item.title}
                     unstable_pressDelay={0}
                     pressRetentionOffset={8}
-                    onPress={() => void handleSend(item.prompt)}
+                    onPress={() => draftFromSuggestion(item.prompt)}
                     android_ripple={{ color: colors.borderStrong }}
                     style={({ pressed }) => [
                       styles.suggestionRow,
@@ -1052,7 +1064,7 @@ export default function AiAgentScreen() {
                         {item.subtitle}
                       </Text>
                     </View>
-                    <Ionicons name="arrow-forward" size={16} color={colors.mutedForeground} />
+                    <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ))}
               </View>
@@ -1087,7 +1099,7 @@ export default function AiAgentScreen() {
                   {!isUser ? (
                     <View style={styles.assistantMeta}>
                       <View style={[styles.assistantDot, { backgroundColor: colors.primarySoft }]}>
-                        <Ionicons name="sparkles" size={11} color={colors.primaryStrong} />
+                        <Ionicons name="chatbubble-ellipses" size={11} color={colors.primaryStrong} />
                       </View>
                       <Text variant="eyebrow" tone="muted">
                         FINTRACK AI
@@ -1238,12 +1250,12 @@ export default function AiAgentScreen() {
                 label={item.title}
                 icon={item.icon}
                 compact
-                onPress={() => void handleSend(item.prompt)}
+                onPress={() => draftFromSuggestion(item.prompt)}
               />
             ))}
             <Chip
-              label={`Memories (${memories.length})`}
-              icon="bookmark-outline"
+              label="Memories"
+              icon="bulb-outline"
               compact
               onPress={() => router.push('/automation/memories')}
             />
@@ -1271,6 +1283,7 @@ export default function AiAgentScreen() {
             ]}
           >
             <TextInput
+              ref={composerInputRef}
               value={draft}
               onChangeText={setDraft}
               placeholder="Ask anything or log an expense…"
@@ -1287,6 +1300,17 @@ export default function AiAgentScreen() {
               returnKeyType="send"
               onSubmitEditing={() => void handleSend()}
             />
+            {draft.length > 0 && !sending ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear message draft"
+                onPress={() => setDraft('')}
+                hitSlop={6}
+                style={styles.clearDraftBtn}
+              >
+                <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Send message"
@@ -1329,8 +1353,9 @@ const styles = StyleSheet.create({
   },
   chatContent: {
     paddingHorizontal: space.lg,
+    paddingTop: space.sm,
     paddingBottom: space.lg,
-    gap: space.sm,
+    gap: space.md,
   },
   emptyChatContent: {
     flexGrow: 1,
@@ -1368,6 +1393,12 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: space.sm,
     marginTop: space.xs,
+  },
+  suggestionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
   },
   suggestionRow: {
     flexDirection: 'row',
@@ -1415,8 +1446,9 @@ const styles = StyleSheet.create({
     maxWidth: '90%',
     borderRadius: radius.lg,
     borderCurve: 'continuous',
-    padding: space.md,
-    gap: space.xs,
+    paddingHorizontal: space.md + 2,
+    paddingVertical: space.md,
+    gap: space.xs + 2,
   },
   assistantMeta: {
     flexDirection: 'row',
@@ -1498,6 +1530,12 @@ const styles = StyleSheet.create({
     paddingLeft: space.md,
     paddingRight: 6,
     paddingVertical: 6,
+  },
+  clearDraftBtn: {
+    width: 32,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,

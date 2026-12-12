@@ -5,14 +5,20 @@ import {
   type AiEngineId,
 } from './aiProviders';
 import { runMobileAgentTurn, type MobileExecutedTool } from './aiAgent';
-import { getLocalAiRuntimeStatus, getReadyLocalModel } from './localAi';
-import { type NotificationInput } from './localAiParser';
 import { NotificationStore } from './notificationStore';
 import { AutomationHistoryService } from './automationHistory';
 import {
   DraftAccountProposalStore,
   type DraftAccountProposal,
 } from './draftProposals';
+
+export interface NotificationInput {
+  id: string;
+  title?: string;
+  text: string;
+  timestamp: string;
+  appName?: string;
+}
 
 export const AUTO_PROCESS_KEY = 'auto_process_notifications';
 
@@ -53,32 +59,6 @@ export async function setAutoProcessNotificationsEnabled(enabled: boolean): Prom
 
 export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
   const config = await getActiveAiConfig();
-  if (config.provider === 'local') {
-    const runtime = getLocalAiRuntimeStatus();
-    if (!runtime.available) {
-      return {
-        mode: 'local',
-        ready: false,
-        label: 'Local AI · Native build needed',
-        setupHint: runtime.reason || 'Install a compiled 64-bit build or switch to Cloud API.',
-      };
-    }
-    const model = await getReadyLocalModel();
-    return model
-      ? {
-          mode: 'local',
-          ready: true,
-          label: `Local AI · ${model.name}`,
-          setupHint: 'Runs offline on this device.',
-        }
-      : {
-          mode: 'local',
-          ready: false,
-          label: 'Local AI · No model',
-          setupHint: 'Download a Local AI model in AI Settings.',
-        };
-  }
-
   const preset = getCloudProviderPreset(config.provider);
   const ready = preset.requiresApiKey ? Boolean(config.apiKey) : Boolean(config.baseUrl);
   return ready
@@ -92,7 +72,7 @@ export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
         mode: config.provider,
         ready: false,
         label: `${preset.shortLabel} · Setup needed`,
-        setupHint: `Configure ${preset.label} in AI Settings.`,
+        setupHint: `Add your ${preset.label} API key in AI Settings.`,
       };
 }
 

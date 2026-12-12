@@ -103,7 +103,7 @@ export function ScreenList<T>({
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           contentContainerStyle={{
             paddingHorizontal: side,
-            paddingBottom: insets.bottom + space.xxxl,
+            paddingBottom: insets.bottom + space.giant,
           }}
           ItemSeparatorComponent={
             itemGap ? () => <View style={{ height: itemGap }} /> : undefined

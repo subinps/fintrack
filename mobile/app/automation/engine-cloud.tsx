@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { View, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -32,7 +32,6 @@ export default function CloudEngineSettingsScreen() {
   const { colors } = useTheme();
   const snackbar = useSnackbar();
 
-  const [isCloudActive, setIsCloudActive] = useState(true);
   const [provider, setProvider] = useState<CloudProviderId>('gemini');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -56,10 +55,8 @@ export default function CloudEngineSettingsScreen() {
   useEffect(() => {
     void (async () => {
       const savedMode = await getActiveAiEngine();
-      const cloudId: CloudProviderId = savedMode === 'local' ? 'gemini' : savedMode;
-      setIsCloudActive(savedMode !== 'local');
-      setProvider(cloudId);
-      await loadProvider(cloudId);
+      setProvider(savedMode);
+      await loadProvider(savedMode);
     })();
   }, [loadProvider]);
 
@@ -95,19 +92,10 @@ export default function CloudEngineSettingsScreen() {
   );
 
   const handleProviderChange = async (next: CloudProviderId) => {
-    if (isCloudActive) {
-      await saveProviderCredentials(provider, { apiKey, model, baseUrl });
-    }
+    await saveProviderCredentials(provider, { apiKey, model, baseUrl });
     setProvider(next);
-    setIsCloudActive(true);
     await setActiveAiEngine(next);
     await loadProvider(next);
-  };
-
-  const handleActivateCloud = async () => {
-    setIsCloudActive(true);
-    await setActiveAiEngine(provider);
-    snackbar.show({ message: `Switched active engine to ${preset.shortLabel}`, tone: 'income' });
   };
 
   const handleSave = async () => {
@@ -117,7 +105,6 @@ export default function CloudEngineSettingsScreen() {
         setActiveAiEngine(provider),
         saveProviderCredentials(provider, { apiKey, model, baseUrl }),
       ]);
-      setIsCloudActive(true);
       snackbar.show({ message: `${preset.shortLabel} settings saved`, tone: 'income' });
     } catch {
       snackbar.show({ message: 'Could not save provider settings', tone: 'expense' });
@@ -134,7 +121,6 @@ export default function CloudEngineSettingsScreen() {
       const res = await testCloudProviderConnection({ provider, apiKey, model, baseUrl });
       await saveProviderCredentials(provider, { apiKey, model, baseUrl });
       await setActiveAiEngine(provider);
-      setIsCloudActive(true);
       setStatus({ ok: true, message: `Connected cleanly using ${res.model}.` });
       snackbar.show({ message: 'Connection verified & saved', tone: 'income' });
     } catch (error) {
@@ -147,27 +133,51 @@ export default function CloudEngineSettingsScreen() {
     }
   };
 
+  const keyReady = preset.requiresApiKey ? Boolean(apiKey.trim()) : Boolean(baseUrl.trim());
+
   return (
-    <Screen title="Cloud AI Provider" eyebrow="BYOK engine" subtitle={preset.hint}>
+    <Screen title="API Key & Provider" eyebrow="FinTrack AI" subtitle={preset.hint}>
       <Card padding={0}>
         <ListItem
-          title={isCloudActive ? `${preset.shortLabel} is active` : 'Offline Local AI is currently active'}
-          subtitle={
-            isCloudActive
-              ? 'Used for AI Chat and automatic alert drafting'
-              : 'Tap Use Cloud AI to switch back to cloud responses'
-          }
-          icon="cloud-outline"
-          iconTone={isCloudActive ? colors.income : colors.mutedForeground}
+          title={keyReady ? `${preset.shortLabel} connected` : `${preset.shortLabel} needs a key`}
+          subtitle={keyReady ? `Using ${model}` : 'Follow the guide below to add your key'}
+          icon="sparkles-outline"
+          iconTone={keyReady ? colors.income : colors.warning}
           trailing={
-            isCloudActive ? (
-              <Chip label="Active" compact selected tone={colors.income} toneText={colors.onPrimary} />
-            ) : (
-              <Button label="Activate" size="sm" variant="tonal" onPress={() => void handleActivateCloud()} />
-            )
+            <Chip
+              label={keyReady ? 'Active' : 'Setup'}
+              compact
+              selected={keyReady}
+              tone={keyReady ? colors.income : colors.warning}
+              toneText={colors.onPrimary}
+            />
           }
         />
       </Card>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader title="How to get a key" />
+        <Card padding={space.lg} style={{ gap: space.sm }}>
+          {preset.howToGetKey.map((step, idx) => (
+            <View key={step} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+              <Text variant="label" color={colors.primaryStrong}>
+                {idx + 1}.
+              </Text>
+              <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                {step}
+              </Text>
+            </View>
+          ))}
+          <Button
+            label={preset.keyPortalLabel}
+            variant="tonal"
+            size="sm"
+            icon="open-outline"
+            onPress={() => void Linking.openURL(preset.keyUrl)}
+            style={{ marginTop: space.xs }}
+          />
+        </Card>
+      </View>
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Provider credentials" />

@@ -812,6 +812,9 @@ describe('UI rendering and native interaction components', () => {
   it('controls FloatingAiButton visibility across routes and navigates to /ai-agent on tap', async () => {
     expect(shouldShowFloatingAi('/', true, false)).toBe(true);
     expect(shouldShowFloatingAi('/transactions', true, false)).toBe(true);
+    expect(shouldShowFloatingAi('/settings', true, false)).toBe(true);
+    expect(shouldShowFloatingAi('/settings/data-backup', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/reconcile', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/ai-agent', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/add-transaction', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/auth/login', true, false)).toBe(false);

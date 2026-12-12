@@ -12,6 +12,7 @@ import {
   Screen,
   SectionHeader,
   SelectField,
+  Sheet,
   SkeletonList,
   Text,
   TextField,
@@ -46,6 +47,9 @@ export default function AiMemoriesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [newRule, setNewRule] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editingRule, setEditingRule] = useState<string | null>(null);
+  const [editRuleDraft, setEditRuleDraft] = useState('');
+  const [updating, setUpdating] = useState(false);
 
   const paymentAccounts = useMemo(
     () => accounts.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY'),
@@ -148,7 +152,36 @@ export default function AiMemoriesScreen() {
   const handleDeleteRule = async (text: string) => {
     const next = await applyMobileMemoryMutations([{ action: 'delete', text }]);
     setMemories(next);
+    if (editingRule === text) {
+      setEditingRule(null);
+      setEditRuleDraft('');
+    }
     snackbar.show({ message: 'Removed from memory' });
+  };
+
+  const handleUpdateRule = async () => {
+    if (!editingRule || updating) return;
+    const clean = editRuleDraft.trim();
+    if (!clean) return;
+    if (clean === editingRule) {
+      setEditingRule(null);
+      return;
+    }
+    setUpdating(true);
+    try {
+      const updated = memories.map((m) => (m === editingRule ? clean : m));
+      const deduped = updated.filter(
+        (item, idx) =>
+          updated.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === idx,
+      );
+      const saved = await saveAiMemories(deduped);
+      setMemories(saved);
+      setEditingRule(null);
+      setEditRuleDraft('');
+      snackbar.show({ message: 'Memory rule updated', tone: 'income' });
+    } finally {
+      setUpdating(false);
+    }
   };
 
   const availableTemplates = useMemo(
@@ -171,7 +204,7 @@ export default function AiMemoriesScreen() {
           label="Open chat"
           variant="tonal"
           size="sm"
-          icon="sparkles-outline"
+          icon="chatbubble-ellipses-outline"
           onPress={() => router.push('/ai-agent')}
         />
       }
@@ -188,7 +221,7 @@ export default function AiMemoriesScreen() {
             backgroundColor: alpha(colors.primary, 0.14),
           }}
         >
-          <Ionicons name="bookmark" size={20} color={colors.primaryStrong} />
+          <Ionicons name="bulb" size={20} color={colors.primaryStrong} />
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text variant="title">
@@ -240,7 +273,7 @@ export default function AiMemoriesScreen() {
           />
           <Button
             label="Save rule to memory"
-            icon="bookmark-outline"
+            icon="bulb-outline"
             fullWidth
             loading={saving}
             disabled={!newRule.trim() || saving}
@@ -285,7 +318,7 @@ export default function AiMemoriesScreen() {
           <Card>
             <EmptyState
               compact
-              icon="bookmark-outline"
+              icon="bulb-outline"
               title="No custom rules yet"
               body="Save a merchant rule above or tell FinTrack AI “Remember to categorize Uber as Travel” in chat."
             />
@@ -296,23 +329,84 @@ export default function AiMemoriesScreen() {
               <ListItem
                 key={mem}
                 title={mem}
-                icon="bookmark-outline"
+                subtitle="Tap to view or edit"
+                icon="bulb-outline"
                 iconTone={colors.primary}
                 divider={idx < customMemories.length - 1}
+                onPress={() => {
+                  setEditingRule(mem);
+                  setEditRuleDraft(mem);
+                }}
                 trailing={
-                  <IconButton
-                    icon="trash-outline"
-                    label={`Delete memory ${mem}`}
-                    size={36}
-                    color={colors.expense}
-                    onPress={() => void handleDeleteRule(mem)}
-                  />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                    <IconButton
+                      icon="create-outline"
+                      label={`Edit memory ${mem}`}
+                      size={36}
+                      color={colors.primaryStrong}
+                      onPress={() => {
+                        setEditingRule(mem);
+                        setEditRuleDraft(mem);
+                      }}
+                    />
+                    <IconButton
+                      icon="trash-outline"
+                      label={`Delete memory ${mem}`}
+                      size={36}
+                      color={colors.expense}
+                      onPress={() => void handleDeleteRule(mem)}
+                    />
+                  </View>
                 }
               />
             ))}
           </Card>
         )}
       </View>
+
+      <Sheet
+        visible={editingRule !== null}
+        onClose={() => {
+          if (!updating) {
+            setEditingRule(null);
+            setEditRuleDraft('');
+          }
+        }}
+        title="Memory Rule"
+        description="View the full instruction or edit how FinTrack AI applies it."
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="Rule instruction"
+            placeholder="Write a categorization or account preference…"
+            value={editRuleDraft}
+            onChangeText={setEditRuleDraft}
+            multiline
+            autoFocus
+          />
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button
+              label="Delete"
+              variant="danger"
+              icon="trash-outline"
+              disabled={updating}
+              onPress={() => {
+                if (editingRule) void handleDeleteRule(editingRule);
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Save changes"
+              variant="filled"
+              icon="checkmark"
+              loading={updating}
+              disabled={!editRuleDraft.trim() || updating}
+              onPress={() => void handleUpdateRule()}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      </Sheet>
     </Screen>
   );
 }

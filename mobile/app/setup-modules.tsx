@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -10,6 +10,7 @@ import {
   ChoiceCard,
   CURRENCIES,
   FONT_PRESETS,
+  IconButton,
   Money,
   Screen,
   SectionHeader,
@@ -20,6 +21,7 @@ import {
   SubTabScene,
   TEXT_SIZE_OPTIONS,
   Text,
+  TextField,
   useSnackbar,
   useTheme,
   type AccentId,
@@ -29,9 +31,19 @@ import {
   type TextSizePreset,
   type ThemeMode,
 } from '../src/design-system';
-import { radius, space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import { selectionHaptic } from '../src/lib/haptics';
 import { formatPaise, type NumberSystem } from '../src/lib/money';
+import {
+  CLOUD_PROVIDER_PRESETS,
+  getActiveAiEngine,
+  getCloudProviderPreset,
+  getProviderCredentials,
+  saveProviderCredentials,
+  setActiveAiEngine,
+  testCloudProviderConnection,
+  type CloudProviderId,
+} from '../src/services/aiProviders';
 import {
   MODULE_PRESETS,
   MODULES_META,
@@ -45,6 +57,7 @@ const WIZARD_STEPS = [
   { id: 'look', label: 'Look', icon: 'color-palette-outline' as const },
   { id: 'comfort', label: 'Comfort', icon: 'resize-outline' as const },
   { id: 'features', label: 'Modules', icon: 'apps-outline' as const },
+  { id: 'ai', label: 'AI Setup', icon: 'chatbubble-ellipses-outline' as const },
   { id: 'finish', label: 'Finish', icon: 'checkmark-done-outline' as const },
 ] as const;
 
@@ -208,16 +221,107 @@ export default function SetupModulesScreen() {
   });
   const [stepDir, setStepDir] = useState<'next' | 'prev' | 'none'>('none');
   const [draft, setDraft] = useState<EnabledModules>(() => ({ ...enabledModules }));
+  const [aiChoice, setAiChoice] = useState<'skip' | 'enable'>('skip');
+  const [aiProvider, setAiProvider] = useState<CloudProviderId>('gemini');
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [aiBaseUrl, setAiBaseUrl] = useState('');
+  const [aiModel, setAiModel] = useState(getCloudProviderPreset('gemini').defaultModel);
+  const [showAiKey, setShowAiKey] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     setDraft({ ...enabledModules });
   }, [enabledModules]);
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const savedProvider = await getActiveAiEngine();
+        const creds = await getProviderCredentials(savedProvider);
+        if (!active) return;
+        setAiProvider(savedProvider);
+        setAiApiKey(creds.apiKey);
+        setAiBaseUrl(creds.baseUrl);
+        setAiModel(creds.model);
+        if (creds.apiKey.trim()) {
+          setAiChoice('enable');
+        }
+      } catch {
+        // Keep initial defaults if SecureStore is empty
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activePreset = useMemo(() => detectModulePreset(draft), [draft]);
   const enabledCount = useMemo(() => countEnabledModules(draft), [draft]);
 
+  const activeAiPreset = getCloudProviderPreset(aiProvider);
+
+  const handleSelectAiProvider = async (next: CloudProviderId) => {
+    void selectionHaptic();
+    setAiProvider(next);
+    setAiStatus(null);
+    const nextPreset = getCloudProviderPreset(next);
+    try {
+      const creds = await getProviderCredentials(next);
+      setAiApiKey(creds.apiKey);
+      setAiBaseUrl(creds.baseUrl || nextPreset.defaultBaseUrl || '');
+      setAiModel(creds.model || nextPreset.defaultModel);
+    } catch {
+      setAiApiKey('');
+      setAiBaseUrl(nextPreset.defaultBaseUrl || '');
+      setAiModel(nextPreset.defaultModel);
+    }
+  };
+
+  const handleTestAndSaveAiKey = async () => {
+    if (aiTesting) return;
+    setAiTesting(true);
+    setAiStatus(null);
+    try {
+      const res = await testCloudProviderConnection({
+        provider: aiProvider,
+        apiKey: aiApiKey,
+        model: aiModel || activeAiPreset.defaultModel,
+        baseUrl: aiBaseUrl,
+      });
+      await saveProviderCredentials(aiProvider, {
+        apiKey: aiApiKey,
+        model: aiModel || activeAiPreset.defaultModel,
+        baseUrl: aiBaseUrl,
+      });
+      await setActiveAiEngine(aiProvider);
+      setAiStatus({ ok: true, message: `Verified & saved (${res.model})` });
+      snackbar.show({ message: `${activeAiPreset.shortLabel} connected`, tone: 'income' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Verification failed — check your key';
+      setAiStatus({ ok: false, message: msg });
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const persistAiIfEntered = async () => {
+    if (aiChoice !== 'enable') return;
+    if (!aiApiKey.trim() && !aiBaseUrl.trim()) return;
+    await saveProviderCredentials(aiProvider, {
+      apiKey: aiApiKey,
+      model: aiModel || activeAiPreset.defaultModel,
+      baseUrl: aiBaseUrl,
+    });
+    await setActiveAiEngine(aiProvider);
+  };
+
   const goToStep = (next: number) => {
     if (next === stepIdx || next < 0 || next >= WIZARD_STEPS.length) return;
+    if (WIZARD_STEPS[stepIdx]?.id === 'ai' && next > stepIdx) {
+      void persistAiIfEntered();
+    }
     setStepDir(next > stepIdx ? 'next' : 'prev');
     setStepIdx(next);
   };
@@ -332,22 +436,27 @@ export default function SetupModulesScreen() {
   const stepHeaderCopy: Record<(typeof WIZARD_STEPS)[number]['id'], { title: string; eyebrow: string; subtitle: string }> = {
     look: {
       title: 'Choose your look',
-      eyebrow: 'Step 1 of 4 · Theme',
+      eyebrow: 'Step 1 of 5 · Theme',
       subtitle: 'Pick Light, Dark or AMOLED and tap an accent colour. Everything updates live.',
     },
     comfort: {
       title: 'Comfort & text size',
-      eyebrow: 'Step 2 of 4 · Layout',
+      eyebrow: 'Step 2 of 5 · Layout',
       subtitle: 'Choose spacious Comfortable or dense Compact cards, plus your ideal reading size.',
     },
     features: {
       title: 'Pick your features',
-      eyebrow: 'Step 3 of 4 · Modules',
+      eyebrow: 'Step 3 of 5 · Modules',
       subtitle: 'Keep FinTrack calm and simple by enabling only the tools you actually use.',
+    },
+    ai: {
+      title: 'Enable FinTrack AI',
+      eyebrow: 'Step 4 of 5 · Assistant',
+      subtitle: 'Optional: bring your own API key for AI chat and alert drafting.',
     },
     finish: {
       title: 'Final touches',
-      eyebrow: 'Step 4 of 4 · Ready',
+      eyebrow: 'Step 5 of 5 · Ready',
       subtitle: 'Set your currency, landing screen and feel. Every choice can be changed anytime in Settings.',
     },
   };
@@ -607,6 +716,155 @@ export default function SetupModulesScreen() {
                 })}
               </View>
             </View>
+          </>
+        ) : currentStep.id === 'ai' ? (
+          <>
+            <View style={{ gap: space.sm }}>
+              <StaggerView index={0}>
+                <ChoiceCard
+                  title="Enable AI assistant"
+                  subtitle="Use your own Gemini, OpenAI, Claude, or custom API key"
+                  icon="chatbubble-ellipses-outline"
+                  tone={colors.primary}
+                  selected={aiChoice === 'enable'}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setAiChoice('enable');
+                  }}
+                />
+              </StaggerView>
+              <StaggerView index={1}>
+                <ChoiceCard
+                  title="Skip for now"
+                  subtitle="Set up later anytime in Settings → AI & Alerts"
+                  icon="time-outline"
+                  tone={colors.mutedForeground}
+                  selected={aiChoice === 'skip'}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setAiChoice('skip');
+                  }}
+                />
+              </StaggerView>
+            </View>
+
+            {aiChoice === 'enable' ? (
+              <>
+                <View style={{ gap: space.sm }}>
+                  <SectionHeader title="Choose AI provider" />
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {CLOUD_PROVIDER_PRESETS.map((preset) => (
+                      <Chip
+                        key={preset.id}
+                        label={preset.shortLabel}
+                        compact
+                        selected={aiProvider === preset.id}
+                        onPress={() => void handleSelectAiProvider(preset.id)}
+                      />
+                    ))}
+                  </View>
+                </View>
+
+                <View style={{ gap: space.sm }}>
+                  <SectionHeader title={`How to get a ${activeAiPreset.shortLabel} key`} />
+                  <Card padding={space.lg} style={{ gap: space.sm }}>
+                    {activeAiPreset.howToGetKey.map((step, idx) => (
+                      <View
+                        key={step}
+                        style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}
+                      >
+                        <Text variant="label" color={colors.primaryStrong}>
+                          {idx + 1}.
+                        </Text>
+                        <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                          {step}
+                        </Text>
+                      </View>
+                    ))}
+                    <Button
+                      label={activeAiPreset.keyPortalLabel}
+                      variant="tonal"
+                      size="sm"
+                      icon="open-outline"
+                      onPress={() => void Linking.openURL(activeAiPreset.keyUrl)}
+                      style={{ marginTop: space.xs }}
+                    />
+                  </Card>
+                </View>
+
+                <View style={{ gap: space.sm }}>
+                  <SectionHeader title="Paste your API key" />
+                  <Card padding={space.lg} style={{ gap: space.md }}>
+                    {activeAiPreset.supportsBaseUrl ? (
+                      <TextField
+                        label="Base URL (OpenAI-compatible)"
+                        value={aiBaseUrl}
+                        onChangeText={setAiBaseUrl}
+                        placeholder="https://openrouter.ai/api/v1"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                    ) : null}
+
+                    <TextField
+                      label={`${activeAiPreset.shortLabel} API key${activeAiPreset.requiresApiKey ? '' : ' (optional)'}`}
+                      value={aiApiKey}
+                      onChangeText={(next) => {
+                        setAiApiKey(next);
+                        setAiStatus(null);
+                      }}
+                      placeholder="Paste your API key"
+                      secureTextEntry={!showAiKey}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      hint={`Default model: ${aiModel || activeAiPreset.defaultModel} · Encrypted on device`}
+                      trailing={
+                        <IconButton
+                          icon={showAiKey ? 'eye-off-outline' : 'eye-outline'}
+                          label={showAiKey ? 'Hide API key' : 'Show API key'}
+                          onPress={() => setShowAiKey((v) => !v)}
+                        />
+                      }
+                    />
+
+                    {aiStatus ? (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: space.xs,
+                          padding: space.sm,
+                          borderRadius: radius.sm,
+                          backgroundColor: alpha(aiStatus.ok ? colors.income : colors.expense, 0.12),
+                        }}
+                      >
+                        <Ionicons
+                          name={aiStatus.ok ? 'checkmark-circle' : 'alert-circle'}
+                          size={16}
+                          color={aiStatus.ok ? colors.income : colors.expense}
+                        />
+                        <Text
+                          variant="caption"
+                          color={aiStatus.ok ? colors.income : colors.expense}
+                          style={{ flex: 1 }}
+                        >
+                          {aiStatus.message}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <Button
+                      label="Test & Save key"
+                      variant="tonal"
+                      icon="checkmark-circle-outline"
+                      loading={aiTesting}
+                      disabled={aiTesting || (!aiApiKey.trim() && activeAiPreset.requiresApiKey)}
+                      onPress={() => void handleTestAndSaveAiKey()}
+                    />
+                  </Card>
+                </View>
+              </>
+            ) : null}
           </>
         ) : (
           <>

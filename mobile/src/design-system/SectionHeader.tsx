@@ -95,7 +95,7 @@ export function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.md, marginBottom: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.xs, marginBottom: 0 },
   iconBadge: { alignItems: 'center', justifyContent: 'center' },
   actionWrap: { flexShrink: 0, maxWidth: '100%' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },

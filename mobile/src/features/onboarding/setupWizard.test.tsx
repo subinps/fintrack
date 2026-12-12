@@ -75,7 +75,7 @@ function renderSetup() {
   return { ...result, getTheme: () => latestTheme! };
 }
 
-describe('Interactive 4-step initial setup wizard', () => {
+describe('Interactive 5-step initial setup wizard', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
@@ -84,7 +84,7 @@ describe('Interactive 4-step initial setup wizard', () => {
     delete mockParams.step;
   });
 
-  it('walks through look, comfort/text size, modules, and finish cards and persists choices', async () => {
+  it('walks through look, comfort/text size, modules, AI setup, and finish cards and persists choices', async () => {
     const utils = renderSetup();
 
     // Step 1: Look (Light/Dark/AMOLED cards)
@@ -111,7 +111,16 @@ describe('Interactive 4-step initial setup wizard', () => {
     fireEvent.press(utils.getByRole('button', { name: 'Essentials only' }));
     fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
 
-    // Step 4: Finish (start tab falls back when Budgets is disabled)
+    // Step 4: FinTrack AI BYOK setup (shows guide & key field when enabled, or allows skip)
+    await waitFor(() => expect(utils.getByText('Enable FinTrack AI')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: /Enable AI assistant/i }));
+    await waitFor(() => {
+      expect(utils.getByText('How to get a Gemini key')).toBeTruthy();
+      expect(utils.getByPlaceholderText('Paste your API key')).toBeTruthy();
+    });
+    fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
+
+    // Step 5: Finish (start tab falls back when Budgets is disabled)
     await waitFor(() => expect(utils.getByText('Final touches')).toBeTruthy());
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
