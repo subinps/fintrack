@@ -256,6 +256,7 @@ function PlanScreenContent() {
       </Card>
 
       <SegmentedControl
+        variant="tabs"
         options={[
           { value: 'BUDGETS', label: 'Budgets', count: plans.length + envelopeBudgets.length },
           { value: 'GOALS', label: 'Goals', count: goals.data?.length },

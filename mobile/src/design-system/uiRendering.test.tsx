@@ -15,6 +15,7 @@ import { CalendarSheet, toLocalIsoDate } from './CalendarSheet';
 import { SelectField } from './SelectField';
 import { TextField } from './TextField';
 import { KeyboardScrollProvider, useKeyboardMetrics, useKeyboardScrollHost } from './KeyboardScrollContext';
+import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { SwipeDeck } from './SwipeDeck';
@@ -667,5 +668,41 @@ describe('UI rendering and native interaction components', () => {
       addListenerSpy.mockRestore();
       consoleErrSpy.mockRestore();
     }
+  });
+
+  it('renders Material 3 primary tabs and outlined segmented variants and handles selection', async () => {
+    const onTabChange = jest.fn();
+    const onSegChange = jest.fn();
+    const { getByRole } = wrap(
+      <>
+        <SegmentedControl
+          variant="tabs"
+          value="LEDGER"
+          onChange={onTabChange}
+          accessibilityLabel="Activity tabs"
+          options={[
+            { value: 'LEDGER', label: 'Ledger' },
+            { value: 'DRAFTS', label: 'Drafts', count: 2 },
+          ]}
+        />
+        <SegmentedControl
+          variant="segmented"
+          value="comfortable"
+          onChange={onSegChange}
+          accessibilityLabel="Density choices"
+          options={[
+            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'compact', label: 'Compact' },
+          ]}
+        />
+      </>,
+    );
+
+    await waitFor(() => expect(getByRole('tab', { name: 'Drafts, 2' })).toBeTruthy());
+    fireEvent.press(getByRole('tab', { name: 'Drafts, 2' }));
+    expect(onTabChange).toHaveBeenCalledWith('DRAFTS');
+
+    fireEvent.press(getByRole('tab', { name: 'Compact' }));
+    expect(onSegChange).toHaveBeenCalledWith('compact');
   });
 });

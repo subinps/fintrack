@@ -555,6 +555,7 @@ export default function AutomationSettingsScreen() {
           </Card>
 
           <SegmentedControl<SettingsTab>
+            variant="tabs"
             value={tab}
             onChange={switchTab}
             accessibilityLabel="AI settings sections"

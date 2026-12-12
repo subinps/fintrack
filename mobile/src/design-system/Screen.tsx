@@ -235,7 +235,10 @@ export function Screen({
   const insideTab = useIsInsideTab();
   const { colors, insets, wide, density, screenWidth, handler, y, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
   const effectiveSwipeRight =
-    onSwipeRight ?? (!insideTab && !disableSwipeBack && router.canGoBack() ? () => router.back() : undefined);
+    onSwipeRight ??
+    (Platform.OS !== 'android' && !insideTab && !disableSwipeBack && router.canGoBack()
+      ? () => router.back()
+      : undefined);
   const { contentContainerStyle: scrollContentStyle, ...scrollRest } = scrollProps ?? {};
   const scrollNodeRef = useRef<any>(null);
   const scrollProxyRef = useMemo(

@@ -75,7 +75,7 @@ export const Card = React.memo(function Card({
 }: CardProps) {
   const { colors, shadow, density, screenWidth, wide, reduceMotion, dark } = useTheme();
   const isNarrow = screenWidth < 360;
-  const cardRadius = isNarrow ? radius.md : wide ? radius.lg : radius.md + 2;
+  const cardRadius = isNarrow ? radius.md + 2 : wide ? radius.xl : radius.lg;
   const effectivePadding =
     padding === 0
       ? 0
@@ -138,8 +138,8 @@ export const Card = React.memo(function Card({
       ? alpha(colors.foreground, dark ? 0.14 : 0.10)
       : variant === 'solid' || variant === 'tonal'
         ? accent
-          ? alpha(accent, 0.28)
-          : alpha(colors.foreground, dark ? 0.08 : 0.05)
+          ? alpha(accent, 0.24)
+          : alpha(colors.foreground, dark ? 0.06 : 0.04)
         : 'transparent';
   const surfaceBorderWidth =
     variant === 'outline' ? 1 : variant === 'solid' || variant === 'tonal' ? StyleSheet.hairlineWidth : 0;

@@ -65,7 +65,10 @@ export function ScreenList<T>({
   const insideTab = useIsInsideTab();
   const { colors, insets, wide, density, screenWidth, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
   const effectiveSwipeRight =
-    onSwipeRight ?? (!insideTab && !disableSwipeBack && router.canGoBack() ? () => router.back() : undefined);
+    onSwipeRight ??
+    (Platform.OS !== 'android' && !insideTab && !disableSwipeBack && router.canGoBack()
+      ? () => router.back()
+      : undefined);
 
   const maxWidth = wide ? 880 : undefined;
   const isNarrow = screenWidth < 360;

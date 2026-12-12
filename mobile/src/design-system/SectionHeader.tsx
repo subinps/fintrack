@@ -36,11 +36,10 @@ export function SectionHeader({
           style={[
             styles.iconBadge,
             {
-              width: compact ? 26 : 30,
-              height: compact ? 26 : 30,
-              borderRadius: compact ? radius.xs : radius.xs + 2,
+              width: compact ? 28 : 32,
+              height: compact ? 28 : 32,
+              borderRadius: compact ? 14 : 16,
               backgroundColor: alpha(tone, 0.14),
-              borderColor: alpha(tone, 0.3),
             },
           ]}
         >
@@ -96,8 +95,8 @@ export function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.sm, marginBottom: space.xs },
-  iconBadge: { alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm + 2, marginTop: space.md, marginBottom: space.xs },
+  iconBadge: { alignItems: 'center', justifyContent: 'center' },
   actionWrap: { flexShrink: 0, maxWidth: '100%' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
 });

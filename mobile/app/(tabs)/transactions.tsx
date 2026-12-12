@@ -279,6 +279,7 @@ function ActivityScreenContent() {
       contentStyle={{ flex: 1, gap: space.sm }}
     >
       <SegmentedControl<ActivityView>
+        variant="tabs"
         value={view}
         onChange={setView}
         dense

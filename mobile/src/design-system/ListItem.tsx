@@ -1,10 +1,9 @@
 import React from 'react';
-import { StyleSheet, View, ViewStyle, StyleProp } from 'react-native';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { Platform, Pressable, StyleSheet, View, ViewStyle, StyleProp } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { radius, space } from './tokens';
+import { alpha, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface ListItemProps {
@@ -68,10 +67,10 @@ export const ListItem = React.memo(function ListItem({
         styles.outer,
         {
           paddingVertical: compact ? space.sm + 2 : space.md + 2,
-          minHeight: compact ? 52 : wide ? 64 : 60,
+          minHeight: compact ? 54 : wide ? 64 : 60,
         },
         padded ? { paddingHorizontal: compact ? space.md : space.lg + 2 } : null,
-        divider ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,
+        divider ? { borderBottomColor: alpha(colors.foreground, 0.08), borderBottomWidth: StyleSheet.hairlineWidth } : null,
         style,
       ]}
     >
@@ -84,11 +83,11 @@ export const ListItem = React.memo(function ListItem({
                 {
                   width: iconBoxSize,
                   height: iconBoxSize,
-                  borderRadius: compact ? radius.xs + 2 : radius.sm,
+                  borderRadius: iconBoxSize / 2,
                 },
                 iconTone
-                  ? { backgroundColor: `${iconTone}22`, borderWidth: 1, borderColor: `${iconTone}38` }
-                  : { backgroundColor: colors.surfaceStrong, borderWidth: 1, borderColor: colors.border },
+                  ? { backgroundColor: alpha(iconTone, 0.14) }
+                  : { backgroundColor: colors.surfaceStrong },
               ]}
             >
               <Ionicons name={icon} size={iconGlyphSize} color={iconTone ?? colors.primaryStrong} />
@@ -138,17 +137,20 @@ export const ListItem = React.memo(function ListItem({
   if (!onPress) return content;
 
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? `${title}${subtitle ? `, ${subtitle}` : ''}`}
-      activeOpacity={0.72}
+      android_ripple={{ color: alpha(colors.foreground, 0.08) }}
       onPress={() => {
         void selectionHaptic();
         onPress();
       }}
+      style={({ pressed }) => [
+        Platform.OS !== 'android' && pressed ? { opacity: 0.72 } : null,
+      ]}
     >
       {content}
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 

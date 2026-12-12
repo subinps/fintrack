@@ -4,7 +4,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } 
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { motion, radius, space } from './tokens';
+import { alpha, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface SegmentedOption<T extends string> {
@@ -20,6 +20,8 @@ interface Props<T extends string> {
   onChange: (value: T) => void;
   /** Compact rows for dense filters. */
   dense?: boolean;
+  /** `'segmented'` renders Material 3 Outlined Segmented Buttons; `'tabs'` renders Material 3 Primary Tabs with an animated underline. */
+  variant?: 'segmented' | 'tabs';
   accessibilityLabel?: string;
 }
 
@@ -30,16 +32,18 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   dense = false,
+  variant = 'segmented',
   accessibilityLabel,
 }: Props<T>) {
-  const { colors, shadow, reduceMotion, screenWidth, density } = useTheme();
+  const { colors, reduceMotion, screenWidth, density } = useTheme();
   const compact = screenWidth < 360 || density === 'compact';
+  const isTabs = variant === 'tabs';
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
   const stretch = useSharedValue(1);
-  const inset = 3;
-  const segment = width > 0 ? (width - inset * 2) / options.length : 0;
+  const inset = isTabs ? 0 : 2;
+  const segment = width > 0 ? (width - inset * 2) / Math.max(1, options.length) : 0;
 
   useEffect(() => {
     const target = index * segment;
@@ -49,15 +53,16 @@ export function SegmentedControl<T extends string>({
     } else {
       offset.value = withSpring(target, motion.softSpring);
       stretch.value = withSequence(
-        withSpring(1.07, { damping: 14, stiffness: 320 }),
-        withSpring(1, { damping: 18, stiffness: 260 }),
+        withSpring(isTabs ? 1.04 : 1.06, { damping: 16, stiffness: 340 }),
+        withSpring(1, { damping: 20, stiffness: 280 }),
       );
     }
-  }, [index, segment, offset, stretch, reduceMotion]);
+  }, [index, segment, offset, stretch, reduceMotion, isTabs]);
 
   const indicator = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }, { scaleX: stretch.value }],
-    width: segment,
+    width: isTabs ? Math.max(24, segment * 0.56) : segment,
+    marginLeft: isTabs ? (segment - Math.max(24, segment * 0.56)) / 2 : 0,
   }));
 
   return (
@@ -66,21 +71,32 @@ export function SegmentedControl<T extends string>({
       accessibilityLabel={accessibilityLabel}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
       style={[
-        styles.track,
-        {
-          backgroundColor: colors.surfaceStrong,
-          height: dense ? (compact ? 35 : 38) : (compact ? 42 : 46),
-          padding: inset,
-        },
+        isTabs ? styles.tabsTrack : styles.track,
+        isTabs
+          ? {
+              borderBottomColor: alpha(colors.foreground, 0.09),
+              height: dense ? (compact ? 40 : 42) : (compact ? 44 : 48),
+            }
+          : {
+              backgroundColor: colors.surface,
+              borderColor: alpha(colors.foreground, 0.14),
+              height: dense ? (compact ? 36 : 40) : (compact ? 42 : 46),
+              padding: inset,
+            },
       ]}
     >
       {segment > 0 ? (
         <AnimatedView
           pointerEvents="none"
           style={[
-            styles.indicator,
-            { backgroundColor: colors.card },
-            shadow(1),
+            isTabs ? styles.tabIndicator : styles.indicator,
+            isTabs
+              ? { backgroundColor: colors.primarySolid }
+              : {
+                  backgroundColor: colors.primarySoft,
+                  borderColor: alpha(colors.primary, 0.34),
+                  borderWidth: StyleSheet.hairlineWidth,
+                },
             indicator,
           ]}
         />
@@ -93,7 +109,7 @@ export function SegmentedControl<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={option.count !== undefined ? `${option.label}, ${option.count}` : option.label}
-            android_ripple={{ color: colors.borderStrong }}
+            android_ripple={{ color: alpha(colors.primary, 0.14) }}
             onPress={() => {
               if (!active) {
                 void selectionHaptic();
@@ -105,17 +121,17 @@ export function SegmentedControl<T extends string>({
             {option.icon ? (
               <Ionicons
                 name={option.icon}
-                size={dense || compact ? 13 : 15}
-                color={active ? colors.foreground : colors.mutedForeground}
+                size={dense || compact ? 14 : 16}
+                color={active ? colors.primaryStrong : colors.mutedForeground}
               />
             ) : null}
             <Text
               variant={dense || compact ? 'caption' : 'label'}
               weight={active ? '600' : '500'}
-              color={active ? colors.foreground : colors.mutedForeground}
+              color={active ? colors.primaryStrong : colors.mutedForeground}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.7}
+              minimumFontScale={0.72}
               style={{ flexShrink: 1, minWidth: 0 }}
             >
               {option.count !== undefined ? `${option.label} (${option.count})` : option.label}
@@ -131,15 +147,30 @@ const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
     borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  tabsTrack: {
+    flexDirection: 'row',
+    borderBottomWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     overflow: 'hidden',
   },
   indicator: {
     position: 'absolute',
-    top: 3,
-    bottom: 3,
-    left: 3,
+    top: 2,
+    bottom: 2,
+    left: 2,
     borderRadius: radius.pill,
+  },
+  tabIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    height: 3,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
   },
   segment: {
     flex: 1,

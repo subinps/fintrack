@@ -190,6 +190,7 @@ function InvestmentsScreenContent() {
         <View style={{ gap: space.md }}>
           {wealthOptions.length > 1 ? (
             <SegmentedControl
+              variant="tabs"
               value="INVESTMENTS"
               onChange={(next) => {
                 if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');

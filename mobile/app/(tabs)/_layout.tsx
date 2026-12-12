@@ -1,17 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { Easing as RNEasing, LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Easing as RNEasing, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withSequence,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, fontScaleFactor, useTheme } from '../../src/design-system';
-import { alpha, radius, space, motion } from '../../src/design-system/tokens';
+import { alpha, space, motion } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { useAuth } from '../../src/context/AuthContext';
@@ -20,8 +20,8 @@ import { useTransactionDrafts } from '../../src/hooks/useQueries';
 const TAB_TRANSITION_SPEC = {
   animation: 'timing' as const,
   config: {
-    duration: 280,
-    easing: RNEasing.bezier(0.22, 1, 0.36, 1),
+    duration: 150,
+    easing: RNEasing.out(RNEasing.cubic),
   },
 };
 
@@ -39,35 +39,42 @@ const TabBarButton = React.memo(function TabBarButton({
   onPress: () => void;
 }) {
   const { colors, reduceMotion, screenWidth, density } = useTheme();
-  const iconScale = useSharedValue(focused ? 1.08 : 0.96);
-  const iconLift = useSharedValue(focused ? -2 : 0);
+  const iconScale = useSharedValue(focused ? 1.04 : 1);
+  const pillScaleX = useSharedValue(focused ? 1 : 0.45);
+  const pillOpacity = useSharedValue(focused ? 1 : 0);
 
   useEffect(() => {
     if (reduceMotion) {
-      iconScale.value = focused ? 1.06 : 0.96;
-      iconLift.value = focused ? -1 : 0;
+      iconScale.value = 1;
+      pillScaleX.value = focused ? 1 : 0.45;
+      pillOpacity.value = focused ? 1 : 0;
       return;
     }
     if (focused) {
-      iconScale.value = withSequence(
-        withSpring(1.2, { damping: 12, stiffness: 360 }),
-        withSpring(1.06, { damping: 16, stiffness: 260 }),
-      );
-      iconLift.value = withSpring(-2.5, { damping: 15, stiffness: 280 });
+      iconScale.value = withSpring(1.05, { damping: 16, stiffness: 320 });
+      pillScaleX.value = withSpring(1, { damping: 18, stiffness: 300, mass: 0.7 });
+      pillOpacity.value = withTiming(1, { duration: 140 });
     } else {
-      iconScale.value = withSpring(0.95, motion.softSpring);
-      iconLift.value = withSpring(0, motion.softSpring);
+      iconScale.value = withSpring(1, motion.softSpring);
+      pillScaleX.value = withTiming(0.45, { duration: 120 });
+      pillOpacity.value = withTiming(0, { duration: 110 });
     }
-  }, [focused, reduceMotion, iconScale, iconLift]);
+  }, [focused, reduceMotion, iconScale, pillScaleX, pillOpacity]);
 
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: iconLift.value }, { scale: iconScale.value }],
+    transform: [{ scale: iconScale.value }],
+  }));
+
+  const pillStyle = useAnimatedStyle(() => ({
+    opacity: pillOpacity.value,
+    transform: [{ scaleX: pillScaleX.value }],
   }));
 
   const meta = TAB_META[routeName];
   const icon = meta.icon;
   const label = meta.label;
-  const tabLabelScale = fontScaleFactor(1.18) * (screenWidth < 360 || compact ? 0.92 : 1);
+  const tabLabelScale = fontScaleFactor(1.16) * (screenWidth < 360 || compact ? 0.92 : 1);
+  const pillW = screenWidth < 360 || compact ? 52 : 62;
 
   return (
     <Pressable
@@ -79,10 +86,21 @@ const TabBarButton = React.memo(function TabBarButton({
         void selectionHaptic();
         onPress();
       }}
-      android_ripple={{ color: colors.primarySoft, borderless: true }}
-      style={[styles.tab, density === 'compact' ? { minHeight: 50 } : null]}
+      android_ripple={{ color: alpha(colors.primary, 0.12), borderless: false }}
+      style={[styles.tab, density === 'compact' ? { minHeight: 54 } : null]}
     >
-      <View style={[styles.indicatorWrap, { height: screenWidth < 360 ? 28 : 30 }]}>
+      <View style={[styles.indicatorWrap, { width: pillW }]}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.activePill,
+            {
+              width: pillW,
+              backgroundColor: colors.primarySoft,
+            },
+            pillStyle,
+          ]}
+        />
         <Animated.View style={iconStyle}>
           <Ionicons
             name={focused ? icon : (`${icon}-outline` as keyof typeof Ionicons.glyphMap)}
@@ -100,14 +118,12 @@ const TabBarButton = React.memo(function TabBarButton({
       </View>
       <Text
         variant="caption"
+        weight={focused ? '600' : '500'}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.75}
         color={focused ? colors.primaryStrong : colors.mutedForeground}
-        style={[
-          { fontSize: 10.5 * tabLabelScale, lineHeight: 13 * tabLabelScale, marginTop: 1, textAlign: 'center' },
-          focused ? styles.tabLabelFocused : null,
-        ]}
+        style={{ fontSize: 11 * tabLabelScale, lineHeight: 14 * tabLabelScale, marginTop: 3, textAlign: 'center' }}
       >
         {label}
       </Text>
@@ -116,7 +132,7 @@ const TabBarButton = React.memo(function TabBarButton({
 });
 
 function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
-  const { colors, shadow, reduceMotion, screenWidth, tabLayout } = useTheme();
+  const { colors, tabLayout } = useTheme();
   const { token, isLocalMode } = useAuth();
   const draftsQuery = useTransactionDrafts({ enabled: Boolean(token || isLocalMode) });
   const pendingDrafts = draftsQuery.data?.total ?? 0;
@@ -129,117 +145,49 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
       ? 'accounts'
       : currentRouteName;
 
-  const [rowWidth, setRowWidth] = useState(0);
-  const activeIndex = Math.max(0, activeTabIds.indexOf(effectiveActiveName as TabRouteId));
-  const slotWidth = rowWidth > 0 ? rowWidth / Math.max(1, activeTabIds.length) : 0;
-  const bubbleWidth = slotWidth > 0 ? Math.max(42, Math.min(slotWidth - 8, 72)) : 0;
-
-  const bubbleX = useSharedValue(0);
-  const bubbleStretch = useSharedValue(1);
-  const bubbleSquash = useSharedValue(1);
-
-  useEffect(() => {
-    if (slotWidth <= 0) return;
-    const targetX = activeIndex * slotWidth + (slotWidth - bubbleWidth) / 2;
-    if (reduceMotion) {
-      bubbleX.value = targetX;
-      bubbleStretch.value = 1;
-      bubbleSquash.value = 1;
-      return;
-    }
-    bubbleX.value = withSpring(targetX, { damping: 18, stiffness: 260, mass: 0.85 });
-    bubbleStretch.value = withSequence(
-      withSpring(1.16, { damping: 12, stiffness: 360 }),
-      withSpring(1, { damping: 16, stiffness: 250 }),
-    );
-    bubbleSquash.value = withSequence(
-      withSpring(0.88, { damping: 12, stiffness: 360 }),
-      withSpring(1, { damping: 16, stiffness: 250 }),
-    );
-  }, [activeIndex, slotWidth, bubbleWidth, reduceMotion, bubbleX, bubbleStretch, bubbleSquash]);
-
-  const bubbleStyle = useAnimatedStyle(() => ({
-    width: bubbleWidth,
-    transform: [
-      { translateX: bubbleX.value },
-      { scaleX: bubbleStretch.value },
-      { scaleY: bubbleSquash.value },
-    ],
-  }));
-
   return (
     <View
       style={[
         styles.dockOuter,
         {
-          backgroundColor: colors.background,
-          paddingHorizontal: screenWidth < 360 ? space.xs + 2 : space.md,
-          paddingBottom: Math.max(insets.bottom, space.sm),
+          backgroundColor: colors.card,
+          borderTopColor: alpha(colors.foreground, 0.08),
+          paddingBottom: Math.max(insets.bottom, space.xs + 2),
         },
       ]}
     >
-      <View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: colors.card,
-            borderColor: alpha(colors.foreground, 0.08),
-            borderWidth: StyleSheet.hairlineWidth,
-          },
-          shadow(2),
-        ]}
-      >
-        <View
-          style={styles.items}
-          onLayout={(event: LayoutChangeEvent) => setRowWidth(event.nativeEvent.layout.width)}
-        >
-          {bubbleWidth > 0 ? (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.floatingBubble,
-                {
-                  backgroundColor: colors.primarySoft,
-                  borderColor: alpha(colors.primary, 0.18),
-                  borderWidth: StyleSheet.hairlineWidth,
-                },
-                bubbleStyle,
-              ]}
+      <View style={styles.barInner}>
+        {activeTabIds.map((routeName) => {
+          const focused = effectiveActiveName === routeName;
+          return (
+            <TabBarButton
+              key={routeName}
+              routeName={routeName}
+              focused={focused}
+              compact={activeTabIds.length > 5}
+              badge={routeName === 'transactions' ? pendingDrafts : undefined}
+              onPress={() => {
+                const route = state.routes.find((r) => r.name === routeName);
+                if (!route) return;
+                const event = navigation.emit({
+                  type: 'tabPress',
+                  target: route.key,
+                  canPreventDefault: true,
+                });
+                if (!event.defaultPrevented && currentRouteName !== routeName) {
+                  navigation.navigate(routeName as never);
+                }
+              }}
             />
-          ) : null}
-          {activeTabIds.map((routeName) => {
-            const focused = effectiveActiveName === routeName;
-            return (
-              <TabBarButton
-                key={routeName}
-                routeName={routeName}
-                focused={focused}
-                compact={activeTabIds.length > 5}
-                badge={routeName === 'transactions' ? pendingDrafts : undefined}
-                onPress={() => {
-                  const route = state.routes.find((r) => r.name === routeName);
-                  if (!route) return;
-                  const event = navigation.emit({
-                    type: 'tabPress',
-                    target: route.key,
-                    canPreventDefault: true,
-                  });
-                  if (!event.defaultPrevented && currentRouteName !== routeName) {
-                    navigation.navigate(routeName as never);
-                  }
-                }}
-              />
-            );
-          })}
-        </View>
+          );
+        })}
       </View>
     </View>
   );
 }
 
 export default function TabLayout() {
-  const { colors, reduceMotion, screenWidth } = useTheme();
-  const width = Math.max(320, screenWidth);
+  const { colors, reduceMotion } = useTheme();
 
   return (
     <Tabs
@@ -250,32 +198,8 @@ export default function TabLayout() {
         headerShown: false,
         lazy: false,
         freezeOnBlur: false,
-        animation: reduceMotion ? 'none' : Platform.OS === 'web' ? 'fade' : undefined,
+        animation: reduceMotion ? 'none' : 'fade',
         transitionSpec: reduceMotion ? undefined : TAB_TRANSITION_SPEC,
-        sceneStyleInterpolator: reduceMotion || Platform.OS === 'web'
-          ? undefined
-          : ({ current }) => ({
-              sceneStyle: {
-                opacity: current.progress.interpolate({
-                  inputRange: [-1, -0.3, 0, 0.3, 1],
-                  outputRange: [0.2, 0.92, 1, 0.92, 0.2],
-                }),
-                transform: [
-                  {
-                    translateX: current.progress.interpolate({
-                      inputRange: [-1, 0, 1],
-                      outputRange: [-width * 0.26, 0, width * 0.26],
-                    }),
-                  },
-                  {
-                    scale: current.progress.interpolate({
-                      inputRange: [-1, 0, 1],
-                      outputRange: [0.955, 1, 0.955],
-                    }),
-                  },
-                ],
-              },
-            }),
         sceneStyle: { backgroundColor: colors.background },
       }}
     >
@@ -291,24 +215,30 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  tab: { flex: 1, minWidth: 0, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', minHeight: 54 },
-  indicatorWrap: {
-    minWidth: 44,
-    height: 30,
+  tab: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 2,
+    paddingVertical: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
+    minHeight: 60,
   },
-  floatingBubble: {
+  indicatorWrap: {
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  activePill: {
     position: 'absolute',
-    top: 2,
-    bottom: 2,
-    left: 0,
-    borderRadius: radius.lg,
+    height: 32,
+    borderRadius: 16,
   },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: 2,
+    top: -1,
+    right: 6,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
@@ -321,23 +251,16 @@ const styles = StyleSheet.create({
     lineHeight: 11,
     fontWeight: '700',
   },
-  tabLabelFocused: { fontWeight: '600' },
   dockOuter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: space.xs,
+    paddingHorizontal: space.xs,
   },
-  bar: {
+  barInner: {
+    flexDirection: 'row',
     width: '100%',
     maxWidth: 680,
     alignSelf: 'center',
-    borderRadius: radius.xl,
-    paddingVertical: space.xs,
-    paddingHorizontal: space.xs + 2,
-    overflow: 'hidden',
-  },
-  items: {
-    flexDirection: 'row',
-    width: '100%',
     alignItems: 'center',
-    position: 'relative',
   },
 });

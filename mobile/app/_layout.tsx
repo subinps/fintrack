@@ -243,19 +243,19 @@ function AutomationBridge() {
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
-  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'ios_from_right';
+  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_right';
   const modalOptions = {
     presentation: (Platform.OS === 'ios' ? 'modal' : 'card') as 'modal' | 'card',
     animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'fade_from_bottom') as
       | 'none'
       | 'default'
       | 'fade_from_bottom',
-    animationDuration: 260,
+    animationDuration: 220,
     gestureEnabled: true,
   };
   const fadeBottomOptions = {
     animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 240,
+    animationDuration: 200,
   };
 
   return (
@@ -270,9 +270,9 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 240,
-            gestureEnabled: true,
-            fullScreenGestureEnabled: true,
+            animationDuration: 220,
+            gestureEnabled: Platform.OS === 'ios',
+            fullScreenGestureEnabled: Platform.OS === 'ios',
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
@@ -297,6 +297,10 @@ function Shell() {
           <Stack.Screen name="settings/automation-history" />
           <Stack.Screen name="settings/categories" />
           <Stack.Screen name="settings/sessions" />
+          <Stack.Screen name="settings/appearance" />
+          <Stack.Screen name="settings/preferences" />
+          <Stack.Screen name="settings/notifications" />
+          <Stack.Screen name="settings/account" />
           <Stack.Screen name="setup-modules" />
           <Stack.Screen name="customize-navigation" />
           <Stack.Screen name="widgets" />

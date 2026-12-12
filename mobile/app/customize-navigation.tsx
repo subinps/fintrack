@@ -65,6 +65,7 @@ export default function CustomizeNavigationScreen() {
   return (
     <Screen title="Tabs & screens" eyebrow="Navigation">
       <SegmentedControl<Scope>
+        variant="tabs"
         value={scope}
         onChange={setScope}
         dense
