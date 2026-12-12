@@ -1,0 +1,232 @@
+import type { AgentToolDef, AiWriteMode } from './aiProviders';
+import * as budgets from './local/budgets';
+import * as finance from './local/finance';
+import * as ledger from './local/ledger';
+import * as splits from './local/splits';
+
+export const LOCAL_TOOL_DEFINITIONS: AgentToolDef[] = [
+  {
+    name: 'list_accounts',
+    description: 'List active local FinTrack accounts (id, name, type, balance in paise). Call this before recording transactions.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] },
+      },
+    },
+  },
+  {
+    name: 'list_transactions',
+    description: 'List recent local transactions with optional search query or limit.',
+    access: 'read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string' },
+        limit: { type: 'number' },
+        status: { type: 'string', enum: ['COMPLETED', 'DRAFT', 'VOIDED'] },
+      },
+    },
+  },
+  {
+    name: 'quick_add_expense',
+    description: 'Record a simple expense in rupees from a paying account (e.g. bank/cash/card) to an expense category.',
+    access: 'write:transactions',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: 'Expense amount in rupees (positive number)' },
+        description: { type: 'string', description: 'Short merchant or item description' },
+        category: { type: 'string', description: 'Expense category account name (optional)' },
+        paidFrom: { type: 'string', description: 'Paying bank/cash/credit account name (optional)' },
+        date: { type: 'string', description: 'YYYY-MM-DD date (defaults to today)' },
+      },
+      required: ['amount', 'description'],
+    },
+  },
+  {
+    name: 'post_transaction',
+    description: 'Create a balanced multi-leg double-entry transaction using account IDs and rupee amounts (positive=debit, negative=credit).',
+    access: 'write:transactions',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        description: { type: 'string' },
+        date: { type: 'string' },
+        splits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              accountId: { type: 'number' },
+              amount: { type: 'number', description: 'Rupees: positive debit, negative credit' },
+            },
+            required: ['accountId', 'amount'],
+          },
+        },
+      },
+      required: ['description', 'splits'],
+    },
+  },
+  {
+    name: 'list_budgets',
+    description: 'List monthly budgets and targets stored locally.',
+    access: 'read',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'safe_to_spend',
+    description: 'Get remaining safe-to-spend amount from local budgets.',
+    access: 'read',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'net_worth_breakdown',
+    description: 'Get current net worth breakdown across local assets and liabilities.',
+    access: 'read',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_shared_groups',
+    description: 'List local shared/split groups and balances.',
+    access: 'read',
+    inputSchema: { type: 'object', properties: {} },
+  },
+];
+
+export async function executeLocalTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  writeMode: AiWriteMode,
+): Promise<{ result: unknown; isError: boolean }> {
+  try {
+    switch (toolName) {
+      case 'list_accounts': {
+        const all = await ledger.listAccounts();
+        const typeFilter = typeof args.type === 'string' ? args.type.toUpperCase() : '';
+        const filtered = typeFilter ? all.filter((a) => a.type === typeFilter) : all;
+        return {
+          isError: false,
+          result: filtered.map((a) => ({
+            id: a.id,
+            name: a.name,
+            type: a.type,
+            subType: a.subType,
+            balancePaise: a.balance,
+          })),
+        };
+      }
+
+      case 'list_transactions': {
+        const res = await ledger.listTransactions({
+          q: typeof args.q === 'string' ? args.q : undefined,
+          limit: typeof args.limit === 'number' ? Math.min(Math.max(1, args.limit), 50) : 15,
+          status: typeof args.status === 'string' ? args.status : 'COMPLETED',
+        });
+        return { isError: false, result: res };
+      }
+
+      case 'quick_add_expense': {
+        const amount = Number(args.amount);
+        const description = String(args.description ?? '').trim();
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return { isError: true, result: { error: 'amount must be a positive number in rupees.' } };
+        }
+        if (!description) {
+          return { isError: true, result: { error: 'description is required.' } };
+        }
+
+        const all = await ledger.listAccounts();
+        const paidFromQuery = typeof args.paidFrom === 'string' ? args.paidFrom.trim().toLowerCase() : '';
+        const categoryQuery = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
+
+        const paymentCandidates = all.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY');
+        const expenseCandidates = all.filter((a) => a.type === 'EXPENSE');
+
+        const sourceAccount =
+          (paidFromQuery
+            ? paymentCandidates.find((a) => a.name.toLowerCase().includes(paidFromQuery))
+            : null) ??
+          paymentCandidates.find((a) => a.subType === 'CASH' || a.subType === 'BANK') ??
+          paymentCandidates[0];
+
+        let categoryAccount =
+          (categoryQuery
+            ? expenseCandidates.find((a) => a.name.toLowerCase().includes(categoryQuery))
+            : null) ?? expenseCandidates[0];
+
+        if (!sourceAccount) {
+          return { isError: true, result: { error: 'Create a bank, cash, or card account first.' } };
+        }
+        if (!categoryAccount) {
+          categoryAccount = await ledger.createAccount({
+            name: typeof args.category === 'string' && args.category.trim() ? args.category.trim() : 'General Expense',
+            type: 'EXPENSE',
+          });
+        }
+
+        const created = await ledger.createTransaction({
+          description,
+          date: typeof args.date === 'string' && args.date.trim() ? args.date.trim() : new Date().toISOString(),
+          status: writeMode === 'DIRECT' ? 'COMPLETED' : 'DRAFT',
+          source: 'MCP',
+          splits: [
+            { accountId: categoryAccount.id, amount },
+            { accountId: sourceAccount.id, amount: -amount },
+          ],
+        });
+
+        return {
+          isError: false,
+          result: {
+            created,
+            status: writeMode === 'DIRECT' ? 'COMPLETED' : 'DRAFT',
+            paidFrom: sourceAccount.name,
+            category: categoryAccount.name,
+          },
+        };
+      }
+
+      case 'post_transaction': {
+        const description = String(args.description ?? '').trim();
+        const rawSplits = Array.isArray(args.splits) ? args.splits : [];
+        if (!description || rawSplits.length < 2) {
+          return { isError: true, result: { error: 'Provide description and at least two splits.' } };
+        }
+        const created = await ledger.createTransaction({
+          description,
+          date: typeof args.date === 'string' && args.date.trim() ? args.date.trim() : new Date().toISOString(),
+          status: writeMode === 'DIRECT' ? 'COMPLETED' : 'DRAFT',
+          source: 'MCP',
+          splits: rawSplits,
+        });
+        return { isError: false, result: created };
+      }
+
+      case 'list_budgets': {
+        return { isError: false, result: await budgets.listBudgets() };
+      }
+
+      case 'safe_to_spend': {
+        return { isError: false, result: await budgets.safeToSpend() };
+      }
+
+      case 'net_worth_breakdown': {
+        return { isError: false, result: await finance.netWorthBreakdown() };
+      }
+
+      case 'list_shared_groups': {
+        return { isError: false, result: await splits.listGroups() };
+      }
+
+      default:
+        return { isError: true, result: { error: `Tool "${toolName}" is unavailable in offline local mode.` } };
+    }
+  } catch (error) {
+    return {
+      isError: true,
+      result: { error: error instanceof Error ? error.message : 'Local tool execution failed' },
+    };
+  }
+}

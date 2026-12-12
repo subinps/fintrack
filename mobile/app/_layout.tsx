@@ -292,6 +292,7 @@ function Shell() {
           <Stack.Screen name="import" />
           <Stack.Screen name="reconcile" />
           <Stack.Screen name="connect-ai" />
+          <Stack.Screen name="ai-agent" />
           <Stack.Screen name="design" />
           <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
           <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade' }} />

@@ -1,0 +1,192 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    callProviderTurn,
+    sanitizeGeminiSchema,
+    validateProviderBaseUrl,
+} from '../src/services/llm-providers';
+import { parseNotificationsWithByok } from '../src/services/ai-agent';
+
+test('validateProviderBaseUrl accepts valid https/localhost URLs and rejects metadata SSRF hosts', () => {
+    assert.equal(validateProviderBaseUrl('https://openrouter.ai/api/v1/'), 'https://openrouter.ai/api/v1');
+    assert.equal(validateProviderBaseUrl('http://localhost:11434/v1'), 'http://localhost:11434/v1');
+    assert.throws(() => validateProviderBaseUrl('ftp://example.com'));
+    assert.throws(() => validateProviderBaseUrl('http://169.254.169.254/latest/meta-data'));
+    assert.throws(() => validateProviderBaseUrl('http://metadata.google.internal/computeMetadata'));
+});
+
+test('sanitizeGeminiSchema strips unsupported JSON Schema keys and converts nullable arrays', () => {
+    const cleaned = sanitizeGeminiSchema({
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+            note: { type: ['string', 'null'], default: '' },
+            items: {
+                type: 'array',
+                items: { type: 'object', additionalProperties: false, properties: { id: { type: 'number' } } },
+            },
+        },
+        required: ['note'],
+    });
+
+    assert.equal(cleaned.$schema, undefined);
+    assert.equal(cleaned.additionalProperties, undefined);
+    assert.deepEqual((cleaned.properties as Record<string, unknown>).note, {
+        type: 'string',
+        nullable: true,
+    });
+});
+
+test('callProviderTurn handles Gemini function calls', async () => {
+    let seenUrl = '';
+    let seenHeaders: Record<string, string> = {};
+
+    const result = await callProviderTurn({
+        config: { provider: 'gemini', apiKey: 'gem-test-key', model: 'gemini-2.5-flash' },
+        messages: [{ role: 'user', content: 'Spent 180 at cafe' }],
+        tools: [
+            {
+                name: 'quick_add_expense',
+                description: 'Add expense',
+                access: 'write:transactions',
+                inputSchema: { type: 'object', properties: { amount: { type: 'number' } } },
+            },
+        ],
+        fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+            seenUrl = String(url);
+            seenHeaders = (init?.headers ?? {}) as Record<string, string>;
+            return new Response(
+                JSON.stringify({
+                    candidates: [
+                        {
+                            content: {
+                                parts: [
+                                    {
+                                        functionCall: {
+                                            name: 'quick_add_expense',
+                                            args: { amount: 180, description: 'Cafe' },
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+        }) as typeof fetch,
+    });
+
+    assert.match(seenUrl, /gemini-2\.5-flash:generateContent/);
+    assert.equal(seenHeaders['x-goog-api-key'], 'gem-test-key');
+    assert.equal(result.toolCalls.length, 1);
+    assert.equal(result.toolCalls[0].name, 'quick_add_expense');
+    assert.deepEqual(result.toolCalls[0].arguments, { amount: 180, description: 'Cafe' });
+});
+
+test('callProviderTurn handles OpenAI & OpenAI-compatible tool calls', async () => {
+    const result = await callProviderTurn({
+        config: {
+            provider: 'openai_compatible',
+            baseUrl: 'https://api.groq.com/openai/v1',
+            apiKey: 'gsk-test',
+            model: 'llama-3.3-70b-versatile',
+        },
+        messages: [{ role: 'user', content: 'List accounts' }],
+        tools: [
+            {
+                name: 'list_accounts',
+                description: 'List accounts',
+                access: 'read',
+                inputSchema: { type: 'object', properties: {} },
+            },
+        ],
+        fetchImpl: (async (url: string | URL) => {
+            assert.equal(String(url), 'https://api.groq.com/openai/v1/chat/completions');
+            return new Response(
+                JSON.stringify({
+                    choices: [
+                        {
+                            message: {
+                                content: null,
+                                tool_calls: [
+                                    {
+                                        id: 'call_1',
+                                        function: { name: 'list_accounts', arguments: '{}' },
+                                    },
+                                ],
+                            },
+                        },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+        }) as typeof fetch,
+    });
+
+    assert.equal(result.provider, 'openai_compatible');
+    assert.equal(result.toolCalls.length, 1);
+    assert.equal(result.toolCalls[0].name, 'list_accounts');
+});
+
+test('callProviderTurn handles Anthropic tool_use blocks', async () => {
+    const result = await callProviderTurn({
+        config: { provider: 'anthropic', apiKey: 'sk-ant-test', model: 'claude-sonnet-4-20250514' },
+        messages: [{ role: 'user', content: 'Check budget' }],
+        tools: [
+            {
+                name: 'list_budgets',
+                description: 'List budgets',
+                access: 'read',
+                inputSchema: { type: 'object', properties: {} },
+            },
+        ],
+        fetchImpl: (async () =>
+            new Response(
+                JSON.stringify({
+                    content: [
+                        { type: 'text', text: 'Checking your budgets.' },
+                        { type: 'tool_use', id: 'toolu_1', name: 'list_budgets', input: {} },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            )) as typeof fetch,
+    });
+
+    assert.equal(result.text, 'Checking your budgets.');
+    assert.equal(result.toolCalls.length, 1);
+    assert.equal(result.toolCalls[0].name, 'list_budgets');
+});
+
+test('parseNotificationsWithByok extracts transaction JSON using any provider', async () => {
+    const parsed = await parseNotificationsWithByok({
+        config: { provider: 'openai', apiKey: 'sk-test', model: 'gpt-4o-mini' },
+        notifications: [
+            {
+                id: 'n1',
+                appName: 'GPay',
+                text: 'Paid Rs 240 to Swiggy from HDFC Bank',
+                timestamp: '2026-12-12T10:00:00.000Z',
+            },
+        ],
+        accountNames: ['HDFC Bank', 'Cash'],
+        fetchImpl: (async () =>
+            new Response(
+                JSON.stringify({
+                    choices: [
+                        {
+                            message: {
+                                content:
+                                    '```json\n[{"notificationIds":["n1"],"date":"2026-12-12T10:00:00.000Z","description":"Swiggy","amount":240,"type":"EXPENSE","sourceAccount":"HDFC Bank","destinationAccount":null,"confidence":"HIGH"}]\n```',
+                            },
+                        },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            )) as typeof fetch,
+    });
+
+    assert.equal(parsed.length, 1);
+    assert.equal((parsed[0] as { amount: number }).amount, 240);
+});

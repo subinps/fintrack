@@ -194,27 +194,41 @@ export default function ConnectAiScreen() {
 
   if (isLocalMode) {
     return (
-      <Screen title="Connect AI" eyebrow="MCP access">
+      <Screen title="Connect AI" eyebrow="In-house & MCP access">
+        <Card padding={space.lg} style={{ gap: space.sm }}>
+          <Text variant="title">In-House FinTrack AI works offline</Text>
+          <Text variant="body" tone="muted">
+            Use an offline GGUF model (via llama.rn) or your own API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to record transactions and query your local ledger directly on this phone.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button
+              label="Open FinTrack AI"
+              icon="sparkles-outline"
+              onPress={() => router.push('/ai-agent')}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Configure AI"
+              variant="outline"
+              icon="options-outline"
+              onPress={() => router.push('/automation/settings')}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </Card>
         <NeedsServer
-          feature="MCP access"
-          title="An AI client needs an address to call"
-          body="MCP tokens let Claude Desktop or any MCP client reach this ledger over HTTP. In local mode the ledger lives on this phone, so there is no endpoint for an agent to connect to — that part cannot run on the device."
+          feature="External MCP access"
+          title="External MCP clients need a server address"
+          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect — use the in-house FinTrack AI above instead."
           offlineNotes={[
             'Everything you record, plan and report on still works without a server.',
-            'Automation on this device can tag transactions from your bank notifications.',
+            'Automation and In-House AI run directly on your device ledger.',
             'Export a JSON backup any time in Settings, then import it into a server account.',
           ]}
           actionLabel="Open Settings"
           actionIcon="settings-outline"
           onAction={() => router.push('/settings')}
         />
-        <Card padding={space.lg} style={{ gap: space.xs }}>
-          <Text variant="title">Why it cannot be faked</Text>
-          <Text variant="body" tone="muted">
-            A token is only useful if another machine can reach it. Without a server the app cannot accept that
-            call, so it will not hand out a token that never works.
-          </Text>
-        </Card>
       </Screen>
     );
   }
@@ -231,7 +245,29 @@ export default function ConnectAiScreen() {
       }
     >
       <Card padding={space.lg} style={{ gap: space.sm }}>
-        <Text variant="title">Let an agent read your books</Text>
+        <Text variant="title">In-House FinTrack AI</Text>
+        <Text variant="body" tone="muted">
+          Chat with FinTrack directly using Gemini, OpenAI, Claude, any OpenAI-compatible key, or an offline local model to record entries via MCP tools.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button
+            label="Open FinTrack AI"
+            icon="sparkles-outline"
+            onPress={() => router.push('/ai-agent')}
+            style={{ flex: 1 }}
+          />
+          <Button
+            label="AI Settings"
+            variant="outline"
+            icon="options-outline"
+            onPress={() => router.push('/automation/settings')}
+            style={{ flex: 1 }}
+          />
+        </View>
+      </Card>
+
+      <Card padding={space.lg} style={{ gap: space.sm }}>
+        <Text variant="title">Let an external agent read your books</Text>
         <Text variant="body" tone="muted">
           Connect Claude Desktop, Cursor, or any MCP client via OAuth 2.1 (Password or Google Sign-In) or a Personal Access Token.
         </Text>

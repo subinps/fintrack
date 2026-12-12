@@ -55,6 +55,15 @@ export const PAGE_HELP = {
     ],
     tip: 'Setting a target date calculates the required monthly savings pace automatically.',
   },
+  'ai-agent': {
+    title: 'In-House FinTrack AI Agent',
+    steps: [
+      'Choose any supported AI provider (Google Gemini, OpenAI, Anthropic Claude, or any OpenAI-compatible URL like OpenRouter, Groq, DeepSeek, or local Ollama) and paste your own API key.',
+      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth — it calls FinTrack’s live MCP tools directly.',
+      'Keep "Ask for approval card first" enabled to review every write action before it creates a Draft or posts to your books.',
+    ],
+    tip: 'Your API key is kept only in browser storage and is wiped automatically when you sign out or delete your account.',
+  },
   'connect-ai': {
     title: 'Connect an AI assistant via MCP',
     steps: [

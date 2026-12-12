@@ -53,7 +53,15 @@ export const LOCAL_MODEL_CATALOG: LocalModelSpec[] = [
     sizeBytes: 1_117_320_736,
     filename: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
     url: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf',
-    summary: 'Best accuracy (~1.04 GB) for tricky formats; needs 6+ GB RAM.',
+    summary: 'Strong accuracy (~1.04 GB) for extraction & local AI chat; needs 6+ GB RAM.',
+  },
+  {
+    id: 'qwen2.5-3b',
+    name: 'Qwen 2.5 3B (Agent)',
+    sizeBytes: 1_929_900_000,
+    filename: 'qwen2.5-3b-instruct-q4_k_m.gguf',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf',
+    summary: 'Best for multi-step local AI agent tool calling (~1.80 GB); needs 8+ GB RAM.',
   },
 ];
 
@@ -231,4 +239,70 @@ export function mergeLocalBatchTransactions(drafts: ParsedTransactionDraft[]): P
   }
 
   return merged;
+}
+
+export const AGENT_STEP_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ['tool_call', 'final'] },
+    tool: { type: ['string', 'null'] },
+    argumentsJson: { type: ['string', 'null'] },
+    reply: { type: 'string' },
+  },
+  required: ['action', 'tool', 'argumentsJson', 'reply'],
+} as const;
+
+export interface ParsedLocalAgentStep {
+  action: 'tool_call' | 'final';
+  tool: string | null;
+  arguments: Record<string, unknown>;
+  reply: string;
+}
+
+export function parseLocalAgentStep(rawText: string): ParsedLocalAgentStep | null {
+  const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+
+  const first = cleaned.indexOf('{');
+  const last = cleaned.lastIndexOf('}');
+  if (first === -1 || last === -1 || last < first) {
+    return cleaned ? { action: 'final', tool: null, arguments: {}, reply: cleaned } : null;
+  }
+
+  try {
+    const parsed = JSON.parse(cleaned.slice(first, last + 1)) as {
+      action?: string;
+      tool?: unknown;
+      argumentsJson?: unknown;
+      arguments?: unknown;
+      reply?: unknown;
+    };
+    const action = parsed.action === 'tool_call' && typeof parsed.tool === 'string' && parsed.tool.trim()
+      ? 'tool_call'
+      : 'final';
+    let args: Record<string, unknown> = {};
+    if (parsed.arguments && typeof parsed.arguments === 'object' && !Array.isArray(parsed.arguments)) {
+      args = parsed.arguments as Record<string, unknown>;
+    } else if (typeof parsed.argumentsJson === 'string' && parsed.argumentsJson.trim()) {
+      try {
+        const argParsed = JSON.parse(parsed.argumentsJson);
+        if (argParsed && typeof argParsed === 'object' && !Array.isArray(argParsed)) {
+          args = argParsed as Record<string, unknown>;
+        }
+      } catch {
+        args = {};
+      }
+    }
+    return {
+      action,
+      tool: typeof parsed.tool === 'string' ? parsed.tool.trim() : null,
+      arguments: args,
+      reply: typeof parsed.reply === 'string' ? parsed.reply : '',
+    };
+  } catch {
+    return cleaned ? { action: 'final', tool: null, arguments: {}, reply: cleaned } : null;
+  }
 }

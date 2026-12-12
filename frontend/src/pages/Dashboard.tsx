@@ -10,6 +10,7 @@ import {
   BadgeCheck,
   BadgeIndianRupee,
   BarChart3,
+  Bot,
   Compass,
   CreditCard,
   Landmark,
@@ -56,6 +57,7 @@ const RecurringTab = lazy(() => import('../components/RecurringTab').then(module
 const BudgetsTab = lazy(() => import('../components/BudgetsTab').then(module => ({ default: module.BudgetsTab })));
 const GoalsTab = lazy(() => import('../components/GoalsTab').then(module => ({ default: module.GoalsTab })));
 const ConnectAiTab = lazy(() => import('../components/ConnectAiTab').then(module => ({ default: module.ConnectAiTab })));
+const AiAgentTab = lazy(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentTab })));
 const AutomationsTab = lazy(() => import('../components/AutomationsTab').then(module => ({ default: module.AutomationsTab })));
 const SplitsTab = lazy(() => import('../components/SplitsTab').then(module => ({ default: module.SplitsTab })));
 const ReconcileTab = lazy(() => import('../components/ReconcileTab').then(module => ({ default: module.ReconcileTab })));
@@ -104,6 +106,7 @@ const navigation = [
   {
     group: 'Account',
     items: [
+      { id: 'ai-agent', label: 'FinTrack AI', icon: Bot, hint: 'In-house assistant with BYOK' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
       { id: 'profile', label: 'Profile', icon: UserRound, hint: 'Data and preferences' },
     ],
@@ -573,6 +576,7 @@ export function Dashboard() {
                   {activeTab === 'insights' && <InsightsTab onNavigate={(tab) => setActiveTab(tab)} />}
                   {activeTab === 'budgets' && <BudgetsTab />}
                   {activeTab === 'goals' && <GoalsTab />}
+                  {activeTab === 'ai-agent' && <AiAgentTab />}
                   {activeTab === 'connect-ai' && <ConnectAiTab />}
                   {activeTab === 'income-expense' && <IncomeExpenseTab />}
                   {activeTab === 'profile' && (

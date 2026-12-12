@@ -16,28 +16,41 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
+import { useRouter } from 'expo-router';
 import { NotificationStore, type AppInfo } from '../../src/services/notificationStore';
 import * as SecureStore from '../../src/lib/secureStore';
-import { getGeminiApiKey, setGeminiApiKey } from '../../src/services/gemini';
+import {
+  CLOUD_PROVIDER_PRESETS,
+  getActiveAiEngine,
+  getAiAgentPreferences,
+  getCloudProviderPreset,
+  getProviderCredentials,
+  saveProviderCredentials,
+  setActiveAiEngine,
+  setAiAgentPreferences,
+  type AiEngineId,
+  type AiWriteMode,
+  type AiWritePolicy,
+  type CloudProviderId,
+} from '../../src/services/aiProviders';
 import {
   cancelLocalModelDownload,
   deleteLocalModel,
   downloadLocalModel,
   getActiveLocalModelId,
-  getAiParserMode,
   listLocalModels,
   setActiveLocalModelId,
-  setAiParserMode,
   type DownloadProgress,
   type InstalledModelInfo,
 } from '../../src/services/localAi';
-import { formatBytes, type AiParserMode } from '../../src/services/localAiParser';
+import { formatBytes } from '../../src/services/localAiParser';
 import { useTransactionAutomation } from '../../src/hooks/useTransactionAutomation';
 import { useInstalledApps, type InstalledApp } from '../../src/hooks/useInstalledApps';
 import { useAlert } from '../../src/context/AlertContext';
 
 export default function AutomationSettingsScreen() {
   const { colors } = useTheme();
+  const router = useRouter();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
   const { hasPermission, requestPermission, isProcessing } = useTransactionAutomation();
@@ -46,11 +59,15 @@ export default function AutomationSettingsScreen() {
 
   const [whitelisted, setWhitelisted] = useState<AppInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [parserMode, setParserMode] = useState<AiParserMode>('gemini');
+  const [engineMode, setEngineMode] = useState<AiEngineId>('gemini');
   const [activeModelId, setActiveModelId] = useState('qwen2.5-0.5b');
   const [localModels, setLocalModels] = useState<InstalledModelInfo[]>([]);
   const [downloading, setDownloading] = useState<DownloadProgress | null>(null);
-  const [geminiKey, setGeminiKey] = useState('');
+  const [providerApiKey, setProviderApiKey] = useState('');
+  const [providerModel, setProviderModel] = useState('gemini-2.5-flash');
+  const [providerBaseUrl, setProviderBaseUrl] = useState('');
+  const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
+  const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
   const [keywords, setKeywords] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -60,23 +77,32 @@ export default function AutomationSettingsScreen() {
     setActiveModelId(activeId);
   }, []);
 
+  const loadProviderFields = useCallback(async (provider: AiEngineId) => {
+    if (provider === 'local') return;
+    const creds = await getProviderCredentials(provider);
+    setProviderApiKey(creds.apiKey);
+    setProviderModel(creds.model);
+    setProviderBaseUrl(creds.baseUrl);
+  }, []);
+
   const loadData = useCallback(async () => {
     try {
-      const [apps, key, savedKeywords, savedMode] = await Promise.all([
+      const [apps, savedKeywords, savedMode, agentPrefs] = await Promise.all([
         NotificationStore.getWhitelistedApps(),
-        getGeminiApiKey(),
         SecureStore.getItemAsync('notification_keywords'),
-        getAiParserMode(),
+        getActiveAiEngine(),
+        getAiAgentPreferences(),
       ]);
       setWhitelisted(apps);
-      if (key) setGeminiKey(key);
       if (savedKeywords) setKeywords(savedKeywords);
-      setParserMode(savedMode);
-      await refreshModels();
-    } catch (error) {
+      setEngineMode(savedMode);
+      setWritePolicy(agentPrefs.writePolicy);
+      setWriteMode(agentPrefs.writeMode);
+      await Promise.all([loadProviderFields(savedMode), refreshModels()]);
+    } catch {
       snackbar.show({ message: 'Could not read the automation settings', tone: 'expense' });
     }
-  }, [refreshModels, snackbar]);
+  }, [loadProviderFields, refreshModels, snackbar]);
 
   useEffect(() => {
     void loadData();
@@ -95,9 +121,17 @@ export default function AutomationSettingsScreen() {
     await loadData();
   };
 
-  const handleModeChange = async (nextMode: AiParserMode) => {
-    setParserMode(nextMode);
-    await setAiParserMode(nextMode);
+  const handleModeChange = async (nextMode: AiEngineId) => {
+    if (engineMode !== 'local') {
+      await saveProviderCredentials(engineMode, {
+        apiKey: providerApiKey,
+        model: providerModel,
+        baseUrl: providerBaseUrl,
+      });
+    }
+    setEngineMode(nextMode);
+    await setActiveAiEngine(nextMode);
+    await loadProviderFields(nextMode);
   };
 
   const startDownload = async (model: InstalledModelInfo) => {
@@ -107,8 +141,8 @@ export default function AutomationSettingsScreen() {
       const installed = await downloadLocalModel(model.id, (progress) => {
         setDownloading(progress);
       });
-      await setAiParserMode('local');
-      setParserMode('local');
+      await setActiveAiEngine('local');
+      setEngineMode('local');
       setActiveModelId(installed.id);
       await refreshModels();
       snackbar.show({ message: `${model.name} downloaded and ready offline` });
@@ -130,8 +164,8 @@ export default function AutomationSettingsScreen() {
 
   const selectModel = async (modelId: string) => {
     await setActiveLocalModelId(modelId);
-    await setAiParserMode('local');
-    setParserMode('local');
+    await setActiveAiEngine('local');
+    setEngineMode('local');
     setActiveModelId(modelId);
     snackbar.show({ message: 'Active offline model updated' });
   };
@@ -154,19 +188,31 @@ export default function AutomationSettingsScreen() {
   const saveSettings = async () => {
     setIsSaving(true);
     try {
-      await Promise.all([
-        setAiParserMode(parserMode),
+      const ops: Promise<unknown>[] = [
+        setActiveAiEngine(engineMode),
         setActiveLocalModelId(activeModelId),
-        setGeminiApiKey(geminiKey.trim()),
+        setAiAgentPreferences({ writePolicy, writeMode }),
         SecureStore.setItemAsync('notification_keywords', keywords),
-      ]);
-      snackbar.show({ message: 'Automation settings saved' });
-    } catch (error) {
+      ];
+      if (engineMode !== 'local') {
+        ops.push(
+          saveProviderCredentials(engineMode, {
+            apiKey: providerApiKey,
+            model: providerModel,
+            baseUrl: providerBaseUrl,
+          }),
+        );
+      }
+      await Promise.all(ops);
+      snackbar.show({ message: 'AI & automation settings saved', tone: 'income' });
+    } catch {
       snackbar.show({ message: 'Could not save the settings', tone: 'expense' });
     } finally {
       setIsSaving(false);
     }
   };
+
+  const cloudPreset = engineMode !== 'local' ? getCloudProviderPreset(engineMode) : null;
 
   const filteredApps = installedApps.filter(
     (app) =>
@@ -176,48 +222,97 @@ export default function AutomationSettingsScreen() {
 
   return (
     <Screen
-      title="Automation"
-      eyebrow="Notifications to ledger"
+      title="AI & Automation"
+      eyebrow="BYOK, local LLM & alerts"
       right={
-        <Button
-          label="Save"
-          variant="tonal"
-          size="sm"
-          icon="checkmark"
-          loading={isSaving}
-          onPress={() => void saveSettings()}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <Button
+            label="AI Chat"
+            variant="outline"
+            size="sm"
+            icon="sparkles-outline"
+            onPress={() => router.push('/ai-agent')}
+          />
+          <Button
+            label="Save"
+            variant="tonal"
+            size="sm"
+            icon="checkmark"
+            loading={isSaving}
+            onPress={() => void saveSettings()}
+          />
+        </View>
       }
     >
       <View style={{ gap: space.sm }}>
         <SectionHeader
-          title="AI parser"
+          title="AI engine"
           hint={
-            parserMode === 'local'
-              ? 'Processes notification text offline using a downloaded GGUF model'
-              : 'The Gemini key turns notification text into a transaction draft'
+            engineMode === 'local'
+              ? 'Runs offline on this device using a downloaded GGUF model'
+              : cloudPreset?.hint
           }
         />
         <Card padding={space.lg} style={{ gap: space.md }}>
-          <SegmentedControl<AiParserMode>
-            value={parserMode}
-            onChange={(next) => void handleModeChange(next)}
-            accessibilityLabel="AI parser mode"
-            options={[
-              { value: 'gemini', label: 'Gemini Cloud' },
-              { value: 'local', label: 'Local AI (Offline)' },
-            ]}
-          />
-          {parserMode === 'gemini' ? (
-            <TextField
-              label="Gemini API key"
-              value={geminiKey}
-              onChangeText={setGeminiKey}
-              placeholder="Paste your key"
-              secureTextEntry
-              autoCapitalize="none"
-              hint="Stored on this device only, never sent to FinTrack."
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            {CLOUD_PROVIDER_PRESETS.map((preset) => (
+              <Chip
+                key={preset.id}
+                label={preset.shortLabel}
+                selected={engineMode === preset.id}
+                compact
+                onPress={() => void handleModeChange(preset.id as CloudProviderId)}
+              />
+            ))}
+            <Chip
+              label="Local AI (Offline)"
+              icon="phone-portrait-outline"
+              selected={engineMode === 'local'}
+              compact
+              onPress={() => void handleModeChange('local')}
             />
+          </View>
+
+          {engineMode !== 'local' && cloudPreset ? (
+            <View style={{ gap: space.sm }}>
+              {cloudPreset.supportsBaseUrl ? (
+                <TextField
+                  label="Base URL (OpenAI-compatible)"
+                  value={providerBaseUrl}
+                  onChangeText={setProviderBaseUrl}
+                  placeholder="https://openrouter.ai/api/v1"
+                  autoCapitalize="none"
+                  hint="Supports OpenRouter, Groq, DeepSeek, Together, Mistral, LM Studio, or Ollama."
+                />
+              ) : null}
+              <TextField
+                label={`${cloudPreset.shortLabel} API key${cloudPreset.requiresApiKey ? '' : ' (optional)'}`}
+                value={providerApiKey}
+                onChangeText={setProviderApiKey}
+                placeholder="Paste your key"
+                secureTextEntry
+                autoCapitalize="none"
+                hint="Stored securely on this device only."
+              />
+              <TextField
+                label="Model"
+                value={providerModel}
+                onChangeText={setProviderModel}
+                placeholder={cloudPreset.defaultModel}
+                autoCapitalize="none"
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                {cloudPreset.suggestedModels.map((candidate) => (
+                  <Chip
+                    key={candidate}
+                    label={candidate}
+                    compact
+                    selected={providerModel === candidate}
+                    onPress={() => setProviderModel(candidate)}
+                  />
+                ))}
+              </View>
+            </View>
           ) : (
             <View style={{ gap: space.sm }}>
               <Text variant="caption" tone="muted">
@@ -310,6 +405,27 @@ export default function AutomationSettingsScreen() {
               })}
             </View>
           )}
+          <View style={{ gap: space.xs }}>
+            <Text variant="eyebrow" tone="muted">
+              AI AGENT WRITE SAFETY
+            </Text>
+            <SegmentedControl<AiWritePolicy>
+              value={writePolicy}
+              onChange={(next) => setWritePolicy(next)}
+              options={[
+                { value: 'CONFIRM', label: 'Ask before writing' },
+                { value: 'AUTO', label: 'Run automatically' },
+              ]}
+            />
+            <SegmentedControl<AiWriteMode>
+              value={writeMode}
+              onChange={(next) => setWriteMode(next)}
+              options={[
+                { value: 'DRAFT', label: 'Save as Draft' },
+                { value: 'DIRECT', label: 'Post directly' },
+              ]}
+            />
+          </View>
           <TextField
             label="Trigger keywords"
             value={keywords}

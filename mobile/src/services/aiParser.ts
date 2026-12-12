@@ -1,46 +1,52 @@
-import { getGeminiApiKey, processBatchNotifications } from './gemini';
-import { getAiParserMode, getReadyLocalModel, processBatchWithLocalAi } from './localAi';
-import { type AiParserMode, type NotificationInput, type ParsedTransactionDraft } from './localAiParser';
+import {
+  getActiveAiConfig,
+  getCloudProviderPreset,
+  type AiEngineId,
+} from './aiProviders';
+import { processBatchNotifications } from './gemini';
+import { getReadyLocalModel, processBatchWithLocalAi } from './localAi';
+import { type NotificationInput, type ParsedTransactionDraft } from './localAiParser';
 
 export interface ActiveAiParserInfo {
-  mode: AiParserMode;
+  mode: AiEngineId;
   ready: boolean;
   label: string;
   setupHint: string;
 }
 
 export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
-  const mode = await getAiParserMode();
-  if (mode === 'local') {
+  const config = await getActiveAiConfig();
+  if (config.provider === 'local') {
     const model = await getReadyLocalModel();
     return model
       ? {
-          mode,
+          mode: 'local',
           ready: true,
           label: `Local AI · ${model.name}`,
           setupHint: 'Runs offline on this device.',
         }
       : {
-          mode,
+          mode: 'local',
           ready: false,
           label: 'Local AI · No model',
           setupHint: 'Download a Local AI model in Automation settings.',
         };
   }
 
-  const key = await getGeminiApiKey();
-  return key
+  const preset = getCloudProviderPreset(config.provider);
+  const ready = preset.requiresApiKey ? Boolean(config.apiKey) : Boolean(config.baseUrl);
+  return ready
     ? {
-        mode,
+        mode: config.provider,
         ready: true,
-        label: 'Gemini Cloud',
-        setupHint: 'Uses your Gemini API key.',
+        label: `${preset.shortLabel} · ${config.model}`,
+        setupHint: preset.hint,
       }
     : {
-        mode,
+        mode: config.provider,
         ready: false,
-        label: 'Gemini · No key',
-        setupHint: 'Add a Gemini API key in Automation settings.',
+        label: `${preset.shortLabel} · Setup needed`,
+        setupHint: `Configure ${preset.label} in AI & Automation settings.`,
       };
 }
 
@@ -48,17 +54,21 @@ export async function processNotificationsWithActiveAi(
   notifications: NotificationInput[],
   accountNames: string[],
   onProgress?: (completed: number, total: number) => void,
-): Promise<{ mode: AiParserMode; transactions: ParsedTransactionDraft[] }> {
-  const mode = await getAiParserMode();
-  if (mode === 'local') {
+): Promise<{ mode: AiEngineId; transactions: ParsedTransactionDraft[] }> {
+  const config = await getActiveAiConfig();
+  if (config.provider === 'local') {
     const transactions = await processBatchWithLocalAi(notifications, accountNames, onProgress);
-    return { mode, transactions };
+    return { mode: 'local', transactions };
   }
 
-  const apiKey = await getGeminiApiKey();
-  if (!apiKey) {
-    throw new Error('Add a Gemini API key in Automation settings');
+  const preset = getCloudProviderPreset(config.provider);
+  if (preset.requiresApiKey && !config.apiKey) {
+    throw new Error(`Add your ${preset.label} API key in Automation settings`);
   }
-  const transactions = (await processBatchNotifications(notifications, apiKey, accountNames)) as ParsedTransactionDraft[];
-  return { mode, transactions };
+  const transactions = (await processBatchNotifications(notifications, config.apiKey, accountNames, {
+    provider: config.provider,
+    model: config.model,
+    baseUrl: config.baseUrl,
+  })) as ParsedTransactionDraft[];
+  return { mode: config.provider, transactions };
 }

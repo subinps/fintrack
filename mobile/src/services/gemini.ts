@@ -1,73 +1,80 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import * as SecureStore from '../lib/secureStore';
+import {
+  callCloudProviderDirect,
+  getProviderCredentials,
+  saveProviderCredentials,
+} from './aiProviders';
 
 export const parseSMSWithGemini = async (smsBody: string, apiKey: string, accountNames: string[] = []) => {
-    // Legacy single parsing (kept for reference or fallback)
-    return processBatchNotifications([{ id: '1', text: smsBody, timestamp: new Date().toISOString() } as any], apiKey, accountNames).then(res => res[0] || null);
+  return processBatchNotifications(
+    [{ id: '1', text: smsBody, timestamp: new Date().toISOString() }],
+    apiKey,
+    accountNames,
+  ).then((res) => res[0] || null);
 };
 
-export const processBatchNotifications = async (notifications: { id: string, title?: string, text: string, timestamp: string, appName?: string }[], apiKey: string, accountNames: string[] = []) => {
-    try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" }); // Use flash for speed/cost
+export const processBatchNotifications = async (
+  notifications: { id: string; title?: string; text: string; timestamp: string; appName?: string }[],
+  apiKey: string,
+  accountNames: string[] = [],
+  providerOverride?: {
+    provider: 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+    model?: string;
+    baseUrl?: string;
+  },
+) => {
+  try {
+    const notificationsText = notifications
+      .map(
+        (n) =>
+          `ID: ${n.id}\nApp: ${n.appName || 'Unknown'}${n.title ? `\nTitle: ${n.title}` : ''}\nTime: ${n.timestamp}\nText: "${n.text}"`,
+      )
+      .join('\n---\n');
 
-        const notificationsText = notifications.map(n =>
-            `ID: ${n.id}\nApp: ${n.appName || 'Unknown'}${n.title ? `\nTitle: ${n.title}` : ''}\nTime: ${n.timestamp}\nText: "${n.text}"`
-        ).join('\n---\n');
+    const prompt = [
+      'You are a financial transaction analyzer.',
+      'Analyze the following list of notifications and extract transaction details.',
+      `Existing Accounts: ${accountNames.join(', ')}`,
+      `Current Date: ${new Date().toISOString().split('T')[0]}`,
+      'Instructions:',
+      '1. Identify distinct financial transactions. Skip OTPs, balance alerts, ads, and failed transactions.',
+      '2. Duplicate Detection: merge alerts referring to the same transaction into one object with multiple notificationIds.',
+      '3. Transfer Detection: combine matching Debit from Account A and Credit to Account B into one TRANSFER transaction.',
+      '4. Output ONLY a JSON ARRAY of objects with shape:',
+      '[{"notificationIds":["id1"],"date":"ISO String","description":"Short description","amount":0,"type":"INCOME"|"EXPENSE"|"TRANSFER","sourceAccount":"Account name or null","destinationAccount":"Account name or null","confidence":"HIGH"|"MEDIUM"|"LOW"}]',
+      '',
+      'Notifications:',
+      notificationsText,
+    ].join('\n');
 
-        const prompt = `
-        You are a financial transaction analyzer.
-        Analyze the following list of notifications and extract transaction details.
+    const result = await callCloudProviderDirect({
+      provider: providerOverride?.provider ?? 'gemini',
+      apiKey,
+      model: providerOverride?.model,
+      baseUrl: providerOverride?.baseUrl,
+      messages: [{ role: 'user', content: prompt }],
+    });
 
-        Context:
-        - Existing Accounts: ${accountNames.join(', ')}
-        - Current Date: ${new Date().toISOString().split('T')[0]}
-
-        Instructions:
-        1. Identify distinct financial transactions.
-        2. **Duplicate Detection**: If multiple notifications refer to the SAME transaction (e.g., same amount, same time, different apps), merge them into a SINGLE transaction.
-        3. **Transfer Detection**: If you see a Debit from Account A and a Credit to Account B for the same amount around the same time, combine them into a TRANSFER transaction.
-        4. **Bank Perspective**: Remember these are BANK notifications. 
-           - "Debit" or "Debited" means money LEFT the account -> EXPENSE or TRANSFER OUT.
-           - "Credit" or "Credited" means money ENTERED the account -> INCOME or TRANSFER IN.
-           - This is to be inferred only if they use debit or credit word. If they use other words, use common sense. Like Spent , received etc..
-        5. **Output**: Return a JSON ARRAY of objects.
-        
-        Transaction Object Structure:
-        {
-            "notificationIds": ["id1", "id2"], // List of notification IDs used for this transaction
-            "date": "ISO String",
-            "description": "Short description",
-            "amount": number, // Absolute value
-            "type": "INCOME" | "EXPENSE" | "TRANSFER",
-            "sourceAccount": "Name of source account (or null)",
-            "destinationAccount": "Name of destination account (or null)",
-            "confidence": "HIGH" | "MEDIUM" | "LOW"
-        }
-
-        Notifications:
-        ${notificationsText}
-        `;
-
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        const text = response.text();
-
-        // Clean up markdown code blocks if present
-        const jsonString = text.replace(/```json/g, '').replace(/```/g, '').trim();
-
-        const parsed = JSON.parse(jsonString);
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (error) {
-        console.error("Gemini Batch Processing Error:", error);
-        return [];
-    }
+    const cleaned = result.text
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/```json/gi, '')
+      .replace(/```/g, '')
+      .trim();
+    const start = cleaned.indexOf('[');
+    const end = cleaned.lastIndexOf(']');
+    if (start === -1 || end === -1 || end < start) return [];
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.error('Cloud AI Batch Processing Error:', error);
+    return [];
+  }
 };
 
 export const getGeminiApiKey = async () => {
-    return await SecureStore.getItemAsync('gemini_api_key');
+  const creds = await getProviderCredentials('gemini');
+  return creds.apiKey || null;
 };
 
 export const setGeminiApiKey = async (key: string) => {
-    return await SecureStore.setItemAsync('gemini_api_key', key);
+  await saveProviderCredentials('gemini', { apiKey: key });
 };

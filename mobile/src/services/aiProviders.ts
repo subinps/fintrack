@@ -1,0 +1,515 @@
+import * as SecureStore from '../lib/secureStore';
+
+export type CloudProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+export type AiEngineId = CloudProviderId | 'local';
+export type AiWritePolicy = 'CONFIRM' | 'AUTO';
+export type AiWriteMode = 'DRAFT' | 'DIRECT';
+
+export interface CloudProviderPreset {
+  id: CloudProviderId;
+  label: string;
+  shortLabel: string;
+  defaultModel: string;
+  suggestedModels: string[];
+  requiresApiKey: boolean;
+  supportsBaseUrl: boolean;
+  defaultBaseUrl?: string;
+  hint: string;
+}
+
+export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-2.5-flash',
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    hint: 'Uses Google AI Studio API key.',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    shortLabel: 'OpenAI',
+    defaultModel: 'gpt-4o-mini',
+    suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    hint: 'Uses OpenAI Chat Completions.',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic Claude',
+    shortLabel: 'Claude',
+    defaultModel: 'claude-sonnet-4-20250514',
+    suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    hint: 'Uses Anthropic Messages API.',
+  },
+  {
+    id: 'openai_compatible',
+    label: 'Custom / OpenAI-Compatible',
+    shortLabel: 'Custom API',
+    defaultModel: 'llama-3.3-70b-versatile',
+    suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'qwen2.5:7b'],
+    requiresApiKey: false,
+    supportsBaseUrl: true,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, Ollama, or LM Studio.',
+  },
+];
+
+export interface AiEngineConfig {
+  provider: AiEngineId;
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+  writePolicy: AiWritePolicy;
+  writeMode: AiWriteMode;
+}
+
+export interface AgentToolDef {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  access: 'read' | 'write:transactions';
+}
+
+export interface AgentToolCallItem {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface AgentChatTurnMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCallId?: string;
+  toolName?: string;
+  toolCalls?: AgentToolCallItem[];
+}
+
+const PROVIDER_STORAGE_KEY = 'ai_parser_mode';
+const WRITE_POLICY_KEY = 'ai_write_policy';
+const WRITE_MODE_KEY = 'ai_write_mode';
+const LEGACY_GEMINI_KEY = 'gemini_api_key';
+
+const keyForProvider = (provider: CloudProviderId) => `ai_key_${provider}`;
+const modelForProvider = (provider: CloudProviderId) => `ai_model_${provider}`;
+const baseUrlForProvider = (provider: CloudProviderId) => `ai_base_url_${provider}`;
+
+export const ALL_AI_SECURE_KEYS = [
+  PROVIDER_STORAGE_KEY,
+  WRITE_POLICY_KEY,
+  WRITE_MODE_KEY,
+  LEGACY_GEMINI_KEY,
+  ...(['gemini', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
+    keyForProvider(p),
+    modelForProvider(p),
+    baseUrlForProvider(p),
+  ]),
+];
+
+export function getCloudProviderPreset(provider: CloudProviderId): CloudProviderPreset {
+  return CLOUD_PROVIDER_PRESETS.find((item) => item.id === provider) ?? CLOUD_PROVIDER_PRESETS[0];
+}
+
+export async function getActiveAiEngine(): Promise<AiEngineId> {
+  const saved = await SecureStore.getItemAsync(PROVIDER_STORAGE_KEY);
+  if (
+    saved === 'local' ||
+    saved === 'gemini' ||
+    saved === 'openai' ||
+    saved === 'anthropic' ||
+    saved === 'openai_compatible'
+  ) {
+    return saved;
+  }
+  return 'gemini';
+}
+
+export async function setActiveAiEngine(provider: AiEngineId): Promise<void> {
+  await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, provider);
+}
+
+export async function getProviderCredentials(provider: CloudProviderId): Promise<{
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+}> {
+  const preset = getCloudProviderPreset(provider);
+  const [storedKey, storedModel, storedUrl, legacyGemini] = await Promise.all([
+    SecureStore.getItemAsync(keyForProvider(provider)),
+    SecureStore.getItemAsync(modelForProvider(provider)),
+    SecureStore.getItemAsync(baseUrlForProvider(provider)),
+    provider === 'gemini' ? SecureStore.getItemAsync(LEGACY_GEMINI_KEY) : Promise.resolve(null),
+  ]);
+
+  return {
+    apiKey: (storedKey ?? legacyGemini ?? '').trim(),
+    model: (storedModel ?? preset.defaultModel).trim() || preset.defaultModel,
+    baseUrl: (storedUrl ?? preset.defaultBaseUrl ?? '').trim(),
+  };
+}
+
+export async function saveProviderCredentials(
+  provider: CloudProviderId,
+  values: { apiKey?: string; model?: string; baseUrl?: string },
+): Promise<void> {
+  const preset = getCloudProviderPreset(provider);
+  const ops: Promise<void>[] = [];
+
+  if (values.apiKey !== undefined) {
+    const cleanKey = values.apiKey.trim();
+    ops.push(SecureStore.setItemAsync(keyForProvider(provider), cleanKey));
+    if (provider === 'gemini') {
+      ops.push(SecureStore.setItemAsync(LEGACY_GEMINI_KEY, cleanKey));
+    }
+  }
+  if (values.model !== undefined) {
+    ops.push(
+      SecureStore.setItemAsync(modelForProvider(provider), values.model.trim() || preset.defaultModel),
+    );
+  }
+  if (values.baseUrl !== undefined) {
+    ops.push(
+      SecureStore.setItemAsync(baseUrlForProvider(provider), values.baseUrl.trim()),
+    );
+  }
+  await Promise.all(ops);
+}
+
+export async function getAiAgentPreferences(): Promise<{
+  writePolicy: AiWritePolicy;
+  writeMode: AiWriteMode;
+}> {
+  const [policy, mode] = await Promise.all([
+    SecureStore.getItemAsync(WRITE_POLICY_KEY),
+    SecureStore.getItemAsync(WRITE_MODE_KEY),
+  ]);
+  return {
+    writePolicy: policy === 'AUTO' ? 'AUTO' : 'CONFIRM',
+    writeMode: mode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
+  };
+}
+
+export async function setAiAgentPreferences(prefs: {
+  writePolicy?: AiWritePolicy;
+  writeMode?: AiWriteMode;
+}): Promise<void> {
+  const ops: Promise<void>[] = [];
+  if (prefs.writePolicy) ops.push(SecureStore.setItemAsync(WRITE_POLICY_KEY, prefs.writePolicy));
+  if (prefs.writeMode) ops.push(SecureStore.setItemAsync(WRITE_MODE_KEY, prefs.writeMode));
+  await Promise.all(ops);
+}
+
+export async function getActiveAiConfig(): Promise<AiEngineConfig> {
+  const [provider, prefs] = await Promise.all([getActiveAiEngine(), getAiAgentPreferences()]);
+  if (provider === 'local') {
+    return {
+      provider: 'local',
+      apiKey: '',
+      model: '',
+      baseUrl: '',
+      ...prefs,
+    };
+  }
+  const creds = await getProviderCredentials(provider);
+  return {
+    provider,
+    ...creds,
+    ...prefs,
+  };
+}
+
+function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
+  if (!node || typeof node !== 'object' || Array.isArray(node)) {
+    return { type: 'object', properties: {} };
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (key === '$schema' || key === 'additionalProperties' || key === 'default') continue;
+    if (key === 'type' && Array.isArray(value)) {
+      const nonNull = value.filter((item) => item !== 'null');
+      out.type = typeof nonNull[0] === 'string' ? nonNull[0] : 'string';
+      if (value.includes('null')) out.nullable = true;
+      continue;
+    }
+    if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const props: Record<string, unknown> = {};
+      for (const [propName, propSchema] of Object.entries(value as Record<string, unknown>)) {
+        props[propName] = sanitizeGeminiSchema(propSchema);
+      }
+      out.properties = props;
+      continue;
+    }
+    if (key === 'items' && value && typeof value === 'object') {
+      out.items = sanitizeGeminiSchema(value);
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function safeParseArgs(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+async function readProviderError(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  if (!text) return `HTTP ${res.status}`;
+  try {
+    const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+    if (typeof json.error === 'string') return json.error;
+    if (json.error && typeof json.error === 'object' && json.error.message) return json.error.message;
+    if (json.message) return json.message;
+  } catch {
+    // plain text
+  }
+  return text.slice(0, 240);
+}
+
+/**
+ * Direct client-side LLM turn (used in offline Local Mode and local-device notification parsing).
+ */
+export async function callCloudProviderDirect(params: {
+  provider: CloudProviderId;
+  apiKey: string;
+  model?: string;
+  baseUrl?: string;
+  messages: AgentChatTurnMessage[];
+  tools?: AgentToolDef[];
+}): Promise<{ text: string; toolCalls: AgentToolCallItem[]; model: string }> {
+  const preset = getCloudProviderPreset(params.provider);
+  const model = (params.model || preset.defaultModel).trim();
+  const apiKey = params.apiKey.trim();
+  const tools = params.tools ?? [];
+
+  if (preset.requiresApiKey && !apiKey) {
+    throw new Error(`Add your ${preset.label} API key in AI settings.`);
+  }
+
+  if (params.provider === 'gemini') {
+    const systemText = params.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => m.content)
+      .join('\n\n')
+      .trim();
+
+    const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+    for (const msg of params.messages) {
+      if (msg.role === 'system') continue;
+      if (msg.role === 'user') {
+        contents.push({ role: 'user', parts: [{ text: msg.content }] });
+      } else if (msg.role === 'assistant') {
+        const parts: Array<Record<string, unknown>> = [];
+        if (msg.content) parts.push({ text: msg.content });
+        for (const call of msg.toolCalls ?? []) {
+          parts.push({ functionCall: { name: call.name, args: call.arguments } });
+        }
+        if (parts.length > 0) contents.push({ role: 'model', parts });
+      } else if (msg.role === 'tool') {
+        let parsedResp: unknown = msg.content;
+        try {
+          parsedResp = JSON.parse(msg.content);
+        } catch {
+          parsedResp = { result: msg.content };
+        }
+        contents.push({
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: msg.toolName || 'tool',
+                response:
+                  typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
+                    ? parsedResp
+                    : { result: parsedResp },
+              },
+            },
+          ],
+        });
+      }
+    }
+
+    const body: Record<string, unknown> = {
+      contents,
+      generationConfig: { temperature: 0.2 },
+    };
+    if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
+    if (tools.length > 0) {
+      body.tools = [
+        {
+          functionDeclarations: tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            parameters: sanitizeGeminiSchema(tool.inputSchema),
+          })),
+        },
+      ];
+    }
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!res.ok) throw new Error(`Gemini error: ${await readProviderError(res)}`);
+    const payload = (await res.json()) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{ text?: string; functionCall?: { name?: string; args?: Record<string, unknown> } }>;
+        };
+      }>;
+    };
+    const parts = payload.candidates?.[0]?.content?.parts ?? [];
+    const textParts: string[] = [];
+    const toolCalls: AgentToolCallItem[] = [];
+    parts.forEach((part, idx) => {
+      if (part.text?.trim()) textParts.push(part.text);
+      if (part.functionCall?.name) {
+        toolCalls.push({
+          id: `gem_${Date.now()}_${idx}`,
+          name: part.functionCall.name,
+          arguments: safeParseArgs(part.functionCall.args),
+        });
+      }
+    });
+    return { text: textParts.join('\n').trim(), toolCalls, model };
+  }
+
+  if (params.provider === 'anthropic') {
+    const systemText = params.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => m.content)
+      .join('\n\n')
+      .trim();
+    const mapped: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> | string }> = [];
+    for (const msg of params.messages) {
+      if (msg.role === 'system') continue;
+      if (msg.role === 'user') {
+        mapped.push({ role: 'user', content: msg.content });
+      } else if (msg.role === 'assistant') {
+        const blocks: Array<Record<string, unknown>> = [];
+        if (msg.content) blocks.push({ type: 'text', text: msg.content });
+        for (const call of msg.toolCalls ?? []) {
+          blocks.push({ type: 'tool_use', id: call.id, name: call.name, input: call.arguments ?? {} });
+        }
+        if (blocks.length > 0) mapped.push({ role: 'assistant', content: blocks });
+      } else if (msg.role === 'tool') {
+        const block = { type: 'tool_result', tool_use_id: msg.toolCallId || 'tool', content: msg.content };
+        const prev = mapped[mapped.length - 1];
+        if (prev && prev.role === 'user' && Array.isArray(prev.content)) prev.content.push(block);
+        else mapped.push({ role: 'user', content: [block] });
+      }
+    }
+    const body: Record<string, unknown> = { model, max_tokens: 1024, messages: mapped };
+    if (systemText) body.system = systemText;
+    if (tools.length > 0) {
+      body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+    }
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Anthropic error: ${await readProviderError(res)}`);
+    const payload = (await res.json()) as {
+      content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }>;
+    };
+    const texts: string[] = [];
+    const toolCalls: AgentToolCallItem[] = [];
+    for (const block of payload.content ?? []) {
+      if (block.type === 'text' && block.text) texts.push(block.text);
+      if (block.type === 'tool_use' && block.name) {
+        toolCalls.push({
+          id: block.id || `ant_${Date.now()}_${toolCalls.length}`,
+          name: block.name,
+          arguments: safeParseArgs(block.input),
+        });
+      }
+    }
+    return { text: texts.join('\n').trim(), toolCalls, model };
+  }
+
+  const base =
+    params.provider === 'openai'
+      ? 'https://api.openai.com/v1'
+      : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+  if (!base) {
+    throw new Error('Enter a valid Base URL for your OpenAI-compatible provider.');
+  }
+  const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+
+  const mappedMessages = params.messages.map((msg) => {
+    if (msg.role === 'assistant' && msg.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: msg.content || null,
+        tool_calls: msg.toolCalls.map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: JSON.stringify(c.arguments ?? {}) },
+        })),
+      };
+    }
+    if (msg.role === 'tool') {
+      return { role: 'tool', tool_call_id: msg.toolCallId || 'tool', content: msg.content };
+    }
+    return { role: msg.role, content: msg.content };
+  });
+
+  const body: Record<string, unknown> = { model, messages: mappedMessages, temperature: 0.2 };
+  if (tools.length > 0) {
+    body.tools = tools.map((t) => ({
+      type: 'function',
+      function: { name: t.name, description: t.description, parameters: t.inputSchema },
+    }));
+    body.tool_choice = 'auto';
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`Provider error: ${await readProviderError(res)}`);
+  const payload = (await res.json()) as {
+    choices?: Array<{
+      message?: {
+        content?: string | null;
+        tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+      };
+    }>;
+  };
+  const msg = payload.choices?.[0]?.message;
+  const toolCalls: AgentToolCallItem[] = (msg?.tool_calls ?? [])
+    .filter((c) => Boolean(c.function?.name))
+    .map((c, idx) => ({
+      id: c.id || `oai_${Date.now()}_${idx}`,
+      name: c.function!.name!,
+      arguments: safeParseArgs(c.function?.arguments),
+    }));
+
+  return { text: (msg?.content ?? '').trim(), toolCalls, model };
+}

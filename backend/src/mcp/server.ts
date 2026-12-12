@@ -45,7 +45,7 @@ async function audit(
     await prisma.mcpAuditLog
         .create({
             data: {
-                tokenId: token.id,
+                tokenId: token.id === 'in-house-agent' ? null : token.id,
                 userId: token.userId,
                 tool,
                 args: JSON.parse(JSON.stringify(args ?? {}, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))),

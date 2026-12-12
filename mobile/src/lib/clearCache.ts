@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { Platform } from 'react-native';
 import * as SecureStore from './secureStore';
 import { clearTokens } from './api';
+import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
 import { wipeLocalStore } from '../services/local/store';
 
 const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token'] as const;
@@ -11,7 +12,7 @@ const ACCOUNT_CACHE_KEYS = [
   'modules_onboarded',
   'start_tab',
   'notification_keywords',
-  'gemini_api_key',
+  ...ALL_AI_SECURE_KEYS,
 ] as const;
 
 /**

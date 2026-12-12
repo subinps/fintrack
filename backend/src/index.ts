@@ -39,6 +39,7 @@ import loanRoutes from './routes/loans';
 import splitRoutes from './routes/splits';
 import insightRoutes from './routes/insights';
 import catalogRoutes from './routes/catalog';
+import aiRoutes from './routes/ai';
 import { buildMcpServer } from './mcp/server';
 import { authenticatePersonalToken } from './services/tokens';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -240,6 +241,7 @@ app.use('/api/tax', taxRoutes);
 app.use('/api/investments', investmentRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/splits', splitRoutes);
+app.use('/api/ai', aiRoutes);
 app.use('/api', insightRoutes);
 
 // Health is served both at /health (spec, for uptime probes) and /api/health (existing clients).
