@@ -991,6 +991,41 @@ describe('UI rendering and native interaction components', () => {
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } },
         { type: 'text', text: 'Log this bill' },
       ]);
+
+      // OpenRouter text-only model automatically falls back to a vision-capable model
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          text: async () => JSON.stringify({ error: { message: 'No endpoints found that support image input' } }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: 'google/gemini-2.0-flash-exp:free',
+                architecture: { input_modalities: ['text', 'image'] },
+                supported_parameters: ['tools'],
+                pricing: { prompt: '0' },
+              },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ choices: [{ message: { content: 'Receipt parsed' } }] }),
+        });
+
+      const recovered = await callCloudProviderDirect({
+        provider: 'openai_compatible',
+        apiKey: 'or-test',
+        model: 'llama-3.3-70b-versatile:free',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        messages: [sampleMsg],
+      });
+      expect(recovered.model).toBe('google/gemini-2.0-flash-exp:free');
+      expect(recovered.text).toBe('Receipt parsed');
     } finally {
       global.fetch = originalFetch;
     }

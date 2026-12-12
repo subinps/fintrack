@@ -11,6 +11,7 @@ export interface CloudProviderPreset {
   label: string;
   shortLabel: string;
   defaultModel: string;
+  defaultVisionModel: string;
   suggestedModels: string[];
   requiresApiKey: boolean;
   supportsBaseUrl: boolean;
@@ -27,6 +28,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     label: 'Google Gemini',
     shortLabel: 'Gemini',
     defaultModel: 'gemini-2.5-flash',
+    defaultVisionModel: 'gemini-2.5-flash',
     suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
     requiresApiKey: true,
     supportsBaseUrl: false,
@@ -44,6 +46,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     label: 'OpenAI',
     shortLabel: 'OpenAI',
     defaultModel: 'gpt-4o-mini',
+    defaultVisionModel: 'gpt-4o-mini',
     suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
     requiresApiKey: true,
     supportsBaseUrl: false,
@@ -61,6 +64,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     label: 'Anthropic Claude',
     shortLabel: 'Claude',
     defaultModel: 'claude-sonnet-4-20250514',
+    defaultVisionModel: 'claude-sonnet-4-20250514',
     suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
     requiresApiKey: true,
     supportsBaseUrl: false,
@@ -77,17 +81,25 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     id: 'openai_compatible',
     label: 'Custom / OpenAI-Compatible',
     shortLabel: 'Custom API',
-    defaultModel: 'llama-3.3-70b-versatile',
-    suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'qwen2.5:7b'],
+    defaultModel: 'google/gemini-2.5-flash',
+    defaultVisionModel: 'google/gemini-2.5-flash',
+    suggestedModels: [
+      'google/gemini-2.5-flash',
+      'google/gemini-2.0-flash-001',
+      'openai/gpt-4o-mini',
+      'openrouter/free',
+      'llama-3.3-70b-versatile',
+      'deepseek-chat',
+    ],
     requiresApiKey: false,
     supportsBaseUrl: true,
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     keyUrl: 'https://openrouter.ai/keys',
     keyPortalLabel: 'Get OpenRouter key',
     howToGetKey: [
-      'Choose any OpenAI-compatible host (Groq, OpenRouter, DeepSeek, Together).',
+      'Choose any OpenAI-compatible host (OpenRouter, Groq, DeepSeek, Together).',
       'Copy the Base URL (ending in /v1) and API key from your provider dashboard.',
-      'Enter both and pick the matching model ID.',
+      'For receipt image uploads, pick a vision model like google/gemini-2.5-flash.',
     ],
     hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, or self-hosted.',
   },
@@ -97,9 +109,20 @@ export interface AiEngineConfig {
   provider: AiEngineId;
   apiKey: string;
   model: string;
+  visionModel: string;
   baseUrl: string;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+}
+
+export interface ProviderModelInfo {
+  id: string;
+  label: string;
+  description?: string;
+  supportsImage: boolean;
+  supportsTools?: boolean;
+  isFree?: boolean;
+  isPreset?: boolean;
 }
 
 export interface AgentToolDef {
@@ -141,6 +164,7 @@ const LEGACY_GEMINI_KEY = 'gemini_api_key';
 
 const keyForProvider = (provider: CloudProviderId) => `ai_key_${provider}`;
 const modelForProvider = (provider: CloudProviderId) => `ai_model_${provider}`;
+const visionModelForProvider = (provider: CloudProviderId) => `ai_vision_model_${provider}`;
 const baseUrlForProvider = (provider: CloudProviderId) => `ai_base_url_${provider}`;
 
 export const ALL_AI_SECURE_KEYS = [
@@ -153,6 +177,7 @@ export const ALL_AI_SECURE_KEYS = [
   ...(['gemini', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
     modelForProvider(p),
+    visionModelForProvider(p),
     baseUrlForProvider(p),
   ]),
 ];
@@ -272,12 +297,14 @@ export async function setActiveAiEngine(
 export async function getProviderCredentials(provider: CloudProviderId): Promise<{
   apiKey: string;
   model: string;
+  visionModel: string;
   baseUrl: string;
 }> {
   const preset = getCloudProviderPreset(provider);
-  const [storedKey, storedModel, storedUrl, legacyGemini] = await Promise.all([
+  const [storedKey, storedModel, storedVisionModel, storedUrl, legacyGemini] = await Promise.all([
     SecureStore.getItemAsync(keyForProvider(provider)),
     SecureStore.getItemAsync(modelForProvider(provider)),
+    SecureStore.getItemAsync(visionModelForProvider(provider)),
     SecureStore.getItemAsync(baseUrlForProvider(provider)),
     provider === 'gemini' ? SecureStore.getItemAsync(LEGACY_GEMINI_KEY) : Promise.resolve(null),
   ]);
@@ -285,13 +312,15 @@ export async function getProviderCredentials(provider: CloudProviderId): Promise
   return {
     apiKey: (storedKey ?? legacyGemini ?? '').trim(),
     model: (storedModel ?? preset.defaultModel).trim() || preset.defaultModel,
+    visionModel:
+      (storedVisionModel ?? preset.defaultVisionModel).trim() || preset.defaultVisionModel,
     baseUrl: (storedUrl ?? preset.defaultBaseUrl ?? '').trim(),
   };
 }
 
 async function writeProviderCredentialsLocal(
   provider: CloudProviderId,
-  values: { apiKey?: string; model?: string; baseUrl?: string },
+  values: { apiKey?: string; model?: string; visionModel?: string; baseUrl?: string },
 ): Promise<void> {
   const preset = getCloudProviderPreset(provider);
   const ops: Promise<void>[] = [];
@@ -308,6 +337,14 @@ async function writeProviderCredentialsLocal(
       SecureStore.setItemAsync(modelForProvider(provider), values.model.trim() || preset.defaultModel),
     );
   }
+  if (values.visionModel !== undefined) {
+    ops.push(
+      SecureStore.setItemAsync(
+        visionModelForProvider(provider),
+        values.visionModel.trim() || preset.defaultVisionModel,
+      ),
+    );
+  }
   if (values.baseUrl !== undefined) {
     ops.push(
       SecureStore.setItemAsync(baseUrlForProvider(provider), values.baseUrl.trim()),
@@ -318,7 +355,7 @@ async function writeProviderCredentialsLocal(
 
 export async function saveProviderCredentials(
   provider: CloudProviderId,
-  values: { apiKey?: string; model?: string; baseUrl?: string },
+  values: { apiKey?: string; model?: string; visionModel?: string; baseUrl?: string },
   options?: { skipSync?: boolean },
 ): Promise<void> {
   await writeProviderCredentialsLocal(provider, values);
@@ -361,7 +398,7 @@ export interface SyncedAiSettingsPayload {
   provider: CloudProviderId;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
-  entries: Record<CloudProviderId, { apiKey: string; model: string; baseUrl: string }>;
+  entries: Record<CloudProviderId, { apiKey: string; model: string; visionModel?: string; baseUrl: string }>;
   memories: string[];
   updatedAt?: string;
 }
@@ -513,6 +550,104 @@ function safeParseArgs(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+export function normalizeImageMimeType(mime?: string): string {
+  const lower = (mime || '').trim().toLowerCase();
+  if (lower === 'image/jpg') return 'image/jpeg';
+  if (
+    lower === 'image/jpeg' ||
+    lower === 'image/png' ||
+    lower === 'image/webp' ||
+    lower === 'image/gif'
+  ) {
+    return lower;
+  }
+  return 'image/jpeg';
+}
+
+export function isImageUnsupportedError(message: string): boolean {
+  return /no endpoints found that support image input|does not support image|image input is not supported|vision is not supported|unknown variant.*image_url|expected a string.*content|multimodal/i.test(
+    message,
+  );
+}
+
+interface OpenRouterModelEntry {
+  id: string;
+  supportsImage: boolean;
+  supportsTools: boolean;
+  isFree: boolean;
+}
+
+let openRouterModelsCache: { at: number; items: OpenRouterModelEntry[] } | null = null;
+
+async function fetchOpenRouterVisionModels(
+  preferFree: boolean,
+  needsTools: boolean,
+  excludeModel: string,
+): Promise<string[]> {
+  const staticFallbacks = ['google/gemini-2.5-flash', 'google/gemini-2.0-flash-001', 'openai/gpt-4o-mini'];
+  let entries: OpenRouterModelEntry[] = [];
+
+  if (openRouterModelsCache && Date.now() - openRouterModelsCache.at < 10 * 60 * 1000) {
+    entries = openRouterModelsCache.items;
+  } else {
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/models');
+      if (res.ok) {
+        const json = (await res.json()) as {
+          data?: Array<{
+            id?: string;
+            architecture?: { input_modalities?: unknown; modality?: string };
+            supported_parameters?: unknown;
+            pricing?: { prompt?: string | number };
+          }>;
+        };
+        entries = (json.data ?? [])
+          .filter((item): item is NonNullable<typeof item> & { id: string } => Boolean(item?.id))
+          .map((item) => {
+            const modalities = Array.isArray(item.architecture?.input_modalities)
+              ? item.architecture!.input_modalities.map(String)
+              : [];
+            const modalityStr = String(item.architecture?.modality ?? '').toLowerCase();
+            const paramsList = Array.isArray(item.supported_parameters)
+              ? item.supported_parameters.map(String)
+              : [];
+            const promptPrice = Number(item.pricing?.prompt ?? '1');
+            return {
+              id: item.id,
+              supportsImage: modalities.includes('image') || modalityStr.includes('image'),
+              supportsTools: paramsList.includes('tools'),
+              isFree: item.id.endsWith(':free') || (Number.isFinite(promptPrice) && promptPrice === 0),
+            };
+          });
+        openRouterModelsCache = { at: Date.now(), items: entries };
+      }
+    } catch {
+      // Fall back to known vision models below
+    }
+  }
+
+  const visionMatches = entries
+    .filter((entry) => entry.id !== excludeModel && entry.supportsImage && (!needsTools || entry.supportsTools))
+    .sort((a, b) => {
+      if (preferFree && a.isFree !== b.isFree) return a.isFree ? -1 : 1;
+      const aPreferred = staticFallbacks.indexOf(a.id);
+      const bPreferred = staticFallbacks.indexOf(b.id);
+      if (aPreferred !== -1 || bPreferred !== -1) {
+        if (aPreferred === -1) return 1;
+        if (bPreferred === -1) return -1;
+        return aPreferred - bPreferred;
+      }
+      return 0;
+    })
+    .map((entry) => entry.id);
+
+  const combined = preferFree
+    ? [...visionMatches, ...staticFallbacks]
+    : [...staticFallbacks, ...visionMatches];
+
+  return Array.from(new Set(combined)).filter((id) => id !== excludeModel).slice(0, 4);
+}
+
 async function readProviderError(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
   if (!text) return `HTTP ${res.status}`;
@@ -564,7 +699,7 @@ export async function callCloudProviderDirect(params: {
           if (!img.base64) continue;
           userParts.push({
             inlineData: {
-              mimeType: img.mimeType || 'image/jpeg',
+              mimeType: normalizeImageMimeType(img.mimeType),
               data: img.base64,
             },
           });
@@ -669,7 +804,7 @@ export async function callCloudProviderDirect(params: {
               type: 'image',
               source: {
                 type: 'base64',
-                media_type: img.mimeType || 'image/jpeg',
+                media_type: normalizeImageMimeType(img.mimeType),
                 data: img.base64,
               },
             });
@@ -764,7 +899,7 @@ export async function callCloudProviderDirect(params: {
         if (!img.base64) continue;
         parts.push({
           type: 'image_url',
-          image_url: { url: `data:${img.mimeType || 'image/jpeg'};base64,${img.base64}` },
+          image_url: { url: `data:${normalizeImageMimeType(img.mimeType)};base64,${img.base64}` },
         });
       }
       return { role: 'user', content: parts };
@@ -772,28 +907,62 @@ export async function callCloudProviderDirect(params: {
     return { role: msg.role, content: msg.content };
   });
 
-  const body: Record<string, unknown> = { model, messages: mappedMessages, temperature: 0.2 };
-  if (tools.length > 0) {
-    body.tools = tools.map((t) => ({
-      type: 'function',
-      function: { name: t.name, description: t.description, parameters: t.inputSchema },
-    }));
-    body.tool_choice = 'auto';
-  }
+  const hasImages = params.messages.some((m) => (m.images?.length ?? 0) > 0);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`Provider error: ${await readProviderError(res)}`);
-  const payload = (await res.json()) as {
-    choices?: Array<{
-      message?: {
-        content?: string | null;
-        tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
-      };
-    }>;
+  const invokeOpenAiCompatible = async (targetModel: string) => {
+    const body: Record<string, unknown> = {
+      model: targetModel,
+      messages: mappedMessages,
+      temperature: 0.2,
+    };
+    if (tools.length > 0) {
+      body.tools = tools.map((t) => ({
+        type: 'function',
+        function: { name: t.name, description: t.description, parameters: t.inputSchema },
+      }));
+      body.tool_choice = 'auto';
+    }
+    const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (!res.ok) {
+      return { ok: false as const, error: await readProviderError(res) };
+    }
+    const payload = (await res.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+        };
+      }>;
+    };
+    return { ok: true as const, payload, model: targetModel };
   };
-  const msg = payload.choices?.[0]?.message;
+
+  let attempt = await invokeOpenAiCompatible(model);
+  if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
+    const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
+    if (isOpenRouter) {
+      const preferFree = model.includes(':free') || model === 'openrouter/free';
+      const candidates = await fetchOpenRouterVisionModels(preferFree, tools.length > 0, model);
+      for (const fallbackModel of candidates) {
+        const retry = await invokeOpenAiCompatible(fallbackModel);
+        if (retry.ok) {
+          attempt = retry;
+          break;
+        }
+      }
+    }
+    if (!attempt.ok) {
+      throw new Error(
+        `Model "${model}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4o mini, Claude, or OpenRouter google/gemini-2.5-flash).`,
+      );
+    }
+  } else if (!attempt.ok) {
+    throw new Error(`Provider error: ${attempt.error}`);
+  }
+
+  const msg = attempt.payload.choices?.[0]?.message;
   const toolCalls: AgentToolCallItem[] = (msg?.tool_calls ?? [])
     .filter((c) => Boolean(c.function?.name))
     .map((c, idx) => ({
@@ -802,7 +971,7 @@ export async function callCloudProviderDirect(params: {
       arguments: safeParseArgs(c.function?.arguments),
     }));
 
-  return { text: (msg?.content ?? '').trim(), toolCalls, model };
+  return { text: (msg?.content ?? '').trim(), toolCalls, model: attempt.model };
 }
 
 /**
@@ -822,4 +991,185 @@ export async function testCloudProviderConnection(params: {
     messages: [{ role: 'user', content: 'Reply with OK.' }],
   });
   return { ok: true, model: result.model };
+}
+
+function inferModelSupportsImage(provider: CloudProviderId, modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (provider === 'gemini') {
+    return /gemini|gemma-3/.test(lower) && !/embedding|aqa/.test(lower);
+  }
+  if (provider === 'anthropic') {
+    return /claude-3|claude-sonnet-4|claude-opus-4|claude-haiku-4|claude-3-5|claude-3-7/.test(lower);
+  }
+  return /(gpt-4o|gpt-4\.1|gpt-5|chatgpt-4o|o1|o3|o4|gemini|claude-3|claude-sonnet-4|claude-opus-4|llama-3\.2-11b|llama-3\.2-90b|llama-4|pixtral|qwen.*vl|gemma-3|llava|vision|-vl)/.test(
+    lower,
+  );
+}
+
+/**
+ * Fetch available models dynamically from the configured provider API,
+ * falling back cleanly to curated preset models when offline or missing keys.
+ */
+export async function listProviderModels(params: {
+  provider: CloudProviderId;
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ models: ProviderModelInfo[]; source: 'live' | 'preset'; error?: string }> {
+  const preset = getCloudProviderPreset(params.provider);
+  const apiKey = (params.apiKey ?? '').trim();
+
+  const presetItems: ProviderModelInfo[] = preset.suggestedModels.map((id, idx) => ({
+    id,
+    label: id,
+    description: idx === 0 ? 'Recommended' : 'Preset model',
+    supportsImage: inferModelSupportsImage(params.provider, id),
+    supportsTools: true,
+    isFree: id.endsWith(':free') || id === 'openrouter/free',
+    isPreset: true,
+  }));
+  const presetSet = new Set(preset.suggestedModels);
+
+  const mergeWithPresets = (live: ProviderModelInfo[]): ProviderModelInfo[] => {
+    const byId = new Map<string, ProviderModelInfo>();
+    for (const item of presetItems) byId.set(item.id, item);
+    for (const item of live) {
+      const prev = byId.get(item.id);
+      byId.set(item.id, prev ? { ...item, isPreset: prev.isPreset } : item);
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      if (Boolean(a.isPreset) !== Boolean(b.isPreset)) return a.isPreset ? -1 : 1;
+      if (a.supportsImage !== b.supportsImage) return a.supportsImage ? -1 : 1;
+      return a.id.localeCompare(b.id);
+    });
+  };
+
+  try {
+    if (params.provider === 'gemini') {
+      if (!apiKey) return { models: presetItems, source: 'preset' };
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+        headers: { 'x-goog-api-key': apiKey },
+      });
+      if (!res.ok) throw new Error(await readProviderError(res));
+      const payload = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          displayName?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      const live: ProviderModelInfo[] = (payload.models ?? [])
+        .filter((m) => Boolean(m.name) && (m.supportedGenerationMethods ?? []).includes('generateContent'))
+        .map((m) => {
+          const id = String(m.name).replace(/^models\//, '');
+          return {
+            id,
+            label: m.displayName?.trim() || id,
+            description: m.displayName?.trim() && m.displayName !== id ? id : undefined,
+            supportsImage: inferModelSupportsImage('gemini', id),
+            supportsTools: true,
+            isPreset: presetSet.has(id),
+          };
+        })
+        .filter((m) => !/embedding|imagen|veo|aqa/i.test(m.id));
+      return { models: mergeWithPresets(live), source: 'live' };
+    }
+
+    if (params.provider === 'anthropic') {
+      if (!apiKey) return { models: presetItems, source: 'preset' };
+      const res = await fetch('https://api.anthropic.com/v1/models', {
+        headers: {
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+      });
+      if (!res.ok) throw new Error(await readProviderError(res));
+      const payload = (await res.json()) as {
+        data?: Array<{ id?: string; display_name?: string }>;
+      };
+      const live: ProviderModelInfo[] = (payload.data ?? [])
+        .filter((m): m is { id: string; display_name?: string } => Boolean(m.id))
+        .map((m) => ({
+          id: m.id,
+          label: m.display_name?.trim() || m.id,
+          description: m.display_name?.trim() && m.display_name !== m.id ? m.id : undefined,
+          supportsImage: inferModelSupportsImage('anthropic', m.id),
+          supportsTools: true,
+          isPreset: presetSet.has(m.id),
+        }));
+      return { models: mergeWithPresets(live), source: 'live' };
+    }
+
+    const base =
+      params.provider === 'openai'
+        ? 'https://api.openai.com/v1'
+        : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return { models: presetItems, source: 'preset' };
+    const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
+    if (params.provider === 'openai' && !apiKey) {
+      return { models: presetItems, source: 'preset' };
+    }
+
+    const root = base.replace(/\/chat\/completions$/, '');
+    const modelsEndpoint = `${root}/models`;
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const res = await fetch(modelsEndpoint, { headers });
+    if (!res.ok) throw new Error(await readProviderError(res));
+    const payload = (await res.json()) as {
+      data?: Array<{
+        id?: string;
+        name?: string;
+        architecture?: { input_modalities?: unknown; modality?: string };
+        supported_parameters?: unknown;
+        pricing?: { prompt?: string | number };
+      }>;
+    };
+
+    const live: ProviderModelInfo[] = (payload.data ?? [])
+      .filter((m): m is NonNullable<typeof m> & { id: string } => Boolean(m?.id))
+      .filter((m) =>
+        params.provider === 'openai'
+          ? /^(gpt-|o1|o3|o4|chatgpt-)/i.test(m.id) &&
+            !/(realtime|audio|tts|whisper|embedding|dall-e|moderation|transcribe)/i.test(m.id)
+          : true,
+      )
+      .map((m) => {
+        const modalities = Array.isArray(m.architecture?.input_modalities)
+          ? m.architecture!.input_modalities.map(String)
+          : [];
+        const modalityStr = String(m.architecture?.modality ?? '').toLowerCase();
+        const paramsList = Array.isArray(m.supported_parameters)
+          ? m.supported_parameters.map(String)
+          : [];
+        const promptPrice = Number(m.pricing?.prompt ?? '1');
+        const supportsImage = isOpenRouter && (modalities.length > 0 || modalityStr)
+          ? modalities.includes('image') || modalityStr.includes('image')
+          : inferModelSupportsImage(params.provider, m.id);
+        const supportsTools = isOpenRouter && paramsList.length > 0
+          ? paramsList.includes('tools')
+          : true;
+        const isFree =
+          m.id.endsWith(':free') ||
+          m.id === 'openrouter/free' ||
+          (isOpenRouter && Number.isFinite(promptPrice) && promptPrice === 0);
+        return {
+          id: m.id,
+          label: m.name?.trim() || m.id,
+          description: m.name?.trim() && m.name !== m.id ? m.id : undefined,
+          supportsImage,
+          supportsTools,
+          isFree,
+          isPreset: presetSet.has(m.id),
+        };
+      });
+
+    return { models: mergeWithPresets(live), source: 'live' };
+  } catch (error) {
+    return {
+      models: presetItems,
+      source: 'preset',
+      error: error instanceof Error ? error.message : 'Could not fetch live models',
+    };
+  }
 }

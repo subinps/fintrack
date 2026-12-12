@@ -1,101 +1,157 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Linking } from 'react-native';
+import {
+  ActivityIndicator,
+  Keyboard,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
   Chip,
   IconButton,
-  ListItem,
   Screen,
-  SectionHeader,
-  SelectField,
+  Sheet,
   Text,
   TextField,
   useSnackbar,
   useTheme,
-  type SelectOption,
 } from '../../src/design-system';
 import { alpha, radius, space } from '../../src/design-system/tokens';
+import { selectionHaptic } from '../../src/lib/haptics';
 import {
   CLOUD_PROVIDER_PRESETS,
   getActiveAiEngine,
   getCloudProviderPreset,
   getProviderCredentials,
+  listProviderModels,
   saveProviderCredentials,
   setActiveAiEngine,
   testCloudProviderConnection,
   type CloudProviderId,
+  type ProviderModelInfo,
 } from '../../src/services/aiProviders';
 
+const HOST_PRESETS = [
+  { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
+  { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
+  { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+] as const;
+
+const PROVIDER_ICON: Record<CloudProviderId, keyof typeof Ionicons.glyphMap> = {
+  gemini: 'sparkles',
+  openai: 'flash',
+  anthropic: 'chatbubbles',
+  openai_compatible: 'server',
+};
+
+type PickerRole = 'text' | 'vision' | null;
+type ModelFilter = 'ALL' | 'VISION' | 'FREE';
+
 export default function CloudEngineSettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, dark, shadow } = useTheme();
   const snackbar = useSnackbar();
 
   const [provider, setProvider] = useState<CloudProviderId>('gemini');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState('gemini-2.5-flash');
-  const [customModelMode, setCustomModelMode] = useState(false);
+  const [visionModel, setVisionModel] = useState('gemini-2.5-flash');
   const [baseUrl, setBaseUrl] = useState('');
+  const [configuredMap, setConfiguredMap] = useState<Partial<Record<CloudProviderId, boolean>>>({});
+
+  const [availableModels, setAvailableModels] = useState<ProviderModelInfo[]>([]);
+  const [modelSource, setModelSource] = useState<'live' | 'preset'>('preset');
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [pickerRole, setPickerRole] = useState<PickerRole>(null);
+  const [modelSearch, setModelSearch] = useState('');
+  const [modelFilter, setModelFilter] = useState<ModelFilter>('ALL');
+  const [customSlug, setCustomSlug] = useState('');
+
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const loadProvider = useCallback(async (target: CloudProviderId) => {
-    const creds = await getProviderCredentials(target);
-    const preset = getCloudProviderPreset(target);
-    setApiKey(creds.apiKey);
-    setModel(creds.model);
-    setCustomModelMode(!preset.suggestedModels.includes(creds.model));
-    setBaseUrl(creds.baseUrl);
-    setStatus(null);
+  const preset = getCloudProviderPreset(provider);
+
+  const refreshConfiguredDots = useCallback(async () => {
+    const entries = await Promise.all(
+      CLOUD_PROVIDER_PRESETS.map(async (p) => {
+        const creds = await getProviderCredentials(p.id);
+        const ready = p.requiresApiKey ? Boolean(creds.apiKey.trim()) : Boolean(creds.baseUrl.trim());
+        return [p.id, ready] as const;
+      }),
+    );
+    setConfiguredMap(Object.fromEntries(entries));
   }, []);
+
+  const fetchModels = useCallback(
+    async (
+      targetProvider: CloudProviderId,
+      targetKey: string,
+      targetUrl: string,
+      notifyOnSuccess = false,
+    ) => {
+      setLoadingModels(true);
+      try {
+        const res = await listProviderModels({
+          provider: targetProvider,
+          apiKey: targetKey,
+          baseUrl: targetUrl,
+        });
+        setAvailableModels(res.models);
+        setModelSource(res.source);
+        if (notifyOnSuccess) {
+          if (res.source === 'live') {
+            snackbar.show({
+              message: `Loaded ${res.models.length} live models`,
+              tone: 'income',
+            });
+          } else if (res.error) {
+            snackbar.show({ message: res.error, tone: 'expense' });
+          }
+        }
+      } finally {
+        setLoadingModels(false);
+      }
+    },
+    [snackbar],
+  );
+
+  const loadProvider = useCallback(
+    async (target: CloudProviderId) => {
+      const creds = await getProviderCredentials(target);
+      setApiKey(creds.apiKey);
+      setModel(creds.model);
+      setVisionModel(creds.visionModel);
+      setBaseUrl(creds.baseUrl);
+      setStatus(null);
+      void fetchModels(target, creds.apiKey, creds.baseUrl);
+    },
+    [fetchModels],
+  );
 
   useEffect(() => {
     void (async () => {
       const savedMode = await getActiveAiEngine();
       setProvider(savedMode);
-      await loadProvider(savedMode);
+      await Promise.all([loadProvider(savedMode), refreshConfiguredDots()]);
     })();
-  }, [loadProvider]);
-
-  const preset = getCloudProviderPreset(provider);
-
-  const providerOptions: SelectOption<CloudProviderId>[] = useMemo(
-    () =>
-      CLOUD_PROVIDER_PRESETS.map((p) => ({
-        value: p.id,
-        label: p.label,
-        subtitle: p.hint,
-        icon: p.id === 'openai_compatible' ? 'server-outline' : 'sparkles-outline',
-      })),
-    [],
-  );
-
-  const modelOptions: SelectOption<string>[] = useMemo(
-    () => [
-      ...preset.suggestedModels.map((m, idx) => ({
-        value: m,
-        label: m,
-        subtitle: idx === 0 ? 'Recommended default' : 'Supported model',
-        icon: 'hardware-chip-outline' as const,
-      })),
-      {
-        value: '__custom__',
-        label: 'Custom model ID…',
-        subtitle: 'Enter any model slug manually',
-        icon: 'create-outline' as const,
-      },
-    ],
-    [preset.suggestedModels],
-  );
+  }, [loadProvider, refreshConfiguredDots]);
 
   const handleProviderChange = async (next: CloudProviderId) => {
-    await saveProviderCredentials(provider, { apiKey, model, baseUrl });
+    if (next === provider) return;
+    void selectionHaptic();
+    await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
     setProvider(next);
     await setActiveAiEngine(next);
-    await loadProvider(next);
+    await Promise.all([loadProvider(next), refreshConfiguredDots()]);
   };
 
   const handleSave = async () => {
@@ -103,8 +159,9 @@ export default function CloudEngineSettingsScreen() {
     try {
       await Promise.all([
         setActiveAiEngine(provider),
-        saveProviderCredentials(provider, { apiKey, model, baseUrl }),
+        saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl }),
       ]);
+      await refreshConfiguredDots();
       snackbar.show({ message: `${preset.shortLabel} settings saved`, tone: 'income' });
     } catch {
       snackbar.show({ message: 'Could not save provider settings', tone: 'expense' });
@@ -113,185 +170,716 @@ export default function CloudEngineSettingsScreen() {
     }
   };
 
-  const handleTest = async () => {
+  const handleTestAndSave = async () => {
     if (testing) return;
     setTesting(true);
     setStatus(null);
     try {
       const res = await testCloudProviderConnection({ provider, apiKey, model, baseUrl });
-      await saveProviderCredentials(provider, { apiKey, model, baseUrl });
+      await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
       await setActiveAiEngine(provider);
-      setStatus({ ok: true, message: `Connected cleanly using ${res.model}.` });
-      snackbar.show({ message: 'Connection verified & saved', tone: 'income' });
+      await refreshConfiguredDots();
+      setStatus({ ok: true, message: `Verified with ${res.model} and saved.` });
+      snackbar.show({ message: 'Connected & saved', tone: 'income' });
     } catch (error) {
       setStatus({
         ok: false,
-        message: error instanceof Error && error.message ? error.message : 'Connection failed. Check key & model.',
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : 'Connection failed. Check API key or model.',
       });
     } finally {
       setTesting(false);
     }
   };
 
+  const openModelPicker = (role: 'text' | 'vision') => {
+    Keyboard.dismiss();
+    void selectionHaptic();
+    setModelSearch('');
+    setModelFilter(role === 'vision' ? 'VISION' : 'ALL');
+    setCustomSlug(role === 'vision' ? visionModel : model);
+    setPickerRole(role);
+  };
+
+  const applyPickedModel = (nextId: string) => {
+    const clean = nextId.trim();
+    if (!clean) return;
+    void selectionHaptic();
+    if (pickerRole === 'vision') setVisionModel(clean);
+    else if (pickerRole === 'text') setModel(clean);
+    setPickerRole(null);
+  };
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    return availableModels.filter((item) => {
+      if (modelFilter === 'VISION' && !item.supportsImage) return false;
+      if (modelFilter === 'FREE' && !item.isFree) return false;
+      if (!q) return true;
+      return (
+        item.id.toLowerCase().includes(q) ||
+        item.label.toLowerCase().includes(q) ||
+        (item.description ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [availableModels, modelFilter, modelSearch]);
+
+  const textModelInfo = useMemo(
+    () => availableModels.find((m) => m.id === model),
+    [availableModels, model],
+  );
+  const visionModelInfo = useMemo(
+    () => availableModels.find((m) => m.id === visionModel),
+    [availableModels, visionModel],
+  );
+
   const keyReady = preset.requiresApiKey ? Boolean(apiKey.trim()) : Boolean(baseUrl.trim());
+  const accent = keyReady ? colors.income : colors.primary;
 
   return (
-    <Screen title="API Key & Provider" eyebrow="FinTrack AI" subtitle={preset.hint}>
-      <Card padding={0}>
-        <ListItem
-          title={keyReady ? `${preset.shortLabel} connected` : `${preset.shortLabel} needs a key`}
-          subtitle={keyReady ? `Using ${model}` : 'Follow the guide below to add your key'}
-          icon="sparkles-outline"
-          iconTone={keyReady ? colors.income : colors.warning}
-          trailing={
-            <Chip
-              label={keyReady ? 'Active' : 'Setup'}
-              compact
-              selected={keyReady}
-              tone={keyReady ? colors.income : colors.warning}
-              toneText={colors.onPrimary}
-            />
-          }
+    <Screen title="AI Provider & Models" eyebrow="FinTrack AI">
+      <Card
+        entering
+        padding={space.lg}
+        style={{
+          gap: space.md,
+          overflow: 'hidden',
+          borderColor: alpha(accent, 0.25),
+        }}
+      >
+        <LinearGradient
+          colors={[alpha(accent, 0.14), alpha(colors.investments, 0.06), 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
         />
+        <View style={styles.heroTopRow}>
+          <LinearGradient
+            colors={[colors.primarySolid, colors.investments]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.heroBadgeIcon}
+          >
+            <Ionicons name={PROVIDER_ICON[provider]} size={20} color={colors.onPrimary} />
+          </LinearGradient>
+          <View style={styles.flex}>
+            <Text variant="title" numberOfLines={1}>
+              {preset.label}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {keyReady ? 'Ready for text chat & receipt reading' : 'Add your API key below'}
+            </Text>
+          </View>
+          <Chip
+            label={keyReady ? 'Ready' : 'Setup'}
+            compact
+            selected={keyReady}
+            tone={keyReady ? colors.income : colors.warning}
+            toneText={colors.onPrimary}
+          />
+        </View>
+
+        <View style={styles.heroModelPills}>
+          <View
+            style={[
+              styles.heroPill,
+              { backgroundColor: alpha(colors.primary, 0.1), borderColor: alpha(colors.primary, 0.2) },
+            ]}
+          >
+            <Ionicons name="chatbubble-outline" size={12} color={colors.primaryStrong} />
+            <Text variant="caption" color={colors.foreground} numberOfLines={1} style={styles.flex}>
+              {model}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.heroPill,
+              { backgroundColor: alpha(colors.investments, 0.1), borderColor: alpha(colors.investments, 0.2) },
+            ]}
+          >
+            <Ionicons name="image-outline" size={12} color={colors.investments} />
+            <Text variant="caption" color={colors.foreground} numberOfLines={1} style={styles.flex}>
+              {visionModel}
+            </Text>
+          </View>
+        </View>
       </Card>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="How to get a key" />
-        <Card padding={space.lg} style={{ gap: space.sm }}>
-          {preset.howToGetKey.map((step, idx) => (
-            <View key={step} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
-              <Text variant="label" color={colors.primaryStrong}>
-                {idx + 1}.
-              </Text>
-              <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-                {step}
-              </Text>
-            </View>
-          ))}
-          <Button
-            label={preset.keyPortalLabel}
-            variant="tonal"
-            size="sm"
-            icon="open-outline"
+      <View style={{ gap: space.xs }}>
+        <View style={styles.sectionHeaderRow}>
+          <Text variant="eyebrow" tone="muted">
+            PROVIDER
+          </Text>
+          <Pressable
+            accessibilityRole="link"
             onPress={() => void Linking.openURL(preset.keyUrl)}
-            style={{ marginTop: space.xs }}
-          />
-        </Card>
+            style={styles.getKeyLink}
+          >
+            <Text variant="caption" color={colors.primaryStrong}>
+              {preset.keyPortalLabel}
+            </Text>
+            <Ionicons name="open-outline" size={13} color={colors.primaryStrong} />
+          </Pressable>
+        </View>
+
+        <View style={styles.providerGrid}>
+          {CLOUD_PROVIDER_PRESETS.map((item) => {
+            const active = item.id === provider;
+            const hasSavedKey = Boolean(configuredMap[item.id]);
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={item.label}
+                onPress={() => void handleProviderChange(item.id)}
+                android_ripple={{ color: alpha(colors.primary, 0.12) }}
+                style={({ pressed }) => [
+                  styles.providerTile,
+                  {
+                    backgroundColor: active ? alpha(colors.primary, dark ? 0.18 : 0.1) : colors.card,
+                    borderColor: active
+                      ? colors.primary
+                      : alpha(colors.foreground, dark ? 0.1 : 0.08),
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                  active ? shadow(1) : null,
+                ]}
+              >
+                <View style={styles.providerTileTop}>
+                  <View
+                    style={[
+                      styles.providerIconBox,
+                      {
+                        backgroundColor: active
+                          ? colors.primarySolid
+                          : alpha(colors.foreground, 0.06),
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={PROVIDER_ICON[item.id]}
+                      size={16}
+                      color={active ? colors.onPrimary : colors.mutedForeground}
+                    />
+                  </View>
+                  {hasSavedKey ? (
+                    <View style={[styles.savedDot, { backgroundColor: colors.income }]} />
+                  ) : null}
+                </View>
+                <Text
+                  variant="label"
+                  color={active ? colors.primaryStrong : colors.foreground}
+                  numberOfLines={1}
+                >
+                  {item.shortLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Provider credentials" />
-        <Card padding={space.lg} style={{ gap: space.md }}>
-          <SelectField
-            label="AI Provider"
-            value={provider}
-            options={providerOptions}
-            sheetTitle="Choose AI Provider"
-            onChange={(val) => void handleProviderChange(val)}
-          />
-
-          {preset.supportsBaseUrl ? (
+      <Card padding={space.lg} style={{ gap: space.md }}>
+        {preset.supportsBaseUrl ? (
+          <View style={{ gap: space.xs }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.hostChipsRow}
+            >
+              {HOST_PRESETS.map((host) => {
+                const selectedHost = baseUrl.trim().replace(/\/+$/, '') === host.baseUrl;
+                return (
+                  <Chip
+                    key={host.label}
+                    label={host.label}
+                    compact
+                    selected={selectedHost}
+                    onPress={() => {
+                      void selectionHaptic();
+                      setBaseUrl(host.baseUrl);
+                      void fetchModels(provider, apiKey, host.baseUrl, true);
+                    }}
+                  />
+                );
+              })}
+            </ScrollView>
             <TextField
-              label="Base URL (OpenAI-compatible)"
+              label="Base URL"
               value={baseUrl}
               onChangeText={setBaseUrl}
               placeholder="https://openrouter.ai/api/v1"
               autoCapitalize="none"
               autoCorrect={false}
-              hint="OpenRouter, Groq, DeepSeek, Together, Mistral, or Ollama."
-            />
-          ) : null}
-
-          <TextField
-            label={`${preset.shortLabel} API key${preset.requiresApiKey ? '' : ' (optional)'}`}
-            value={apiKey}
-            onChangeText={(next) => {
-              setApiKey(next);
-              setStatus(null);
-            }}
-            placeholder="Paste your API key"
-            secureTextEntry={!showKey}
-            autoCapitalize="none"
-            autoCorrect={false}
-            hint="Encrypted on this device & synced across your signed-in devices."
-            trailing={
-              <IconButton
-                icon={showKey ? 'eye-off-outline' : 'eye-outline'}
-                label={showKey ? 'Hide API key' : 'Show API key'}
-                onPress={() => setShowKey((v) => !v)}
-              />
-            }
-          />
-
-          <SelectField
-            label="Model"
-            value={customModelMode ? '__custom__' : model}
-            options={modelOptions}
-            sheetTitle={`Choose ${preset.shortLabel} model`}
-            onChange={(val) => {
-              if (val === '__custom__') {
-                setCustomModelMode(true);
-              } else {
-                setCustomModelMode(false);
-                setModel(val);
-              }
-            }}
-          />
-
-          {customModelMode ? (
-            <TextField
-              label="Custom model ID"
-              value={model}
-              onChangeText={setModel}
-              placeholder={preset.defaultModel}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          ) : null}
-
-          {status ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: space.xs,
-                padding: space.sm,
-                borderRadius: radius.sm,
-                backgroundColor: alpha(status.ok ? colors.income : colors.expense, 0.12),
-              }}
-            >
-              <Ionicons
-                name={status.ok ? 'checkmark-circle' : 'alert-circle'}
-                size={16}
-                color={status.ok ? colors.income : colors.expense}
-              />
-              <Text variant="caption" color={status.ok ? colors.income : colors.expense} style={{ flex: 1 }}>
-                {status.message}
-              </Text>
-            </View>
-          ) : null}
-
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Button
-              label="Test key"
-              variant="outline"
-              icon="pulse-outline"
-              loading={testing}
-              disabled={testing || saving}
-              onPress={() => void handleTest()}
-              style={{ flex: 1 }}
-            />
-            <Button
-              label="Save engine"
-              icon="checkmark"
-              loading={saving}
-              disabled={saving || testing}
-              onPress={() => void handleSave()}
-              style={{ flex: 1 }}
+              icon="link-outline"
             />
           </View>
-        </Card>
-      </View>
+        ) : null}
+
+        <TextField
+          label={`${preset.shortLabel} API key${preset.requiresApiKey ? '' : ' (optional)'}`}
+          value={apiKey}
+          onChangeText={(next) => {
+            setApiKey(next);
+            setStatus(null);
+          }}
+          placeholder="Paste key…"
+          secureTextEntry={!showKey}
+          autoCapitalize="none"
+          autoCorrect={false}
+          icon="key-outline"
+          trailing={
+            <IconButton
+              icon={showKey ? 'eye-off-outline' : 'eye-outline'}
+              label={showKey ? 'Hide API key' : 'Show API key'}
+              onPress={() => setShowKey((v) => !v)}
+            />
+          }
+        />
+      </Card>
+
+      <Card padding={space.lg} style={{ gap: space.md }}>
+        <View style={styles.modelsHeader}>
+          <View style={styles.flex}>
+            <Text variant="title">Model routing</Text>
+            <Text variant="caption" tone="muted">
+              Separate models for chat and image receipts
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fetch available models"
+            onPress={() => void fetchModels(provider, apiKey, baseUrl, true)}
+            disabled={loadingModels}
+            style={({ pressed }) => [
+              styles.refreshPill,
+              {
+                backgroundColor: alpha(colors.primary, 0.1),
+                borderColor: alpha(colors.primary, 0.24),
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            {loadingModels ? (
+              <ActivityIndicator size="small" color={colors.primaryStrong} />
+            ) : (
+              <Ionicons name="refresh-outline" size={15} color={colors.primaryStrong} />
+            )}
+            <Text variant="caption" color={colors.primaryStrong}>
+              {modelSource === 'live' ? `${availableModels.length} live` : 'Fetch models'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <ModelRoleTrigger
+          roleLabel="TEXT & CHAT"
+          modelId={model}
+          info={textModelInfo}
+          icon="chatbubble-ellipses-outline"
+          accent={colors.primaryStrong}
+          onPress={() => openModelPicker('text')}
+        />
+
+        <ModelRoleTrigger
+          roleLabel="IMAGE & RECEIPTS"
+          modelId={visionModel}
+          info={visionModelInfo}
+          icon="image-outline"
+          accent={colors.investments}
+          onPress={() => openModelPicker('vision')}
+        />
+
+        {status ? (
+          <View
+            style={[
+              styles.statusBanner,
+              { backgroundColor: alpha(status.ok ? colors.income : colors.expense, 0.12) },
+            ]}
+          >
+            <Ionicons
+              name={status.ok ? 'checkmark-circle' : 'alert-circle'}
+              size={16}
+              color={status.ok ? colors.income : colors.expense}
+            />
+            <Text variant="caption" color={status.ok ? colors.income : colors.expense} style={styles.flex}>
+              {status.message}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.actionsRow}>
+          <Button
+            label="Save"
+            variant="outline"
+            icon="checkmark"
+            loading={saving}
+            disabled={saving || testing}
+            onPress={() => void handleSave()}
+            style={styles.flex}
+          />
+          <Button
+            label="Verify & Save"
+            icon="pulse-outline"
+            loading={testing}
+            disabled={testing || saving}
+            onPress={() => void handleTestAndSave()}
+            style={styles.flex}
+          />
+        </View>
+      </Card>
+
+      <Sheet
+        visible={pickerRole !== null}
+        onClose={() => setPickerRole(null)}
+        title={pickerRole === 'vision' ? 'Image & Receipt Model' : 'Text & Chat Model'}
+        description={
+          pickerRole === 'vision'
+            ? 'Used automatically when you upload receipts or screenshots.'
+            : 'Used for chat replies, summaries, and tool actions.'
+        }
+        scroll={false}
+        height="78%"
+      >
+        <View style={styles.sheetContainer}>
+          <View style={styles.sheetTopControls}>
+            <TextField
+              placeholder="Search models…"
+              value={modelSearch}
+              onChangeText={setModelSearch}
+              icon="search-outline"
+              autoCorrect={false}
+              autoCapitalize="none"
+            />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsRow}
+              style={{ flexGrow: 0 }}
+            >
+              {(
+                [
+                  { id: 'ALL', label: `All (${availableModels.length})` },
+                  {
+                    id: 'VISION',
+                    label: `Vision (${availableModels.filter((m) => m.supportsImage).length})`,
+                  },
+                  {
+                    id: 'FREE',
+                    label: `Free (${availableModels.filter((m) => m.isFree).length})`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <Chip
+                  key={tab.id}
+                  label={tab.label}
+                  compact
+                  selected={modelFilter === tab.id}
+                  onPress={() => setModelFilter(tab.id)}
+                />
+              ))}
+              <Chip
+                label={loadingModels ? 'Refreshing…' : 'Refresh live'}
+                icon="refresh-outline"
+                compact
+                onPress={() => void fetchModels(provider, apiKey, baseUrl, true)}
+              />
+            </ScrollView>
+          </View>
+
+          <ScrollView
+            style={styles.sheetScroll}
+            keyboardShouldPersistTaps="always"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={{ gap: space.xs }}>
+              {filteredModels.map((item) => {
+                const currentId = pickerRole === 'vision' ? visionModel : model;
+                const active = item.id === currentId;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => applyPickedModel(item.id)}
+                    style={({ pressed }) => [
+                      styles.modelOptionRow,
+                      {
+                        backgroundColor: active
+                          ? alpha(colors.primary, 0.12)
+                          : pressed
+                            ? colors.surfaceStrong
+                            : colors.surface,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.flex}>
+                      <Text variant="label" numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      {item.description ? (
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
+                          {item.description}
+                        </Text>
+                      ) : null}
+                      <View style={styles.badgeRow}>
+                        {item.supportsImage ? (
+                          <View style={[styles.miniTag, { backgroundColor: alpha(colors.investments, 0.14) }]}>
+                            <Ionicons name="image-outline" size={10} color={colors.investments} />
+                            <Text variant="caption" color={colors.investments} style={styles.miniTagText}>
+                              Vision
+                            </Text>
+                          </View>
+                        ) : null}
+                        {item.isFree ? (
+                          <View style={[styles.miniTag, { backgroundColor: alpha(colors.income, 0.14) }]}>
+                            <Text variant="caption" color={colors.income} style={styles.miniTagText}>
+                              Free
+                            </Text>
+                          </View>
+                        ) : null}
+                        {item.supportsTools ? (
+                          <View style={[styles.miniTag, { backgroundColor: alpha(colors.primary, 0.12) }]}>
+                            <Text variant="caption" color={colors.primaryStrong} style={styles.miniTagText}>
+                              Tools
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+                    <Ionicons
+                      name={active ? 'checkmark-circle' : 'chevron-forward'}
+                      size={18}
+                      color={active ? colors.primaryStrong : colors.mutedForeground}
+                    />
+                  </Pressable>
+                );
+              })}
+
+              {filteredModels.length === 0 ? (
+                <View style={styles.emptyModels}>
+                  <Text variant="caption" tone="muted">
+                    No matching models. Enter a custom ID below.
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </ScrollView>
+
+          <View style={[styles.customBar, { borderTopColor: colors.border }]}>
+            <View style={styles.flex}>
+              <TextField
+                placeholder="Or type custom model ID…"
+                value={customSlug}
+                onChangeText={setCustomSlug}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+            <Button
+              label="Use"
+              size="sm"
+              disabled={!customSlug.trim()}
+              onPress={() => applyPickedModel(customSlug)}
+            />
+          </View>
+        </View>
+      </Sheet>
     </Screen>
   );
 }
+
+function ModelRoleTrigger({
+  roleLabel,
+  modelId,
+  info,
+  icon,
+  accent,
+  onPress,
+}: {
+  roleLabel: string;
+  modelId: string;
+  info?: ProviderModelInfo;
+  icon: keyof typeof Ionicons.glyphMap;
+  accent: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${roleLabel}: ${modelId}`}
+      onPress={onPress}
+      android_ripple={{ color: colors.borderStrong }}
+      style={({ pressed }) => [
+        styles.roleTrigger,
+        {
+          backgroundColor: colors.surface,
+          borderColor: alpha(colors.foreground, 0.1),
+          opacity: pressed ? 0.86 : 1,
+        },
+      ]}
+    >
+      <View style={[styles.roleIconBox, { backgroundColor: alpha(accent, 0.14) }]}>
+        <Ionicons name={icon} size={18} color={accent} />
+      </View>
+      <View style={styles.flex}>
+        <View style={styles.roleMetaRow}>
+          <Text variant="eyebrow" tone="muted">
+            {roleLabel}
+          </Text>
+          {info?.supportsImage ? (
+            <View style={[styles.miniTag, { backgroundColor: alpha(colors.investments, 0.14) }]}>
+              <Text variant="caption" color={colors.investments} style={styles.miniTagText}>
+                Vision
+              </Text>
+            </View>
+          ) : null}
+          {info?.isFree ? (
+            <View style={[styles.miniTag, { backgroundColor: alpha(colors.income, 0.14) }]}>
+              <Text variant="caption" color={colors.income} style={styles.miniTagText}>
+                Free
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <Text variant="label" numberOfLines={1}>
+          {modelId}
+        </Text>
+      </View>
+      <Ionicons name="chevron-down" size={16} color={colors.mutedForeground} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, minWidth: 0 },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  heroBadgeIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroModelPills: { flexDirection: 'row', gap: space.xs },
+  heroPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: space.sm,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  getKeyLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  providerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  providerTile: {
+    width: '48%',
+    flexGrow: 1,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    gap: space.sm,
+  },
+  providerTileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  providerIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savedDot: { width: 8, height: 8, borderRadius: 4 },
+  hostChipsRow: { flexDirection: 'row', gap: space.xs, paddingBottom: 2 },
+  modelsHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  refreshPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  roleTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+  },
+  roleIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    padding: space.sm,
+    borderRadius: radius.sm,
+  },
+  actionsRow: { flexDirection: 'row', gap: space.sm },
+  sheetContainer: { flex: 1, minHeight: 0, gap: space.md },
+  sheetTopControls: { gap: space.sm },
+  filterChipsRow: { flexDirection: 'row', gap: space.xs },
+  sheetScroll: { flex: 1, minHeight: 0 },
+  modelOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+  },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  miniTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  miniTagText: { fontSize: 10.5, lineHeight: 13 },
+  emptyModels: { padding: space.lg, alignItems: 'center' },
+  customBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+});

@@ -15,12 +15,14 @@ import {
   getActiveAiConfig,
   getAiMemories,
   getProviderCredentials,
+  listProviderModels,
   pushAiSettingsToServer,
   saveProviderCredentials,
   setActiveAiEngine,
   setAiAgentPreferences,
   syncAiSettingsFromServer,
 } from '../aiProviders';
+import { runMobileAgentTurn } from '../aiAgent';
 import api from '../../lib/api';
 import { handleRequest } from '../local/router';
 import { useTestBackend } from '../local/store';
@@ -53,6 +55,7 @@ describe('Mobile AI agent & BYOK providers', () => {
     await saveProviderCredentials('openai_compatible', {
       apiKey: 'gsk-1',
       model: 'llama-3.3-70b-versatile',
+      visionModel: 'google/gemini-2.5-flash',
       baseUrl: 'https://api.groq.com/openai/v1',
     });
     await setActiveAiEngine('openai_compatible');
@@ -63,6 +66,7 @@ describe('Mobile AI agent & BYOK providers', () => {
       provider: 'openai_compatible',
       apiKey: 'gsk-1',
       model: 'llama-3.3-70b-versatile',
+      visionModel: 'google/gemini-2.5-flash',
       baseUrl: 'https://api.groq.com/openai/v1',
       writePolicy: 'AUTO',
       writeMode: 'DIRECT',
@@ -71,6 +75,7 @@ describe('Mobile AI agent & BYOK providers', () => {
     const oa = await getProviderCredentials('openai');
     expect(oa.apiKey).toBe('sk-openai-1');
     expect(oa.model).toBe('gpt-4.1-mini');
+    expect(oa.visionModel).toBe('gpt-4o-mini');
   });
 
   it('executes local SQLite ledger tools for offline FinTrack AI', async () => {
@@ -355,6 +360,7 @@ describe('Mobile AI agent & BYOK providers', () => {
       expect(await getProviderCredentials('gemini')).toEqual({
         apiKey: 'gm-synced-key',
         model: 'gemini-2.5-flash',
+        visionModel: 'gemini-2.5-flash',
         baseUrl: '',
       });
       expect(await getAiMemories()).toEqual(['Use HDFC Savings for UPI']);
@@ -381,7 +387,12 @@ describe('Mobile AI agent & BYOK providers', () => {
         expect.objectContaining({
           provider: 'gemini',
           entries: expect.objectContaining({
-            gemini: { apiKey: 'gm-local-only', model: 'gemini-2.5-flash', baseUrl: '' },
+            gemini: {
+              apiKey: 'gm-local-only',
+              model: 'gemini-2.5-flash',
+              visionModel: 'gemini-2.5-flash',
+              baseUrl: '',
+            },
           }),
         }),
       );
@@ -535,6 +546,167 @@ describe('Mobile AI agent & BYOK providers', () => {
     } finally {
       providerSpy.mockRestore();
       await DraftAccountProposalStore.clearAll();
+    }
+  });
+
+  it('fetches live models from OpenRouter & Gemini APIs and tags vision/free capability', async () => {
+    const originalFetch = global.fetch;
+    const mockFetch = jest.fn();
+    global.fetch = mockFetch as any;
+
+    try {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              id: 'qwen/qwen2.5-vl-72b-instruct:free',
+              name: 'Qwen 2.5 VL Free',
+              architecture: { input_modalities: ['text', 'image'] },
+              supported_parameters: ['tools'],
+              pricing: { prompt: '0' },
+            },
+            {
+              id: 'deepseek/deepseek-chat',
+              name: 'DeepSeek Chat',
+              architecture: { input_modalities: ['text'] },
+              supported_parameters: ['tools'],
+              pricing: { prompt: '0.00014' },
+            },
+          ],
+        }),
+      });
+
+      const orRes = await listProviderModels({
+        provider: 'openai_compatible',
+        apiKey: 'or-key',
+        baseUrl: 'https://openrouter.ai/api/v1',
+      });
+      expect(orRes.source).toBe('live');
+      const qwen = orRes.models.find((m) => m.id === 'qwen/qwen2.5-vl-72b-instruct:free');
+      const ds = orRes.models.find((m) => m.id === 'deepseek/deepseek-chat');
+      expect(qwen?.supportsImage).toBe(true);
+      expect(qwen?.isFree).toBe(true);
+      expect(qwen?.supportsTools).toBe(true);
+      expect(ds?.supportsImage).toBe(false);
+
+      mockFetch.mockRejectedValueOnce(new Error('Network offline'));
+      const fallbackRes = await listProviderModels({
+        provider: 'gemini',
+        apiKey: 'gem-key',
+      });
+      expect(fallbackRes.source).toBe('preset');
+      expect(fallbackRes.models.some((m) => m.id === 'gemini-2.5-flash')).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('routes text-only turns to model and image-attached turns to visionModel', async () => {
+    await saveProviderCredentials('openai_compatible', {
+      apiKey: 'or-key',
+      model: 'deepseek-chat',
+      visionModel: 'google/gemini-2.5-flash',
+      baseUrl: 'https://openrouter.ai/api/v1',
+    });
+    await setActiveAiEngine('openai_compatible');
+    mockStoreMap.set('app_mode', 'local');
+
+    const spy = jest
+      .spyOn(aiProviders, 'callCloudProviderDirect')
+      .mockResolvedValueOnce({ text: 'Text ok', toolCalls: [], model: 'deepseek-chat' })
+      .mockResolvedValueOnce({ text: 'Receipt ok', toolCalls: [], model: 'google/gemini-2.5-flash' });
+
+    try {
+      await runMobileAgentTurn([{ role: 'user', content: 'What is my net worth?' }]);
+      expect(spy.mock.calls[0][0].model).toBe('deepseek-chat');
+
+      await runMobileAgentTurn([
+        {
+          role: 'user',
+          content: 'Read receipt',
+          images: [{ uri: 'file:///r.jpg', mimeType: 'image/jpeg', base64: 'YWJj' }],
+        },
+      ]);
+      expect(spy.mock.calls[1][0].model).toBe('google/gemini-2.5-flash');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('uses server MCP tools and aliases list_transactions -> search_transactions in online multimodal turns', async () => {
+    await saveProviderCredentials('openai', {
+      apiKey: 'sk-online',
+      model: 'gpt-4o-mini',
+      visionModel: 'gpt-4o-mini',
+    });
+    await setActiveAiEngine('openai');
+    mockStoreMap.delete('app_mode');
+
+    const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            name: 'list_accounts',
+            description: 'List accounts',
+            access: 'read',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            name: 'search_transactions',
+            description: 'Search transactions',
+            access: 'read',
+            inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+          },
+        ],
+      },
+    } as never);
+
+    const postSpy = jest.spyOn(api, 'post').mockResolvedValueOnce({
+      data: {
+        data: {
+          id: 'exec-1',
+          tool: 'search_transactions',
+          access: 'read',
+          arguments: { query: 'coffee' },
+          result: { count: 0, transactions: [] },
+          isError: false,
+        },
+      },
+    } as never);
+
+    const providerSpy = jest
+      .spyOn(aiProviders, 'callCloudProviderDirect')
+      .mockResolvedValueOnce({
+        text: '',
+        model: 'gpt-4o-mini',
+        toolCalls: [{ id: 'tc1', name: 'list_transactions', arguments: { q: 'coffee', limit: 5 } }],
+      })
+      .mockResolvedValueOnce({
+        text: 'No duplicate coffee entry found.',
+        model: 'gpt-4o-mini',
+        toolCalls: [],
+      });
+
+    try {
+      const result = await runMobileAgentTurn([
+        {
+          role: 'user',
+          content: 'Log this coffee receipt',
+          images: [{ uri: 'file:///coffee.jpg', mimeType: 'image/jpeg', base64: 'YWJj' }],
+        },
+      ]);
+      expect(getSpy).toHaveBeenCalledWith('/ai/tools');
+      expect(postSpy).toHaveBeenCalledWith('/ai/tools/execute', {
+        tool: 'search_transactions',
+        arguments: { query: 'coffee', limit: 5 },
+        writeMode: 'DRAFT',
+      });
+      expect(result.reply).toBe('No duplicate coffee entry found.');
+    } finally {
+      getSpy.mockRestore();
+      postSpy.mockRestore();
+      providerSpy.mockRestore();
     }
   });
 });

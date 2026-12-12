@@ -1347,6 +1347,19 @@ export default function AiAgentScreen() {
                   ) : null}
                   <ChatMarkdown content={msg.content} inverse={isUser} />
 
+                  {msg.id.startsWith('err_') &&
+                  /ai settings|api key|image input|vision/i.test(msg.content) ? (
+                    <View style={{ marginTop: space.xs }}>
+                      <Button
+                        label="Open AI Settings"
+                        icon="options-outline"
+                        size="sm"
+                        variant="tonal"
+                        onPress={() => router.push('/automation/engine-cloud')}
+                      />
+                    </View>
+                  ) : null}
+
                   {msg.executedTools && msg.executedTools.length > 0 ? (
                     <View style={styles.toolChips}>
                       {msg.executedTools.map((tool, index) => (

@@ -33,6 +33,7 @@ export default function AutomationSettingsHubScreen() {
 
   const [engineMode, setEngineMode] = useState<AiEngineId>('gemini');
   const [modelName, setModelName] = useState('gemini-2.5-flash');
+  const [visionModelName, setVisionModelName] = useState('gemini-2.5-flash');
   const [engineReady, setEngineReady] = useState(false);
   const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
@@ -56,6 +57,7 @@ export default function AutomationSettingsHubScreen() {
 
       setEngineMode(config.provider);
       setModelName(config.model);
+      setVisionModelName(config.visionModel);
       setWritePolicy(prefs.writePolicy);
       setWriteMode(prefs.writeMode);
       setAutoProcess(autoEnabled);
@@ -139,7 +141,9 @@ export default function AutomationSettingsHubScreen() {
               {activePreset.shortLabel}
             </Text>
             <Text variant="caption" tone="muted" numberOfLines={1}>
-              {engineReady ? modelName || activePreset.defaultModel : 'Add an API key to activate'}
+              {engineReady
+                ? `Text: ${modelName || activePreset.defaultModel} · Image: ${visionModelName || activePreset.defaultVisionModel}`
+                : 'Add an API key to activate'}
             </Text>
           </View>
           <Chip
@@ -170,10 +174,10 @@ export default function AutomationSettingsHubScreen() {
         />
         <Card padding={0}>
           <ListItem
-            title="Provider & API key"
+            title="Provider & models"
             subtitle={
               engineReady
-                ? `${activePreset.shortLabel} · ${modelName || activePreset.defaultModel}`
+                ? `${activePreset.shortLabel} · ${modelName || activePreset.defaultModel} / ${visionModelName || activePreset.defaultVisionModel}`
                 : `${activePreset.shortLabel} · Key needed`
             }
             icon="key-outline"

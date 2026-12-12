@@ -64,6 +64,7 @@ const parseNotificationsSchema = providerConfigSchema.extend({
 const providerEntrySchema = z.object({
     apiKey: z.string().max(500).default(''),
     model: z.string().max(120).default(''),
+    visionModel: z.string().max(120).optional(),
     baseUrl: z.string().max(400).default(''),
 });
 

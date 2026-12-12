@@ -6,6 +6,8 @@ import {
   getActiveAiConfig,
   getAiMemories,
   getCloudProviderPreset,
+  getProviderCredentials,
+  isImageUnsupportedError,
   type AgentChatTurnMessage,
   type AgentImageAttachment,
   type AgentToolDef,
@@ -169,19 +171,81 @@ async function isOfflineLocalLedger(): Promise<boolean> {
   return mode === 'local';
 }
 
+function mapServerToolAlias(
+  tool: string,
+  args: Record<string, unknown>,
+): { tool: string; args: Record<string, unknown> } {
+  if (tool === 'list_transactions') {
+    const nextArgs: Record<string, unknown> = { ...args };
+    if (nextArgs.q !== undefined && nextArgs.query === undefined) {
+      nextArgs.query = nextArgs.q;
+    }
+    delete nextArgs.q;
+    delete nextArgs.status;
+    return { tool: 'search_transactions', args: nextArgs };
+  }
+  if (tool === 'list_budgets') {
+    return { tool: 'budget_status', args: {} };
+  }
+  if (tool === 'net_worth_breakdown') {
+    return { tool: 'get_net_worth', args };
+  }
+  return { tool, args };
+}
+
+function buildServerFallbackTools(): AgentToolDef[] {
+  return LOCAL_TOOL_DEFINITIONS.map((def) => {
+    if (def.name === 'list_transactions') {
+      return {
+        ...def,
+        name: 'search_transactions',
+        description: 'Find transactions by text query, category, date range or amount.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string' },
+            category: { type: 'string' },
+            limit: { type: 'number' },
+          },
+        },
+      };
+    }
+    if (def.name === 'list_budgets') {
+      return { ...def, name: 'budget_status' };
+    }
+    if (def.name === 'net_worth_breakdown') {
+      return { ...def, name: 'get_net_worth' };
+    }
+    return def;
+  });
+}
+
+async function fetchServerToolCatalog(): Promise<AgentToolDef[]> {
+  try {
+    const res = await api.get<{ data?: AgentToolDef[] }>('/ai/tools');
+    if (Array.isArray(res.data?.data) && res.data.data.length > 0) {
+      return res.data.data;
+    }
+  } catch {
+    // Fall back to static server-compatible definitions when /ai/tools is unavailable
+  }
+  return buildServerFallbackTools();
+}
+
 async function executeServerTool(
   tool: string,
   args: Record<string, unknown>,
   writeMode: AiWriteMode,
 ): Promise<MobileExecutedTool> {
+  const mapped = mapServerToolAlias(tool, args);
   const res = await api.post<{ data: MobileExecutedTool }>('/ai/tools/execute', {
-    tool,
-    arguments: args,
+    tool: mapped.tool,
+    arguments: mapped.args,
     writeMode,
   });
   return {
     ...res.data.data,
-    label: res.data.data.label ?? describeMobileToolActivity(tool, args, true),
+    label: res.data.data.label ?? describeMobileToolActivity(mapped.tool, mapped.args, true),
   };
 }
 
@@ -400,12 +464,16 @@ async function runDirectCloudLoop(params: {
   autonomous?: boolean;
   onStatus?: (text: string) => void;
 }): Promise<MobileAgentTurnResult> {
+  const baseTools = params.offline
+    ? LOCAL_TOOL_DEFINITIONS
+    : await fetchServerToolCatalog();
   const allTools = params.autonomous
     ? [
-        ...LOCAL_TOOL_DEFINITIONS,
+        ...baseTools,
         ...VIRTUAL_TOOLS.filter((t) => t.name !== 'ask_account_choice'),
       ]
-    : [...LOCAL_TOOL_DEFINITIONS, ...VIRTUAL_TOOLS];
+    : [...baseTools, ...VIRTUAL_TOOLS];
+  const txSearchTool = params.offline ? 'list_transactions' : 'search_transactions';
   const accessMap = new Map(allTools.map((t) => [t.name, t.access]));
   const descMap = new Map(allTools.map((t) => [t.name, t.description]));
   const executedTools: MobileExecutedTool[] = [];
@@ -434,9 +502,9 @@ async function runDirectCloudLoop(params: {
         'Amounts in tool inputs are rupees. Always call list_accounts before preparing a transaction.',
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
-        'RECEIPT & IMAGE UNDERSTANDING: When the user uploads receipt, bill, invoice, or payment screenshot images, carefully read the merchant, line items, subtotal/tax/tip, total amount, date, and payment method. Call list_accounts and list_transactions (to check for duplicates) first. If the receipt shows ambiguity (unknown paying account, split items across categories, or unsure category), ask crisp clarifying questions or call ask_account_choice / suggest_create_account before finalizing. Once clear, draft the transaction cleanly using quick_add_expense or post_transaction.',
+        `RECEIPT & IMAGE UNDERSTANDING: When the user uploads receipt, bill, invoice, or payment screenshot images, carefully read the merchant, line items, subtotal/tax/tip, total amount, date, and payment method. Call list_accounts and ${txSearchTool} (to check for duplicates) first. If the receipt shows ambiguity (unknown paying account, split items across categories, or unsure category), ask crisp clarifying questions or call ask_account_choice / suggest_create_account before finalizing. Once clear, draft the transaction cleanly using quick_add_expense or post_transaction.`,
         params.autonomous
-          ? 'AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts, list_drafts, and list_transactions first to inspect accounts and avoid duplicating existing drafts or transactions, match accounts semantically, skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save valid transactions as DRAFTs.'
+          ? `AUTONOMOUS NOTIFICATION DRAFTING MODE: You are processing captured bank/payment notifications. NEVER ask clarifying questions or pause. Call list_accounts, list_drafts, and ${txSearchTool} first to inspect accounts and avoid duplicating existing drafts or transactions, match accounts semantically, skip OTPs/promos/failed messages, and immediately call quick_add_expense or post_transaction to save valid transactions as DRAFTs.`
           : 'ASK ONLY IF IDENTIFICATION FAILS: When recording an expense without a specified paid_from account and no saved memory defines a default account, call ask_account_choice WITH the matched category filled in and omit paid_from so chat prompts ONLY for paid_from. If all details (amount, description, category, paid_from) are known, call quick_add_expense right away.',
         params.autonomous
           ? 'MISSING ACCOUNTS & BALANCES: Use post_transaction for income or multi-leg entries. If an alert clearly names a missing bank account, card, income source, or expense category NOT in list_accounts (instead of guessing an unrelated account), call suggest_create_account with prefilled accounts + pendingTransaction (kind, amount, description, paid_from, category, to_account, date) so both the new account and waiting transaction are staged together in Drafts.'
@@ -447,27 +515,70 @@ async function runDirectCloudLoop(params: {
     ...params.messages,
   ];
 
+  let activeProvider: AiEngineId = params.provider;
+  let activeApiKey = params.apiKey;
+  let activeBaseUrl = params.baseUrl;
   let resolvedModel = params.model;
+  let activePreset = preset;
+
   for (let step = 0; step < 5; step += 1) {
     params.onStatus?.(
       step === 0
-        ? `Asking ${preset.shortLabel}…`
-        : `Reviewing results with ${preset.shortLabel}…`,
+        ? `Asking ${activePreset.shortLabel}…`
+        : `Reviewing results with ${activePreset.shortLabel}…`,
     );
-    const turn = await callCloudProviderDirect({
-      provider: params.provider,
-      apiKey: params.apiKey,
-      model: params.model,
-      baseUrl: params.baseUrl,
-      messages: thread,
-      tools: allTools,
-    });
+    let turn: { text: string; toolCalls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>; model: string };
+    try {
+      turn = await callCloudProviderDirect({
+        provider: activeProvider,
+        apiKey: activeApiKey,
+        model: resolvedModel,
+        baseUrl: activeBaseUrl,
+        messages: thread,
+        tools: allTools,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      if (step === 0 && isImageUnsupportedError(msg)) {
+        const fallbacks: AiEngineId[] = (['gemini', 'openai', 'anthropic'] as AiEngineId[]).filter(
+          (id) => id !== activeProvider,
+        );
+        let recovered: typeof turn | null = null;
+        for (const alt of fallbacks) {
+          const creds = await getProviderCredentials(alt);
+          if (!creds.apiKey.trim()) continue;
+          const altPreset = getCloudProviderPreset(alt);
+          params.onStatus?.(`Switching to ${altPreset.shortLabel} for image reading…`);
+          try {
+            recovered = await callCloudProviderDirect({
+              provider: alt,
+              apiKey: creds.apiKey,
+              model: creds.visionModel || creds.model,
+              baseUrl: creds.baseUrl,
+              messages: thread,
+              tools: allTools,
+            });
+            activeProvider = alt;
+            activeApiKey = creds.apiKey;
+            activeBaseUrl = creds.baseUrl;
+            activePreset = altPreset;
+            break;
+          } catch {
+            // Try next configured vision provider
+          }
+        }
+        if (!recovered) throw err;
+        turn = recovered;
+      } else {
+        throw err;
+      }
+    }
     resolvedModel = turn.model;
 
     if (turn.toolCalls.length === 0) {
       return {
         reply: turn.text || 'Done.',
-        provider: params.provider,
+        provider: activeProvider,
         model: resolvedModel,
         executedTools,
         pendingActions: params.autonomous ? autonomousPendingActions : [],
@@ -529,7 +640,7 @@ async function runDirectCloudLoop(params: {
           handled.askAccountPending?.description ||
           turn.text ||
           'Which account did you pay from? Select one below to continue.',
-        provider: params.provider,
+        provider: activeProvider,
         model: resolvedModel,
         executedTools,
         pendingActions: handled.askAccountPending ? [handled.askAccountPending] : [],
@@ -581,7 +692,7 @@ async function runDirectCloudLoop(params: {
           (pendingActions.some((p) => p.needsAccountSelection)
             ? 'Which account did you pay from? Select it below before saving.'
             : 'Review and approve the action below to update your offline ledger.'),
-        provider: params.provider,
+        provider: activeProvider,
         model: resolvedModel,
         executedTools,
         pendingActions,
@@ -637,7 +748,7 @@ async function runDirectCloudLoop(params: {
 
   return {
     reply: 'Reached max AI tool steps.',
-    provider: params.provider,
+    provider: activeProvider,
     model: resolvedModel,
     executedTools,
     pendingActions: params.autonomous ? autonomousPendingActions : [],
@@ -665,6 +776,7 @@ export async function runMobileAgentTurn(
   const effectiveWriteMode = options?.writeMode ?? config.writeMode;
   const autonomous = Boolean(options?.autonomous);
   const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
+  const routedModel = hasImages ? config.visionModel || config.model : config.model;
 
   let result: MobileAgentTurnResult;
 
@@ -677,7 +789,7 @@ export async function runMobileAgentTurn(
     const res = await api.post<{ data: MobileAgentTurnResult }>('/ai/agent', {
       provider: config.provider,
       apiKey: config.apiKey,
-      model: config.model,
+      model: routedModel,
       baseUrl: config.baseUrl,
       messages,
       memories,
@@ -691,7 +803,7 @@ export async function runMobileAgentTurn(
     result = await runDirectCloudLoop({
       provider: config.provider,
       apiKey: config.apiKey,
-      model: config.model,
+      model: routedModel,
       baseUrl: config.baseUrl,
       offline,
       messages,

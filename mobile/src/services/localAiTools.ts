@@ -337,10 +337,12 @@ export function describeMobileToolActivity(
     case 'list_drafts':
       return done ? 'Checked pending drafts' : 'Checking pending drafts…';
     case 'list_budgets':
+    case 'budget_status':
       return done ? 'Checked budgets' : 'Reading your budget status…';
     case 'safe_to_spend':
       return done ? 'Calculated safe-to-spend' : 'Calculating safe-to-spend…';
     case 'net_worth_breakdown':
+    case 'get_net_worth':
       return done ? 'Calculated net worth' : 'Checking your net worth breakdown…';
     case 'list_shared_groups':
       return done ? 'Checked shared groups' : 'Looking up your shared groups…';
