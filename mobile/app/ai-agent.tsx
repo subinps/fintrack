@@ -9,8 +9,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -19,17 +20,16 @@ import {
   Card,
   Chip,
   IconButton,
-  ListItem,
   SelectField,
-  Sheet,
   Text,
-  TextField,
   useScaledTextMetrics,
   useSnackbar,
   useTheme,
   type SelectOption,
 } from '../src/design-system';
-import { alpha, radius, space } from '../src/design-system/tokens';
+import { alpha, motion, radius, space } from '../src/design-system/tokens';
+
+const EASE_OUT_FN = Easing.out(Easing.cubic);
 import { useAuth } from '../src/context/AuthContext';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import {
@@ -54,7 +54,6 @@ import {
   applyMobileMemoryMutations,
   getActiveAiConfig,
   getAiMemories,
-  saveAiMemories,
   syncAiSettingsFromServer,
   type AiEngineConfig,
 } from '../src/services/aiProviders';
@@ -114,26 +113,26 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
 
 const QUICK_ACTIONS = [
   {
-    title: 'Log expense',
-    subtitle: 'Record ₹240 coffee',
+    title: 'Record ₹240 coffee',
+    subtitle: 'Try logging an expense from plain text',
     icon: 'cafe-outline' as const,
     prompt: 'Record ₹240 coffee expense',
   },
   {
-    title: 'Net worth',
-    subtitle: 'Assets & debt total',
+    title: 'Net worth summary',
+    subtitle: 'Check total assets minus liabilities',
     icon: 'pie-chart-outline' as const,
     prompt: 'What is my net worth breakdown?',
   },
   {
     title: 'Safe to spend',
-    subtitle: 'Left for this month',
+    subtitle: 'See how much room is left this month',
     icon: 'wallet-outline' as const,
     prompt: 'How much is safe to spend?',
   },
   {
-    title: 'Default account',
-    subtitle: 'Use Cash automatically',
+    title: 'Set Cash as default',
+    subtitle: 'Remember which account to use automatically',
     icon: 'bookmark-outline' as const,
     prompt: 'Remember to use Cash when no account is specified',
   },
@@ -656,10 +655,9 @@ function MobileActionCard({
 }
 
 export default function AiAgentScreen() {
-  const { colors, fonts } = useTheme();
+  const { colors, dark, fonts, shadow, reduceMotion } = useTheme();
   const inputMetrics = useScaledTextMetrics('body');
   const router = useRouter();
-  const routeParams = useLocalSearchParams<{ memories?: string }>();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
@@ -687,8 +685,6 @@ export default function AiAgentScreen() {
   const [engineInfo, setEngineInfo] = useState<ActiveAiParserInfo | null>(null);
   const [engineConfig, setEngineConfig] = useState<AiEngineConfig | null>(null);
   const [memories, setMemories] = useState<string[]>([]);
-  const [memoriesOpen, setMemoriesOpen] = useState(false);
-  const [newMemoryDraft, setNewMemoryDraft] = useState('');
 
   const [messages, setMessages] = useState<ChatBubble[]>([
     {
@@ -726,12 +722,6 @@ export default function AiAgentScreen() {
       .catch(() => undefined);
   }, []);
 
-  useEffect(() => {
-    if (routeParams.memories === '1') {
-      setMemoriesOpen(true);
-    }
-  }, [routeParams.memories]);
-
   useFocusEffect(
     useCallback(() => {
       refreshEngineAndMemories();
@@ -752,37 +742,9 @@ export default function AiAgentScreen() {
     void queryClient.invalidateQueries({ queryKey: ['goals'] });
   }, [queryClient]);
 
-  const defaultAccountInMemory = useMemo(() => {
-    const entry = memories.find((m) => m.toLowerCase().startsWith('default paying account:'));
-    return entry ? entry.split(':').slice(1).join(':').trim() : '';
-  }, [memories]);
-
-  const handleSetDefaultAccountMemory = async (accountName: string) => {
-    if (!accountName) {
-      const next = memories.filter(
-        (m) => !m.toLowerCase().startsWith('default paying account:'),
-      );
-      setMemories(await saveAiMemories(next));
-      return;
-    }
-    const next = await applyMobileMemoryMutations([
-      { action: 'save', text: `Default paying account: ${accountName}` },
-    ]);
-    setMemories(next);
-    snackbar.show({ message: `Default account set to ${accountName}`, tone: 'income' });
-  };
-
-  const handleAddMemory = async () => {
-    const clean = newMemoryDraft.trim();
-    if (!clean) return;
-    const next = await applyMobileMemoryMutations([{ action: 'save', text: clean }]);
-    setMemories(next);
-    setNewMemoryDraft('');
-  };
-
-  const handleDeleteMemory = async (memoryText: string) => {
-    const next = await applyMobileMemoryMutations([{ action: 'delete', text: memoryText }]);
-    setMemories(next);
+  const handleResetChat = () => {
+    setMessages((prev) => (prev.length > 0 ? [prev[0]] : []));
+    setDraft('');
   };
 
   const handleSend = async (overrideText?: string) => {
@@ -953,35 +915,30 @@ export default function AiAgentScreen() {
     );
   };
 
-  const defaultAccountOptions: SelectOption<string>[] = useMemo(
-    () => [
-      { value: '', label: 'Ask me every time', subtitle: 'Show account picker when omitted', icon: 'help-circle-outline' },
-      ...paymentAccounts.map((a) => ({
-        value: a.name,
-        label: a.name,
-        subtitle: a.type === 'LIABILITY' ? 'Credit / Liability' : a.subType || 'Asset account',
-        icon: (a.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline') as 'card-outline' | 'wallet-outline',
-      })),
-    ],
-    [paymentAccounts],
-  );
-
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AppBar
         title="FinTrack AI"
         subtitle={
           engineInfo?.ready
-            ? `${engineInfo.label} · ${isLocalMode ? 'Offline' : 'Synced'}`
+            ? `${engineInfo.label} · ${engineConfig?.writePolicy === 'AUTO' ? 'Auto-save' : 'Ask first'} · ${isLocalMode ? 'Offline' : 'Synced'}`
             : 'Tap settings to connect AI'
         }
         onBack={() => router.back()}
         actions={
           <View style={styles.headerActions}>
+            {messages.length > 1 ? (
+              <IconButton
+                icon="refresh-outline"
+                label="New chat"
+                onPress={handleResetChat}
+              />
+            ) : null}
             <IconButton
               icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
               label="Saved memories"
-              onPress={() => setMemoriesOpen(true)}
+              badge={memories.length > 0 ? memories.length : undefined}
+              onPress={() => router.push('/automation/memories')}
             />
             <IconButton
               icon="options-outline"
@@ -1005,11 +962,22 @@ export default function AiAgentScreen() {
             messages.length === 1 ? styles.emptyChatContent : undefined,
           ]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          showsVerticalScrollIndicator={false}
         >
           {messages.length === 1 ? (
             <View style={styles.emptyHero}>
-              <View style={[styles.heroIconWrap, { backgroundColor: alpha(colors.primary, 0.14) }]}>
-                <Ionicons name="sparkles" size={28} color={colors.primary} />
+              <View
+                style={[
+                  styles.heroIconWrap,
+                  {
+                    backgroundColor: colors.primarySoft,
+                    borderColor: alpha(colors.primary, 0.25),
+                    borderWidth: StyleSheet.hairlineWidth,
+                  },
+                ]}
+              >
+                <Ionicons name="sparkles" size={28} color={colors.primaryStrong} />
               </View>
               <Text variant="h2" style={styles.heroTitle}>
                 How can I help today?
@@ -1018,7 +986,14 @@ export default function AiAgentScreen() {
                 Log expenses in plain English, check safe-to-spend, or manage default account rules.
               </Text>
 
-              {!engineInfo?.ready ? (
+              {engineInfo?.ready ? (
+                <Chip
+                  label={`${engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}`}
+                  icon="hardware-chip-outline"
+                  compact
+                  onPress={() => router.push('/automation/settings')}
+                />
+              ) : (
                 <Card
                   padding={space.md}
                   style={[
@@ -1039,36 +1014,45 @@ export default function AiAgentScreen() {
                     onPress={() => router.push('/automation/settings')}
                   />
                 </Card>
-              ) : null}
+              )}
 
-              <View style={styles.actionGrid}>
+              <View style={styles.suggestionList}>
+                <Text variant="eyebrow" tone="muted" style={{ paddingHorizontal: 2 }}>
+                  TRY ASKING
+                </Text>
                 {QUICK_ACTIONS.map((item) => (
                   <Pressable
                     key={item.title}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.title}
+                    unstable_pressDelay={0}
+                    pressRetentionOffset={8}
                     onPress={() => void handleSend(item.prompt)}
                     android_ripple={{ color: colors.borderStrong }}
                     style={({ pressed }) => [
-                      styles.actionTile,
+                      styles.suggestionRow,
                       {
                         backgroundColor: pressed ? colors.surfaceStrong : colors.card,
-                        borderColor: colors.border,
+                        borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
                       },
+                      shadow(1),
                     ]}
                   >
                     <View
                       style={[
-                        styles.tileIcon,
+                        styles.suggestionIcon,
                         { backgroundColor: alpha(colors.primary, 0.14) },
                       ]}
                     >
-                      <Ionicons name={item.icon} size={18} color={colors.primary} />
+                      <Ionicons name={item.icon} size={18} color={colors.primaryStrong} />
                     </View>
-                    <Text variant="label" numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <Text variant="caption" tone="muted" numberOfLines={1}>
-                      {item.subtitle}
-                    </Text>
+                    <View style={styles.suggestionText}>
+                      <Text variant="label">{item.title}</Text>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {item.subtitle}
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={16} color={colors.mutedForeground} />
                   </Pressable>
                 ))}
               </View>
@@ -1080,19 +1064,36 @@ export default function AiAgentScreen() {
             .map((msg) => {
             const isUser = msg.role === 'user';
             return (
-              <View
+              <Animated.View
                 key={msg.id}
+                entering={reduceMotion ? undefined : FadeInDown.duration(170).easing(EASE_OUT_FN)}
                 style={[styles.bubbleWrap, isUser ? styles.bubbleRight : styles.bubbleLeft]}
               >
-                <Card
-                  padding={space.md}
+                <View
                   style={[
                     styles.bubbleCard,
                     {
                       backgroundColor: isUser ? colors.primarySolid : colors.card,
+                      borderColor: isUser
+                        ? 'transparent'
+                        : alpha(colors.foreground, dark ? 0.08 : 0.06),
+                      borderWidth: isUser ? 0 : StyleSheet.hairlineWidth,
+                      borderBottomRightRadius: isUser ? 6 : radius.lg,
+                      borderTopLeftRadius: !isUser ? 6 : radius.lg,
                     },
+                    !isUser ? shadow(1) : null,
                   ]}
                 >
+                  {!isUser ? (
+                    <View style={styles.assistantMeta}>
+                      <View style={[styles.assistantDot, { backgroundColor: colors.primarySoft }]}>
+                        <Ionicons name="sparkles" size={11} color={colors.primaryStrong} />
+                      </View>
+                      <Text variant="eyebrow" tone="muted">
+                        FINTRACK AI
+                      </Text>
+                    </View>
+                  ) : null}
                   <ChatMarkdown content={msg.content} inverse={isUser} />
 
                   {msg.executedTools && msg.executedTools.length > 0 ? (
@@ -1193,20 +1194,34 @@ export default function AiAgentScreen() {
                       />
                     ),
                   )}
-                </Card>
-              </View>
+                </View>
+              </Animated.View>
             );
           })}
 
           {sending ? (
-            <View style={[styles.bubbleWrap, styles.bubbleLeft]}>
-              <Card padding={space.md} style={styles.thinkingCard}>
-                <ActivityIndicator size="small" color={colors.primary} />
+            <Animated.View
+              entering={reduceMotion ? undefined : FadeInDown.duration(160).easing(EASE_OUT_FN)}
+              style={[styles.bubbleWrap, styles.bubbleLeft]}
+            >
+              <View
+                style={[
+                  styles.thinkingCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
+                  },
+                  shadow(1),
+                ]}
+              >
+                <View style={[styles.assistantDot, { backgroundColor: colors.primarySoft }]}>
+                  <ActivityIndicator size="small" color={colors.primaryStrong} />
+                </View>
                 <Text variant="caption" tone="muted">
                   {statusText}
                 </Text>
-              </Card>
-            </View>
+              </View>
+            </Animated.View>
           ) : null}
         </ScrollView>
 
@@ -1230,7 +1245,7 @@ export default function AiAgentScreen() {
               label={`Memories (${memories.length})`}
               icon="bookmark-outline"
               compact
-              onPress={() => setMemoriesOpen(true)}
+              onPress={() => router.push('/automation/memories')}
             />
           </ScrollView>
         ) : null}
@@ -1250,8 +1265,9 @@ export default function AiAgentScreen() {
               styles.inputPill,
               {
                 backgroundColor: colors.card,
-                borderColor: colors.border,
+                borderColor: alpha(colors.foreground, dark ? 0.12 : 0.08),
               },
+              shadow(1),
             ]}
           >
             <TextInput
@@ -1274,6 +1290,8 @@ export default function AiAgentScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Send message"
+              unstable_pressDelay={0}
+              pressRetentionOffset={8}
               disabled={!draft.trim() || sending}
               onPress={() => void handleSend()}
               style={({ pressed }) => [
@@ -1297,68 +1315,6 @@ export default function AiAgentScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
-
-      <Sheet
-        visible={memoriesOpen}
-        onClose={() => setMemoriesOpen(false)}
-        title="Saved Memories"
-        description="Rules your AI assistant follows automatically, such as a default paying account."
-      >
-        <View style={{ gap: space.md }}>
-          <SelectField
-            label="Default paying account"
-            placeholder="Ask me every time"
-            value={defaultAccountInMemory}
-            options={defaultAccountOptions}
-            sheetTitle="Default paying account"
-            sheetDescription="Used whenever you log an expense without naming an account."
-            onChange={(val) => void handleSetDefaultAccountMemory(val)}
-          />
-
-          <View style={styles.memoryAddRow}>
-            <View style={styles.flex}>
-              <TextField
-                label="Add a custom rule"
-                placeholder="e.g. Categorize Swiggy as Food & Dining"
-                value={newMemoryDraft}
-                onChangeText={setNewMemoryDraft}
-                onSubmitEditing={() => void handleAddMemory()}
-              />
-            </View>
-            <Button
-              label="Save"
-              size="sm"
-              variant="tonal"
-              disabled={!newMemoryDraft.trim()}
-              onPress={() => void handleAddMemory()}
-            />
-          </View>
-
-          {memories.length === 0 ? (
-            <Text variant="caption" tone="muted">
-              No saved memories yet. Ask the assistant to remember something or pick a default account above.
-            </Text>
-          ) : (
-            <View style={{ gap: space.xs }}>
-              {memories.map((mem) => (
-                <ListItem
-                  key={mem}
-                  title={mem}
-                  icon="bookmark-outline"
-                  padded={false}
-                  trailing={
-                    <IconButton
-                      icon="trash-outline"
-                      label="Delete memory"
-                      onPress={() => void handleDeleteMemory(mem)}
-                    />
-                  }
-                />
-              ))}
-            </View>
-          )}
-        </View>
-      </Sheet>
     </View>
   );
 }
@@ -1386,9 +1342,10 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   heroIconWrap: {
-    width: 56,
-    height: 56,
+    width: 58,
+    height: 58,
     borderRadius: 20,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1407,28 +1364,34 @@ const styles = StyleSheet.create({
   setupBannerText: {
     gap: 2,
   },
-  actionGrid: {
+  suggestionList: {
     width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: space.sm,
     marginTop: space.xs,
   },
-  actionTile: {
-    width: '48%',
-    flexGrow: 1,
-    borderWidth: 1,
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.lg,
-    padding: space.md,
-    gap: 4,
+    borderCurve: 'continuous',
+    paddingHorizontal: space.md + 2,
+    paddingVertical: space.md,
+    overflow: 'hidden',
   },
-  tileIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+  suggestionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    flexShrink: 0,
+  },
+  suggestionText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   quickBarWrap: {
     flexGrow: 0,
@@ -1450,7 +1413,23 @@ const styles = StyleSheet.create({
   },
   bubbleCard: {
     maxWidth: '90%',
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    padding: space.md,
     gap: space.xs,
+  },
+  assistantMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginBottom: 2,
+  },
+  assistantDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   toolChips: {
     flexDirection: 'row',
@@ -1497,6 +1476,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
+    borderRadius: radius.lg,
+    borderTopLeftRadius: 6,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
   },
   composer: {
     paddingHorizontal: space.md,
@@ -1507,8 +1492,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: space.xs,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 24,
+    borderCurve: 'continuous',
     paddingLeft: space.md,
     paddingRight: 6,
     paddingVertical: 6,
@@ -1525,11 +1511,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  memoryAddRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.xs,
   },
   draftBanner: {
     flexDirection: 'row',

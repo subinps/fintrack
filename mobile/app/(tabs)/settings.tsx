@@ -1,16 +1,17 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ACCENT_PRESETS,
   Button,
   Card,
   Chip,
-  ChoiceCard,
   ListItem,
   Screen,
   SectionHeader,
+  SegmentedControl,
+  SubTabScene,
   Text,
   useTheme,
 } from '../../src/design-system';
@@ -23,8 +24,11 @@ import { selectionHaptic } from '../../src/lib/haptics';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import { HUB_GROUP_META, HUB_SCREENS } from '../../src/lib/navigationLayout';
 
+type HubSection = 'SETTINGS' | 'TOOLS';
+
 function SettingsScreenContent() {
   const router = useRouter();
+  const { section } = useLocalSearchParams<{ section?: string }>();
   const { isLocalMode } = useAuth();
   const { data: user, refetch: refetchUser, isRefetching: userRefreshing } = useGetUser();
   const { data: sessions } = useGetSessions();
@@ -33,6 +37,8 @@ function SettingsScreenContent() {
 
   const {
     colors,
+    dark,
+    shadow,
     mode,
     accent,
     density,
@@ -43,6 +49,22 @@ function SettingsScreenContent() {
     hubLayout,
     enabledModules,
   } = useTheme();
+
+  const [tab, setTab] = useState<HubSection>(
+    section?.toLowerCase() === 'tools' ? 'TOOLS' : 'SETTINGS',
+  );
+  const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
+
+  useEffect(() => {
+    if (section?.toLowerCase() === 'tools') setTab('TOOLS');
+    else if (section?.toLowerCase() === 'settings') setTab('SETTINGS');
+  }, [section]);
+
+  const switchSection = (next: HubSection) => {
+    if (next === tab) return;
+    setTabDir(next === 'TOOLS' ? 'next' : 'prev');
+    setTab(next);
+  };
 
   const initials = (user?.name ?? 'F')
     .split(' ')
@@ -96,9 +118,24 @@ function SettingsScreenContent() {
     [colors.equity, colors.info, colors.primary, colors.warning, enabledModules.budgets, enabledModules.splits],
   );
 
+  const visibleHubGroups = useMemo(
+    () =>
+      hubLayout.groupOrder
+        .filter((groupId) => !hubLayout.hiddenGroups.includes(groupId))
+        .map((groupId) => ({
+          groupId,
+          meta: HUB_GROUP_META[groupId],
+          items: HUB_SCREENS.filter(
+            (item) => item.groupId === groupId && !hubLayout.hiddenScreens.includes(item.id),
+          ),
+        }))
+        .filter((g) => g.items.length > 0),
+    [hubLayout.groupOrder, hubLayout.hiddenGroups, hubLayout.hiddenScreens],
+  );
+
   return (
     <Screen
-      title="More & Settings"
+      title="Settings & Hub"
       refreshing={userRefreshing}
       onRefresh={() => {
         if (!isLocalMode) void refetchUser();
@@ -113,164 +150,222 @@ function SettingsScreenContent() {
           onPress={() => router.push('/customize-navigation')}
         />
       }
-    >
-      <Card
-        entering
-        padding={space.lg}
-        onPress={() => router.push('/settings/account')}
-        accessibilityLabel="Account, backups & data"
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View
-            style={[
-              styles.avatar,
-              {
-                backgroundColor: colors.primarySoft,
-              },
-            ]}
-          >
-            <Text variant="title" tone="primary">
-              {initials}
-            </Text>
-          </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
-              {user?.name ?? 'Your account'}
-            </Text>
-            <Text variant="caption" tone="muted" numberOfLines={1}>
-              {user?.email ?? 'Signed in on this device'}
-            </Text>
-          </View>
-          <Chip
-            label={isLocalMode ? 'On device' : 'Synced'}
-            icon={isLocalMode ? 'phone-portrait-outline' : 'cloud-done-outline'}
-            compact
-            tone={isLocalMode ? colors.warning : colors.income}
-          />
-        </View>
-      </Card>
-
-      <ChoiceCard
-        title="FinTrack AI Assistant"
-        subtitle="Record expenses naturally, check budgets & sync AI keys"
-        icon="sparkles-outline"
-        tone={colors.equity}
-        badge="AI"
-        onPress={() => router.push('/ai-agent')}
-        trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
-      />
-
-      {quickShortcuts.length > 0 ? (
-        <View style={styles.shortcutRow}>
-          {quickShortcuts.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-              android_ripple={{ color: alpha(item.tone, 0.14) }}
-              onPress={() => {
-                void selectionHaptic();
-                router.push(item.route as never);
-              }}
-              style={[
-                styles.shortcutTile,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: alpha(colors.foreground, 0.06),
-                },
-              ]}
-            >
-              <View style={[styles.shortcutIcon, { backgroundColor: alpha(item.tone, 0.14) }]}>
-                <Ionicons name={item.icon} size={20} color={item.tone} />
-              </View>
-              <Text variant="caption" weight="600" numberOfLines={1} style={{ textAlign: 'center' }}>
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Preferences & account" icon="settings-outline" iconTone={colors.primary} />
-        <Card entering padding={0}>
-          <ListItem
-            title="Appearance & layout"
-            subtitle={`${modeLabel} · ${accentLabel} · ${densityLabel} · ${textLabel}`}
-            icon="color-palette-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => router.push('/settings/appearance')}
-          />
-          <ListItem
-            title="Display, currency & format"
-            subtitle={`${currency} (${numberSystem === 'indian' ? 'Lakhs' : 'Millions'})${privacy ? ' · Privacy on' : ''}`}
-            icon="globe-outline"
-            iconTone={colors.income}
-            chevron
-            divider
-            onPress={() => router.push('/settings/preferences')}
-          />
-          <ListItem
-            title="Notifications & app lock"
-            subtitle={pushPrefs.enabled ? 'Push & reminders active' : 'Reminders paused'}
-            icon="notifications-outline"
-            iconTone={colors.warning}
-            chevron
-            divider
-            onPress={() => router.push('/settings/notifications')}
-          />
-          <ListItem
-            title="Account, backups & data"
-            subtitle={
-              isLocalMode
-                ? 'On-device ledger · JSON backups & reset'
-                : `${sessions ? `${sessions.length} ${sessions.length === 1 ? 'device' : 'devices'} · ` : ''}Password, backups & reset`
-            }
-            icon="person-circle-outline"
-            iconTone={colors.info}
-            chevron
-            divider
+      headerExtra={
+        <View style={{ gap: space.md, paddingTop: space.xs }}>
+          <Card
+            padding={space.lg}
             onPress={() => router.push('/settings/account')}
-          />
-          <ListItem
-            title="AI engine & alert capture"
-            subtitle="Cloud API / Offline AI, safety mode, monitored apps & keywords"
-            icon="sparkles-outline"
-            iconTone={colors.equity}
-            chevron
-            divider
-            onPress={() => router.push('/automation/settings')}
-          />
-          <ListItem
-            title="Modules & navigation"
-            subtitle={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active · Customize tabs & Home`}
-            icon="apps-outline"
-            iconTone={colors.investments}
-            chevron
-            onPress={() => router.push('/customize-navigation')}
-          />
-        </Card>
-      </View>
+            accessibilityLabel="Account, profile and security"
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <View style={[styles.avatar, { backgroundColor: colors.primarySoft }]}>
+                <Text variant="title" tone="primary">
+                  {initials}
+                </Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text variant="title" numberOfLines={1}>
+                  {user?.name ?? 'Your account'}
+                </Text>
+                <Text variant="caption" tone="muted" numberOfLines={1} selectable>
+                  {user?.email ?? 'Signed in on this device'}
+                </Text>
+              </View>
+              <Chip
+                label={isLocalMode ? 'On device' : 'Synced'}
+                icon={isLocalMode ? 'phone-portrait-outline' : 'cloud-done-outline'}
+                compact
+                tone={isLocalMode ? colors.warning : colors.income}
+              />
+            </View>
+          </Card>
 
-      {hubLayout.groupOrder
-        .filter((groupId) => !hubLayout.hiddenGroups.includes(groupId))
-        .map((groupId) => {
-          const meta = HUB_GROUP_META[groupId];
-          const items = HUB_SCREENS.filter(
-            (item) => item.groupId === groupId && !hubLayout.hiddenScreens.includes(item.id),
-          );
-          if (items.length === 0) return null;
-          return (
-            <View key={groupId} style={{ gap: space.sm }}>
+          {quickShortcuts.length > 0 ? (
+            <View style={styles.shortcutRow}>
+              {quickShortcuts.map((item) => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  unstable_pressDelay={0}
+                  pressRetentionOffset={8}
+                  android_ripple={{ color: alpha(item.tone, 0.14) }}
+                  onPress={() => {
+                    void selectionHaptic();
+                    router.push(item.route as never);
+                  }}
+                  style={({ pressed }) => [
+                    styles.shortcutTile,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+                    },
+                    shadow(1),
+                  ]}
+                >
+                  <View style={[styles.shortcutIcon, { backgroundColor: alpha(item.tone, 0.14) }]}>
+                    <Ionicons name={item.icon} size={19} color={item.tone} />
+                  </View>
+                  <Text
+                    variant="caption"
+                    weight="600"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.86}
+                    style={{ textAlign: 'center' }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          <SegmentedControl<HubSection>
+            variant="tabs"
+            value={tab}
+            onChange={switchSection}
+            accessibilityLabel="Settings or Workspace tools"
+            options={[
+              { value: 'SETTINGS', label: 'Settings', icon: 'settings-outline' },
+              { value: 'TOOLS', label: 'Workspace & tools', icon: 'apps-outline' },
+            ]}
+          />
+        </View>
+      }
+    >
+      {tab === 'SETTINGS' ? (
+        <SubTabScene tabKey="SETTINGS" direction={tabDir} style={styles.sectionStack}>
+          <View style={styles.groupBlock}>
+            <SectionHeader
+              title="App & display"
+              eyebrow="PERSONALIZATION"
+              icon="color-palette-outline"
+              iconTone={colors.primary}
+            />
+            <Card padding={0}>
+              <ListItem
+                title="Appearance & layout"
+                subtitle={`${modeLabel} · ${accentLabel} · ${densityLabel} · ${textLabel}`}
+                icon="color-palette-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/settings/appearance')}
+              />
+              <ListItem
+                title="Currency, format & start tab"
+                subtitle={`${currency} (${numberSystem === 'indian' ? 'Lakhs' : 'Millions'})${privacy ? ' · Privacy on' : ''}`}
+                icon="globe-outline"
+                iconTone={colors.income}
+                chevron
+                divider
+                onPress={() => router.push('/settings/preferences')}
+              />
+              <ListItem
+                title="Modules & navigation"
+                subtitle={`${countEnabledModules(enabledModules)} of ${MODULES_META.length} active · Customize tabs & Home`}
+                icon="apps-outline"
+                iconTone={colors.investments}
+                chevron
+                onPress={() => router.push('/customize-navigation')}
+              />
+            </Card>
+          </View>
+
+          <View style={styles.groupBlock}>
+            <SectionHeader
+              title="Intelligence & alerts"
+              eyebrow="AUTOMATION"
+              icon="sparkles-outline"
+              iconTone={colors.equity}
+            />
+            <Card padding={0}>
+              <ListItem
+                title="FinTrack AI assistant"
+                subtitle="Record entries naturally, check budgets & manage AI memories"
+                icon="chatbubbles-outline"
+                iconTone={colors.equity}
+                badge="Chat"
+                badgeTone={colors.equity}
+                chevron
+                divider
+                onPress={() => router.push('/ai-agent')}
+              />
+              <ListItem
+                title="AI engine & alert capture"
+                subtitle="Cloud BYOK / Offline GGUF, safety mode, apps & keywords"
+                icon="hardware-chip-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/automation/settings')}
+              />
+              <ListItem
+                title="Notifications & app lock"
+                subtitle={pushPrefs.enabled ? 'Push & daily reminders active' : 'Reminders paused · Biometric lock'}
+                icon="notifications-outline"
+                iconTone={colors.warning}
+                chevron
+                divider={!isLocalMode}
+                onPress={() => router.push('/settings/notifications')}
+              />
+              {!isLocalMode ? (
+                <ListItem
+                  title="Connect external AI (MCP)"
+                  subtitle="OAuth 2.1, Personal Access Tokens & MCP tool logs"
+                  icon="git-network-outline"
+                  iconTone={colors.info}
+                  chevron
+                  onPress={() => router.push('/connect-ai')}
+                />
+              ) : null}
+            </Card>
+          </View>
+
+          <View style={styles.groupBlock}>
+            <SectionHeader
+              title="Account & data"
+              eyebrow="SECURITY & BACKUPS"
+              icon="shield-checkmark-outline"
+              iconTone={colors.info}
+            />
+            <Card padding={0}>
+              <ListItem
+                title="Profile, password & devices"
+                subtitle={
+                  isLocalMode
+                    ? 'On-device ledger · Switch to cloud anytime'
+                    : `${sessions ? `${sessions.length} ${sessions.length === 1 ? 'device' : 'devices'} signed in · ` : ''}Name, password & Google`
+                }
+                icon="person-circle-outline"
+                iconTone={colors.info}
+                chevron
+                divider
+                onPress={() => router.push('/settings/account')}
+              />
+              <ListItem
+                title="Backups, reset & deletion"
+                subtitle="Export or restore JSON backup, reset books, or delete account"
+                icon="server-outline"
+                iconTone={colors.expense}
+                chevron
+                onPress={() => router.push('/settings/data-backup')}
+              />
+            </Card>
+          </View>
+        </SubTabScene>
+      ) : (
+        <SubTabScene tabKey="TOOLS" direction={tabDir} style={styles.sectionStack}>
+          {visibleHubGroups.map(({ groupId, meta, items }) => (
+            <View key={groupId} style={styles.groupBlock}>
               <SectionHeader
                 title={meta.title}
                 hint={meta.hint}
                 icon={meta.icon}
                 iconTone={colors[meta.toneKey]}
               />
-              <Card entering padding={0}>
+              <Card padding={0}>
                 {items.map((item, idx) => (
                   <ListItem
                     key={item.id}
@@ -288,8 +383,9 @@ function SettingsScreenContent() {
                 ))}
               </Card>
             </View>
-          );
-        })}
+          ))}
+        </SubTabScene>
+      )}
     </Screen>
   );
 }
@@ -304,9 +400,9 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -317,20 +413,28 @@ const styles = StyleSheet.create({
   shortcutTile: {
     flex: 1,
     minWidth: 0,
-    minHeight: 82,
+    minHeight: 78,
     borderRadius: radius.lg,
+    borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.xs + 2,
     paddingVertical: space.md,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.xs + 2,
+    overflow: 'hidden',
   },
   shortcutIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sectionStack: {
+    gap: space.xl,
+  },
+  groupBlock: {
+    gap: space.sm,
   },
 });

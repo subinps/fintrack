@@ -161,7 +161,7 @@ export default function CloudEngineSettingsScreen() {
           iconTone={isCloudActive ? colors.income : colors.mutedForeground}
           trailing={
             isCloudActive ? (
-              <Chip label="Active" compact selected tone={colors.income} toneText={colors.surface} />
+              <Chip label="Active" compact selected tone={colors.income} toneText={colors.onPrimary} />
             ) : (
               <Button label="Activate" size="sm" variant="tonal" onPress={() => void handleActivateCloud()} />
             )

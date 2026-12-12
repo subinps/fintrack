@@ -7,6 +7,7 @@ import {
   Card,
   Chip,
   ListItem,
+  ProgressBar,
   Screen,
   SectionHeader,
   Text,
@@ -138,7 +139,7 @@ export default function LocalEngineSettingsScreen() {
           iconTone={isLocalActive ? colors.income : colors.mutedForeground}
           trailing={
             isLocalActive ? (
-              <Chip label="Active" compact selected tone={colors.income} toneText={colors.surface} />
+              <Chip label="Active" compact selected tone={colors.income} toneText={colors.onPrimary} />
             ) : hasInstalledModel ? (
               <Button label="Use Offline" size="sm" variant="tonal" onPress={() => void activateLocal()} />
             ) : undefined
@@ -226,16 +227,7 @@ export default function LocalEngineSettingsScreen() {
 
               {isDownloadingThis ? (
                 <View style={{ gap: space.xs }}>
-                  <View
-                    style={{
-                      height: 6,
-                      borderRadius: 999,
-                      backgroundColor: colors.surfaceStrong,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.primary }} />
-                  </View>
+                  <ProgressBar value={percent / 100} height={6} />
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text variant="caption" tone="muted">
                       {`${formatBytes(downloading.writtenBytes)} / ${formatBytes(downloading.totalBytes)} (${percent}%)`}

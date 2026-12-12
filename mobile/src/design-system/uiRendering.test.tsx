@@ -22,6 +22,8 @@ import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
+import { FloatingAiButton, shouldShowFloatingAi } from '../components/FloatingAiButton';
+import * as AuthContextModule from '../context/AuthContext';
 import { SwipeDeck } from './SwipeDeck';
 import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
@@ -64,14 +66,18 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
+const mockPush = jest.fn();
+
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     back: jest.fn(),
-    push: jest.fn(),
+    push: mockPush,
     replace: jest.fn(),
     navigate: jest.fn(),
     canGoBack: () => true,
   }),
+  usePathname: () => '/',
+  useSegments: () => ['(tabs)', 'index'],
 }));
 
 const INITIAL_METRICS = {
@@ -801,5 +807,29 @@ describe('UI rendering and native interaction components', () => {
     expect(onShare).toHaveBeenCalledTimes(1);
     fireEvent.press(getByRole('button', { name: 'Close preview' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('controls FloatingAiButton visibility across routes and navigates to /ai-agent on tap', async () => {
+    expect(shouldShowFloatingAi('/', true, false)).toBe(true);
+    expect(shouldShowFloatingAi('/transactions', true, false)).toBe(true);
+    expect(shouldShowFloatingAi('/ai-agent', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/add-transaction', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/auth/login', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/', false, false)).toBe(false);
+    expect(shouldShowFloatingAi('/', true, true)).toBe(false);
+
+    mockPush.mockClear();
+    const authSpy = jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      token: 'test-token',
+      isLocalMode: false,
+    } as any);
+    try {
+      const { getByRole } = wrap(<FloatingAiButton />);
+      await waitFor(() => expect(getByRole('button', { name: 'Ask FinTrack AI' })).toBeTruthy());
+      fireEvent.press(getByRole('button', { name: 'Ask FinTrack AI' }));
+      expect(mockPush).toHaveBeenCalledWith('/ai-agent');
+    } finally {
+      authSpy.mockRestore();
+    }
   });
 });

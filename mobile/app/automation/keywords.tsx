@@ -112,27 +112,23 @@ export default function KeywordFilterSettingsScreen() {
         <View style={{ gap: space.md }}>
           <SectionHeader title="Manage keywords" />
           <Card padding={space.lg} style={{ gap: space.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.xs }}>
-              <View style={{ flex: 1 }}>
-                <TextField
-                  label="Add keyword"
-                  value={newKeywordDraft}
-                  onChangeText={setNewKeywordDraft}
-                  placeholder="e.g. debited, upi, refund"
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  onSubmitEditing={() => void handleAdd()}
-                />
-              </View>
-              <Button
-                label="Add"
-                variant="tonal"
-                size="sm"
-                icon="add"
-                disabled={!newKeywordDraft.trim()}
-                onPress={() => void handleAdd()}
-              />
-            </View>
+            <TextField
+              label="Add keyword"
+              value={newKeywordDraft}
+              onChangeText={setNewKeywordDraft}
+              placeholder="e.g. debited, upi, refund"
+              autoCapitalize="none"
+              returnKeyType="done"
+              onSubmitEditing={() => void handleAdd()}
+            />
+            <Button
+              label="Add keyword"
+              variant="tonal"
+              icon="add"
+              fullWidth
+              disabled={!newKeywordDraft.trim()}
+              onPress={() => void handleAdd()}
+            />
 
             {keywordList.length > 0 ? (
               <View style={{ gap: space.xs }}>

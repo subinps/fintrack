@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { Easing as RNEasing, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,21 +13,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, computeScaledFontMetrics, useTheme } from '../../src/design-system';
 import { alpha, space, motion } from '../../src/design-system/tokens';
-
-const EASE_OUT = Easing.bezier(...motion.easeOut);
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTransactionDrafts } from '../../src/hooks/useQueries';
 import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
-const TAB_TRANSITION_SPEC = {
-  animation: 'timing' as const,
-  config: {
-    duration: 150,
-    easing: RNEasing.out(RNEasing.cubic),
-  },
-};
+const EASE_OUT = Easing.bezier(...motion.easeOut);
 
 const TabBarButton = React.memo(function TabBarButton({
   routeName,
@@ -200,7 +192,7 @@ function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 export default function TabLayout() {
-  const { colors, reduceMotion } = useTheme();
+  const { colors } = useTheme();
 
   return (
     <Tabs
@@ -211,8 +203,7 @@ export default function TabLayout() {
         headerShown: false,
         lazy: false,
         freezeOnBlur: false,
-        animation: reduceMotion ? 'none' : 'fade',
-        transitionSpec: reduceMotion ? undefined : TAB_TRANSITION_SPEC,
+        animation: 'none',
         sceneStyle: { backgroundColor: colors.background },
       }}
     >

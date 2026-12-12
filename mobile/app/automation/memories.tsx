@@ -1,0 +1,318 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  IconButton,
+  ListItem,
+  Screen,
+  SectionHeader,
+  SelectField,
+  SkeletonList,
+  Text,
+  TextField,
+  useSnackbar,
+  useTheme,
+  type SelectOption,
+} from '../../src/design-system';
+import { alpha, space } from '../../src/design-system/tokens';
+import { useGetAccounts } from '../../src/hooks/useQueries';
+import {
+  applyMobileMemoryMutations,
+  getAiMemories,
+  saveAiMemories,
+  syncAiSettingsFromServer,
+} from '../../src/services/aiProviders';
+
+const SUGGESTED_MEMORY_TEMPLATES = [
+  'Categorize Swiggy and Zomato under Food & Dining',
+  'Treat Uber and Ola trips as Transportation',
+  'Round up cafe and coffee purchases as Dining',
+  'Save split notifications as Drafts before posting',
+] as const;
+
+export default function AiMemoriesScreen() {
+  const { colors } = useTheme();
+  const router = useRouter();
+  const snackbar = useSnackbar();
+  const { data: accounts = [] } = useGetAccounts();
+
+  const [memories, setMemories] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [newRule, setNewRule] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const paymentAccounts = useMemo(
+    () => accounts.filter((a) => a.type === 'ASSET' || a.type === 'LIABILITY'),
+    [accounts],
+  );
+
+  const loadMemories = useCallback(async () => {
+    try {
+      const saved = await getAiMemories();
+      setMemories(saved);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadMemories();
+    }, [loadMemories]),
+  );
+
+  useEffect(() => {
+    void syncAiSettingsFromServer()
+      .then((res) => {
+        if (res.synced) void loadMemories();
+      })
+      .catch(() => undefined);
+  }, [loadMemories]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await syncAiSettingsFromServer().catch(() => undefined);
+      await loadMemories();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const defaultAccountName = useMemo(() => {
+    const entry = memories.find((m) => m.toLowerCase().startsWith('default paying account:'));
+    return entry ? entry.split(':').slice(1).join(':').trim() : '';
+  }, [memories]);
+
+  const customMemories = useMemo(
+    () => memories.filter((m) => !m.toLowerCase().startsWith('default paying account:')),
+    [memories],
+  );
+
+  const defaultAccountOptions: SelectOption<string>[] = useMemo(
+    () => [
+      {
+        value: '',
+        label: 'Ask me every time',
+        subtitle: 'Show account picker when omitted in chat',
+        icon: 'help-circle-outline',
+      },
+      ...paymentAccounts.map((a) => ({
+        value: a.name,
+        label: a.name,
+        subtitle: a.type === 'LIABILITY' ? 'Credit / Liability' : a.subType || 'Asset account',
+        icon: (a.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline') as
+          | 'card-outline'
+          | 'wallet-outline',
+      })),
+    ],
+    [paymentAccounts],
+  );
+
+  const handleSetDefaultAccount = async (accountName: string) => {
+    if (!accountName) {
+      const next = memories.filter(
+        (m) => !m.toLowerCase().startsWith('default paying account:'),
+      );
+      setMemories(await saveAiMemories(next));
+      snackbar.show({ message: 'Cleared default paying account' });
+      return;
+    }
+    const next = await applyMobileMemoryMutations([
+      { action: 'save', text: `Default paying account: ${accountName}` },
+    ]);
+    setMemories(next);
+    snackbar.show({ message: `Default account set to ${accountName}`, tone: 'income' });
+  };
+
+  const handleSaveRule = async (textOverride?: string) => {
+    const clean = (textOverride ?? newRule).trim();
+    if (!clean || saving) return;
+    setSaving(true);
+    try {
+      const next = await applyMobileMemoryMutations([{ action: 'save', text: clean }]);
+      setMemories(next);
+      if (!textOverride) setNewRule('');
+      snackbar.show({ message: 'Saved to AI memory', tone: 'income' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRule = async (text: string) => {
+    const next = await applyMobileMemoryMutations([{ action: 'delete', text }]);
+    setMemories(next);
+    snackbar.show({ message: 'Removed from memory' });
+  };
+
+  const availableTemplates = useMemo(
+    () =>
+      SUGGESTED_MEMORY_TEMPLATES.filter(
+        (tpl) => !memories.some((m) => m.toLowerCase() === tpl.toLowerCase()),
+      ),
+    [memories],
+  );
+
+  return (
+    <Screen
+      title="AI Memories"
+      eyebrow="Saved preferences"
+      subtitle="Default accounts and categorization rules FinTrack AI remembers for you"
+      refreshing={refreshing}
+      onRefresh={() => void onRefresh()}
+      right={
+        <Button
+          label="Open chat"
+          variant="tonal"
+          size="sm"
+          icon="sparkles-outline"
+          onPress={() => router.push('/ai-agent')}
+        />
+      }
+    >
+      <Card padding={space.lg} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 14,
+            borderCurve: 'continuous',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: alpha(colors.primary, 0.14),
+          }}
+        >
+          <Ionicons name="bookmark" size={20} color={colors.primaryStrong} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text variant="title">
+            {memories.length === 0
+              ? 'No rules saved yet'
+              : `${memories.length} active ${memories.length === 1 ? 'memory' : 'memories'}`}
+          </Text>
+          <Text variant="caption" tone="muted">
+            Applied automatically across AI Chat and alert capture
+          </Text>
+        </View>
+      </Card>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader
+          title="Default payment account"
+          hint="Used automatically when an expense omits the bank or card"
+          icon="wallet-outline"
+          iconTone={colors.income}
+        />
+        <Card padding={space.lg} style={{ gap: space.sm }}>
+          <SelectField
+            label="Default paying account"
+            placeholder="Ask me every time"
+            value={defaultAccountName}
+            options={defaultAccountOptions}
+            sheetTitle="Default paying account"
+            sheetDescription="Used whenever you log an expense without specifying an account."
+            onChange={(val) => void handleSetDefaultAccount(val)}
+          />
+        </Card>
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader
+          title="Teach AI a rule"
+          hint="Add merchant, category, or workflow instructions in plain English"
+          icon="create-outline"
+          iconTone={colors.primary}
+        />
+        <Card padding={space.lg} style={{ gap: space.md }}>
+          <TextField
+            label="New preference rule"
+            placeholder="e.g. Always tag Swiggy orders as Food & Dining"
+            value={newRule}
+            onChangeText={setNewRule}
+            multiline
+            returnKeyType="done"
+          />
+          <Button
+            label="Save rule to memory"
+            icon="bookmark-outline"
+            fullWidth
+            loading={saving}
+            disabled={!newRule.trim() || saving}
+            onPress={() => void handleSaveRule()}
+          />
+
+          {availableTemplates.length > 0 ? (
+            <View style={{ gap: space.xs + 2, paddingTop: space.xs }}>
+              <Text variant="caption" tone="muted">
+                Tap a starter rule to add it right away
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                {availableTemplates.map((tpl) => (
+                  <Chip
+                    key={tpl}
+                    label={tpl}
+                    icon="add-circle-outline"
+                    compact
+                    onPress={() => void handleSaveRule(tpl)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </Card>
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader
+          title="Saved rules"
+          hint={
+            customMemories.length > 0
+              ? `${customMemories.length} custom ${customMemories.length === 1 ? 'rule' : 'rules'} stored`
+              : undefined
+          }
+          icon="list-outline"
+          iconTone={colors.equity}
+        />
+        {loading ? (
+          <SkeletonList rows={3} />
+        ) : customMemories.length === 0 ? (
+          <Card>
+            <EmptyState
+              compact
+              icon="bookmark-outline"
+              title="No custom rules yet"
+              body="Save a merchant rule above or tell FinTrack AI “Remember to categorize Uber as Travel” in chat."
+            />
+          </Card>
+        ) : (
+          <Card padding={0}>
+            {customMemories.map((mem, idx) => (
+              <ListItem
+                key={mem}
+                title={mem}
+                icon="bookmark-outline"
+                iconTone={colors.primary}
+                divider={idx < customMemories.length - 1}
+                trailing={
+                  <IconButton
+                    icon="trash-outline"
+                    label={`Delete memory ${mem}`}
+                    size={36}
+                    color={colors.expense}
+                    onPress={() => void handleDeleteRule(mem)}
+                  />
+                }
+              />
+            ))}
+          </Card>
+        )}
+      </View>
+    </Screen>
+  );
+}

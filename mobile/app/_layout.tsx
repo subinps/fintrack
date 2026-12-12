@@ -41,6 +41,7 @@ import {
 } from '@expo-google-fonts/jetbrains-mono';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { AlertProvider } from '../src/context/AlertContext';
+import { FloatingAiButton } from '../src/components/FloatingAiButton';
 import api from '../src/lib/api';
 import {
   DEFAULT_PUSH_PREFERENCES,
@@ -243,19 +244,22 @@ function AutomationBridge() {
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
-  const defaultAnimation = reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_right';
+  const defaultAnimation = (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'ios_from_right') as
+    | 'none'
+    | 'default'
+    | 'ios_from_right';
   const modalOptions = {
     presentation: (Platform.OS === 'ios' ? 'modal' : 'card') as 'modal' | 'card',
     animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'fade_from_bottom') as
       | 'none'
       | 'default'
       | 'fade_from_bottom',
-    animationDuration: 220,
+    animationDuration: 240,
     gestureEnabled: true,
   };
   const fadeBottomOptions = {
     animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 200,
+    animationDuration: 220,
   };
 
   return (
@@ -270,14 +274,14 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 220,
+            animationDuration: 260,
             gestureEnabled: Platform.OS === 'ios',
             fullScreenGestureEnabled: Platform.OS === 'ios',
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="trash" />
-          <Stack.Screen name="notifications" />
+          <Stack.Screen name="notifications" options={fadeBottomOptions} />
           <Stack.Screen name="insights" />
           <Stack.Screen name="reports" />
           <Stack.Screen name="tax" />
@@ -298,6 +302,7 @@ function Shell() {
           <Stack.Screen name="automation/safety" />
           <Stack.Screen name="automation/alert-apps" />
           <Stack.Screen name="automation/keywords" />
+          <Stack.Screen name="automation/memories" />
           <Stack.Screen name="automations/index" />
           <Stack.Screen name="automations/[id]" />
           <Stack.Screen name="settings/automation-history" />
@@ -310,8 +315,8 @@ function Shell() {
           <Stack.Screen name="settings/account" />
           <Stack.Screen name="settings/data-backup" />
           <Stack.Screen name="settings/mcp-audit" />
-          <Stack.Screen name="setup-modules" />
-          <Stack.Screen name="customize-navigation" />
+          <Stack.Screen name="setup-modules" options={fadeBottomOptions} />
+          <Stack.Screen name="customize-navigation" options={fadeBottomOptions} />
           <Stack.Screen name="customize/modules" />
           <Stack.Screen name="customize/tabs" />
           <Stack.Screen name="customize/hub" />
@@ -321,8 +326,8 @@ function Shell() {
           <Stack.Screen name="receipts" />
           <Stack.Screen name="import" />
           <Stack.Screen name="reconcile" />
-          <Stack.Screen name="connect-ai" />
-          <Stack.Screen name="ai-agent" />
+          <Stack.Screen name="connect-ai" options={fadeBottomOptions} />
+          <Stack.Screen name="ai-agent" options={fadeBottomOptions} />
           <Stack.Screen name="design" />
           <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
           <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
@@ -338,6 +343,7 @@ function Shell() {
           <Stack.Screen name="edit-investment/[id]" options={modalOptions} />
         </Stack>
       </AppErrorBoundary>
+      <FloatingAiButton />
       <PortalHost />
     </View>
   );

@@ -17,6 +17,7 @@ import { NotificationStore } from '../../src/services/notificationStore';
 import {
   getActiveAiConfig,
   getAiAgentPreferences,
+  getAiMemories,
   getCloudProviderPreset,
   syncAiSettingsFromServer,
   type AiEngineId,
@@ -40,15 +41,18 @@ export default function AutomationSettingsHubScreen() {
   const [appCount, setAppCount] = useState(0);
   const [keywordCount, setKeywordCount] = useState(0);
   const [keywordFilterEnabled, setKeywordFilterEnabled] = useState(true);
+  const [memoryCount, setMemoryCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   const readCachedSummary = useCallback(async () => {
     try {
-      const [config, prefs, autoEnabled, apps, filterSettings] = await Promise.all([
+      const [config, prefs, autoEnabled, apps, filterSettings, memories] = await Promise.all([
         getActiveAiConfig(),
         getAiAgentPreferences(),
         getAutoProcessNotificationsEnabled(),
         NotificationStore.getWhitelistedApps(),
         loadNotificationFilterSettings(),
+        getAiMemories(),
       ]);
 
       setEngineMode(config.provider);
@@ -59,6 +63,7 @@ export default function AutomationSettingsHubScreen() {
       setAppCount(apps.length);
       setKeywordCount(filterSettings.keywords.length);
       setKeywordFilterEnabled(filterSettings.keywordFilterEnabled);
+      setMemoryCount(memories.length);
 
       if (config.provider === 'local') {
         setEngineReady(getLocalAiRuntimeStatus().available);
@@ -88,20 +93,31 @@ export default function AutomationSettingsHubScreen() {
       .catch(() => undefined);
   }, [readCachedSummary]);
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await syncAiSettingsFromServer().catch(() => undefined);
+      await readCachedSummary();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const activeCloudPreset =
     engineMode === 'local' ? null : getCloudProviderPreset(engineMode);
-  const activeSummaryLabel =
-    engineMode === 'local'
-      ? `Offline AI · ${modelName || 'GGUF'}`
-      : `${activeCloudPreset?.shortLabel ?? 'Cloud'} · ${modelName || activeCloudPreset?.defaultModel || ''}`;
+  const activeTitle =
+    engineMode === 'local' ? 'Offline AI' : `${activeCloudPreset?.shortLabel ?? 'Cloud AI'}`;
+  const activeSubtitle = modelName || (engineMode === 'local' ? 'On-device GGUF' : 'Not configured');
 
   return (
     <Screen
       title="AI Settings"
       eyebrow="Assistant & capture"
+      refreshing={refreshing}
+      onRefresh={() => void onRefresh()}
       right={
         <Button
-          label="AI Chat"
+          label="Open chat"
           variant="tonal"
           size="sm"
           icon="sparkles-outline"
@@ -109,50 +125,78 @@ export default function AutomationSettingsHubScreen() {
         />
       }
     >
-      <Card padding={space.md} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: alpha(engineReady ? colors.income : colors.warning, 0.14),
-          }}
-        >
-          <Ionicons
-            name={engineMode === 'local' ? 'phone-portrait-outline' : 'sparkles-outline'}
-            size={20}
-            color={engineReady ? colors.income : colors.warning}
+      <Card padding={space.lg} style={{ gap: space.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 14,
+              borderCurve: 'continuous',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: alpha(engineReady ? colors.income : colors.warning, 0.14),
+            }}
+          >
+            <Ionicons
+              name={engineMode === 'local' ? 'phone-portrait-outline' : 'sparkles-outline'}
+              size={22}
+              color={engineReady ? colors.income : colors.warning}
+            />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text variant="title" numberOfLines={1}>
+              {activeTitle}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {activeSubtitle}
+            </Text>
+          </View>
+          <Chip
+            label={engineReady ? 'Ready' : 'Setup'}
+            compact
+            selected={engineReady}
+            tone={engineReady ? colors.income : colors.warning}
+            toneText={colors.onPrimary}
           />
         </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text variant="title" numberOfLines={1}>
-            {activeSummaryLabel}
-          </Text>
-          <Text variant="caption" tone="muted" numberOfLines={1}>
-            {writePolicy === 'CONFIRM' ? 'Ask before writing' : 'Auto-run'} ·{' '}
-            {writeMode === 'DRAFT' ? 'Save as Draft' : 'Post directly'}
-          </Text>
+
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button
+            label="Change engine"
+            variant="tonal"
+            size="sm"
+            icon={engineMode === 'local' ? 'phone-portrait-outline' : 'cloud-outline'}
+            onPress={() =>
+              router.push(engineMode === 'local' ? '/automation/engine-local' : '/automation/engine-cloud')
+            }
+            style={{ flex: 1 }}
+          />
+          <Button
+            label="Writing rules"
+            variant="outline"
+            size="sm"
+            icon="shield-checkmark-outline"
+            onPress={() => router.push('/automation/safety')}
+            style={{ flex: 1 }}
+          />
         </View>
-        <Chip
-          label={engineReady ? 'Ready' : 'Setup'}
-          compact
-          selected={engineReady}
-          tone={engineReady ? colors.income : colors.warning}
-          toneText={colors.surface}
-        />
       </Card>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="AI engine" icon="hardware-chip-outline" iconTone={colors.primary} />
+        <SectionHeader
+          title="Engine"
+          hint="Choose between cloud APIs or private offline models"
+          icon="hardware-chip-outline"
+          iconTone={colors.primary}
+        />
         <Card padding={0}>
           <ListItem
             title="Cloud AI (BYOK)"
             subtitle={
               engineMode !== 'local'
-                ? `Active · ${activeCloudPreset?.shortLabel} (${modelName || 'configured'})`
-                : 'Gemini, OpenAI, Claude, or OpenAI-compatible URL'
+                ? `${activeCloudPreset?.shortLabel} · ${modelName || 'ready'}`
+                : 'Gemini, OpenAI, Claude, or custom endpoint'
             }
             icon="cloud-outline"
             iconTone={engineMode !== 'local' ? colors.income : colors.primary}
@@ -166,8 +210,8 @@ export default function AutomationSettingsHubScreen() {
             title="Offline Local AI"
             subtitle={
               engineMode === 'local'
-                ? 'Active · Running GGUF models on-device'
-                : 'Private GGUF models that work without internet'
+                ? 'On-device GGUF inference enabled'
+                : 'Download a local model for offline use'
             }
             icon="phone-portrait-outline"
             iconTone={engineMode === 'local' ? colors.income : colors.investments}
@@ -180,11 +224,18 @@ export default function AutomationSettingsHubScreen() {
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Safety & memory" icon="shield-checkmark-outline" iconTone={colors.income} />
+        <SectionHeader
+          title="Behavior & memory"
+          hint="Approval rules and learned categorization preferences"
+          icon="bookmark-outline"
+          iconTone={colors.income}
+        />
         <Card padding={0}>
           <ListItem
-            title="Approval & writing mode"
-            subtitle={`${writePolicy === 'CONFIRM' ? 'Ask before saving' : 'Run automatically'} · ${writeMode === 'DRAFT' ? 'Save as Draft' : 'Post directly'}`}
+            title="Safety & writing rules"
+            subtitle={`${writePolicy === 'CONFIRM' ? 'Ask first' : 'Auto-run'} · ${
+              writeMode === 'DRAFT' ? 'Save as Draft' : 'Post directly'
+            }`}
             icon="shield-checkmark-outline"
             iconTone={colors.income}
             chevron
@@ -192,25 +243,36 @@ export default function AutomationSettingsHubScreen() {
             onPress={() => router.push('/automation/safety')}
           />
           <ListItem
-            title="AI memories & default account"
-            subtitle="Default payment accounts and merchant preferences"
+            title="Saved memories"
+            subtitle={
+              memoryCount === 0
+                ? 'Default paying account & custom rules'
+                : `${memoryCount} ${memoryCount === 1 ? 'rule' : 'rules'} active`
+            }
             icon="bookmark-outline"
             iconTone={colors.primaryStrong}
+            badge={memoryCount > 0 ? String(memoryCount) : undefined}
+            badgeTone={colors.primaryStrong}
             chevron
-            onPress={() => router.push('/ai-agent?memories=1')}
+            onPress={() => router.push('/automation/memories')}
           />
         </Card>
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Notification capture" icon="notifications-outline" iconTone={colors.warning} />
+        <SectionHeader
+          title="Alert auto-capture"
+          hint="Turn bank & UPI alerts into draft entries on Android"
+          icon="notifications-outline"
+          iconTone={colors.warning}
+        />
         <Card padding={0}>
           <ListItem
-            title="Monitored apps & auto-draft"
+            title="Monitored apps"
             subtitle={
               appCount === 0
-                ? 'No apps selected · Tap to enable capture'
-                : `${autoProcess ? 'Auto-draft on' : 'Queue only'} · ${appCount} app${appCount > 1 ? 's' : ''} selected`
+                ? 'None selected yet'
+                : `${appCount} ${appCount === 1 ? 'app' : 'apps'} · ${autoProcess ? 'Auto-draft on' : 'Queue only'}`
             }
             icon="apps-outline"
             iconTone={appCount > 0 ? colors.primary : colors.warning}
@@ -222,8 +284,8 @@ export default function AutomationSettingsHubScreen() {
             title="Keyword filters"
             subtitle={
               keywordFilterEnabled
-                ? `${keywordCount} active keyword${keywordCount === 1 ? '' : 's'}`
-                : 'Off · capturing all alerts from selected apps'
+                ? `${keywordCount} active ${keywordCount === 1 ? 'keyword' : 'keywords'}`
+                : 'Disabled · capture all alerts'
             }
             icon="funnel-outline"
             iconTone={colors.info}
@@ -232,8 +294,8 @@ export default function AutomationSettingsHubScreen() {
             onPress={() => router.push('/automation/keywords')}
           />
           <ListItem
-            title="Alert queue & processing runs"
-            subtitle="Inspect captured alerts and agent run history"
+            title="Captured alerts queue"
+            subtitle="Review captured SMS & notification runs"
             icon="list-outline"
             iconTone={colors.mutedForeground}
             chevron

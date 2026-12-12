@@ -140,13 +140,18 @@ export const ListItem = React.memo(function ListItem({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? `${title}${subtitle ? `, ${subtitle}` : ''}`}
+      unstable_pressDelay={0}
+      pressRetentionOffset={8}
       android_ripple={{ color: alpha(colors.foreground, 0.08) }}
       onPress={() => {
         void selectionHaptic();
         onPress();
       }}
       style={({ pressed }) => [
-        Platform.OS !== 'android' && pressed ? { opacity: 0.72 } : null,
+        pressed
+          ? { backgroundColor: alpha(colors.foreground, 0.04) }
+          : null,
+        Platform.OS !== 'android' && pressed ? { opacity: 0.78 } : null,
       ]}
     >
       {content}

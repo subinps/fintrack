@@ -212,7 +212,7 @@ export default function AlertAppsSettingsScreen() {
             divider
             trailing={
               hasPermission ? (
-                <Chip label="On" compact selected tone={colors.income} toneText={colors.surface} />
+                <Chip label="On" compact selected tone={colors.income} toneText={colors.onPrimary} />
               ) : (
                 <Button label="Allow" variant="tonal" size="sm" onPress={() => void requestPermission()} />
               )
