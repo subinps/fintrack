@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   FadeInDown,
@@ -222,6 +222,7 @@ export function StepProgress({
   onSelectStep?: (index: number) => void;
 }) {
   const { colors, reduceMotion } = useTheme();
+  const [trackWidth, setTrackWidth] = useState(0);
   const fraction = steps.length > 0 ? (currentIndex + 1) / steps.length : 1;
   const progress = useSharedValue(fraction);
 
@@ -233,9 +234,15 @@ export function StepProgress({
     }
   }, [fraction, reduceMotion, progress]);
 
-  const fillStyle = useAnimatedStyle(() => ({
-    width: `${Math.round(progress.value * 100)}%`,
-  }));
+  const fillStyle = useAnimatedStyle(() => {
+    if (trackWidth <= 0) {
+      return { width: `${Math.round(fraction * 100)}%` };
+    }
+    return {
+      width: '100%',
+      transform: [{ translateX: -(1 - progress.value) * trackWidth }],
+    };
+  }, [trackWidth, fraction]);
 
   return (
     <View style={styles.progressRoot}>
@@ -288,7 +295,13 @@ export function StepProgress({
         })}
       </View>
 
-      <View style={[styles.track, { backgroundColor: colors.surfaceStrong }]}>
+      <View
+        style={[styles.track, { backgroundColor: colors.surfaceStrong }]}
+        onLayout={(event: LayoutChangeEvent) => {
+          const w = event.nativeEvent.layout.width;
+          if (w > 0 && w !== trackWidth) setTrackWidth(w);
+        }}
+      >
         <Animated.View style={[styles.trackFill, { backgroundColor: colors.primarySolid }, fillStyle]} />
       </View>
     </View>

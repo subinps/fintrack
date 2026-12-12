@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -20,14 +20,17 @@ export interface SwipeAction {
  * Swipe-to-act row running on the Reanimated UI thread via Gesture Handler so it wins over
  * parent tab-swipe gestures cleanly and glides at 60/120fps.
  */
-export function SwipeableRow({
+export const SwipeableRow = React.memo(function SwipeableRow({
   children,
   actions,
   enabled = true,
+  rowKey,
 }: {
   children: React.ReactNode;
   actions: SwipeAction[];
   enabled?: boolean;
+  /** Pass a stable item id inside FlashList/FlatList so recycled cells never inherit open swipe state. */
+  rowKey?: string | number;
 }) {
   const { colors, reduceMotion } = useTheme();
   const actionWidth = 84;
@@ -37,13 +40,20 @@ export function SwipeableRow({
   const [revealed, setRevealed] = useState(false);
   const width = actions.length * actionWidth;
 
-  const setOpenState = (next: boolean) => {
+  useEffect(() => {
+    openRef.current = false;
+    setRevealed(false);
+    startX.value = 0;
+    translateX.value = 0;
+  }, [rowKey, startX, translateX]);
+
+  const setOpenState = useCallback((next: boolean) => {
     if (next && !openRef.current) {
       void impactHaptic(ImpactFeedbackStyle.Light);
     }
     openRef.current = next;
     setRevealed(next);
-  };
+  }, []);
 
   const pan = useMemo(
     () =>
@@ -74,7 +84,7 @@ export function SwipeableRow({
           }
           runOnJS(setOpenState)(shouldOpen);
         }),
-    [enabled, actions.length, width, reduceMotion, translateX, startX],
+    [enabled, actions.length, width, reduceMotion, translateX, startX, setOpenState],
   );
 
   const rowStyle = useAnimatedStyle(() => ({
@@ -123,10 +133,10 @@ export function SwipeableRow({
       </GestureDetector>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  wrap: { overflow: 'hidden', borderRadius: radius.md },
+  wrap: { overflow: 'hidden', borderRadius: radius.md, borderCurve: 'continuous' },
   actions: {
     position: 'absolute',
     right: 0,

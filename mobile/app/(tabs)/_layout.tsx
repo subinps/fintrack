@@ -76,11 +76,11 @@ const TabBarButton = React.memo(function TabBarButton({
   const pillW = screenWidth < 360 || compact ? 52 : 62;
 
   return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: focused }}
-      accessibilityLabel={label}
-      unstable_pressDelay={0}
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: focused }}
+        accessibilityLabel={badge && badge > 0 ? `${label}, ${badge} pending` : label}
+        unstable_pressDelay={0}
       onPress={() => {
         void selectionHaptic();
         onPress();
@@ -202,7 +202,7 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         lazy: false,
-        freezeOnBlur: false,
+        freezeOnBlur: true,
         animation: 'none',
         sceneStyle: { backgroundColor: colors.background },
       }}

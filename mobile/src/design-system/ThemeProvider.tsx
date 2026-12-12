@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import { AccessibilityInfo, useColorScheme as useSystemColorScheme, useWindowDimensions } from 'react-native';
+import { ReduceMotion, ReducedMotionConfig } from 'react-native-reanimated';
 import { PortalProvider } from './Portal';
 import * as storage from '../lib/secureStore';
 import {
@@ -572,6 +573,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeContext.Provider value={value}>
+      {motionPreference === 'reduce' ? <ReducedMotionConfig mode={ReduceMotion.Always} /> : null}
       <PortalProvider>{children}</PortalProvider>
     </ThemeContext.Provider>
   );

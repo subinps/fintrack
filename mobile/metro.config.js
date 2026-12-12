@@ -7,6 +7,9 @@ const { transformer, resolver } = config;
 config.transformer = {
   ...transformer,
   babelTransformerPath: require.resolve("react-native-svg-transformer/expo"),
+  getTransformOptions: async () => ({
+    transform: { experimentalImportSupport: true },
+  }),
 };
 
 config.resolver = {

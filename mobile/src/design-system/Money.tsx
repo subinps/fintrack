@@ -56,7 +56,7 @@ export const Money = React.memo(function Money({
   const target = toBigInt(value);
   const [shown, setShown] = useState<Paise>(target);
   const shownRef = useRef<Paise>(target);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!animate || theme.reduceMotion || theme.privacy) {
@@ -68,22 +68,34 @@ export const Money = React.memo(function Money({
     if (from === target) return;
     const delta = target - from;
     const started = Date.now();
-    const duration = 420;
+    let lastDrawnAt = started;
+    const duration = 380;
     const step = () => {
-      const progress = Math.min(1, (Date.now() - started) / duration);
+      const now = Date.now();
+      const progress = Math.min(1, (now - started) / duration);
+      if (progress < 1 && now - lastDrawnAt < 28) {
+        rafRef.current = requestAnimationFrame(step);
+        return;
+      }
+      lastDrawnAt = now;
       const eased = 1 - Math.pow(1 - progress, 3);
       const next = from + (delta * BigInt(Math.round(eased * 1000))) / 1000n;
       shownRef.current = next;
       setShown(next);
-      if (progress < 1) timer.current = setTimeout(step, 24);
-      else {
+      if (progress < 1) {
+        rafRef.current = requestAnimationFrame(step);
+      } else {
         shownRef.current = target;
         setShown(target);
+        rafRef.current = null;
       }
     };
-    step();
+    rafRef.current = requestAnimationFrame(step);
     return () => {
-      if (timer.current) clearTimeout(timer.current);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
   }, [target, animate, theme.reduceMotion, theme.privacy]);
 

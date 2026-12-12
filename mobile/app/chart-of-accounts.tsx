@@ -169,6 +169,7 @@ export default function ChartOfAccountsScreen() {
         const account = row.account;
         return (
           <SwipeableRow
+            rowKey={account.id}
             actions={[
               {
                 label: 'Delete',

@@ -1,14 +1,21 @@
 import React, { useRef, useState } from 'react';
 import {
-  Animated as RNAnimated,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  FadeInDown,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -253,22 +260,76 @@ function FeaturePreviewCard({ slideId }: { slideId: string }) {
   );
 }
 
+const CarouselDot = React.memo(function CarouselDot({
+  index,
+  active,
+  pageWidth,
+  scrollX,
+  accentColor,
+  mutedColor,
+  onPress,
+}: {
+  index: number;
+  active: boolean;
+  pageWidth: number;
+  scrollX: SharedValue<number>;
+  accentColor: string;
+  mutedColor: string;
+  onPress: () => void;
+}) {
+  const animStyle = useAnimatedStyle(() => {
+    const inputRange = [(index - 1) * pageWidth, index * pageWidth, (index + 1) * pageWidth];
+    const scaleX = interpolate(scrollX.value, inputRange, [1, 2.75, 1], Extrapolation.CLAMP);
+    const opacity = interpolate(scrollX.value, inputRange, [0.35, 1, 0.35], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ scaleX }],
+    };
+  }, [index, pageWidth]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Slide ${index + 1}`}
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      hitSlop={14}
+      style={styles.dotHit}
+    >
+      <Animated.View
+        style={[
+          styles.dot,
+          { backgroundColor: active ? accentColor : mutedColor },
+          animStyle,
+        ]}
+      />
+    </Pressable>
+  );
+});
+
 export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { colors, dark, wide, setMode } = useTheme();
+  const { colors, dark, wide, reduceMotion, setMode } = useTheme();
   const { signIn } = useAuth();
   const snackbar = useSnackbar();
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<Animated.ScrollView>(null);
   const [page, setPage] = useState(0);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [showServerDialog, setShowServerDialog] = useState(false);
   const [customUrl, setCustomUrl] = useState(api.defaults.baseURL || '');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
-  const scrollX = useRef(new RNAnimated.Value(0)).current;
+  const scrollX = useSharedValue(0);
+
+  const onCarouselScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      scrollX.value = event.contentOffset.x;
+    },
+  });
 
   const activeSlide = SLIDES[page] ?? SLIDES[0];
   const slideAccent = colors[activeSlide.accentKey];
@@ -284,7 +345,7 @@ export default function WelcomeScreen() {
   };
 
   const goToPage = (next: number) => {
-    scrollRef.current?.scrollTo({ x: next * pageWidth, animated: true });
+    scrollRef.current?.scrollTo({ x: next * pageWidth, animated: !reduceMotion });
     setPage(next);
     void selectionHaptic();
   };
@@ -386,6 +447,7 @@ export default function WelcomeScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Skip tour"
+              hitSlop={6}
               onPress={() => goToPage(SLIDES.length - 1)}
               style={[styles.skipBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
             >
@@ -398,15 +460,13 @@ export default function WelcomeScreen() {
       </View>
 
       {/* Feature showcase carousel */}
-      <ScrollView
+      <Animated.ScrollView
         ref={scrollRef}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={handleScrollEnd}
-        onScroll={RNAnimated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
-          useNativeDriver: false,
-        })}
+        onScroll={onCarouselScroll}
         scrollEventThrottle={16}
         style={{ flex: 1 }}
       >
@@ -460,41 +520,27 @@ export default function WelcomeScreen() {
             </View>
           </View>
         ))}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Animated pagination pills */}
       <View style={styles.dots}>
-        {SLIDES.map((slide, idx) => {
-          const inputRange = [(idx - 1) * pageWidth, idx * pageWidth, (idx + 1) * pageWidth];
-          const pillWidth = scrollX.interpolate({
-            inputRange,
-            outputRange: [8, 26, 8],
-            extrapolate: 'clamp',
-          });
-          const opacity = scrollX.interpolate({
-            inputRange,
-            outputRange: [0.35, 1, 0.35],
-            extrapolate: 'clamp',
-          });
-          return (
-            <Pressable key={slide.id} onPress={() => goToPage(idx)} hitSlop={8}>
-              <RNAnimated.View
-                style={[
-                  styles.dot,
-                  {
-                    width: pillWidth,
-                    opacity,
-                    backgroundColor: idx === page ? slideAccent : colors.mutedForeground,
-                  },
-                ]}
-              />
-            </Pressable>
-          );
-        })}
+        {SLIDES.map((slide, idx) => (
+          <CarouselDot
+            key={slide.id}
+            index={idx}
+            active={idx === page}
+            pageWidth={pageWidth}
+            scrollX={scrollX}
+            accentColor={slideAccent}
+            mutedColor={colors.mutedForeground}
+            onPress={() => goToPage(idx)}
+          />
+        ))}
       </View>
 
       {/* Bottom native auth action dock */}
-      <View
+      <Animated.View
+        entering={reduceMotion ? undefined : FadeInDown.duration(240)}
         style={[
           styles.dock,
           {
@@ -549,7 +595,7 @@ export default function WelcomeScreen() {
             </Text>
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
 
       <Dialog
         visible={showServerDialog}
@@ -680,12 +726,18 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  dot: { height: 8, borderRadius: 4 },
+  dotHit: {
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   dock: {
     paddingHorizontal: space.lg,
     paddingTop: space.md,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   twoCol: { flexDirection: 'row', gap: space.sm },
-  createLink: { alignItems: 'center', paddingVertical: space.xs },
+  createLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingVertical: space.xs },
 });

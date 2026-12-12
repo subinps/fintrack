@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, StyleSheet, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { useRouter } from 'expo-router';
 import { ImpactFeedbackStyle, impactHaptic } from '../../lib/haptics';
 import {
@@ -10,6 +11,7 @@ import {
   ErrorState,
   Money,
   SkeletonList,
+  StaggerView,
   Text,
   lockParentSwipe,
   useSnackbar,
@@ -212,13 +214,14 @@ export function DraftsInboxView() {
         </Card>
       ) : null}
 
-      {filtered.map((entry: Transaction) => {
+      {filtered.map((entry: Transaction, index: number) => {
         const kind = transactionKind(entry);
         const amount = transactionAmount(entry);
         const flowLabel = formatDraftFlow(entry);
         const signedValue = kind === 'EXPENSE' ? -minor(amount) : minor(amount);
         return (
-          <Card key={entry.id} padding={space.lg} style={styles.draftCard}>
+          <StaggerView key={entry.id} index={index}>
+            <Card padding={space.lg} style={styles.draftCard}>
             <View style={styles.draftHead}>
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={styles.titleRow}>
@@ -265,7 +268,8 @@ export function DraftsInboxView() {
                 onPress={() => reject([entry.id])}
               />
             </View>
-          </Card>
+            </Card>
+          </StaggerView>
         );
       })}
     </ScrollView>

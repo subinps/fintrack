@@ -204,20 +204,55 @@ function ActivityScreenContent() {
     return list;
   }, [rows, locale]);
 
-  const onDelete = (entry: Transaction) => {
-    remove.mutate(entry.id, {
-      onSuccess: () => {
-        snackbar.show({
-          message: `"${entry.description || 'Transaction'}" moved to trash`,
-          actionLabel: 'Undo',
-          tone: 'expense',
-          icon: 'trash-outline',
-          onAction: () => restore.mutate(entry.id),
-        });
-      },
-      onError: (error) => notifyError(errorMessage(error, 'Could not delete that transaction')),
-    });
-  };
+  const openEditTx = useCallback(
+    (id: number) => {
+      router.push(`/edit-transaction/${id}`);
+    },
+    [router],
+  );
+
+  const openRecurringTx = useCallback(
+    (id: number) => {
+      router.push(`/recurring?fromTransactionId=${id}`);
+    },
+    [router],
+  );
+
+  const onDelete = useCallback(
+    (entry: Transaction) => {
+      remove.mutate(entry.id, {
+        onSuccess: () => {
+          snackbar.show({
+            message: `"${entry.description || 'Transaction'}" moved to trash`,
+            actionLabel: 'Undo',
+            tone: 'expense',
+            icon: 'trash-outline',
+            onAction: () => restore.mutate(entry.id),
+          });
+        },
+        onError: (error) => notifyError(errorMessage(error, 'Could not delete that transaction')),
+      });
+    },
+    [remove, restore, snackbar],
+  );
+
+  const renderLedgerItem = useCallback(
+    ({ item }: { item: Row }) => {
+      if (item.type === 'header') {
+        return <DayHeaderRow label={item.label} total={item.total} />;
+      }
+      return (
+        <TransactionRow
+          entry={item.transaction}
+          compact={compact}
+          onPress={openEditTx}
+          onRecurring={openRecurringTx}
+          onDelete={onDelete}
+        />
+      );
+    },
+    [compact, openEditTx, openRecurringTx, onDelete],
+  );
 
   const resetAllFilters = () => {
     setKind('ALL');
@@ -318,7 +353,7 @@ function ActivityScreenContent() {
           returnKeyType="search"
           trailing={
             search ? (
-              <Pressable onPress={() => setSearch('')} hitSlop={8} accessibilityLabel="Clear search">
+              <Pressable onPress={() => setSearch('')} hitSlop={13} accessibilityRole="button" accessibilityLabel="Clear search">
                 <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
               </Pressable>
             ) : null
@@ -452,129 +487,14 @@ function ActivityScreenContent() {
       ) : (
         <FlashList
           data={sections}
-          extraData={sections}
+          extraData={`${currency}:${locale}:${compact ? 1 : 0}`}
           keyExtractor={(item) => item.key}
+          getItemType={(item) => item.type}
           estimatedItemSize={68}
           keyboardShouldPersistTaps="always"
           refreshControl={refreshControl}
           contentContainerStyle={{ paddingBottom: 96 }}
-          renderItem={({ item }) => {
-            if (item.type === 'header') {
-              return (
-                <View style={styles.dayHeader}>
-                  <Text variant="eyebrow" tone="muted">
-                    {item.label}
-                  </Text>
-                  <Text
-                    variant="caption"
-                    tabular
-                    color={item.total >= 0n ? colors.income : colors.mutedForeground}
-                  >
-                    {formatPaise(item.total, { currency, locale, signed: true })}
-                  </Text>
-                </View>
-              );
-            }
-            const entry = item.transaction;
-            const entryKind = transactionKind(entry);
-            const amount = transactionAmount(entry);
-            const debits = entry.splits.filter(
-              (split) => split.account && BigInt(split.amount) > 0n,
-            );
-            const credits = entry.splits.filter(
-              (split) => split.account && BigInt(split.amount) < 0n,
-            );
-            const accent =
-              entryKind === 'INCOME' ? colors.income : entryKind === 'EXPENSE' ? colors.expense : colors.primary;
-            return (
-              <SwipeableRow
-                actions={[
-                  {
-                    label: 'Recurring',
-                    icon: 'repeat-outline',
-                    tone: colors.primary,
-                    onPress: () => router.push(`/recurring?fromTransactionId=${entry.id}`),
-                  },
-                  {
-                    label: 'Delete',
-                    icon: 'trash-outline',
-                    tone: colors.expense,
-                    onPress: () => onDelete(entry),
-                  },
-                ]}
-              >
-                <View style={{ backgroundColor: colors.card }}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${entry.description || 'transaction'}, ${formatPaise(amount)}`}
-                    android_ripple={{ color: colors.borderStrong }}
-                    onPress={() => router.push(`/edit-transaction/${entry.id}`)}
-                    style={[styles.row, compact ? { paddingHorizontal: space.md, minHeight: 60, gap: space.sm + 2 } : null]}
-                  >
-                    <View style={[styles.rowIcon, { backgroundColor: `${accent}1F` }]}>
-                      <Ionicons
-                        name={
-                          entryKind === 'INCOME'
-                            ? 'arrow-down'
-                            : entryKind === 'EXPENSE'
-                              ? 'arrow-up'
-                              : 'swap-horizontal'
-                        }
-                        size={16}
-                        color={accent}
-                      />
-                    </View>
-                    <View style={styles.rowMain}>
-                      <View style={[styles.rowTitleWrap, { flexWrap: 'wrap' }]}>
-                        <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
-                          {entry.description || 'Untitled'}
-                        </Text>
-                        <SourceBadge source={entry.source} />
-                      </View>
-                      <Text variant="caption" tone="muted" numberOfLines={2}>
-                        {debits.length === 1 && credits.length === 1
-                          ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
-                          : entry.splits.length > 2
-                            ? `Split across ${entry.splits.length} accounts`
-                            : [
-                                credits.map((s) => s.account?.name).filter(Boolean).join(', '),
-                                debits.map((s) => s.account?.name).filter(Boolean).join(', '),
-                              ]
-                                .filter(Boolean)
-                                .join(' → ')}
-                      </Text>
-                    </View>
-                    <View style={styles.rowRight}>
-                      <Text
-                        variant="title"
-                        tabular
-                        color={entryKind === 'INCOME' ? colors.income : colors.foreground}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.8}
-                      >
-                        {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
-                          currency,
-                          locale,
-                          signed: true,
-                        })}
-                      </Text>
-                      {entry.date.includes('T') ? (
-                        <Text variant="eyebrow" tone="muted">
-                          {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={15}
-                      color={colors.mutedForeground}
-                    />
-                  </Pressable>
-                </View>
-              </SwipeableRow>
-            );
-          }}
+          renderItem={renderLedgerItem}
         />
       )}
         </>
@@ -847,6 +767,140 @@ export default function TransactionsScreen() {
     </TabScene>
   );
 }
+
+const DayHeaderRow = React.memo(function DayHeaderRow({
+  label,
+  total,
+}: {
+  label: string;
+  total: bigint;
+}) {
+  const { colors, currency, locale } = useTheme();
+  return (
+    <View style={styles.dayHeader}>
+      <Text variant="eyebrow" tone="muted">
+        {label}
+      </Text>
+      <Text
+        variant="caption"
+        tabular
+        color={total >= 0n ? colors.income : colors.mutedForeground}
+      >
+        {formatPaise(total, { currency, locale, signed: true })}
+      </Text>
+    </View>
+  );
+});
+
+const TransactionRow = React.memo(function TransactionRow({
+  entry,
+  compact,
+  onPress,
+  onRecurring,
+  onDelete,
+}: {
+  entry: Transaction;
+  compact: boolean;
+  onPress: (id: number) => void;
+  onRecurring: (id: number) => void;
+  onDelete: (entry: Transaction) => void;
+}) {
+  const { colors, currency, locale } = useTheme();
+  const entryKind = transactionKind(entry);
+  const amount = transactionAmount(entry);
+  const debits = entry.splits.filter((split) => split.account && BigInt(split.amount) > 0n);
+  const credits = entry.splits.filter((split) => split.account && BigInt(split.amount) < 0n);
+  const accent =
+    entryKind === 'INCOME' ? colors.income : entryKind === 'EXPENSE' ? colors.expense : colors.primary;
+
+  const actions = useMemo(
+    () => [
+      {
+        label: 'Recurring',
+        icon: 'repeat-outline' as const,
+        tone: colors.primary,
+        onPress: () => onRecurring(entry.id),
+      },
+      {
+        label: 'Delete',
+        icon: 'trash-outline' as const,
+        tone: colors.expense,
+        onPress: () => onDelete(entry),
+      },
+    ],
+    [colors.primary, colors.expense, entry, onRecurring, onDelete],
+  );
+
+  return (
+    <SwipeableRow rowKey={entry.id} actions={actions}>
+      <View style={{ backgroundColor: colors.card }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${entry.description || 'transaction'}, ${formatPaise(amount, { currency, locale })}`}
+          android_ripple={{ color: colors.borderStrong }}
+          onPress={() => onPress(entry.id)}
+          style={[styles.row, compact ? { paddingHorizontal: space.md, minHeight: 60, gap: space.sm + 2 } : null]}
+        >
+          <View style={[styles.rowIcon, { backgroundColor: `${accent}1F` }]}>
+            <Ionicons
+              name={
+                entryKind === 'INCOME'
+                  ? 'arrow-down'
+                  : entryKind === 'EXPENSE'
+                    ? 'arrow-up'
+                    : 'swap-horizontal'
+              }
+              size={16}
+              color={accent}
+            />
+          </View>
+          <View style={styles.rowMain}>
+            <View style={[styles.rowTitleWrap, { flexWrap: 'wrap' }]}>
+              <Text variant="title" numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }}>
+                {entry.description || 'Untitled'}
+              </Text>
+              <SourceBadge source={entry.source} />
+            </View>
+            <Text variant="caption" tone="muted" numberOfLines={2}>
+              {debits.length === 1 && credits.length === 1
+                ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
+                : entry.splits.length > 2
+                  ? `Split across ${entry.splits.length} accounts`
+                  : [
+                      credits.map((s) => s.account?.name).filter(Boolean).join(', '),
+                      debits.map((s) => s.account?.name).filter(Boolean).join(', '),
+                    ]
+                      .filter(Boolean)
+                      .join(' → ')}
+            </Text>
+          </View>
+          <View style={styles.rowRight}>
+            <Text
+              variant="title"
+              tabular
+              color={entryKind === 'INCOME' ? colors.income : colors.foreground}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
+                currency,
+                locale,
+                signed: true,
+              })}
+            </Text>
+            {entry.date.includes('T') ? (
+              <Text variant="eyebrow" tone="muted">
+                {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+              </Text>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
+        </Pressable>
+      </View>
+    </SwipeableRow>
+  );
+});
 
 function Stat({ label, value, tone, signed }: { label: string; value: bigint; tone: string; signed?: boolean }) {
   const { currency, locale, screenWidth } = useTheme();

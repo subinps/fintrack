@@ -25,6 +25,7 @@ import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
 import { FloatingAiButton, shouldShowFloatingAi } from '../components/FloatingAiButton';
 import * as AuthContextModule from '../context/AuthContext';
 import { SwipeDeck } from './SwipeDeck';
+import { SwipeableRow } from './SwipeableRow';
 import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
@@ -834,5 +835,60 @@ describe('UI rendering and native interaction components', () => {
     } finally {
       authSpy.mockRestore();
     }
+  });
+
+  it('renders SwipeableRow with rowKey recycling and Sheet with modal accessibility', async () => {
+    const onDelete = jest.fn();
+    const rowTree = wrap(
+      <SwipeableRow
+        rowKey={1}
+        actions={[{ label: 'Delete', icon: 'trash-outline', tone: '#EF4444', onPress: onDelete }]}
+      >
+        <View accessibilityLabel="Row 1" />
+      </SwipeableRow>,
+    );
+    await waitFor(() => expect(rowTree.getByLabelText('Row 1')).toBeTruthy());
+
+    rowTree.rerender(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+          <ThemeProvider>
+            <SwipeableRow
+              rowKey={2}
+              actions={[{ label: 'Delete', icon: 'trash-outline', tone: '#EF4444', onPress: onDelete }]}
+            >
+              <View accessibilityLabel="Row 2" />
+            </SwipeableRow>
+          </ThemeProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => expect(rowTree.getByLabelText('Row 2')).toBeTruthy());
+
+    const sheetTree = wrap(
+      <Sheet visible onClose={() => {}} title="Filter">
+        <View accessibilityLabel="Filter body" />
+      </Sheet>,
+    );
+    await waitFor(() => expect(sheetTree.getByLabelText('Drag down to close')).toBeTruthy());
+    expect(sheetTree.getByText('Filter')).toBeTruthy();
+  });
+
+  it('keeps Hermes bundle uncompressed for mmap and runs Android widget bridge off the JS/module thread', () => {
+    const mobileRoot = path.resolve(__dirname, '..', '..');
+    const compressionPlugin = fs.readFileSync(
+      path.join(mobileRoot, 'plugins', 'withAndroidRemoveBundleCompression.js'),
+      'utf8',
+    );
+    const widgetPlugin = fs.readFileSync(
+      path.join(mobileRoot, 'plugins', 'withAndroidWidgets.js'),
+      'utf8',
+    );
+    const metroCfg = fs.readFileSync(path.join(mobileRoot, 'metro.config.js'), 'utf8');
+
+    expect(compressionPlugin).toContain('noCompress += ["bundle"]');
+    expect(widgetPlugin).toContain('Executors.newSingleThreadExecutor()');
+    expect(widgetPlugin).toContain('ioExecutor.execute');
+    expect(metroCfg).toContain('experimentalImportSupport: true');
   });
 });

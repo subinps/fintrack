@@ -27,8 +27,6 @@ import { Text, computeScaledFontMetrics } from './Text';
 import { fontFamily, space, typeScale } from './tokens';
 import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 
-const AnimatedScroll = Animated.createAnimatedComponent(Animated.ScrollView);
-
 export interface ScreenProps {
   title: string;
   /** Small overline above the title. Android rarely uses these, so it is opt-in and quiet. */
@@ -288,10 +286,11 @@ export function Screen({
         {scroll ? (
           <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
             <KeyboardScrollProvider value={contextValue}>
-              <AnimatedScroll
+              <Animated.ScrollView
                 ref={scrollNodeRef}
                 onScroll={handler}
                 scrollEventThrottle={16}
+                contentInsetAdjustmentBehavior="automatic"
                 contentContainerStyle={[
                   {
                     paddingBottom:
@@ -324,7 +323,7 @@ export function Screen({
                   <ScreenHeader {...chrome} />
                   <View style={[{ gap: sectionGap }, contentStyle]}>{children}</View>
                 </View>
-              </AnimatedScroll>
+              </Animated.ScrollView>
             </KeyboardScrollProvider>
           </View>
         ) : (

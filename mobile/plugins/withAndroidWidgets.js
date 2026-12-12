@@ -28,6 +28,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 private const val PREFS_NAME = "fintrack_widget_prefs"
 private const val KEY_SNAPSHOT = "snapshot"
@@ -175,56 +176,69 @@ class FinTrackPulseWidgetProvider : AppWidgetProvider() {
 class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
+  private val ioExecutor = Executors.newSingleThreadExecutor()
+
   override fun getName(): String = "FinTrackWidgetBridge"
+
+  override fun invalidate() {
+    ioExecutor.shutdownNow()
+    super.invalidate()
+  }
 
   @ReactMethod
   fun updateSnapshot(json: String, promise: Promise) {
-    try {
-      FinTrackWidgetStore.write(reactContext, json)
-      FinTrackWidgetStore.updateAll(reactContext)
-      promise.resolve(true)
-    } catch (err: Throwable) {
-      promise.reject("WIDGET_UPDATE_FAILED", err.message, err)
+    ioExecutor.execute {
+      try {
+        FinTrackWidgetStore.write(reactContext, json)
+        FinTrackWidgetStore.updateAll(reactContext)
+        promise.resolve(true)
+      } catch (err: Throwable) {
+        promise.reject("WIDGET_UPDATE_FAILED", err.message, err)
+      }
     }
   }
 
   @ReactMethod
   fun getWidgetStatus(promise: Promise) {
-    try {
-      val manager = AppWidgetManager.getInstance(reactContext)
-      val map = Arguments.createMap().apply {
-        putInt("balanceCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackBalanceWidgetProvider::class.java)).size)
-        putInt("quickActionsCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackQuickActionsWidgetProvider::class.java)).size)
-        putInt("pulseCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackPulseWidgetProvider::class.java)).size)
-        putBoolean("pinSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported)
+    ioExecutor.execute {
+      try {
+        val manager = AppWidgetManager.getInstance(reactContext)
+        val map = Arguments.createMap().apply {
+          putInt("balanceCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackBalanceWidgetProvider::class.java)).size)
+          putInt("quickActionsCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackQuickActionsWidgetProvider::class.java)).size)
+          putInt("pulseCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackPulseWidgetProvider::class.java)).size)
+          putBoolean("pinSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported)
+        }
+        promise.resolve(map)
+      } catch (err: Throwable) {
+        promise.reject("WIDGET_STATUS_FAILED", err.message, err)
       }
-      promise.resolve(map)
-    } catch (err: Throwable) {
-      promise.reject("WIDGET_STATUS_FAILED", err.message, err)
     }
   }
 
   @ReactMethod
   fun requestPinWidget(kind: String, promise: Promise) {
-    try {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-        promise.resolve(false)
-        return
+    ioExecutor.execute {
+      try {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+          promise.resolve(false)
+          return@execute
+        }
+        val manager = AppWidgetManager.getInstance(reactContext)
+        if (!manager.isRequestPinAppWidgetSupported) {
+          promise.resolve(false)
+          return@execute
+        }
+        val providerClass = when (kind) {
+          "quickActions" -> FinTrackQuickActionsWidgetProvider::class.java
+          "pulse" -> FinTrackPulseWidgetProvider::class.java
+          else -> FinTrackBalanceWidgetProvider::class.java
+        }
+        val requested = manager.requestPinAppWidget(ComponentName(reactContext, providerClass), null, null)
+        promise.resolve(requested)
+      } catch (err: Throwable) {
+        promise.reject("WIDGET_PIN_FAILED", err.message, err)
       }
-      val manager = AppWidgetManager.getInstance(reactContext)
-      if (!manager.isRequestPinAppWidgetSupported) {
-        promise.resolve(false)
-        return
-      }
-      val providerClass = when (kind) {
-        "quickActions" -> FinTrackQuickActionsWidgetProvider::class.java
-        "pulse" -> FinTrackPulseWidgetProvider::class.java
-        else -> FinTrackBalanceWidgetProvider::class.java
-      }
-      val requested = manager.requestPinAppWidget(ComponentName(reactContext, providerClass), null, null)
-      promise.resolve(requested)
-    } catch (err: Throwable) {
-      promise.reject("WIDGET_PIN_FAILED", err.message, err)
     }
   }
 }

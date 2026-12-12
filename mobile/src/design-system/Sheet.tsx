@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BackHandler,
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
   Pressable,
   StyleProp,
@@ -10,7 +9,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { ScrollView } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
@@ -75,7 +74,7 @@ export function Sheet({
   const translateY = useSharedValue(reduceMotion ? 0 : 280);
   const panelScale = useSharedValue(reduceMotion ? 1 : 0.96);
   const scrimOpacity = useSharedValue(visible ? 0.58 : 0);
-  const dismissDetentHit = useRef(false);
+  const dismissDetentHit = useSharedValue(false);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -115,7 +114,7 @@ export function Sheet({
 
   useEffect(() => {
     if (!mounted || !visible) return;
-    dismissDetentHit.current = false;
+    dismissDetentHit.value = false;
     if (reduceMotion) {
       translateY.value = 0;
       panelScale.value = 1;
@@ -149,44 +148,58 @@ export function Sheet({
     return () => sub.remove();
   }, [visible]);
 
-  const panResponder = useMemo(
+  const triggerDetentHaptic = useCallback(() => {
+    void selectionHaptic();
+  }, []);
+
+  const triggerClose = useCallback(() => {
+    closeRef.current();
+  }, []);
+
+  const dragPan = useMemo(
     () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gs) => Math.abs(gs.dy) > 6 && Math.abs(gs.dy) > Math.abs(gs.dx),
-        onPanResponderGrant: () => {
-          dismissDetentHit.current = false;
-        },
-        onPanResponderMove: (_, gs) => {
-          const dy = Math.max(0, gs.dy);
+      Gesture.Pan()
+        .enabled(visible)
+        .activeOffsetY([-6, 6])
+        .failOffsetX([-16, 16])
+        .onStart(() => {
+          'worklet';
+          dismissDetentHit.value = false;
+        })
+        .onUpdate((event) => {
+          'worklet';
+          const dy = Math.max(0, event.translationY);
           translateY.value = dy;
           const pastThreshold = dy > 96;
-          if (pastThreshold && !dismissDetentHit.current) {
-            dismissDetentHit.current = true;
-            void selectionHaptic();
-          } else if (!pastThreshold && dismissDetentHit.current) {
-            dismissDetentHit.current = false;
+          if (pastThreshold && !dismissDetentHit.value) {
+            dismissDetentHit.value = true;
+            runOnJS(triggerDetentHaptic)();
+          } else if (!pastThreshold && dismissDetentHit.value) {
+            dismissDetentHit.value = false;
           }
-        },
-        onPanResponderRelease: (_, gs) => {
-          if (gs.dy > 96 || gs.vy > 0.85) {
+        })
+        .onEnd((event) => {
+          'worklet';
+          if (event.translationY > 96 || event.velocityY > 850) {
             if (reduceMotion) {
-              closeRef.current();
+              runOnJS(triggerClose)();
               return;
             }
             const easeOut = Easing.bezier(...motion.easeOut);
             translateY.value = withTiming(360, { duration: 150, easing: easeOut }, () => {
-              runOnJS(closeRef.current)();
+              runOnJS(triggerClose)();
             });
           } else {
             translateY.value = withSpring(0, motion.pressSpring);
           }
-        },
-        onPanResponderTerminate: () => {
-          translateY.value = withSpring(0, motion.pressSpring);
-        },
-      }),
-    [reduceMotion, translateY],
+        })
+        .onFinalize((_event, success) => {
+          'worklet';
+          if (!success && translateY.value !== 0) {
+            translateY.value = withSpring(0, motion.pressSpring);
+          }
+        }),
+    [visible, reduceMotion, translateY, dismissDetentHit, triggerDetentHaptic, triggerClose],
   );
 
   if (!mounted) return null;
@@ -213,6 +226,7 @@ export function Sheet({
 
   const panel = (
     <Animated.View
+      accessibilityViewIsModal={visible}
       style={[
         styles.panel,
         {
@@ -227,14 +241,15 @@ export function Sheet({
         style,
       ]}
     >
-      <View
-        {...panResponder.panHandlers}
-        style={styles.dragZone}
-        accessibilityRole="adjustable"
-        accessibilityLabel="Drag down to close"
-      >
-        <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
-      </View>
+      <GestureDetector gesture={dragPan}>
+        <View
+          style={styles.dragZone}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Drag down to close"
+        >
+          <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
+        </View>
+      </GestureDetector>
       {scroll ? (
         <View ref={viewportRef} collapsable={false} style={{ flexShrink: 1 }}>
           <KeyboardScrollProvider value={contextValue}>
