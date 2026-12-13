@@ -4,51 +4,26 @@ import { useRouter } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Text, useTheme } from '../design-system';
 import { useAuth } from '../context/AuthContext';
 
 export default function BiometricLock({ children }: { children: React.ReactNode }) {
     const { colors } = useTheme();
-    const { signOut } = useAuth();
+    const { user, isLoading: authLoading, signOut } = useAuth();
     const router = useRouter();
+    const [checkingLock, setCheckingLock] = useState(true);
     const [isLocked, setIsLocked] = useState(false);
-    const [isEnabled, setIsEnabled] = useState(false);
     const [authError, setAuthError] = useState<string | null>(null);
     const appState = useRef(AppState.currentState);
-    const insets = useSafeAreaInsets();
+    const userRef = useRef(user);
+    const coldCheckDone = useRef(false);
+    const authInProgress = useRef(false);
 
-    useEffect(() => {
-        checkBiometricStatus();
-
-        const subscription = AppState.addEventListener('change', handleAppStateChange);
-
-        return () => {
-            subscription.remove();
-        };
-    }, []);
-
-    const checkBiometricStatus = async () => {
-        const enabled = await SecureStore.getItemAsync('biometric_enabled');
-        setIsEnabled(enabled === 'true');
-    };
-
-    const handleAppStateChange = async (nextAppState: AppStateStatus) => {
-        if (
-            appState.current.match(/inactive|background/) &&
-            nextAppState === 'active'
-        ) {
-            // App coming to foreground
-            const enabled = await SecureStore.getItemAsync('biometric_enabled');
-            if (enabled === 'true') {
-                setIsLocked(true);
-                authenticate();
-            }
-        }
-        appState.current = nextAppState;
-    };
+    userRef.current = user;
 
     const authenticate = async () => {
+        if (authInProgress.current) return;
+        authInProgress.current = true;
         try {
             setAuthError(null);
             const hasHardware = await LocalAuthentication.hasHardwareAsync();
@@ -73,17 +48,84 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
             } else {
                 setAuthError('Unlock cancelled.');
             }
-        } catch (error) {
+        } catch {
             setAuthError('Unlock failed. Try again.');
+        } finally {
+            authInProgress.current = false;
         }
     };
 
+    useEffect(() => {
+        if (authLoading || coldCheckDone.current) return;
+        coldCheckDone.current = true;
+        let cancelled = false;
+
+        (async () => {
+            try {
+                const enabled = await SecureStore.getItemAsync('biometric_enabled');
+                if (cancelled) return;
+                if (enabled === 'true' && userRef.current) {
+                    setIsLocked(true);
+                    setCheckingLock(false);
+                    void authenticate();
+                    return;
+                }
+            } catch {
+                // Fall through to safe check below
+            }
+            if (!cancelled) {
+                setIsLocked(false);
+                setCheckingLock(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [authLoading]);
+
+    useEffect(() => {
+        if (!user) {
+            setIsLocked(false);
+            setAuthError(null);
+        }
+    }, [user]);
+
+    useEffect(() => {
+        const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+            if (
+                appState.current.match(/inactive|background/) &&
+                nextAppState === 'active' &&
+                !authInProgress.current &&
+                userRef.current
+            ) {
+                const enabled = await SecureStore.getItemAsync('biometric_enabled').catch(() => null);
+                if (enabled === 'true' && userRef.current) {
+                    setIsLocked(true);
+                    void authenticate();
+                }
+            }
+            appState.current = nextAppState;
+        };
+
+        const subscription = AppState.addEventListener('change', handleAppStateChange);
+        return () => {
+            subscription.remove();
+        };
+    }, []);
+
     const handleSignOut = async () => {
         await signOut();
+        setIsLocked(false);
         router.replace('/auth/login');
     };
 
-    if (isLocked) {
+    // Fail closed during initial auth/biometric preference read while a session may exist
+    if (authLoading || checkingLock) {
+        return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+    }
+
+    if (isLocked && user) {
         return (
             <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
                 <View style={{ alignItems: 'center', gap: 12 }}>

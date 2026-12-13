@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as SecureStore from '../src/lib/secureStore';
-import * as LocalAuthentication from 'expo-local-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
@@ -93,16 +92,9 @@ export default function IndexScreen() {
           return;
         }
 
-        const biometricEnabled = await SecureStore.getItemAsync('biometric_enabled');
-        if (biometricEnabled === 'true') {
-          const result = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'Unlock fynd.money',
-            disableDeviceFallback: false,
-          });
-          finish(result.success ? homeRoute : '/auth/login');
-        } else {
-          finish(homeRoute);
-        }
+        // BiometricLock in the root layout already fails closed on cold launch before
+        // rendering any ledger route (including local mode), so never bounce through /auth/login.
+        finish(homeRoute);
       } catch {
         finish('/auth/welcome');
       }
