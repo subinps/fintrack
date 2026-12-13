@@ -8,6 +8,7 @@ import { badRequest, paiseSchema, parseBody, readLimiter, writeLimiter } from '.
 import { monthKeyOf } from '../services/budget-plans';
 import { emitLedgerEvent } from '../lib/events';
 import { LedgerError } from '../services/ledger';
+import { safeExternalFetch, validateSafeExternalUrl } from '../lib/ssrf';
 import {
     assertAccountsOwned,
     computePlanStatus,
@@ -373,10 +374,10 @@ router.post('/:id/check-warnings', writeLimiter, async (req: AuthRequest, res) =
 
 // --- Webhooks ---
 
-function isPrivateHost(url: string): boolean {
+function isDisallowedWebhookUrl(url: string): boolean {
     try {
-        const host = new URL(url).hostname;
-        return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1' || host === '[::1]' || host.endsWith('.local');
+        validateSafeExternalUrl(url, { allowLoopback: false, allowHttp: false });
+        return false;
     } catch {
         return true;
     }
@@ -389,10 +390,8 @@ function sign(secret: string, timestamp: string, body: string): string {
 async function deliverWebhook(endpoint: { id: string; url: string; secretHash: string }, event: string, payload: unknown): Promise<number> {
     const body = JSON.stringify({ event, payload });
     const timestamp = Math.floor(Date.now() / 1000).toString();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-        const response = await fetch(endpoint.url, {
+        const response = await safeExternalFetch(endpoint.url, {
             method: 'POST',
             headers: {
                 'content-type': 'application/json',
@@ -402,7 +401,9 @@ async function deliverWebhook(endpoint: { id: string; url: string; secretHash: s
                 'x-fynd-signature': sign(endpoint.secretHash, timestamp, body),
             },
             body,
-            signal: controller.signal,
+            timeoutMs: 5000,
+            allowLoopback: false,
+            allowHttp: false,
         });
         await prisma.webhookEndpoint.update({
             where: { id: endpoint.id },
@@ -416,8 +417,6 @@ async function deliverWebhook(endpoint: { id: string; url: string; secretHash: s
         });
         console.error('Webhook delivery failed', error instanceof Error ? error.message : error);
         return 0;
-    } finally {
-        clearTimeout(timer);
     }
 }
 
@@ -433,7 +432,7 @@ router.get('/webhooks', readLimiter, async (req: AuthRequest, res) => {
 router.post('/webhooks', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(webhookCreateSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
-    if (isPrivateHost(parsed.data.url)) return badRequest(res, 'Webhook URLs cannot point at private addresses', 'VALIDATION_ERROR');
+    if (isDisallowedWebhookUrl(parsed.data.url)) return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
     const secret = randomBytes(24).toString('hex');
     const existing = await prisma.webhookEndpoint.findUnique({
         where: { userId_url: { userId: req.user!.id, url: parsed.data.url } },
@@ -451,8 +450,8 @@ router.patch('/webhooks/:id', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
     const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
     if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
-    if (parsed.data.url && isPrivateHost(parsed.data.url)) {
-        return badRequest(res, 'Webhook URLs cannot point at private addresses', 'VALIDATION_ERROR');
+    if (parsed.data.url && isDisallowedWebhookUrl(parsed.data.url)) {
+        return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
     }
     const updated = await prisma.webhookEndpoint.update({
         where: { id: endpoint.id },

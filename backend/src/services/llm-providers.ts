@@ -178,28 +178,20 @@ export function getProviderPreset(provider: LlmProviderId): ProviderPreset {
     return PROVIDER_PRESETS.find((item) => item.id === provider) ?? PROVIDER_PRESETS[0];
 }
 
-const BLOCKED_METADATA_HOSTS = new Set([
-    '169.254.169.254',
-    'metadata.google.internal',
-    'metadata',
-    '100.100.100.200',
-]);
+import { safeExternalFetch, validateSafeExternalUrl } from '../lib/ssrf';
+
+function isLocalLlmAllowed(): boolean {
+    if (process.env.ALLOW_LOCAL_LLM === 'true') return true;
+    if (process.env.ALLOW_LOCAL_LLM === 'false') return false;
+    return process.env.NODE_ENV !== 'production';
+}
 
 export function validateProviderBaseUrl(rawUrl: string): string {
-    let parsed: URL;
-    try {
-        parsed = new URL(rawUrl.trim());
-    } catch {
-        throw new Error('Provide a valid http:// or https:// provider base URL.');
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error('Provider base URL must start with http:// or https://.');
-    }
-    const host = parsed.hostname.toLowerCase();
-    if (BLOCKED_METADATA_HOSTS.has(host)) {
-        throw new Error('Provider base URL points to a restricted metadata host.');
-    }
-    return parsed.toString().replace(/\/+$/, '');
+    return validateSafeExternalUrl(rawUrl, {
+        allowLoopback: isLocalLlmAllowed(),
+        allowHttp: false,
+        errorMessage: 'Provide a valid https:// provider base URL (or localhost with ALLOW_LOCAL_LLM=true).',
+    });
 }
 
 /**
@@ -309,7 +301,7 @@ async function fetchOpenRouterCatalog(fetchImpl: FetchLike = fetch): Promise<Ope
     if (openRouterCache && Date.now() - openRouterCache.at < 10 * 60 * 1000) {
         return openRouterCache.items;
     }
-    const res = await fetchImpl('https://openrouter.ai/api/v1/models');
+    const res = await safeExternalFetch('https://openrouter.ai/api/v1/models', { fetchImpl, timeoutMs: 15_000 });
     if (!res.ok) throw new Error(await readErrorBody(res));
     const json = (await res.json()) as {
         data?: Array<{
@@ -471,13 +463,15 @@ async function callGeminiTurn(
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const response = await fetchImpl(endpoint, {
+    const response = await safeExternalFetch(endpoint, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'x-goog-api-key': apiKey,
         },
         body: JSON.stringify(body),
+        fetchImpl,
+        timeoutMs: 30_000,
     });
 
     if (!response.ok) {
@@ -602,10 +596,13 @@ async function callOpenAiCompatibleTurn(
             }));
             body.tool_choice = 'auto';
         }
-        const response = await fetchImpl(endpoint, {
+        const response = await safeExternalFetch(endpoint, {
             method: 'POST',
             headers,
             body: JSON.stringify(body),
+            fetchImpl,
+            allowLoopback: provider === 'openai_compatible' && isLocalLlmAllowed(),
+            timeoutMs: 30_000,
         });
         if (!response.ok) {
             return { ok: false as const, error: await readErrorBody(response) };
@@ -758,7 +755,7 @@ async function callAnthropicTurn(
         }));
     }
 
-    const response = await fetchImpl('https://api.anthropic.com/v1/messages', {
+    const response = await safeExternalFetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -766,6 +763,8 @@ async function callAnthropicTurn(
             'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify(body),
+        fetchImpl,
+        timeoutMs: 30_000,
     });
 
     if (!response.ok) {
@@ -894,8 +893,10 @@ export async function listAvailableProviderModels(params: {
     try {
         if (provider === 'gemini') {
             if (!apiKey) return { models: presetItems, source: 'preset' };
-            const res = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models', {
+            const res = await safeExternalFetch('https://generativelanguage.googleapis.com/v1beta/models', {
                 headers: { 'x-goog-api-key': apiKey },
+                fetchImpl,
+                timeoutMs: 15_000,
             });
             if (!res.ok) throw new Error(await readErrorBody(res));
             const json = (await res.json()) as {
@@ -924,11 +925,13 @@ export async function listAvailableProviderModels(params: {
 
         if (provider === 'anthropic') {
             if (!apiKey) return { models: presetItems, source: 'preset' };
-            const res = await fetchImpl('https://api.anthropic.com/v1/models', {
+            const res = await safeExternalFetch('https://api.anthropic.com/v1/models', {
                 headers: {
                     'x-api-key': apiKey,
                     'anthropic-version': '2023-06-01',
                 },
+                fetchImpl,
+                timeoutMs: 15_000,
             });
             if (!res.ok) throw new Error(await readErrorBody(res));
             const json = (await res.json()) as {
@@ -974,7 +977,12 @@ export async function listAvailableProviderModels(params: {
         const root = base.replace(/\/chat\/completions$/, '');
         const headers: Record<string, string> = {};
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-        const res = await fetchImpl(`${root}/models`, { headers });
+        const res = await safeExternalFetch(`${root}/models`, {
+            headers,
+            fetchImpl,
+            allowLoopback: provider === 'openai_compatible' && isLocalLlmAllowed(),
+            timeoutMs: 15_000,
+        });
         if (!res.ok) throw new Error(await readErrorBody(res));
         const json = (await res.json()) as {
             data?: Array<{ id?: string; name?: string }>;

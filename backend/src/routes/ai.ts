@@ -5,7 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
 import { decryptSecrets, encryptSecrets } from '../services/automation';
-import { callProviderTurn, listAvailableProviderModels, PROVIDER_PRESETS } from '../services/llm-providers';
+import { callProviderTurn, listAvailableProviderModels, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
 import {
     executeUserMcpTool,
     listUserMcpTools,
@@ -146,6 +146,11 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
+        for (const [key, entry] of Object.entries(parsed.data.entries)) {
+            if (key === 'openai_compatible' && entry.baseUrl.trim()) {
+                validateProviderBaseUrl(entry.baseUrl);
+            }
+        }
         const payload = {
             ...parsed.data,
             updatedAt: new Date().toISOString(),

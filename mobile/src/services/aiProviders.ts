@@ -646,6 +646,47 @@ interface OpenRouterModelEntry {
 
 let openRouterModelsCache: { at: number; items: OpenRouterModelEntry[] } | null = null;
 
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      redirect: 'error',
+      signal: init.signal ?? controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function validateMobileProviderBaseUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('Enter a valid Base URL for your OpenAI-compatible provider.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Provider Base URL must not contain embedded credentials.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Provider Base URL must start with http:// or https://.');
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'metadata' ||
+    host === 'metadata.google.internal' ||
+    host.startsWith('169.254.') ||
+    host.startsWith('100.64.') ||
+    host.startsWith('fe80:') ||
+    host.includes('ffff:a9fe:')
+  ) {
+    throw new Error('Provider Base URL points to a restricted metadata address.');
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 async function fetchOpenRouterVisionModels(
   preferFree: boolean,
   needsTools: boolean,
@@ -658,7 +699,7 @@ async function fetchOpenRouterVisionModels(
     entries = openRouterModelsCache.items;
   } else {
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/models');
+      const res = await fetchWithTimeout('https://openrouter.ai/api/v1/models', {}, 15_000);
       if (res.ok) {
         const json = (await res.json()) as {
           data?: Array<{
@@ -821,13 +862,14 @@ export async function callCloudProviderDirect(params: {
       ];
     }
 
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
       },
+      30_000,
     );
     if (!res.ok) throw new Error(`Gemini error: ${await readProviderError(res)}`);
     const payload = (await res.json()) as {
@@ -903,7 +945,7 @@ export async function callCloudProviderDirect(params: {
     if (tools.length > 0) {
       body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
     }
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -911,7 +953,7 @@ export async function callCloudProviderDirect(params: {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(body),
-    });
+    }, 30_000);
     if (!res.ok) throw new Error(`Anthropic error: ${await readProviderError(res)}`);
     const payload = (await res.json()) as {
       content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }>;
@@ -938,10 +980,7 @@ export async function callCloudProviderDirect(params: {
         ? 'https://openrouter.ai/api/v1'
         : params.provider === 'nvidia'
           ? 'https://integrate.api.nvidia.com/v1'
-          : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
-  if (!base) {
-    throw new Error('Enter a valid Base URL for your OpenAI-compatible provider.');
-  }
+          : validateMobileProviderBaseUrl(params.baseUrl || preset.defaultBaseUrl || '');
   const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
 
   const mappedMessages = params.messages.map((msg) => {
@@ -995,7 +1034,7 @@ export async function callCloudProviderDirect(params: {
       }));
       body.tool_choice = 'auto';
     }
-    const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+    const res = await fetchWithTimeout(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, 30_000);
     if (!res.ok) {
       return { ok: false as const, error: await readProviderError(res) };
     }
@@ -1128,9 +1167,9 @@ export async function listProviderModels(params: {
   try {
     if (params.provider === 'gemini') {
       if (!apiKey) return { models: presetItems, source: 'preset' };
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      const res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/models', {
         headers: { 'x-goog-api-key': apiKey },
-      });
+      }, 15_000);
       if (!res.ok) throw new Error(await readProviderError(res));
       const payload = (await res.json()) as {
         models?: Array<{
@@ -1158,12 +1197,12 @@ export async function listProviderModels(params: {
 
     if (params.provider === 'anthropic') {
       if (!apiKey) return { models: presetItems, source: 'preset' };
-      const res = await fetch('https://api.anthropic.com/v1/models', {
+      const res = await fetchWithTimeout('https://api.anthropic.com/v1/models', {
         headers: {
           'x-api-key': apiKey,
           'anthropic-version': '2023-06-01',
         },
-      });
+      }, 15_000);
       if (!res.ok) throw new Error(await readProviderError(res));
       const payload = (await res.json()) as {
         data?: Array<{ id?: string; display_name?: string }>;
@@ -1188,7 +1227,7 @@ export async function listProviderModels(params: {
           ? 'https://openrouter.ai/api/v1'
           : params.provider === 'nvidia'
             ? 'https://integrate.api.nvidia.com/v1'
-            : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+            : validateMobileProviderBaseUrl(params.baseUrl || preset.defaultBaseUrl || '');
     if (!base) return { models: presetItems, source: 'preset' };
     const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
     if (params.provider === 'openai' && !apiKey) {
@@ -1200,7 +1239,7 @@ export async function listProviderModels(params: {
     const headers: Record<string, string> = {};
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-    const res = await fetch(modelsEndpoint, { headers });
+    const res = await fetchWithTimeout(modelsEndpoint, { headers }, 15_000);
     if (!res.ok) throw new Error(await readProviderError(res));
     const payload = (await res.json()) as {
       data?: Array<{
