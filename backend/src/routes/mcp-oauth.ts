@@ -19,6 +19,7 @@ import { prisma } from '../lib/prisma';
 import { findUserByEmail } from '../lib/auth-users';
 import { logger } from '../lib/logger';
 import { authenticatePersonalToken, hashToken, issueToken } from '../services/tokens';
+import { isLoopbackHostname, validateSafeExternalUrl } from '../lib/ssrf';
 import { requestOrigin } from './mcp';
 
 const SUPPORTED_SCOPES = ['read', 'write:transactions'] as const;
@@ -316,6 +317,8 @@ const clientsStore: OAuthRegisteredClientsStore = {
             client_id: clientId,
             client_id_issued_at: issuedAt,
         };
+        const metadataPayload = JSON.parse(JSON.stringify(full)) as Record<string, unknown>;
+        metadataPayload.registeredVia = 'dcr';
         try {
             await prisma.mcpOAuthClient.create({
                 data: {
@@ -326,7 +329,7 @@ const clientsStore: OAuthRegisteredClientsStore = {
                     redirectUris: full.redirect_uris.map(String),
                     clientName: full.client_name ?? null,
                     tokenEndpointAuthMethod: full.token_endpoint_auth_method ?? 'client_secret_post',
-                    metadata: JSON.parse(JSON.stringify(full)),
+                    metadata: metadataPayload as unknown as Record<string, never>,
                 },
             });
         } catch (err) {
@@ -569,6 +572,101 @@ const confirmBodySchema = z.object({
     write_mode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
 });
 
+function isDcrEnabled(): boolean {
+    const raw = process.env.MCP_DCR_ENABLED?.trim().toLowerCase();
+    return raw !== 'false' && raw !== '0' && raw !== 'no';
+}
+
+function isSafeDcrRedirectUri(rawUri: unknown): boolean {
+    if (typeof rawUri !== 'string' || rawUri.length === 0 || rawUri.length > 2048 || /[\s\r\n\0]/.test(rawUri)) {
+        return false;
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(rawUri);
+    } catch {
+        return false;
+    }
+    if (parsed.username || parsed.password) return false;
+
+    const proto = parsed.protocol.toLowerCase();
+    if (proto === 'javascript:' || proto === 'data:' || proto === 'vbscript:' || proto === 'file:' || proto === 'about:' || proto === 'blob:') {
+        return false;
+    }
+    if (proto === 'http:' || proto === 'https:') {
+        const host = parsed.hostname.toLowerCase();
+        const loopback = isLoopbackHostname(host);
+        if (proto === 'http:' && !loopback) return false; // non-loopback HTTP redirects rejected
+        try {
+            validateSafeExternalUrl(rawUri, { allowLoopback: loopback, allowHttp: loopback });
+            return true;
+        } catch {
+            return false;
+        }
+    }
+    return true;
+}
+
+async function enforceDcrPolicy(req: Request, res: Response, next: NextFunction) {
+    if (req.method !== 'POST') {
+        next();
+        return;
+    }
+    if (!isDcrEnabled()) {
+        res.status(403).json({
+            error: 'access_denied',
+            error_description: 'Dynamic client registration is disabled on this server.',
+        });
+        return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        res.status(400).json({ error: 'invalid_client_metadata', error_description: 'Expected JSON object.' });
+        return;
+    }
+    if (typeof body.client_name === 'string' && body.client_name.trim().length > 120) {
+        res.status(400).json({ error: 'invalid_client_metadata', error_description: 'client_name must be 120 characters or less.' });
+        return;
+    }
+    if (typeof body.scope === 'string' && body.scope.length > 200) {
+        res.status(400).json({ error: 'invalid_client_metadata', error_description: 'scope exceeds max length.' });
+        return;
+    }
+    const redirectUris = body.redirect_uris;
+    if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 10) {
+        res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'Provide between 1 and 10 valid redirect_uris.' });
+        return;
+    }
+    if (!redirectUris.every(isSafeDcrRedirectUri)) {
+        res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'One or more redirect_uris are invalid or unsafe.' });
+        return;
+    }
+
+    const maxClients = Math.max(10, Number(process.env.MCP_DCR_MAX_CLIENTS) || 500);
+    const totalClients = await prisma.mcpOAuthClient.count().catch(() => 0);
+    if (totalClients >= maxClients) {
+        const staleCutoffEpoch = Math.floor(Date.now() / 1000) - 7 * 86_400;
+        await prisma.$executeRawUnsafe(
+            `DELETE FROM "McpOAuthClient" c
+             WHERE (c.metadata->>'registeredVia') = 'dcr'
+               AND c."clientIdIssuedAt" < $1
+               AND NOT EXISTS (SELECT 1 FROM "McpOAuthRefreshToken" r WHERE r."clientId" = c."clientId" AND r."revokedAt" IS NULL AND r."expiresAt" > NOW())
+               AND NOT EXISTS (SELECT 1 FROM "McpOAuthCode" k WHERE k."clientId" = c."clientId" AND k."expiresAt" > NOW())`,
+            staleCutoffEpoch,
+        ).catch(() => 0);
+        const afterPrune = await prisma.mcpOAuthClient.count().catch(() => maxClients);
+        if (afterPrune >= maxClients) {
+            res.status(429).json({
+                error: 'temporarily_unavailable',
+                error_description: 'Dynamic client registration capacity reached.',
+            });
+            return;
+        }
+    }
+
+    next();
+}
+
 /** Strip empty-string optional URLs or scopes so strict RFC 7591 schema validation succeeds for all MCP clients. */
 function sanitizeRegistrationBody(req: Request, _res: Response, next: NextFunction) {
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
@@ -637,14 +735,14 @@ export function buildMcpOAuthRouter(): express.Router {
         clientSecretExpirySeconds: 0,
         rateLimit: {
             windowMs: 60 * 60 * 1000,
-            max: 60,
+            max: Math.max(1, Number(process.env.MCP_DCR_RATE_LIMIT) || 20),
             validate: false,
         },
     });
-    const dcrJson = express.json({ type: ['application/json', 'application/*+json'] });
-    router.use('/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
-    router.use('/oauth/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
-    router.use('/mcp/register', publicCors, dcrJson, sanitizeRegistrationBody, registrationHandler);
+    const dcrJson = express.json({ type: ['application/json', 'application/*+json'], limit: '16kb' });
+    router.use('/register', publicCors, dcrJson, sanitizeRegistrationBody, enforceDcrPolicy, registrationHandler);
+    router.use('/oauth/register', publicCors, dcrJson, sanitizeRegistrationBody, enforceDcrPolicy, registrationHandler);
+    router.use('/mcp/register', publicCors, dcrJson, sanitizeRegistrationBody, enforceDcrPolicy, registrationHandler);
 
     const confirmLimiter = rateLimit({
         windowMs: 15 * 60 * 1000,

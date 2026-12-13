@@ -38,6 +38,7 @@ type PrunableTable =
     | '"Session"'
     | '"McpOAuthCode"'
     | '"McpOAuthRefreshToken"'
+    | '"McpOAuthClient"'
     | '"OtpChallenge"'
     | '"Budget"'
     | '"BudgetPlan"'
@@ -139,6 +140,7 @@ export interface RetentionResult {
     sessions: number;
     oauthCodes: number;
     oauthRefreshTokens: number;
+    staleDcrClients: number;
     otpChallenges: number;
     trashedTransactions: number;
     trashedBudgets: number;
@@ -161,6 +163,7 @@ export async function pruneOldData(now = new Date()): Promise<RetentionResult> {
         sessions: 0,
         oauthCodes: 0,
         oauthRefreshTokens: 0,
+        staleDcrClients: 0,
         otpChallenges: 0,
         trashedTransactions: 0,
         trashedBudgets: 0,
@@ -207,6 +210,12 @@ export async function pruneOldData(now = new Date()): Promise<RetentionResult> {
             '"expiresAt" < $1 OR ("revokedAt" IS NOT NULL AND "revokedAt" < $2)',
             [now, oauthCutoff],
             '"tokenHash"'
+        );
+        result.staleDcrClients = await deleteInBatches(
+            '"McpOAuthClient"',
+            `(metadata->>'registeredVia') = 'dcr' AND "clientIdIssuedAt" < $1 AND NOT EXISTS (SELECT 1 FROM "McpOAuthRefreshToken" r WHERE r."clientId" = "McpOAuthClient"."clientId" AND r."revokedAt" IS NULL AND r."expiresAt" > $2) AND NOT EXISTS (SELECT 1 FROM "McpOAuthCode" k WHERE k."clientId" = "McpOAuthClient"."clientId" AND k."expiresAt" > $2)`,
+            [Math.floor(oauthCutoff.getTime() / 1000), now],
+            '"clientId"'
         );
     }
     result.otpChallenges = await deleteInBatches(

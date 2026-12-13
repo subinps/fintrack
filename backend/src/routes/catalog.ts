@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { authenticateToken } from '../middleware/auth';
 import { mcpToolCatalog } from '../mcp/server';
 import { readLimiter } from '../lib/validation';
 import { collectRoutes } from '../lib/route-catalog';
@@ -33,7 +34,19 @@ router.get('/mcp-tools', readLimiter, (_req, res) => {
  * ships without documentation (or a documented route that was removed) shows
  * up on the page instead of failing at a client.
  */
-router.get('/routes', readLimiter, (req, res) => {
+function requireAuthInClosedProdCatalog(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+) {
+    const publicCatalog = process.env.PUBLIC_API_CATALOG?.trim().toLowerCase() === 'true';
+    if (process.env.NODE_ENV === 'production' && !publicCatalog) {
+        return authenticateToken(req, res, next);
+    }
+    return next();
+}
+
+router.get('/routes', readLimiter, requireAuthInClosedProdCatalog, (req, res) => {
     const routes = collectRoutes(req.app);
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({ data: { routes, counts: { total: routes.length } } });
