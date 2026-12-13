@@ -313,6 +313,10 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(agentSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
+    // Exempt SSE/NDJSON AI streams from the global 30s server.requestTimeout kill.
+    req.setTimeout(0);
+    res.setTimeout?.(0);
+
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');

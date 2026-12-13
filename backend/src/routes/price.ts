@@ -9,6 +9,24 @@ const router = createAsyncRouter();
 const SYMBOL_PATTERN = /^[A-Za-z0-9.\-^]{1,16}$/;
 const MAX_BATCH_SYMBOLS = 50;
 const PRICE_FETCH_CONCURRENCY = 4;
+const inFlightPriceFetches = new Map<string, Promise<{ price: number }>>();
+
+/** Singleflight deduplication so concurrent requests for a stale ticker share one upstream lookup. */
+export function coalescedPriceFetch(
+    symbol: string,
+    fetcher: (sym: string) => Promise<{ price: number }> = fetchLastClosingPrice,
+): Promise<{ price: number }> {
+    const key = symbol.toUpperCase();
+    const pending = inFlightPriceFetches.get(key);
+    if (pending) return pending;
+    const req = fetcher(key).finally(() => {
+        if (inFlightPriceFetches.get(key) === req) {
+            inFlightPriceFetches.delete(key);
+        }
+    });
+    inFlightPriceFetches.set(key, req);
+    return req;
+}
 
 // GET /api/price/lookup/:symbol — resolve a Yahoo Finance ticker before it is saved.
 // Declared before '/:symbol' so "lookup" is never treated as a ticker.
@@ -69,8 +87,8 @@ router.get('/:symbol', authenticateToken, async (req, res) => {
             });
         }
 
-        // 2. Fetch the last closing price from Yahoo Finance (if not found or stale)
-        const { price } = await fetchLastClosingPrice(upperSymbol);
+        // 2. Fetch the last closing price from Yahoo Finance (singleflight-deduped if stale)
+        const { price } = await coalescedPriceFetch(upperSymbol);
 
         // 3. Update Cache
         await prisma.marketPrice.upsert({
@@ -166,7 +184,7 @@ router.post('/batch', authenticateToken, async (req, res) => {
             const out: any[] = [];
             for (const sym of queue) {
                 try {
-                    const { price } = await fetchLastClosingPrice(sym);
+                    const { price } = await coalescedPriceFetch(sym);
                     const updated = await prisma.marketPrice.upsert({
                         where: { symbol: sym },
                         update: { price, lastUpdated: new Date() },

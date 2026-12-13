@@ -664,8 +664,13 @@ const CATALOG_TOKEN: AuthenticatedToken = {
     auditEnabled: true,
 };
 
+let cachedToolCatalog: McpToolEntry[] | null = null;
+
 export function mcpToolCatalog(): McpToolEntry[] {
+    if (cachedToolCatalog) return cachedToolCatalog;
     const catalog: McpToolEntry[] = [];
     buildMcpServer(CATALOG_TOKEN, undefined, catalog);
-    return catalog;
+    Object.freeze(catalog);
+    cachedToolCatalog = catalog;
+    return cachedToolCatalog;
 }

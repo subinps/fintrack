@@ -216,8 +216,23 @@ const loginSchema = z.object({
 const failedLogins = new Map<string, { count: number; lastAt: number }>();
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
+export const MAX_FAILED_LOGIN_ENTRIES = 10_000;
 // BE-A4: a fixed hash so an unknown email costs the same bcrypt work as a known one.
 const TIMING_GUARD_HASH = bcrypt.hashSync('fynd-timing-guard-not-a-password', 12);
+
+export function getFailedLoginCount(): number {
+    return failedLogins.size;
+}
+
+export function clearFailedLogins(): void {
+    failedLogins.clear();
+}
+
+function pruneExpiredFailedLogins(now = Date.now()): void {
+    for (const [key, value] of failedLogins) {
+        if (now - value.lastAt > LOGIN_LOCK_MS) failedLogins.delete(key);
+    }
+}
 
 function loginLocked(email: string): boolean {
     const state = failedLogins.get(email);
@@ -229,13 +244,23 @@ function loginLocked(email: string): boolean {
     return state.count >= LOGIN_MAX_FAILURES;
 }
 
-function recordLoginFailure(email: string): void {
+export function recordLoginFailure(email: string, now = Date.now()): void {
     const state = failedLogins.get(email);
-    if (!state || Date.now() - state.lastAt > LOGIN_LOCK_MS) {
-        failedLogins.set(email, { count: 1, lastAt: Date.now() });
+    if (state && now - state.lastAt <= LOGIN_LOCK_MS) {
+        // Refresh insertion order so LRU eviction drops idle entries first.
+        failedLogins.delete(email);
+        failedLogins.set(email, { count: state.count + 1, lastAt: now });
         return;
     }
-    failedLogins.set(email, { count: state.count + 1, lastAt: Date.now() });
+    if (failedLogins.size >= MAX_FAILED_LOGIN_ENTRIES) {
+        pruneExpiredFailedLogins(now);
+        while (failedLogins.size >= MAX_FAILED_LOGIN_ENTRIES) {
+            const oldestKey = failedLogins.keys().next().value;
+            if (oldestKey === undefined) break;
+            failedLogins.delete(oldestKey);
+        }
+    }
+    failedLogins.set(email, { count: 1, lastAt: now });
 }
 
 router.post('/login', authLimiter, async (req, res) => {
@@ -441,6 +466,7 @@ router.get('/google/callback', async (req, res) => {
         const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(10_000),
             body: new URLSearchParams({
                 code,
                 client_id: clientId,
@@ -458,6 +484,7 @@ router.get('/google/callback', async (req, res) => {
         }
         const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
             headers: { Authorization: `Bearer ${tokenPayload.access_token}` },
+            signal: AbortSignal.timeout(10_000),
         });
         if (!profileResponse.ok) {
             return res.redirect(withQuery({ error: 'profile_fetch_failed' }));
@@ -547,6 +574,7 @@ router.post('/google', authLimiter, async (req, res) => {
         }
         const verifyRes = await fetch(
             `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+            { signal: AbortSignal.timeout(10_000) },
         );
         if (!verifyRes.ok) {
             return res.status(401).json({ error: 'Invalid Google ID token' });

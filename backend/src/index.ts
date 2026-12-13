@@ -46,7 +46,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { logger } from './lib/logger';
 import { assertRuntimeEnv } from './lib/env';
 import { globalErrorHandler } from './lib/async-handler';
-import { startWorker } from './jobs';
+import { startWorker, stopWorker } from './jobs';
 import { registerBudgetAlertHandlers } from './jobs/budget-alerts';
 import { registerAutomationEventHandlers } from './services/automation';
 import { stopQueue } from './lib/queue';
@@ -290,6 +290,7 @@ async function main() {
     const shutdown = async (signal: string) => {
         logger.info({ signal }, 'shutting down');
         server.close();
+        await stopWorker();
         await stopQueue();
         process.exit(0);
     };

@@ -691,15 +691,21 @@ export async function evaluateAllBudgetAlerts(now: Date = new Date()): Promise<{
     });
     let sent = 0;
     let failed = 0;
-    for (const row of rows) {
-        // BE-B10: one user's bad data must not stop the sweep for everyone else.
-        try {
-            sent += await evaluateBudgetAlerts(row.userId, now);
-        } catch (error) {
-            failed += 1;
-            console.error('Budget alert sweep failed for one user', error instanceof Error ? error.message : error);
-        }
-    }
+    const CONCURRENCY = 5;
+    await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, rows.length) }, async (_, workerIdx) => {
+            for (let i = workerIdx; i < rows.length; i += CONCURRENCY) {
+                const row = rows[i];
+                // BE-B10: one user's bad data must not stop the sweep for everyone else.
+                try {
+                    sent += await evaluateBudgetAlerts(row.userId, now);
+                } catch (error) {
+                    failed += 1;
+                    console.error('Budget alert sweep failed for one user', error instanceof Error ? error.message : error);
+                }
+            }
+        }),
+    );
     return { users: rows.length, sent, failed };
 }
 

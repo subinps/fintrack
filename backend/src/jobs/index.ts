@@ -1,7 +1,7 @@
 import type { Job } from 'pg-boss';
 import { logger } from '../lib/logger';
 import { onLedgerEvent } from '../lib/events';
-import { enqueue, getQueue, QUEUES, RETRY_LIMIT, startQueue } from '../lib/queue';
+import { enqueue, getQueue, QUEUES, RETRY_LIMIT, startQueue, stopQueue } from '../lib/queue';
 import { sendMail } from '../lib/mailer';
 import { createNotification } from '../services/notifications';
 import { pruneOldData } from '../services/retention';
@@ -140,13 +140,15 @@ export async function startWorker(): Promise<void> {
         QUEUES.email,
         { batchSize: 5, pollingIntervalSeconds: 10 },
         async (jobs: Job<EmailJobData>[]) => {
-            for (const job of jobs) {
-                const { to, subject, html } = job.data;
-                const sent = await sendMail(to, subject, html);
-                // BE-B17: a transient SMTP failure throws so pg-boss retries with backoff and
-                // the message lands in the failed set for inspection instead of being dropped.
-                if (!sent) throw new Error(`email delivery failed for job ${job.id}`);
-            }
+            await Promise.all(
+                jobs.map(async (job) => {
+                    const { to, subject, html } = job.data;
+                    const sent = await sendMail(to, subject, html);
+                    // BE-B17: a transient SMTP failure throws so pg-boss retries with backoff and
+                    // the message lands in the failed set for inspection instead of being dropped.
+                    if (!sent) throw new Error(`email delivery failed for job ${job.id}`);
+                }),
+            );
         }
     );
 
@@ -176,6 +178,12 @@ export async function startWorker(): Promise<void> {
 
     workerStarted = true;
     logger.info('worker started and schedules registered');
+}
+
+export async function stopWorker(): Promise<void> {
+    if (!workerStarted) return;
+    workerStarted = false;
+    await stopQueue();
 }
 
 export interface QueueDepth {
