@@ -1,12 +1,98 @@
 import express from 'express';
+import { z } from 'zod';
 import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { canonicalLabel, canonicalSubType, isSystemCategory } from '../lib/categories';
+import { strictLimiter } from '../lib/validation';
 import multer from 'multer';
 
 const router = createAsyncRouter();
-const upload = multer({ storage: multer.memoryStorage() });
+
+const MAX_JSON_IMPORT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_JSON_MIMES = new Set(['application/json', 'text/json', 'application/octet-stream', 'text/plain']);
+
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_JSON_IMPORT_BYTES, files: 1 },
+    fileFilter: (_req, file, cb) => {
+        const name = (file.originalname || '').toLowerCase();
+        const isJsonExt = name.endsWith('.json');
+        const mime = (file.mimetype || '').toLowerCase();
+        if (mime === 'application/json' || mime === 'text/json' || (isJsonExt && ALLOWED_JSON_MIMES.has(mime))) {
+            cb(null, true);
+            return;
+        }
+        cb(new Error('Upload a valid .json backup file (max 10 MB).'));
+    },
+});
+
+function handleJsonUpload(req: express.Request, res: express.Response, next: express.NextFunction) {
+    upload.single('file')(req, res, (err: unknown) => {
+        if (!err) {
+            next();
+            return;
+        }
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+            res.status(413).json({ error: 'Backup file exceeds 10 MB limit.' });
+            return;
+        }
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid file upload.' });
+    });
+}
+
+const VALID_ACCOUNT_TYPES = ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY'] as const;
+const VALID_TRANSACTION_STATUSES = ['DRAFT', 'COMPLETED', 'VOIDED'] as const;
+
+const importCategorySchema = z.object({
+    id: z.coerce.number().int(),
+    name: z.string().trim().min(1).max(120),
+    type: z.enum(['INCOME', 'EXPENSE']),
+});
+
+const importAccountSchema = z.object({
+    id: z.coerce.number().int(),
+    name: z.string().trim().min(1).max(120),
+    type: z.enum(VALID_ACCOUNT_TYPES),
+    subType: z.string().trim().max(80).nullable().optional(),
+    interestRate: z.number().finite().nullable().optional(),
+    dueDate: z.union([z.string(), z.date()]).nullable().optional(),
+    symbol: z.string().trim().max(40).nullable().optional(),
+    units: z.number().finite().nullable().optional(),
+    lastMarketPrice: z.union([z.string(), z.number()]).nullable().optional(),
+});
+
+const bigIntAmountSchema = z.union([z.string(), z.number().int(), z.bigint()]).transform((val, ctx) => {
+    try {
+        if (typeof val === 'number' && !Number.isSafeInteger(val)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Split amount must be an exact integer paise value' });
+            return z.NEVER;
+        }
+        return BigInt(val);
+    } catch {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Invalid split amount' });
+        return z.NEVER;
+    }
+});
+
+const importSplitSchema = z.object({
+    accountId: z.coerce.number().int(),
+    amount: bigIntAmountSchema,
+    units: z.union([z.string(), z.number()]).nullable().optional(),
+});
+
+const importTransactionSchema = z.object({
+    description: z.string().trim().min(1).max(500),
+    date: z.union([z.string(), z.date()]).refine((d) => !Number.isNaN(new Date(d).getTime()), 'Invalid transaction date'),
+    status: z.enum(VALID_TRANSACTION_STATUSES).optional().default('COMPLETED'),
+    splits: z.array(importSplitSchema).min(2).max(100),
+});
+
+const importBackupSchema = z.object({
+    categories: z.array(importCategorySchema).max(1000).optional(),
+    accounts: z.array(importAccountSchema).max(1000),
+    transactions: z.array(importTransactionSchema).max(20_000),
+});
 
 // Export User Data (JSON)
 router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
@@ -19,8 +105,8 @@ router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
             prisma.category.findMany({ where: { userId } }),
             prisma.transaction.findMany({
                 where: { userId },
-                include: { splits: true }
-            })
+                include: { splits: true },
+            }),
         ]);
 
         const exportData = {
@@ -28,17 +114,12 @@ router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
             exportedAt: new Date(),
             accounts,
             categories,
-            transactions
+            transactions,
         };
 
         res.setHeader('Content-Disposition', `attachment; filename="fynd_money_backup_${new Date().toISOString().split('T')[0]}.json"`);
         res.setHeader('Content-Type', 'application/json');
-        res.send(JSON.stringify(exportData, (key, value) =>
-            typeof value === 'bigint'
-                ? value.toString()
-                : value // return everything else unchanged
-            , 2));
-
+        res.send(JSON.stringify(exportData, (_key, value) => (typeof value === 'bigint' ? value.toString() : value), 2));
     } catch (error) {
         console.error('Export error:', error);
         res.status(500).json({ error: 'Failed to export data' });
@@ -46,7 +127,7 @@ router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 // Import User Data (JSON)
-router.post('/import', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
         if (!req.file) {
@@ -54,27 +135,46 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
         }
 
         const fileContent = req.file.buffer.toString('utf-8');
-        let data;
+        let raw: unknown;
         try {
-            data = JSON.parse(fileContent);
-        } catch (e) {
+            raw = JSON.parse(fileContent);
+        } catch {
             return res.status(400).json({ error: 'Invalid JSON file' });
         }
 
-        if (!data.accounts || !data.transactions) {
-            return res.status(400).json({ error: 'Invalid backup format' });
+        const parsed = importBackupSchema.safeParse(raw);
+        if (!parsed.success) {
+            return res.status(400).json({
+                error: parsed.error.issues[0]?.message || 'Invalid backup format',
+            });
+        }
+        const data = parsed.data;
+
+        const declaredAccountIds = new Set(data.accounts.map((a) => a.id));
+        for (const txItem of data.transactions) {
+            const sum = txItem.splits.reduce((acc, s) => acc + s.amount, 0n);
+            if (sum !== 0n) {
+                return res.status(400).json({
+                    error: `Transaction "${txItem.description}" is not balanced (splits sum to ${sum.toString()}, must be 0).`,
+                });
+            }
+            for (const split of txItem.splits) {
+                if (!declaredAccountIds.has(split.accountId)) {
+                    return res.status(400).json({
+                        error: `Account ID ${split.accountId} referenced by transaction "${txItem.description}" is missing from accounts list.`,
+                    });
+                }
+            }
         }
 
         // Transactional Import
         await prisma.$transaction(async (tx) => {
             const accountIdMap = new Map<number, number>();
-            const categoryIdMap = new Map<number, number>();
 
             // 1. Import Categories
             if (data.categories) {
                 for (const cat of data.categories) {
-                    // One row per canonical key, whatever spelling the backup used.
-                    const key = canonicalSubType(cat.type, cat.name) ?? String(cat.name).trim();
+                    const key = canonicalSubType(cat.type, cat.name) ?? cat.name;
                     let category = await tx.category.findFirst({
                         where: { userId, key, type: cat.type },
                     });
@@ -82,7 +182,7 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                     if (!category) {
                         category = await tx.category.create({
                             data: {
-                                name: canonicalLabel(cat.type, cat.name) ?? String(cat.name).trim(),
+                                name: canonicalLabel(cat.type, cat.name) ?? cat.name,
                                 key,
                                 type: cat.type,
                                 isSystem: isSystemCategory(cat.type, key),
@@ -90,7 +190,7 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                             },
                         });
                     }
-                    categoryIdMap.set(cat.id, category.id);
+                    void category;
                 }
             }
 
@@ -100,32 +200,29 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                     data: {
                         name: acc.name,
                         type: acc.type,
-                        subType: acc.subType,
-                        interestRate: acc.interestRate,
+                        subType: acc.subType ?? null,
+                        interestRate: acc.interestRate ?? null,
                         dueDate: acc.dueDate ? new Date(acc.dueDate) : null,
-                        symbol: acc.symbol,
-                        units: acc.units,
-                        lastMarketPrice: acc.lastMarketPrice,
-                        userId
-                    }
+                        symbol: acc.symbol ?? null,
+                        units: acc.units ?? null,
+                        lastMarketPrice: acc.lastMarketPrice ?? null,
+                        userId,
+                    },
                 });
                 accountIdMap.set(acc.id, newAccount.id);
             }
 
             // 3. Import Transactions
             for (const t of data.transactions) {
-                const newSplits = t.splits.map((s: any) => {
+                const newSplits = t.splits.map((s) => {
                     const newAccountId = accountIdMap.get(s.accountId);
-                    // If account not found (maybe it was deleted in source but transaction kept?), fallback or skip?
-                    // For now, if account is missing from map, we can't link it. 
-                    // But if we exported correctly, it should be there.
                     if (!newAccountId) {
-                        throw new Error(`Account ID ${s.accountId} not found in import map. Integrity error.`);
+                        throw new Error(`Account ID ${s.accountId} not found in import map.`);
                     }
                     return {
                         accountId: newAccountId,
-                        amount: BigInt(s.amount),
-                        units: s.units
+                        amount: s.amount,
+                        units: s.units ?? null,
                     };
                 });
 
@@ -136,15 +233,14 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                         status: t.status,
                         userId,
                         splits: {
-                            create: newSplits
-                        }
-                    }
+                            create: newSplits,
+                        },
+                    },
                 });
             }
         });
 
         res.json({ message: 'Import successful' });
-
     } catch (error) {
         console.error('Import error:', error);
         res.status(500).json({ error: 'Failed to import data' });

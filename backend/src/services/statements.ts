@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
+import { loadSafeWorkbook, MAX_IMPORT_ROWS } from '../lib/safe-xlsx';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 
 /**
@@ -133,7 +134,12 @@ export function parseCsv(text: string): string[][] {
             if (char === '\r' && clean[i + 1] === '\n') i += 1;
             row.push(field);
             field = '';
-            if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+            if (row.some((cell) => cell.trim() !== '')) {
+                rows.push(row);
+                if (rows.length > MAX_IMPORT_ROWS + 1) {
+                    throw new Error(`Statement exceeds maximum limit of ${MAX_IMPORT_ROWS} rows.`);
+                }
+            }
             row = [];
         } else {
             field += char;
@@ -152,6 +158,9 @@ const OFX_TAG = (block: string, tag: string): string | null => {
 export function parseOfx(text: string): string[][] {
     const rows: string[][] = [['Date', 'Description', 'Amount', 'FitId']];
     const blocks = text.split(/<STMTTRN>/i).slice(1);
+    if (blocks.length > MAX_IMPORT_ROWS) {
+        throw new Error(`OFX statement exceeds maximum limit of ${MAX_IMPORT_ROWS} rows.`);
+    }
     for (const block of blocks) {
         const rawDate = OFX_TAG(block, 'DTPOSTED') ?? '';
         const amount = OFX_TAG(block, 'TRNAMT') ?? '';
@@ -167,8 +176,14 @@ export function parseOfx(text: string): string[][] {
 
 /** Flattens a worksheet to strings, one array per row, dates as ISO days. */
 export function sheetToRows(sheet: ExcelJS.Worksheet): string[][] {
+    if (sheet.rowCount > MAX_IMPORT_ROWS + 1) {
+        throw new Error(`Spreadsheet exceeds maximum limit of ${MAX_IMPORT_ROWS} rows.`);
+    }
     const rows: string[][] = [];
     sheet.eachRow({ includeEmpty: false }, (row) => {
+        if (rows.length > MAX_IMPORT_ROWS + 1) {
+            throw new Error(`Spreadsheet exceeds maximum limit of ${MAX_IMPORT_ROWS} rows.`);
+        }
         const cells: string[] = [];
         row.eachCell({ includeEmpty: true }, (cell, column) => {
             if (cell.type === ExcelJS.ValueType.Date && cell.value instanceof Date) {
@@ -190,9 +205,7 @@ export async function readFile(file: { buffer: Buffer; originalname: string }): 
         throw new Error('Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.');
     }
     if (name.endsWith('.xlsx')) {
-        const workbook = new ExcelJS.Workbook();
-        // exceljs declares its own Buffer shape; narrow Node's generic Buffer at the boundary.
-        await workbook.xlsx.load(file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+        const workbook = await loadSafeWorkbook(file.buffer);
         const sheet = workbook.worksheets[0];
         if (!sheet) throw new Error('The spreadsheet has no sheets.');
         const nonEmpty = sheetToRows(sheet).filter((row) => row.some((cell) => String(cell ?? '').trim() !== ''));

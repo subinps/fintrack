@@ -6,6 +6,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
 import { sheetToRows } from '../services/statements';
+import { loadSafeWorkbook } from '../lib/safe-xlsx';
 import {
     approveTransaction,
     assertOwnedAccounts,
@@ -552,10 +553,7 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             return res.status(400).json({ error: 'Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.' });
         }
 
-        const workbook = new ExcelJS.Workbook();
-        // exceljs declares its own Buffer shape; Node's Buffer is structurally different
-        // only in the ArrayBufferLike generic, so narrow it at the boundary.
-        await workbook.xlsx.load(req.file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+        const workbook = await loadSafeWorkbook(req.file.buffer);
 
         // Find the correct sheet
         let sheet = workbook.getWorksheet('Template');
