@@ -44,6 +44,7 @@ import { buildMcpServer } from './mcp/server';
 import { authenticatePersonalToken } from './services/tokens';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { logger } from './lib/logger';
+import { assertRuntimeEnv } from './lib/env';
 import { LedgerError } from './services/ledger';
 import { startWorker } from './jobs';
 import { registerBudgetAlertHandlers } from './jobs/budget-alerts';
@@ -59,41 +60,7 @@ registerBudgetAlertHandlers();
 registerAutomationEventHandlers();
 
 // Strict Env Validation
-const requiredEnv = ['JWT_SECRET', 'DATABASE_URL'];
-const missingEnv = requiredEnv.filter(env => !process.env[env]);
-
-if (missingEnv.length > 0) {
-    logger.error(`CRITICAL: Missing required environment variables: ${missingEnv.join(', ')}`);
-    process.exit(1);
-}
-
-// Email is optional outside production: a local or single-device install runs
-// without an SMTP relay, and the mailer degrades to no-op sends.
-const smtpEnv = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'];
-const missingSmtp = smtpEnv.filter(env => !process.env[env]);
-if (missingSmtp.length > 0) {
-    if (process.env.NODE_ENV === 'production') {
-        logger.error(`CRITICAL: Missing required environment variables: ${missingSmtp.join(', ')}`);
-        process.exit(1);
-    }
-    logger.warn(`SMTP is not configured (${missingSmtp.join(', ')}): verification and reset emails will not be sent.`);
-}
-
-// A short or placeholder signing key can be brute-forced offline from any token
-// the app has issued, so a weak key must never reach production. Developers and
-// tests keep booting with a loud warning instead of a hard stop.
-const jwtSecretValue = process.env.JWT_SECRET ?? '';
-const weakSecretReasons: string[] = [];
-if (jwtSecretValue.length < 32) weakSecretReasons.push(`JWT_SECRET is ${jwtSecretValue.length} characters; use at least 32 random bytes`);
-if (/your_super_secret|change_?me|secret_key_here|example/i.test(jwtSecretValue)) weakSecretReasons.push('JWT_SECRET still looks like a placeholder value');
-if (weakSecretReasons.length > 0) {
-    const message = `Weak JWT_SECRET: ${weakSecretReasons.join('; ')}`;
-    if (process.env.NODE_ENV === 'production') {
-        logger.error(`CRITICAL: ${message}`);
-        process.exit(1);
-    }
-    logger.warn(`${message}. Acceptable for local development only.`);
-}
+assertRuntimeEnv();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;

@@ -208,30 +208,37 @@ test('describeToolActivity returns human-readable live status and completion lab
 });
 
 test('encryptSecrets and decryptSecrets roundtrip preserves multi-provider AI settings and memories', () => {
-    const payload = {
-        provider: 'openai',
-        writePolicy: 'ask_always',
-        writeMode: 'draft',
-        memories: ['Use HDFC Bank for UPI payments', 'Default to Dining Out for Zomato'],
-        entries: {
-            gemini: { apiKey: 'gm-secret-key-123', model: 'gemini-2.5-flash' },
-            openai: { apiKey: 'sk-proj-secret-456', model: 'gpt-4o-mini' },
-            anthropic: { apiKey: '', model: 'claude-3-5-sonnet-latest' },
-            openai_compatible: {
-                apiKey: 'local-secret',
-                model: 'llama-3.3-70b',
-                baseUrl: 'https://openrouter.ai/api/v1',
+    const prevKey = process.env.ENCRYPTION_KEY;
+    process.env.ENCRYPTION_KEY = 'unit-test-encryption-key-at-least-32-chars';
+    try {
+        const payload = {
+            provider: 'openai',
+            writePolicy: 'ask_always',
+            writeMode: 'draft',
+            memories: ['Use HDFC Bank for UPI payments', 'Default to Dining Out for Zomato'],
+            entries: {
+                gemini: { apiKey: 'gm-secret-key-123', model: 'gemini-2.5-flash' },
+                openai: { apiKey: 'sk-proj-secret-456', model: 'gpt-4o-mini' },
+                anthropic: { apiKey: '', model: 'claude-3-5-sonnet-latest' },
+                openai_compatible: {
+                    apiKey: 'local-secret',
+                    model: 'llama-3.3-70b',
+                    baseUrl: 'https://openrouter.ai/api/v1',
+                },
             },
-        },
-    };
+        };
 
-    const { encryptedSecrets, secretsIv } = encryptSecrets(payload as unknown as Record<string, string>);
-    assert.ok(encryptedSecrets.length > 0);
-    assert.ok(secretsIv.length > 0);
-    assert.equal(encryptedSecrets.includes('sk-proj-secret-456'), false);
+        const { encryptedSecrets, secretsIv } = encryptSecrets(payload as unknown as Record<string, string>);
+        assert.ok(encryptedSecrets.length > 0);
+        assert.ok(secretsIv.length > 0);
+        assert.equal(encryptedSecrets.includes('sk-proj-secret-456'), false);
 
-    const decrypted = decryptSecrets(encryptedSecrets, secretsIv) as unknown as typeof payload;
-    assert.deepEqual(decrypted, payload);
+        const decrypted = decryptSecrets(encryptedSecrets, secretsIv) as unknown as typeof payload;
+        assert.deepEqual(decrypted, payload);
+    } finally {
+        if (prevKey === undefined) delete process.env.ENCRYPTION_KEY;
+        else process.env.ENCRYPTION_KEY = prevKey;
+    }
 });
 
 test('callProviderTurn routes first-class openrouter requests and prefers visionModel for image turns', async () => {

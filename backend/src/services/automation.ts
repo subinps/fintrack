@@ -57,11 +57,47 @@ export interface RunResult {
     planned: PlannedPost[];
 }
 
-const derivedKey = () => crypto.createHash('sha256').update(process.env.JWT_SECRET ?? 'fynd-dev-secret').digest();
+const HKDF_INFO = Buffer.from('fynd-secrets-aes256gcm-v1', 'utf8');
+const HKDF_SALT = Buffer.alloc(0);
+
+function hkdfKey(secret: string): Buffer {
+    return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), HKDF_SALT, HKDF_INFO, 32));
+}
+
+function primaryEncryptionKey(): Buffer {
+    const ikm = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET;
+    if (!ikm) {
+        throw new Error('ENCRYPTION_KEY or JWT_SECRET environment variable must be configured');
+    }
+    return hkdfKey(ikm);
+}
+
+function candidateDecryptionKeys(): Buffer[] {
+    const keys: Buffer[] = [];
+    const seen = new Set<string>();
+    const add = (buf: Buffer) => {
+        const hex = buf.toString('hex');
+        if (!seen.has(hex)) {
+            seen.add(hex);
+            keys.push(buf);
+        }
+    };
+
+    if (process.env.ENCRYPTION_KEY) {
+        add(hkdfKey(process.env.ENCRYPTION_KEY));
+    }
+    if (process.env.JWT_SECRET) {
+        // Domain-separated HKDF fallback when ENCRYPTION_KEY is unset or newly introduced.
+        add(hkdfKey(process.env.JWT_SECRET));
+        // Legacy pre-HKDF SHA-256 derivation so existing encrypted DB rows remain readable.
+        add(crypto.createHash('sha256').update(process.env.JWT_SECRET).digest());
+    }
+    return keys;
+}
 
 export function encryptSecrets(plain: Record<string, string>): { encryptedSecrets: string; secretsIv: string } {
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', derivedKey(), iv);
+    const cipher = crypto.createCipheriv('aes-256-gcm', primaryEncryptionKey(), iv);
     const body = Buffer.concat([cipher.update(JSON.stringify(plain), 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
     return {
@@ -72,14 +108,29 @@ export function encryptSecrets(plain: Record<string, string>): { encryptedSecret
 
 export function decryptSecrets(encrypted: string | null, iv: string | null): Record<string, string> {
     if (!encrypted || !iv) return {};
+    const keys = candidateDecryptionKeys();
+    if (keys.length === 0) {
+        logger.error('cannot decrypt secrets: ENCRYPTION_KEY or JWT_SECRET must be set');
+        return {};
+    }
     try {
         const raw = Buffer.from(encrypted, 'base64');
+        const ivBuf = Buffer.from(iv, 'base64');
         const tag = raw.subarray(raw.length - 16);
         const body = raw.subarray(0, raw.length - 16);
-        const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey(), Buffer.from(iv, 'base64'));
-        decipher.setAuthTag(tag);
-        const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
-        return JSON.parse(plain);
+
+        let lastError: unknown;
+        for (const key of keys) {
+            try {
+                const decipher = crypto.createDecipheriv('aes-256-gcm', key, ivBuf);
+                decipher.setAuthTag(tag);
+                const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
+                return JSON.parse(plain);
+            } catch (err) {
+                lastError = err;
+            }
+        }
+        throw lastError;
     } catch (error) {
         logger.error({ err: error }, 'could not decrypt automation secrets');
         return {};

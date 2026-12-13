@@ -1,7 +1,10 @@
 import 'dotenv/config';
 import { logger } from './lib/logger';
+import { assertRuntimeEnv } from './lib/env';
 import { startWorker } from './jobs';
 import { stopQueue } from './lib/queue';
+
+assertRuntimeEnv();
 
 /**
  * Standalone worker process: run with `npm run dev:worker` (or `node dist/worker.js`).

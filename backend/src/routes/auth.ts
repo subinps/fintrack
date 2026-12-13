@@ -19,8 +19,16 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET!; // Validated in index.ts
-const REFRESH_SECRET = process.env.JWT_SECRET! + '_refresh'; // Derived refresh secret
+function getJwtSecret(): string {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) throw new Error('JWT_SECRET environment variable is required');
+    return secret;
+}
+function getRefreshSecrets(): [string, string] {
+    const secret = getJwtSecret();
+    const derived = crypto.createHmac('sha256', secret).update('fynd-refresh-token-v1').digest('hex');
+    return [derived, `${secret}_refresh`];
+}
 const ACCESS_TOKEN_EXPIRY = '15m'; // Short-lived access token
 const REFRESH_TOKEN_EXPIRY = '7d'; // Long-lived refresh token
 
@@ -274,12 +282,12 @@ async function issueSessionForUser(
 
     const accessToken = jwt.sign(
         { id: user.id, email: user.email, type: 'access' },
-        JWT_SECRET,
+        getJwtSecret(),
         { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
     );
     const refreshToken = jwt.sign(
         { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
-        REFRESH_SECRET,
+        getRefreshSecrets()[0],
         { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
     );
     const deviceName = parseSessionDeviceName(req);
@@ -368,7 +376,7 @@ router.get('/google/start', (req, res) => {
     }
     const state = jwt.sign(
         { type: 'google_state', redirect, nonce: crypto.randomBytes(12).toString('hex') },
-        JWT_SECRET,
+        getJwtSecret(),
         { algorithm: 'HS256', expiresIn: '10m' },
     );
     const params = new URLSearchParams({
@@ -387,7 +395,7 @@ router.get('/google/callback', async (req, res) => {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
     let redirect = 'fyndmoney://auth/google';
     try {
-        const decoded = jwt.verify(rawState, JWT_SECRET, { algorithms: ['HS256'] }) as {
+        const decoded = jwt.verify(rawState, getJwtSecret(), { algorithms: ['HS256'] }) as {
             type?: string;
             redirect?: string;
         };
@@ -456,7 +464,7 @@ router.get('/google/callback', async (req, res) => {
         }).catch(() => undefined);
         const exchange = jwt.sign(
             { type: 'google_exchange', userId: user.id, email: user.email },
-            JWT_SECRET,
+            getJwtSecret(),
             { algorithm: 'HS256', expiresIn: '60s' },
         );
         return res.redirect(withQuery({ exchange }));
@@ -474,7 +482,7 @@ router.post('/google/exchange', authLimiter, async (req, res) => {
         }
         let decoded: { type?: string; userId?: string };
         try {
-            decoded = jwt.verify(exchange, JWT_SECRET, { algorithms: ['HS256'] }) as {
+            decoded = jwt.verify(exchange, getJwtSecret(), { algorithms: ['HS256'] }) as {
                 type?: string;
                 userId?: string;
             };
@@ -946,7 +954,7 @@ async function sendActionOtpEmail(
     const { code, challengeToken, maskedEmail, expiresInSeconds } = generateDeleteAccountOtpChallenge(
         user.id,
         user.email,
-        JWT_SECRET,
+        getJwtSecret(),
         purpose,
     );
 
@@ -1038,7 +1046,7 @@ async function verifyActionCredential(
 
     if (otp.trim().length > 0 || challengeToken.length > 0) {
         try {
-            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, JWT_SECRET, purpose);
+            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, getJwtSecret(), purpose);
             return { ok: true };
         } catch (err) {
             if (err instanceof DeleteOtpError) {
@@ -1331,11 +1339,17 @@ router.post('/refresh', async (req, res) => {
             return res.status(400).json({ error: 'Refresh token is required' });
         }
 
-        // Verify refresh token
-        let decoded;
-        try {
-            decoded = jwt.verify(presentedToken, REFRESH_SECRET, { algorithms: ['HS256'] }) as { id: string; email: string; type: string };
-        } catch (err) {
+        // Verify refresh token (try domain-separated key first, then legacy suffix key during rollout)
+        let decoded: { id: string; email: string; type: string } | undefined;
+        for (const refreshSecret of getRefreshSecrets()) {
+            try {
+                decoded = jwt.verify(presentedToken, refreshSecret, { algorithms: ['HS256'] }) as { id: string; email: string; type: string };
+                break;
+            } catch {
+                // try next key
+            }
+        }
+        if (!decoded) {
             return res.status(401).json({ error: 'Invalid or expired refresh token' });
         }
 
@@ -1366,7 +1380,7 @@ router.post('/refresh', async (req, res) => {
         // Generate new access token
         const accessToken = jwt.sign(
             { id: user.id, email: user.email, type: 'access' },
-            JWT_SECRET,
+            getJwtSecret(),
             { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
         );
 
@@ -1393,7 +1407,7 @@ router.post('/refresh', async (req, res) => {
         // Browser path: rotate the refresh token and revoke the old session.
         const rotatedRefreshToken = jwt.sign(
             { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
-            REFRESH_SECRET,
+            getRefreshSecrets()[0],
             { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );
 
