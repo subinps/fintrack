@@ -24,16 +24,24 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 # Copy backend build and dependencies
-COPY --from=backend-build /app/backend/dist ./dist
-COPY --from=backend-build /app/backend/node_modules ./node_modules
-COPY --from=backend-build /app/backend/package*.json ./
-COPY --from=backend-build /app/backend/prisma ./prisma
+COPY --from=backend-build --chown=node:node /app/backend/dist ./dist
+COPY --from=backend-build --chown=node:node /app/backend/node_modules ./node_modules
+COPY --from=backend-build --chown=node:node /app/backend/package*.json ./
+COPY --from=backend-build --chown=node:node /app/backend/prisma ./prisma
 
 # Copy frontend build to public folder served by backend
-COPY --from=frontend-build /app/frontend/dist ./public
+COPY --from=frontend-build --chown=node:node /app/frontend/dist ./public
+
+# Prepare non-root uploads directory with restrictive permissions
+RUN mkdir -p /app/uploads && chown -R node:node /app/uploads && chmod 700 /app/uploads
+
+USER node
 
 # Expose port
 EXPOSE 3000
 
-# Start server
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/index.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+# Start server (set RUN_MIGRATIONS_ON_BOOT=false when running migrations in a dedicated pre-deploy step)
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS_ON_BOOT:-true}\" = \"true\" ]; then npx prisma migrate deploy; fi && exec node dist/index.js"]
