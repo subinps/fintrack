@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+
 /**
  * finScript — the fynd.money automation language.
  *
@@ -153,8 +156,25 @@ const MAX_SOURCE_BYTES = 100_000;
 const MAX_STRING_LENGTH = 262_144;
 const MAX_ARRAY_LENGTH = 10_000;
 const MAX_WALL_MS = 2_000;
+const MIN_WALL_MS = 50;
+const MAX_CONFIGURABLE_WALL_MS = 30_000;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const FINSCRIPT_STEP_BUDGET = STEP_BUDGET;
+
+export interface FinScriptRunOptions {
+    maxSteps?: number;
+    maxWallMs?: number;
+}
+
+export interface FinScriptWorkerOptions extends FinScriptRunOptions {
+    timeoutMs?: number;
+}
+
+export function getFinScriptTimeoutMs(): number {
+    const parsed = Number.parseInt(process.env.FINSCRIPT_TIMEOUT_MS ?? '', 10);
+    if (!Number.isFinite(parsed)) return MAX_WALL_MS;
+    return Math.min(Math.max(parsed, MIN_WALL_MS), MAX_CONFIGURABLE_WALL_MS);
+}
 
 class FinError extends Error {
     readonly line: number;
@@ -834,18 +854,25 @@ class Interpreter {
     readonly posts: FinScriptPost[] = [];
     readonly notifications: FinScriptNotification[] = [];
 
+    private readonly maxSteps: number;
+    private readonly maxWallMs: number;
+
     constructor(
         private readonly env: FinScriptEnv,
-        private readonly globals: Scope
-    ) {}
+        private readonly globals: Scope,
+        options?: FinScriptRunOptions
+    ) {
+        this.maxSteps = Math.max(1, Math.trunc(options?.maxSteps ?? STEP_BUDGET));
+        this.maxWallMs = Math.max(10, Math.trunc(options?.maxWallMs ?? getFinScriptTimeoutMs()));
+    }
 
     private tick(line: number, cost = 1): void {
         this.steps += Math.max(1, Math.trunc(cost));
-        if (this.steps > STEP_BUDGET) {
-            throw new FinError(`Script exceeded its step budget of ${STEP_BUDGET} steps — check for a loop that never ends`, line);
+        if (this.steps > this.maxSteps) {
+            throw new FinError(`Script exceeded its step budget of ${this.maxSteps} steps — check for a loop that never ends`, line);
         }
-        if (Date.now() - this.startedAt > MAX_WALL_MS) {
-            throw new FinError(`Script exceeded wall-clock time limit of ${MAX_WALL_MS}ms`, line);
+        if (Date.now() - this.startedAt > this.maxWallMs) {
+            throw new FinError(`Script exceeded wall-clock time limit of ${this.maxWallMs}ms`, line);
         }
     }
 
@@ -1949,13 +1976,13 @@ function stripDirective(source: string): { body: string } {
     return { body: without };
 }
 
-export function runFinScript(source: string, env: FinScriptEnv): FinScriptResult {
+export function runFinScript(source: string, env: FinScriptEnv, options?: FinScriptRunOptions): FinScriptResult {
     const { body } = stripDirective(source);
     let interpreter: Interpreter | null = null;
     try {
         const tokens = tokenise(body);
         const program = new Parser(tokens).parseProgram();
-        interpreter = new Interpreter(env, makeGlobals(env));
+        interpreter = new Interpreter(env, makeGlobals(env), options);
         interpreter.run(program);
         return { logs: interpreter.logs, posts: interpreter.posts, notifications: interpreter.notifications, error: null };
     } catch (error) {
@@ -1967,6 +1994,105 @@ export function runFinScript(source: string, env: FinScriptEnv): FinScriptResult
             error: message,
         };
     }
+}
+
+/**
+ * Executes finScript inside an isolated Node worker thread with bounded V8 heap
+ * limits and a hard `worker.terminate()` wall-clock kill so runaway scripts
+ * cannot starve the API or worker event loop.
+ */
+export function runFinScriptInWorker(
+    source: string,
+    env: FinScriptEnv,
+    options?: FinScriptWorkerOptions
+): Promise<FinScriptResult> {
+    const timeoutMs = Math.max(MIN_WALL_MS, Math.trunc(options?.timeoutMs ?? getFinScriptTimeoutMs()));
+    const isTypeScript = __filename.endsWith('.ts');
+    const workerPath = path.join(__dirname, isTypeScript ? 'finscript-worker.ts' : 'finscript-worker.js');
+    const { log, post, notify, ...cloneableEnv } = env;
+
+    return new Promise((resolve) => {
+        let settled = false;
+        let timedOut = false;
+
+        const finish = (result: FinScriptResult) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            for (const entry of result.logs) log(entry);
+            for (const entry of result.posts) post(entry);
+            for (const entry of result.notifications) notify?.(entry);
+            resolve(result);
+        };
+
+        let worker: Worker;
+        try {
+            worker = new Worker(workerPath, {
+                workerData: {
+                    source,
+                    env: cloneableEnv,
+                    options: {
+                        maxSteps: options?.maxSteps,
+                        maxWallMs: options?.maxWallMs ?? timeoutMs,
+                    },
+                },
+                execArgv: isTypeScript ? ['--import', 'tsx'] : [],
+                resourceLimits: {
+                    maxOldGenerationSizeMb: 64,
+                    maxYoungGenerationSizeMb: 16,
+                    stackSizeMb: 4,
+                },
+            });
+        } catch (error) {
+            resolve({
+                logs: [],
+                posts: [],
+                notifications: [],
+                error: error instanceof Error ? error.message : 'Failed to start finScript worker',
+            });
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            timedOut = true;
+            void worker.terminate();
+            finish({
+                logs: [],
+                posts: [],
+                notifications: [],
+                error: `Script exceeded wall-clock time limit (${timeoutMs}ms) and was terminated`,
+            });
+        }, timeoutMs);
+        timer.unref?.();
+
+        worker.once('message', (result: FinScriptResult) => {
+            finish(result);
+        });
+
+        worker.once('error', (error) => {
+            finish({
+                logs: [],
+                posts: [],
+                notifications: [],
+                error: error instanceof Error ? error.message : String(error),
+            });
+        });
+
+        worker.once('exit', (code) => {
+            if (!settled) {
+                finish({
+                    logs: [],
+                    posts: [],
+                    notifications: [],
+                    error: timedOut
+                        ? `Script exceeded wall-clock time limit (${timeoutMs}ms) and was terminated`
+                        : code === 0
+                          ? 'finScript worker exited without a result'
+                          : `finScript worker stopped unexpectedly (code ${code})`,
+                });
+            }
+        });
+    });
 }
 
 /** Parse-only check used by the editor and the API to reject broken scripts early. */

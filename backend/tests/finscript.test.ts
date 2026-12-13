@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkFinScript, isFinScript, runFinScript, type FinScriptEnv } from '../src/services/finscript';
+import { checkFinScript, isFinScript, runFinScript, runFinScriptInWorker, type FinScriptEnv } from '../src/services/finscript';
 
 function makeEnv(overrides: Partial<FinScriptEnv> = {}): FinScriptEnv {
     return {
@@ -654,5 +654,24 @@ describe('finScript: actions and whole-app data', () => {
         );
         assert.ok(res.error, 'repeated 5000-item sort should exceed step budget');
         assert.match(res.error!, /budget|step|time/i);
+    });
+
+    it('hard-kills an infinite loop in a worker thread after timeoutMs (SEC-09)', async () => {
+        const started = Date.now();
+        const res = await runFinScriptInWorker(
+            [
+                '#finScript',
+                'let i = 0',
+                'while true',
+                '  i = i + 1',
+                'end',
+            ].join('\n'),
+            makeEnv(),
+            { timeoutMs: 80, maxSteps: 50_000_000, maxWallMs: 60_000 },
+        );
+        const elapsed = Date.now() - started;
+        assert.ok(res.error, 'infinite loop should fail via worker hard timeout');
+        assert.match(res.error!, /time limit|terminated|timeout/i);
+        assert.ok(elapsed < 4_000, `expected worker termination well under 4s, got ${elapsed}ms`);
     });
 });

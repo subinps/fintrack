@@ -13,7 +13,7 @@ import { createNotification } from './notifications';
 import { parseTemplate, templateTotalPaise } from './recurring';
 import {
     isFinScript,
-    runFinScript,
+    runFinScriptInWorker,
     type FinScriptCard,
     type FinScriptEnv,
     type FinScriptGoal,
@@ -450,7 +450,7 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         failure = 'Start the script with #finScript on the first line — finScript is the only automation language now.';
     } else {
         const wealth = await wealthSnapshot(options.userId, now);
-        const result = runFinScript(
+        const result = await runFinScriptInWorker(
             automation.script,
             buildScriptEnv(
                 {
@@ -645,7 +645,7 @@ export async function rehearseFinScript(
     ]);
     const planned: PendingPost[] = [];
     const notified: { title: string; message: string }[] = [];
-    const result = runFinScript(
+    const result = await runFinScriptInWorker(
         script,
         buildScriptEnv(
             {
