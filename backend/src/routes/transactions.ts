@@ -89,7 +89,8 @@ const decodeCursor = (raw: unknown): { date: Date; id: number } | null => {
 // Get all transactions
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const page = parseInt(req.query.page as string) || 1;
+        const rawPage = req.query.page !== undefined ? Number.parseInt(req.query.page as string, 10) : 1;
+        const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(rawPage, 100_000) : 1;
         const MAX_PAGE = 200; // ?limit is a page size; anything larger is a bug or an attack
         const MAX_UNPAGED = 500; // how much history `limit=-1` may pull for the client-side filters
         const MAX_HISTORY = 20000; // `history=all` for whole-ledger analysis (income and expense tab)

@@ -52,11 +52,29 @@ function isPrivateOrLoopback(ip: string): boolean {
  * Prefers proxy forwarding headers when `req.ip` is a loopback or private
  * Docker/reverse-proxy address (`::ffff:10.0.1.20`), and always strips `::ffff:`.
  */
-export function extractClientIp(req: Pick<express.Request, 'ip' | 'headers' | 'socket'>): string {
+export function extractClientIp(
+    req: Pick<express.Request, 'ip' | 'headers' | 'socket'> & {
+        app?: { get?: (key: string) => unknown };
+    },
+): string {
     const directIp = cleanIpDisplay(req.ip || req.socket?.remoteAddress || '');
 
     if (!isPrivateOrLoopback(directIp)) {
         return directIp;
+    }
+
+    // Honor forwarding headers only when Express trust proxy allows it.
+    if (req.app?.get) {
+        const trustProxy = req.app.get('trust proxy');
+        if (!trustProxy) {
+            return directIp;
+        }
+        if (trustProxy === 'loopback') {
+            const socketPeer = cleanIpDisplay(req.socket?.remoteAddress || req.ip || '');
+            if (socketPeer !== '127.0.0.1') {
+                return directIp;
+            }
+        }
     }
 
     const headerCandidates = [

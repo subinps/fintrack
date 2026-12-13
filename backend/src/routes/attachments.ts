@@ -7,6 +7,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, uploadLimiter } from '../lib/validation';
 import {
     attachmentStorageProvider,
+    hasValidAttachmentMagicBytes,
     normalizeAttachmentFilename,
     readAttachmentFile,
     removeAttachmentFile,
@@ -87,28 +88,56 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async (req: AuthRequest, res) => {
     try {
         if (!req.file) return res.status(400).json({ error: 'Choose a file to attach.' });
+        if (!hasValidAttachmentMagicBytes(req.file.buffer, req.file.mimetype)) {
+            return res.status(400).json({ error: 'Uploaded file contents do not match an allowed image or PDF format.' });
+        }
         const transactionId = req.body.transactionId ? Number.parseInt(String(req.body.transactionId), 10) : null;
-        if (transactionId) {
-            const owned = await prisma.transaction.findFirst({ where: { id: transactionId, userId: req.user!.id }, select: { id: true } });
-            if (!owned) return res.status(404).json({ error: 'Transaction not found.' });
-            const count = await prisma.attachment.count({ where: { transactionId } });
-            if (count >= 10) return res.status(400).json({ error: 'This receipt already has 10 attachments.' });
-        }
-        // BE-A12: cap total storage per account so uploads cannot grow without bound.
-        const stored = await prisma.attachment.aggregate({ where: { userId: req.user!.id }, _sum: { sizeBytes: true } });
-        if ((stored._sum.sizeBytes ?? 0) + req.file.size > MAX_STORAGE_BYTES) {
-            return res.status(400).json({ error: 'Your attachment storage is full. Delete a receipt to make room.' });
-        }
-        const attachment = await prisma.attachment.create({
-            data: {
-                userId: req.user!.id,
-                transactionId: transactionId ?? null,
-                filename: req.file.originalname.slice(0, 160),
-                mimeType: req.file.mimetype,
-                sizeBytes: req.file.size,
-            },
-            select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
+
+        // Serialize per-user quota checks and 10-attachment-per-transaction caps atomically.
+        const outcome = await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${req.user!.id} FOR UPDATE`;
+            if (transactionId) {
+                const owned = await tx.transaction.findFirst({
+                    where: { id: transactionId, userId: req.user!.id },
+                    select: { id: true },
+                });
+                if (!owned) {
+                    return { ok: false as const, errorStatus: 404 as const, error: 'Transaction not found.' };
+                }
+                const count = await tx.attachment.count({ where: { transactionId } });
+                if (count >= 10) {
+                    return { ok: false as const, errorStatus: 400 as const, error: 'This receipt already has 10 attachments.' };
+                }
+            }
+            // BE-A12: cap total storage per account so uploads cannot grow without bound.
+            const stored = await tx.attachment.aggregate({
+                where: { userId: req.user!.id },
+                _sum: { sizeBytes: true },
+            });
+            if ((stored._sum.sizeBytes ?? 0) + req.file!.size > MAX_STORAGE_BYTES) {
+                return {
+                    ok: false as const,
+                    errorStatus: 400 as const,
+                    error: 'Your attachment storage is full. Delete a receipt to make room.',
+                };
+            }
+            const attachment = await tx.attachment.create({
+                data: {
+                    userId: req.user!.id,
+                    transactionId: transactionId ?? null,
+                    filename: req.file!.originalname.slice(0, 160),
+                    mimeType: req.file!.mimetype,
+                    sizeBytes: req.file!.size,
+                },
+                select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
+            });
+            return { ok: true as const, attachment };
         });
+
+        if (!outcome.ok) {
+            return res.status(outcome.errorStatus).json({ error: outcome.error });
+        }
+        const { attachment } = outcome;
         // The bytes go to disk; the row keeps only the pointer. If the write
         // fails the row is rolled back so no attachment points at nothing.
         const storageKey = storageKeyFor(req.user!.id, attachment.id);

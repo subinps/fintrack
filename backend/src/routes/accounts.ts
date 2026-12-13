@@ -300,20 +300,27 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
+const marketPriceSchema = z.object({
+    price: z.number().finite().positive('Price must be a positive number'),
+});
+
 // Update market price
 router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { id } = req.params;
-        const { price } = req.body;
+        const accountId = Number.parseInt(req.params.id, 10);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+            return res.status(400).json({ error: 'Invalid account ID' });
+        }
 
-        if (!price) {
-            return res.status(400).json({ error: 'Price is required' });
+        const parsed = parseBody(marketPriceSchema, req.body);
+        if (!parsed.ok) {
+            return res.status(400).json(parsed.error);
         }
 
         const account = await prisma.account.update({
-            where: { id: parseInt(id), userId: req.user!.id },
+            where: { id: accountId, userId: req.user!.id },
             data: {
-                lastMarketPrice: price,
+                lastMarketPrice: parsed.data.price,
                 lastMarketUpdate: new Date(),
             },
         });
@@ -322,6 +329,9 @@ router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
 
         res.json(serializeAccount(account));
     } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            return res.status(404).json({ error: 'Account not found' });
+        }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
     }

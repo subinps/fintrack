@@ -33,7 +33,8 @@ const pushTokenSchema = z.object({
 
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
+        const rawLimit = req.query.limit !== undefined ? Number.parseInt(req.query.limit as string, 10) : 20;
+        const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 20;
         res.json(await listNotifications(req.user!.id, limit));
     } catch (error) {
         console.error(error);

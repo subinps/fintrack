@@ -39,6 +39,16 @@ internal object FyndShareStore {
   private const val MAX_IMAGES = 3
   private const val MAX_RAW_BYTES = 20 * 1024 * 1024
   private const val MAX_IMAGE_DIM = 1400
+  private const val MAX_TEXT_CHARS = 8192
+  private const val MAX_SUBJECT_CHARS = 512
+  private val ALLOWED_IMAGE_MIMES = setOf(
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "image/heif"
+  )
 
   private val executor = Executors.newSingleThreadExecutor()
 
@@ -63,21 +73,22 @@ internal object FyndShareStore {
     intent.putExtra(EXTRA_HANDLED, true)
 
     val rawProcessText = if (action == Intent.ACTION_PROCESS_TEXT) {
-      intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+      intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()?.take(MAX_TEXT_CHARS)?.takeIf { it.isNotEmpty() }
     } else {
       null
     }
-    val rawExtraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    val rawExtraText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(MAX_TEXT_CHARS)?.takeIf { it.isNotEmpty() }
     val rawHtmlText = if (rawExtraText == null && rawProcessText == null) {
       intent.getStringExtra(Intent.EXTRA_HTML_TEXT)
         ?.replace(Regex("<[^>]+>"), " ")
         ?.replace(Regex("\\\\s+"), " ")
         ?.trim()
+        ?.take(MAX_TEXT_CHARS)
         ?.takeIf { it.isNotEmpty() }
     } else {
       null
     }
-    val subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    val subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.trim()?.take(MAX_SUBJECT_CHARS)?.takeIf { it.isNotEmpty() }
 
     val uris = LinkedHashSet<Uri>()
     if (action == Intent.ACTION_SEND) {
@@ -109,8 +120,9 @@ internal object FyndShareStore {
       }
     }
 
-    val text = rawProcessText ?: rawExtraText ?: rawHtmlText
-      ?: clipTexts.joinToString("\\n").trim().takeIf { it.isNotEmpty() }
+    val text = (rawProcessText ?: rawExtraText ?: rawHtmlText
+      ?: clipTexts.joinToString("\\n").trim().takeIf { it.isNotEmpty() })
+      ?.take(MAX_TEXT_CHARS)
 
     if (uris.isEmpty() && text == null) return
 
@@ -204,41 +216,29 @@ internal object FyndShareStore {
     uri: Uri,
     index: Int
   ): JSONObject? {
+    if (!"content".equals(uri.scheme, ignoreCase = true)) return null
+    val resolvedMime = context.contentResolver.getType(uri)?.lowercase()
+    if (resolvedMime != null && !ALLOWED_IMAGE_MIMES.contains(resolvedMime)) {
+      return null
+    }
+
     val rawBytes = readLimitedBytes(context, uri) ?: return null
     if (rawBytes.isEmpty()) return null
 
-    val mime = (context.contentResolver.getType(uri) ?: "image/jpeg").lowercase()
     val rawName = queryDisplayName(context, uri)?.takeIf { it.isNotBlank() }
       ?: "upi-screenshot-\${index + 1}.jpg"
 
     val ts = System.currentTimeMillis()
-    val isImageHint = mime.startsWith("image/") ||
-      rawName.matches(Regex(".*\\\\.(png|jpe?g|webp|heic|heif)$", RegexOption.IGNORE_CASE))
-
-    if (isImageHint) {
-      val resized = tryResizeToJpeg(rawBytes)
-      if (resized != null) {
-        val baseName = rawName.replace(Regex("\\\\.[^.]+$"), "")
-        val safeBase = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "shared-image" }
-        val outFile = File(shareDir, "share-\${ts}-\${index}-\${safeBase}.jpg")
-        FileOutputStream(outFile).use { it.write(resized) }
-        return JSONObject().apply {
-          put("uri", Uri.fromFile(outFile).toString())
-          put("name", "\${baseName}.jpg")
-          put("mimeType", "image/jpeg")
-          put("size", resized.size)
-        }
-      }
-    }
-
-    val safeName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "shared-\${ts}.bin" }
-    val outFile = File(shareDir, "share-\${ts}-\${index}-\${safeName}")
-    FileOutputStream(outFile).use { it.write(rawBytes) }
+    val resized = tryResizeToJpeg(rawBytes) ?: return null
+    val baseName = rawName.replace(Regex("\\\\.[^.]+$"), "")
+    val safeBase = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "shared-image" }
+    val outFile = File(shareDir, "share-\${ts}-\${index}-\${safeBase}.jpg")
+    FileOutputStream(outFile).use { it.write(resized) }
     return JSONObject().apply {
       put("uri", Uri.fromFile(outFile).toString())
-      put("name", rawName)
-      put("mimeType", mime)
-      put("size", rawBytes.size)
+      put("name", "\${baseName}.jpg")
+      put("mimeType", "image/jpeg")
+      put("size", resized.size)
     }
   }
 

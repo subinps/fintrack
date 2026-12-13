@@ -582,19 +582,17 @@ router.post('/google', authLimiter, async (req, res) => {
 
 // Resend Verification Email
 router.post('/resend-verification', authLimiter, async (req, res) => {
+    const genericMessage =
+        'If an unverified account exists for that email address, a verification link has been sent.';
     try {
-        const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
-        if (!rawEmail.trim()) {
+        const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+        if (!rawEmail) {
             return res.status(400).json({ error: 'Email address is required' });
         }
         const user = await findUserByEmail(rawEmail);
 
-        if (!user) {
-            return res.status(404).json({ error: 'User not found' });
-        }
-
-        if (user.isVerified) {
-            return res.status(400).json({ error: 'Email is already verified' });
+        if (!user || user.isVerified) {
+            return res.json({ message: genericMessage });
         }
 
         const verificationToken = crypto.randomBytes(32).toString('hex');
@@ -622,7 +620,7 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
 
         await queueEmail(user.email, 'Verify your fynd.money email address', emailHtml);
 
-        res.json({ message: 'Verification email sent' });
+        res.json({ message: genericMessage });
     } catch (error) {
         console.error('Resend verification error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -784,25 +782,32 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
+const updateMeSchema = z.object({
+    name: z
+        .string({ message: 'Name is required' })
+        .trim()
+        .min(1, 'Name is required')
+        .max(100, 'Name must be at most 100 characters'),
+});
+
 // Update User
 router.put('/me', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { name } = req.body;
-
-        if (!name) {
-            return res.status(400).json({ error: 'Name is required' });
+        const parsed = updateMeSchema.safeParse(req.body);
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Name is required' });
         }
 
         const user = await prisma.user.update({
             where: { id: req.user?.id },
-            data: { name },
+            data: { name: parsed.data.name },
             select: {
                 id: true,
                 name: true,
                 email: true,
                 createdAt: true,
             },
-    });
+        });
         res.json(user);
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
