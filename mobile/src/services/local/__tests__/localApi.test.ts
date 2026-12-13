@@ -1,5 +1,5 @@
 import { handleRequest } from '../router';
-import { mutate, useTestBackend } from '../store';
+import { mutate, nextId, useTestBackend } from '../store';
 import { seedLocalData } from '../extra';
 import { startLocalSession } from '../session';
 import { tickerMatchesFromSearch } from '../ledger';
@@ -1130,5 +1130,54 @@ describe('local API: ticker search', () => {
             ],
         });
         expect(dupRes.status).toBe(400);
+    });
+
+    it('serializes 1,000 transactions, accounts, and reports in O(T) without quadratic split scans (PERF-09)', async () => {
+        const { food, bank } = await bootstrap();
+        const extraAccounts: number[] = [food.id];
+        for (let a = 0; a < 18; a += 1) {
+            const acc = ok<{ id: number }>(await call('post', '/accounts', { name: `Cat ${a}`, type: 'EXPENSE', subType: 'Food' }));
+            extraAccounts.push(acc.id);
+        }
+        await mutate((data) => {
+            for (let i = 0; i < 1000; i += 1) {
+                const id = nextId(data, 'transaction');
+                const iso = new Date(Date.UTC(2026, 0, 1 + (i % 90))).toISOString();
+                const catId = extraAccounts[i % extraAccounts.length];
+                data.transactions.push({
+                    id,
+                    description: `Entry ${i}`,
+                    notes: null,
+                    date: iso,
+                    status: 'COMPLETED',
+                    tags: [],
+                    source: 'MANUAL',
+                    sourceId: null,
+                    createdAt: iso,
+                    updatedAt: iso,
+                });
+                data.splits.push(
+                    { id: nextId(data, 'split'), transactionId: id, accountId: catId, amount: 10000 },
+                    { id: nextId(data, 'split'), transactionId: id, accountId: bank.id, amount: -10000 },
+                );
+            }
+        });
+
+        const t0 = performance.now();
+        const txPage = ok<{ data: unknown[] }>(await call('get', '/transactions?limit=200'));
+        const accounts = ok<unknown[]>(await call('get', '/accounts'));
+        const balanceSheet = ok<{ balanced: boolean }>(await call('get', '/reports/balance-sheet?asOf=2026-12-31'));
+        const cashFlow = ok<{ net: string }>(await call('get', '/reports/cash-flow?from=2026-01-01&to=2026-12-31'));
+        const trial = ok<{ balanced: boolean }>(await call('get', '/reports/trial-balance?asOf=2026-12-31'));
+        const pnl = ok<{ totalExpenses: string }>(await call('get', '/reports/pnl?from=2026-01-01&to=2026-12-31'));
+        const elapsedMs = performance.now() - t0;
+        console.info(`PERF-09 local serialization (20 acc, 1000 tx): ${elapsedMs.toFixed(2)}ms`);
+
+        expect(txPage.data).toHaveLength(200);
+        expect(accounts.length).toBeGreaterThanOrEqual(20);
+        expect(balanceSheet.balanced).toBe(true);
+        expect(Number(cashFlow.net)).toBeLessThan(0);
+        expect(trial.balanced).toBe(true);
+        expect(Number(pnl.totalExpenses)).toBeGreaterThan(0);
     });
 });

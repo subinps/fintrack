@@ -44,6 +44,38 @@ const serializeCategory = (category: CategoryDoc) => {
     };
 };
 
+export interface LedgerIndex {
+    accountById: Map<number, AccountDoc>;
+    balancesByAccountId: Map<number, number>;
+    splitsByTxId: Map<number, SplitDoc[]>;
+}
+
+/** Build O(T + S) lookup maps so list/report serializers avoid quadratic scans. */
+export function buildLedgerIndex(data: Db): LedgerIndex {
+    const accountById = new Map<number, AccountDoc>();
+    for (const acc of data.accounts) accountById.set(acc.id, acc);
+
+    const voided = new Set<number>();
+    for (const tx of data.transactions) {
+        if (tx.status === 'VOIDED') voided.add(tx.id);
+    }
+
+    const balancesByAccountId = new Map<number, number>();
+    const splitsByTxId = new Map<number, SplitDoc[]>();
+    for (const split of data.splits) {
+        let list = splitsByTxId.get(split.transactionId);
+        if (!list) {
+            list = [];
+            splitsByTxId.set(split.transactionId, list);
+        }
+        list.push(split);
+        if (!voided.has(split.transactionId)) {
+            balancesByAccountId.set(split.accountId, (balancesByAccountId.get(split.accountId) ?? 0) + split.amount);
+        }
+    }
+    return { accountById, balancesByAccountId, splitsByTxId };
+}
+
 export function accountBalance(data: Db, accountId: number): number {
     const voided = new Set(data.transactions.filter((transaction) => transaction.status === 'VOIDED').map((transaction) => transaction.id));
     return data.splits
@@ -51,7 +83,8 @@ export function accountBalance(data: Db, accountId: number): number {
         .reduce((total, split) => total + split.amount, 0);
 }
 
-export function serializeAccount(data: Db, account: AccountDoc) {
+export function serializeAccount(data: Db, account: AccountDoc, idx?: LedgerIndex) {
+    const rawBalance = idx ? (idx.balancesByAccountId.get(account.id) ?? 0) : accountBalance(data, account.id);
     return {
         id: account.id,
         name: account.name,
@@ -59,7 +92,7 @@ export function serializeAccount(data: Db, account: AccountDoc) {
         subType: account.subType ?? null,
         currency: account.currency,
         isArchived: account.isArchived,
-        balance: paise(accountBalance(data, account.id)),
+        balance: paise(rawBalance),
         interestRate: account.interestRate ?? null,
         dueDate: account.dueDate ?? null,
         symbol: account.symbol ?? null,
@@ -80,18 +113,19 @@ export function serializeAccount(data: Db, account: AccountDoc) {
     };
 }
 
-export function serializeSplit(data: Db, split: SplitDoc) {
-    const account = data.accounts.find((row) => row.id === split.accountId);
+export function serializeSplit(data: Db, split: SplitDoc, idx?: LedgerIndex) {
+    const account = idx ? idx.accountById.get(split.accountId) : data.accounts.find((row) => row.id === split.accountId);
     return {
         id: split.id,
         amount: paise(split.amount),
         accountId: split.accountId,
         units: split.units ?? null,
-        account: account ? serializeAccount(data, account) : undefined,
+        account: account ? serializeAccount(data, account, idx) : undefined,
     };
 }
 
-export function serializeTransaction(data: Db, transaction: TransactionDoc) {
+export function serializeTransaction(data: Db, transaction: TransactionDoc, idx?: LedgerIndex) {
+    const txSplits = idx ? (idx.splitsByTxId.get(transaction.id) ?? []) : data.splits.filter((split) => split.transactionId === transaction.id);
     return {
         id: transaction.id,
         date: transaction.date,
@@ -101,7 +135,7 @@ export function serializeTransaction(data: Db, transaction: TransactionDoc) {
         tags: transaction.tags ?? [],
         source: normalizeTransactionSource(transaction.source),
         sourceId: transaction.sourceId ?? null,
-        splits: data.splits.filter((split) => split.transactionId === transaction.id).map((split) => serializeSplit(data, split)),
+        splits: txSplits.map((split) => serializeSplit(data, split, idx)),
         createdAt: transaction.createdAt,
         updatedAt: transaction.updatedAt,
     };
@@ -109,10 +143,11 @@ export function serializeTransaction(data: Db, transaction: TransactionDoc) {
 
 export async function listAccounts() {
     const data = await load();
+    const idx = buildLedgerIndex(data);
     return data.accounts
         .filter((account) => !account.isArchived)
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((account) => serializeAccount(data, account));
+        .map((account) => serializeAccount(data, account, idx));
 }
 
 export async function getAccount(id: number) {
@@ -493,11 +528,12 @@ export async function netWorthHistory() {
         .map(([date, value]) => ({ date, netWorth: value.assets - value.liabilities, assets: value.assets, liabilities: value.liabilities }));
 
     // Investments are held at cost in the ledger; the latest point uses their market value.
+    const idx = buildLedgerIndex(data);
     let marketAdjustment = 0;
     for (const account of data.accounts) {
         if (account.type !== 'ASSET' || account.isArchived) continue;
         if (account.units && account.lastMarketPrice) {
-            marketAdjustment += Math.round(account.units * account.lastMarketPrice * 100) - accountBalance(data, account.id);
+            marketAdjustment += Math.round(account.units * account.lastMarketPrice * 100) - (idx.balancesByAccountId.get(account.id) ?? 0);
         }
     }
 
@@ -559,7 +595,8 @@ export async function listTransactions(params: {
     const offset = Math.max(0, Number(params.cursor ?? 0) || 0);
     const pageSize = Math.min(Math.max(rawLimit, 1), 200);
     const capped = rows.slice(offset, offset + pageSize);
-    const items = capped.map((transaction) => serializeTransaction(data, transaction));
+    const idx = buildLedgerIndex(data);
+    const items = capped.map((transaction) => serializeTransaction(data, transaction, idx));
     const nextOffset = offset + capped.length;
     return {
         data: items,
@@ -871,8 +908,9 @@ export async function listTransactionDrafts() {
         const key = normalizeTransactionSource(draft.source);
         counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+    const idx = buildLedgerIndex(data);
     return {
-        data: drafts.map((draft) => serializeTransaction(data, draft)),
+        data: drafts.map((draft) => serializeTransaction(data, draft, idx)),
         total: drafts.length,
         bySource: [...counts.entries()].map(([source, count]) => ({
             source,

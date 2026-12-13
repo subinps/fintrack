@@ -1,6 +1,6 @@
 import { featureFor } from '../../lib/categories';
-import { AccountDoc, Db, TransactionDoc, money, mutate, nextId, paise, load } from './store';
-import { ApiError, accountBalance } from './ledger';
+import { AccountDoc, Db, SplitDoc, TransactionDoc, money, mutate, nextId, paise, load } from './store';
+import { ApiError, accountBalance, buildLedgerIndex } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -13,20 +13,23 @@ export function decimal(value: number | string | null | undefined): string {
     return (Number.isFinite(numeric) ? numeric / 100 : 0).toFixed(2);
 }
 
-function signedAccountTotal(data: Db, accountId: number, range?: { from: Date; to: Date }) {
+function computeSignedAccountTotals(data: Db, range?: { from: Date; to: Date }): Map<number, number> {
     const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
-    return data.splits.reduce((total, split) => {
-        if (split.accountId !== accountId) return total;
+    const totals = new Map<number, number>();
+    const fromTime = range?.from.getTime();
+    const toTime = range?.to.getTime();
+    for (const split of data.splits) {
         const transaction = txById.get(split.transactionId);
-        if (!transaction || transaction.status === 'VOIDED') return total;
+        if (!transaction || transaction.status === 'VOIDED') continue;
         // An opening balance is the account's starting position, not a movement on the day it was
         // typed in, so it belongs to every report window that ends after the account existed.
         if (range && transaction.source !== 'opening') {
             const time = new Date(transaction.date).getTime();
-            if (time < range.from.getTime() || time > range.to.getTime()) return total;
+            if (time < fromTime! || time > toTime!) continue;
         }
-        return total + split.amount;
-    }, 0);
+        totals.set(split.accountId, (totals.get(split.accountId) ?? 0) + split.amount);
+    }
+    return totals;
 }
 
 function bounds(from?: string, to?: string) {
@@ -35,11 +38,12 @@ function bounds(from?: string, to?: string) {
     return { start, end };
 }
 
-function pnlLines(data: Db, type: 'INCOME' | 'EXPENSE', range: { start: Date; end: Date }) {
+function pnlLines(data: Db, type: 'INCOME' | 'EXPENSE', range: { start: Date; end: Date }, totalsMap?: Map<number, number>) {
+    const totals = totalsMap ?? computeSignedAccountTotals(data, { from: range.start, to: range.end });
     return data.accounts
         .filter((account) => account.type === type && !account.isArchived)
         .map((account) => {
-            const raw = signedAccountTotal(data, account.id, { from: range.start, to: range.end });
+            const raw = totals.get(account.id) ?? 0;
             return { accountId: account.id, name: account.name, type, amount: decimal(type === 'INCOME' ? -raw : raw) };
         })
         .filter((line) => Number(line.amount) !== 0);
@@ -48,8 +52,9 @@ function pnlLines(data: Db, type: 'INCOME' | 'EXPENSE', range: { start: Date; en
 export async function profitAndLoss(from: string, to: string, compare: boolean) {
     const data = await load();
     const range = bounds(from, to);
-    const income = pnlLines(data, 'INCOME', range);
-    const expenses = pnlLines(data, 'EXPENSE', range);
+    const totals = computeSignedAccountTotals(data, { from: range.start, to: range.end });
+    const income = pnlLines(data, 'INCOME', range, totals);
+    const expenses = pnlLines(data, 'EXPENSE', range, totals);
     const totalIncome = income.reduce((sum, line) => sum + Number(line.amount), 0);
     const totalExpenses = expenses.reduce((sum, line) => sum + Number(line.amount), 0);
     const netProfit = totalIncome - totalExpenses;
@@ -58,8 +63,9 @@ export async function profitAndLoss(from: string, to: string, compare: boolean) 
     if (compare) {
         const span = range.end.getTime() - range.start.getTime();
         const priorRange = { start: new Date(range.start.getTime() - span - 1), end: new Date(range.start.getTime() - 1) };
-        const priorIncome = pnlLines(data, 'INCOME', priorRange).reduce((sum, line) => sum + Number(line.amount), 0);
-        const priorExpenses = pnlLines(data, 'EXPENSE', priorRange).reduce((sum, line) => sum + Number(line.amount), 0);
+        const priorTotals = computeSignedAccountTotals(data, { from: priorRange.start, to: priorRange.end });
+        const priorIncome = pnlLines(data, 'INCOME', priorRange, priorTotals).reduce((sum, line) => sum + Number(line.amount), 0);
+        const priorExpenses = pnlLines(data, 'EXPENSE', priorRange, priorTotals).reduce((sum, line) => sum + Number(line.amount), 0);
         prior = {
             totalIncome: priorIncome.toFixed(2),
             totalExpenses: priorExpenses.toFixed(2),
@@ -83,12 +89,17 @@ export async function profitAndLoss(from: string, to: string, compare: boolean) 
 export async function balanceSheet(asOf: string) {
     const data = await load();
     const end = new Date(`${asOf.slice(0, 10)}T23:59:59.999`);
+    const endTime = end.getTime();
     const range = { from: new Date(0), to: end };
+    const totals = computeSignedAccountTotals(data, range);
+    const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+    const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
+
     const lines = (type: 'ASSET' | 'LIABILITY' | 'EQUITY') =>
         data.accounts
             .filter((account) => account.type === type && !account.isArchived)
             .map((account) => {
-                let raw = signedAccountTotal(data, account.id, range);
+                let raw = totals.get(account.id) ?? 0;
                 if (type === 'ASSET' && account.units && account.lastMarketPrice) raw = Math.round(account.units * account.lastMarketPrice * 100);
                 return { accountId: account.id, name: account.name, type, amount: decimal(type === 'ASSET' ? raw : -raw) };
             })
@@ -97,20 +108,17 @@ export async function balanceSheet(asOf: string) {
     const assets = lines('ASSET');
     const liabilities = lines('LIABILITY');
     const equity = lines('EQUITY');
-    const incomeAll = data.splits.reduce((sum, split) => {
-        const account = data.accounts.find((row) => row.id === split.accountId);
-        const transaction = data.transactions.find((row) => row.id === split.transactionId);
-        if (!account || !transaction || account.type !== 'INCOME' || transaction.status === 'VOIDED') return sum;
-        if (new Date(transaction.date).getTime() > end.getTime()) return sum;
-        return sum - split.amount;
-    }, 0);
-    const expenseAll = data.splits.reduce((sum, split) => {
-        const account = data.accounts.find((row) => row.id === split.accountId);
-        const transaction = data.transactions.find((row) => row.id === split.transactionId);
-        if (!account || !transaction || account.type !== 'EXPENSE' || transaction.status === 'VOIDED') return sum;
-        if (new Date(transaction.date).getTime() > end.getTime()) return sum;
-        return sum + split.amount;
-    }, 0);
+    let incomeAll = 0;
+    let expenseAll = 0;
+    for (const split of data.splits) {
+        const account = accountById.get(split.accountId);
+        const transaction = txById.get(split.transactionId);
+        if (!account || !transaction || transaction.status === 'VOIDED') continue;
+        if (account.type !== 'INCOME' && account.type !== 'EXPENSE') continue;
+        if (new Date(transaction.date).getTime() > endTime) continue;
+        if (account.type === 'INCOME') incomeAll -= split.amount;
+        else expenseAll += split.amount;
+    }
 
     const totalAssets = assets.reduce((sum, line) => sum + Number(line.amount), 0);
     const totalLiabilities = liabilities.reduce((sum, line) => sum + Number(line.amount), 0);
@@ -151,11 +159,21 @@ export async function cashFlow(from: string, to: string) {
     }, 0);
     let closing = opening;
 
+    const splitsByTxId = new Map<number, SplitDoc[]>();
+    for (const split of data.splits) {
+        let bucket = splitsByTxId.get(split.transactionId);
+        if (!bucket) {
+            bucket = [];
+            splitsByTxId.set(split.transactionId, bucket);
+        }
+        bucket.push(split);
+    }
+
     for (const transaction of data.transactions) {
         if (transaction.status === 'VOIDED') continue;
         const time = new Date(transaction.date).getTime();
         if (time < range.start.getTime() || time > range.end.getTime()) continue;
-        const splits = data.splits.filter((split) => split.transactionId === transaction.id);
+        const splits = splitsByTxId.get(transaction.id) ?? [];
         const assetLines = splits.filter((split) => accountById.get(split.accountId)?.type === 'ASSET');
         if (assetLines.length === 0) continue;
         const cash = assetLines.reduce((sum, split) => sum + split.amount, 0);
@@ -192,10 +210,11 @@ export async function cashFlow(from: string, to: string) {
 export async function trialBalance(asOf: string) {
     const data = await load();
     const end = new Date(`${asOf.slice(0, 10)}T23:59:59.999`);
+    const totals = computeSignedAccountTotals(data, { from: new Date(0), to: end });
     const rows = data.accounts
         .filter((account) => !account.isArchived)
         .map((account) => {
-            const raw = signedAccountTotal(data, account.id, { from: new Date(0), to: end });
+            const raw = totals.get(account.id) ?? 0;
             return {
                 accountId: account.id,
                 name: account.name,
@@ -792,10 +811,11 @@ function nextOccurrenceForDay(day: number): { due: string; days: number } {
 
 export async function listLoans() {
     const data = await load();
+    const idx = buildLedgerIndex(data);
     return data.accounts
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived && !isCard(account))
         .map((account) => {
-            const outstandingRaw = -accountBalance(data, account.id);
+            const outstandingRaw = -(idx.balancesByAccountId.get(account.id) ?? 0);
             const outstanding = Math.max(0, outstandingRaw);
             const principal = account.loanPrincipalPaise ?? Math.max(outstanding, account.creditLimit ?? 0);
             const rate = account.interestRate ?? null;
@@ -852,10 +872,11 @@ export async function loanSchedule(accountId: number, extraRupees = 0) {
 
 export async function listCards() {
     const data = await load();
+    const idx = buildLedgerIndex(data);
     return data.accounts
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived && isCard(account))
         .map((account) => {
-            const outstanding = Math.max(0, -accountBalance(data, account.id));
+            const outstanding = Math.max(0, -(idx.balancesByAccountId.get(account.id) ?? 0));
             const limit = account.creditLimitPaise ?? account.creditLimit ?? 0;
             const utilisation = limit > 0 ? Math.round((outstanding / limit) * 1000) / 10 : null;
             const dueDay = account.dueDay ?? (account.dueDate ? new Date(account.dueDate).getUTCDate() : null);
@@ -926,6 +947,7 @@ function investmentClassLabel(subType: string | null | undefined) {
 
 export async function portfolioAnalytics() {
     const data = await load();
+    const idx = buildLedgerIndex(data);
     const rawHoldings = data.accounts
         .filter((account) => account.type === 'ASSET' && !account.isArchived && (account.units || account.symbol || INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase())))
         .map((account) => {
@@ -957,7 +979,7 @@ export async function portfolioAnalytics() {
                     _marketPaise: marketValue,
                 };
             }
-            const bal = accountBalance(data, account.id);
+            const bal = idx.balancesByAccountId.get(account.id) ?? 0;
             const marketValue = bal;
             const invested = bal;
             return {
@@ -1050,15 +1072,16 @@ export async function portfolioAnalytics() {
 
 export async function netWorthSnapshots() {
     const data = await load();
+    const idx = buildLedgerIndex(data);
     const accounts = data.accounts.filter((account) => !account.isArchived);
     const today = new Date().toISOString().slice(0, 10);
     const assets = accounts.filter((account) => account.type === 'ASSET').reduce((sum, account) => {
         if (INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase()) && account.units && account.lastMarketPrice) {
             return sum + Math.round(account.units * account.lastMarketPrice * 100);
         }
-        return sum + accountBalance(data, account.id);
+        return sum + (idx.balancesByAccountId.get(account.id) ?? 0);
     }, 0);
-    const liabilities = accounts.filter((account) => account.type === 'LIABILITY').reduce((sum, account) => sum + Math.max(0, -accountBalance(data, account.id)), 0);
+    const liabilities = accounts.filter((account) => account.type === 'LIABILITY').reduce((sum, account) => sum + Math.max(0, -(idx.balancesByAccountId.get(account.id) ?? 0)), 0);
     const { netWorthHistory } = require('./ledger');
     const history: { date: string; netWorth: number; assets: number; liabilities: number }[] = await netWorthHistory();
     const rows = history.map((point) => ({ date: point.date, netWorth: paise(point.netWorth), assets: paise(point.assets), liabilities: paise(point.liabilities) }));
