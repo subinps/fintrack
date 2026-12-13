@@ -33,7 +33,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^5.10.2",
     "@types/cookie-parser": "^1.4.10",
-    "axios": "^1.6.7",
+    "axios": "^1.21.1",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",

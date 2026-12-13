@@ -76,6 +76,10 @@ jobs:
           OTA_PLATFORM: ${{ inputs.platform || 'android' }}
           OTA_MESSAGE: ${{ inputs.message }}
         run: |
+          if [ -n "$EXPO_PUBLIC_API_URL" ] && ! printf '%s' "$EXPO_PUBLIC_API_URL" | grep -Eq '^https://[A-Za-z0-9._:-]+(/.*)?$'; then
+            echo "::error::Invalid apiUrl for OTA update (must be an https:// URL)."
+            exit 1
+          fi
           MSG="$OTA_MESSAGE"
           if [ -z "$MSG" ]; then
             MSG="$(git log -1 --pretty=%s)"
