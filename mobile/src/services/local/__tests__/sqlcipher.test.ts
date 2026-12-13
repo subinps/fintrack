@@ -72,13 +72,12 @@ describe('SEC-17 SQLCipher encrypted local SQLite store', () => {
     expect(mockExecSql.some((stmt) => stmt.includes(`PRAGMA key = "x'${key}'"`))).toBe(true);
   });
 
-  it('migrates a legacy plaintext fynd_money.db into SQLCipher without losing local data', async () => {
-    const legacyPayload = JSON.stringify({ version: 1, accounts: [{ id: 1, name: 'Cash' }] });
+  it('resets unreadable SQLite DB cleanly with a warning when SecureStore key is missing instead of crash-looping', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     mockGetFirstAsync
       .mockRejectedValueOnce(new Error('file is not a database'))
-      .mockResolvedValueOnce({ value: legacyPayload })
-      .mockResolvedValueOnce({ cnt: 1 })
-      .mockResolvedValueOnce({ value: legacyPayload });
+      .mockResolvedValueOnce({ cnt: 0 })
+      .mockResolvedValueOnce(null);
 
     replaceBackend(null);
 
@@ -86,11 +85,27 @@ describe('SEC-17 SQLCipher encrypted local SQLite store', () => {
     const raw = await backend.getItem('fynd.local.v1');
 
     expect(mockDeleteDatabaseAsync).toHaveBeenCalledWith('fynd_money.db');
-    expect(mockRunAsync).toHaveBeenCalledWith(
-      'INSERT OR REPLACE INTO local_store (key, value) VALUES (?, ?)',
-      ['fynd.local.v1', legacyPayload],
+    expect(mockRunAsync).not.toHaveBeenCalled();
+    expect(raw).toBeNull();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('resetting local encrypted store'),
     );
-    expect(raw).toBe(legacyPayload);
+    warnSpy.mockRestore();
+  });
+
+  it('keeps android:allowBackup=false configured in AndroidManifest and allowBackup plugin', () => {
+    const allowBackupPlugin = fs.readFileSync(
+      path.resolve(__dirname, '../../../../plugins/withAndroidAllowBackup.js'),
+      'utf8',
+    );
+    expect(allowBackupPlugin).toContain("'android:allowBackup'] = 'false'");
+    const manifestPath = path.resolve(
+      __dirname,
+      '../../../../android/app/src/main/AndroidManifest.xml',
+    );
+    if (fs.existsSync(manifestPath)) {
+      expect(fs.readFileSync(manifestPath, 'utf8')).toContain('android:allowBackup="false"');
+    }
   });
 
   it('cryptographically wipes SQLite DB and key on wipeLocalStore()', async () => {

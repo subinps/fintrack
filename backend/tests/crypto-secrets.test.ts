@@ -26,10 +26,11 @@ describe('secret handling & key separation (SEC-08)', () => {
         else process.env.NODE_ENV = origNodeEnv;
     });
 
-    it('fails closed in encryptSecrets when neither ENCRYPTION_KEY nor JWT_SECRET is configured', () => {
+    it('fails closed in encryptSecrets and decryptSecrets when ENCRYPTION_KEY is missing even if JWT_SECRET is set', () => {
         delete process.env.ENCRYPTION_KEY;
-        delete process.env.JWT_SECRET;
-        assert.throws(() => encryptSecrets({ apiKey: 'secret-1' }), /ENCRYPTION_KEY|JWT_SECRET/);
+        process.env.JWT_SECRET = 'jwt-secret-still-present-32-characters-long';
+        assert.throws(() => encryptSecrets({ apiKey: 'secret-1' }), /ENCRYPTION_KEY/);
+        assert.deepEqual(decryptSecrets('AAAA', 'BBBB'), {});
     });
 
     it('separates ENCRYPTION_KEY from JWT_SECRET so rotating JWT_SECRET preserves encrypted secrets', () => {
@@ -43,7 +44,7 @@ describe('secret handling & key separation (SEC-08)', () => {
         assert.deepEqual(decrypted, { apiKey: 'sk-test-123' });
     });
 
-    it('still decrypts legacy SHA256(JWT_SECRET) ciphertexts during zero-downtime migration to ENCRYPTION_KEY', () => {
+    it('rejects legacy SHA256(JWT_SECRET) and HKDF(JWT_SECRET) ciphertexts without legacy fallback', () => {
         const legacyJwt = 'legacy-jwt-secret-at-least-32-characters-long';
         process.env.JWT_SECRET = legacyJwt;
         process.env.ENCRYPTION_KEY = 'new-dedicated-encryption-key-32-chars-long';
@@ -55,26 +56,37 @@ describe('secret handling & key separation (SEC-08)', () => {
         const tag = cipher.getAuthTag();
 
         const decrypted = decryptSecrets(Buffer.concat([body, tag]).toString('base64'), iv.toString('base64'));
-        assert.deepEqual(decrypted, { apiKey: 'legacy-key' });
+        assert.deepEqual(decrypted, {});
     });
 
-    it('refuses dev-secret fallback in split invite tokens when JWT_SECRET is missing', () => {
+    it('refuses dev-secret fallback and legacy raw JWT verification in split invite tokens', () => {
         delete process.env.JWT_SECRET;
         assert.throws(() => signSplitInviteToken({ groupId: 'g1', memberId: 'm1', userId: 'u1' }), /JWT_SECRET/);
 
-        const forged = jwt.sign(
+        const forgedDev = jwt.sign(
             { type: 'split_invite', groupId: 'g1', memberId: 'm1', userId: 'u1' },
             'dev-secret',
             { algorithm: 'HS256', expiresIn: '7d' },
         );
-        assert.equal(verifySplitInviteToken(forged), null);
+        assert.equal(verifySplitInviteToken(forgedDev), null);
+
+        process.env.JWT_SECRET = 'jwt-secret-at-least-32-characters-long';
+        const rawJwtSigned = jwt.sign(
+            { type: 'split_invite', groupId: 'g1', memberId: 'm1', userId: 'u1' },
+            process.env.JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '7d' },
+        );
+        assert.equal(verifySplitInviteToken(rawJwtSigned), null);
     });
 
-    it('validates worker/API runtime env consistently', () => {
+    it('requires JWT_SECRET and production ENCRYPTION_KEY in validateRuntimeEnv', () => {
         delete process.env.JWT_SECRET;
+        delete process.env.ENCRYPTION_KEY;
+        process.env.NODE_ENV = 'production';
         process.env.DATABASE_URL = 'postgresql://localhost/test';
         const missing = validateRuntimeEnv({ requireSmtpInProd: false });
         assert.equal(missing.ok, false);
         assert.ok(missing.errors.some((e) => e.includes('JWT_SECRET')));
+        assert.ok(missing.errors.some((e) => e.includes('ENCRYPTION_KEY')));
     });
 });

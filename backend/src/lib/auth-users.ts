@@ -20,10 +20,10 @@ export function getSignupMode(raw: string | undefined = process.env.ALLOW_SIGNUP
     if (normalized === 'closed' || normalized === 'false' || normalized === '0' || normalized === 'disabled' || normalized === 'no') {
         return 'closed';
     }
-    if (normalized === 'first-user' || normalized === 'first_user' || normalized === 'single' || normalized === 'bootstrap') {
-        return 'first-user';
+    if (normalized === 'open' || normalized === 'true' || normalized === '1' || normalized === 'yes') {
+        return 'open';
     }
-    return 'open';
+    return 'first-user';
 }
 
 export async function isSignupAllowed(): Promise<boolean> {

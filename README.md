@@ -143,14 +143,14 @@ Scan the QR code with Expo Go, or press `w` for the web build. On a phone, `loca
 
 ### Backend (`backend/.env`)
 
-`DATABASE_URL` and `JWT_SECRET` are always required; `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are additionally required in `NODE_ENV=production`. The process exits with a `CRITICAL:` error if required variables are missing or if `JWT_SECRET` / `ENCRYPTION_KEY` use weak/placeholder values in production.
+`DATABASE_URL`, `JWT_SECRET`, and `ENCRYPTION_KEY` (in `NODE_ENV=production`) are required at startup; `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are additionally required in `NODE_ENV=production`. The process exits with a `CRITICAL:` error if required variables are missing or if `JWT_SECRET` / `ENCRYPTION_KEY` use weak/placeholder values in production.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Postgres connection string |
 | `JWT_SECRET` | yes | Signs access and refresh tokens (32+ random bytes required in production) |
-| `ENCRYPTION_KEY` | recommended | Dedicated key for AES-256-GCM encryption of AI provider keys and automation secrets (`HKDF` fallback from `JWT_SECRET` if omitted) |
-| `ALLOW_SIGNUP` | no | Registration policy: `first-user` (set in `.env.example`), `closed`, or `open` (default when unset) |
+| `ENCRYPTION_KEY` | prod (yes) | Dedicated 32+ random-byte key for AES-256-GCM encryption of synced AI provider keys and automation secrets |
+| `ALLOW_SIGNUP` | no | Registration policy: `first-user` (default when unset), `closed`, or `open` |
 | `SMTP_HOST` | prod | Mail server host |
 | `SMTP_USER` | prod | Mail server user |
 | `SMTP_PASS` | prod | Mail server password |
@@ -327,7 +327,7 @@ cd mobile && npm run typecheck
 
 ## Deployment
 
-The root `Dockerfile` is a two-stage build: the frontend is built with Vite, the backend with tsc, and the final image serves the SPA from Express with the API mounted beside it. The container runs `prisma migrate deploy` before starting.
+The root `Dockerfile` builds the Vite frontend and TypeScript backend and runs the Express API as non-root user `node` (`uid 1000`). If you mount a persistent host volume at `/app/uploads`, ensure it is writable by `uid 1000` (`chown -R 1000:1000 ./uploads`). By default `RUN_MIGRATIONS_ON_BOOT=true` runs `npx prisma migrate deploy` on boot; set `RUN_MIGRATIONS_ON_BOOT=false` when running multiple containers.
 
 For a compose or PaaS deployment:
 

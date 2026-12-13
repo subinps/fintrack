@@ -51,6 +51,8 @@ export const env = {
     NODE_ENV: 'test',
     RUN_WORKER_INLINE: 'false',
     JWT_SECRET: process.env.TEST_JWT_SECRET ?? ephemeralJwtSecret,
+    ENCRYPTION_KEY: process.env.TEST_ENCRYPTION_KEY ?? randomBytes(32).toString('hex'),
+    ALLOW_SIGNUP: process.env.ALLOW_SIGNUP ?? 'open',
     SMTP_HOST: '127.0.0.1',
     SMTP_PORT: '2525',
     SMTP_USER: 'test@localhost',

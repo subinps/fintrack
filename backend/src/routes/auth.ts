@@ -35,10 +35,9 @@ function getJwtSecret(): string {
     if (!secret) throw new Error('JWT_SECRET environment variable is required');
     return secret;
 }
-function getRefreshSecrets(): [string, string] {
+function getRefreshSecret(): string {
     const secret = getJwtSecret();
-    const derived = crypto.createHmac('sha256', secret).update('fynd-refresh-token-v1').digest('hex');
-    return [derived, `${secret}_refresh`];
+    return crypto.createHmac('sha256', secret).update('fynd-refresh-token-v1').digest('hex');
 }
 const ACCESS_TOKEN_EXPIRY = '15m'; // Short-lived access token
 const REFRESH_TOKEN_EXPIRY = '7d'; // Long-lived refresh token
@@ -303,7 +302,7 @@ async function issueSessionForUser(
     );
     const refreshToken = jwt.sign(
         { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
-        getRefreshSecrets()[0],
+        getRefreshSecret(),
         { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
     );
     const deviceName = parseSessionDeviceName(req);
@@ -1150,7 +1149,7 @@ router.post('/reset-data/send-otp', authenticateToken, otpSendLimiter, async (re
     }
 });
 
-// Reset User Data (/reset-data and legacy /reset alias; requires password or email OTP validation)
+// Reset User Data (/reset-data; requires password or email OTP validation)
 const handleResetData: express.RequestHandler = async (req: AuthRequest, res) => {
     try {
         const verification = await verifyActionCredential(req.user!.id, req, 'reset_data');
@@ -1167,7 +1166,6 @@ const handleResetData: express.RequestHandler = async (req: AuthRequest, res) =>
 };
 
 router.post('/reset-data', authenticateToken, authLimiter, handleResetData);
-router.post('/reset', authenticateToken, authLimiter, handleResetData);
 
 // Request Password Setup (for Google-only accounts wanting to also sign in with email)
 router.post('/request-password-setup', authLimiter, async (req, res) => {
@@ -1406,17 +1404,14 @@ router.post('/refresh', authLimiter, async (req, res) => {
             return res.status(400).json({ error: 'Refresh token is required' });
         }
 
-        // Verify refresh token (try domain-separated key first, then legacy suffix key during rollout)
-        let decoded: { id: string; email: string; type: string } | undefined;
-        for (const refreshSecret of getRefreshSecrets()) {
-            try {
-                decoded = jwt.verify(presentedToken, refreshSecret, { algorithms: ['HS256'] }) as { id: string; email: string; type: string };
-                break;
-            } catch {
-                // try next key
-            }
-        }
-        if (!decoded) {
+        let decoded: { id: string; email: string; type: string };
+        try {
+            decoded = jwt.verify(presentedToken, getRefreshSecret(), { algorithms: ['HS256'] }) as {
+                id: string;
+                email: string;
+                type: string;
+            };
+        } catch {
             return res.status(401).json({ error: 'Invalid or expired refresh token' });
         }
 
@@ -1474,7 +1469,7 @@ router.post('/refresh', authLimiter, async (req, res) => {
         // Browser path: rotate the refresh token and revoke the old session.
         const rotatedRefreshToken = jwt.sign(
             { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
-            getRefreshSecrets()[0],
+            getRefreshSecret(),
             { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );
 

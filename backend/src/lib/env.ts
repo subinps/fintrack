@@ -41,9 +41,13 @@ export function validateRuntimeEnv(options?: { requireSmtpInProd?: boolean }): E
 
     const encryptionKey = process.env.ENCRYPTION_KEY ?? '';
     if (!encryptionKey) {
-        warnings.push(
-            'ENCRYPTION_KEY is not set; deriving at-rest encryption subkey via HKDF from JWT_SECRET. Configure a dedicated ENCRYPTION_KEY (32+ chars) so JWT_SECRET rotation does not affect stored secrets.',
-        );
+        if (isProd) {
+            errors.push('Missing required environment variable: ENCRYPTION_KEY');
+        } else {
+            warnings.push(
+                'ENCRYPTION_KEY is not set; encrypting or reading synced AI settings and automation secrets requires ENCRYPTION_KEY (32+ random bytes).',
+            );
+        }
     } else {
         const weak = checkSecretStrength('ENCRYPTION_KEY', encryptionKey);
         if (weak) {
@@ -53,14 +57,10 @@ export function validateRuntimeEnv(options?: { requireSmtpInProd?: boolean }): E
     }
 
     const allowSignup = process.env.ALLOW_SIGNUP?.trim();
-    if (!allowSignup && isProd) {
-        warnings.push(
-            'ALLOW_SIGNUP is not set; defaulting to open registration. Set ALLOW_SIGNUP=first-user for single-owner instances or ALLOW_SIGNUP=closed to disable signups.',
-        );
-    } else if (allowSignup) {
+    if (allowSignup) {
         const valid = ['open', 'true', '1', 'yes', 'first-user', 'first_user', 'single', 'bootstrap', 'closed', 'false', '0', 'disabled', 'no'];
         if (!valid.includes(allowSignup.toLowerCase())) {
-            warnings.push(`Unrecognized ALLOW_SIGNUP="${allowSignup}"; expected open, first-user, or closed (falling back to open).`);
+            warnings.push(`Unrecognized ALLOW_SIGNUP="${allowSignup}"; expected first-user, open, or closed (falling back to first-user).`);
         }
     }
 

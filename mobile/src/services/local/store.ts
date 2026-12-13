@@ -336,7 +336,6 @@ const ROOT_KEY = 'fynd.local.v1';
 const DB_NAME = 'fynd_money.db';
 const SQLCIPHER_KEY_STORE_NAME = 'fynd_sqlcipher_key_v1';
 const HEX_KEY_RE = /^[0-9a-f]{64}$/i;
-const LEGACY_V0_TABLES = ['accounts', 'transactions', 'transaction_splits', 'categories', 'settings'] as const;
 
 /** Old local ledgers stored category names and kept a copy per screen; fold them
  *  onto the canonical key so a feature has exactly one row to match. */
@@ -412,14 +411,6 @@ interface NativeSqliteHandle {
 
 let kb: Kb | null = null;
 let nativeDbPromise: Promise<NativeSqliteHandle> | null = null;
-let migratedLegacyTables = new Map<string, Record<string, unknown>[]>();
-
-export function takeMigratedLegacyTable(table: string): Record<string, unknown>[] | null {
-    const rows = migratedLegacyTables.get(table);
-    if (!rows) return null;
-    migratedLegacyTables.delete(table);
-    return rows;
-}
 
 function generateRandomHexKey(): string {
     const bytes = new Uint8Array(32);
@@ -448,51 +439,6 @@ async function applySqlCipherKey(database: NativeSqliteHandle, hexKey: string): 
     await database.execAsync(`PRAGMA key = "x'${hexKey}'";`);
 }
 
-async function migratePlaintextDatabase(
-    sqlite: {
-        openDatabaseAsync(name: string): Promise<NativeSqliteHandle>;
-        deleteDatabaseAsync(name: string): Promise<void>;
-    },
-    hexKey: string,
-): Promise<NativeSqliteHandle> {
-    let rawRootValue: string | null = null;
-    const legacySnapshot = new Map<string, Record<string, unknown>[]>();
-    const legacy = await sqlite.openDatabaseAsync(DB_NAME);
-    try {
-        const rootRow = await legacy.getFirstAsync<{ value?: string }>(
-            'SELECT value FROM local_store WHERE key = ?',
-            [ROOT_KEY],
-        ).catch(() => null);
-        if (rootRow?.value) {
-            rawRootValue = rootRow.value;
-        } else {
-            for (const table of LEGACY_V0_TABLES) {
-                const rows = await legacy.getAllAsync(`SELECT * FROM ${table}`).catch(() => []);
-                if (rows.length > 0) legacySnapshot.set(table, rows);
-            }
-        }
-    } finally {
-        await legacy.closeAsync().catch(() => undefined);
-    }
-
-    await sqlite.deleteDatabaseAsync(DB_NAME);
-
-    const encrypted = await sqlite.openDatabaseAsync(DB_NAME);
-    await applySqlCipherKey(encrypted, hexKey);
-    await encrypted.getFirstAsync('SELECT count(*) AS cnt FROM sqlite_master;');
-    await encrypted.execAsync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
-    if (rawRootValue !== null) {
-        await encrypted.runAsync('INSERT OR REPLACE INTO local_store (key, value) VALUES (?, ?)', [
-            ROOT_KEY,
-            rawRootValue,
-        ]);
-    }
-    if (legacySnapshot.size > 0) {
-        migratedLegacyTables = legacySnapshot;
-    }
-    return encrypted;
-}
-
 export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
     if (nativeDbPromise) return nativeDbPromise;
     nativeDbPromise = (async () => {
@@ -508,8 +454,16 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
             await database.execAsync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
             return database;
         } catch {
+            // DB exists on disk without matching SecureStore key (e.g. key store cleared):
+            // reset cleanly instead of crash-looping or falling back to plaintext storage.
+            console.warn('[fynd] Encrypted local database key is missing or mismatched; resetting local encrypted store.');
             await database.closeAsync().catch(() => undefined);
-            return migratePlaintextDatabase(sqlite, hexKey);
+            await sqlite.deleteDatabaseAsync(DB_NAME);
+            const fresh = await sqlite.openDatabaseAsync(DB_NAME);
+            await applySqlCipherKey(fresh, hexKey);
+            await fresh.getFirstAsync('SELECT count(*) AS cnt FROM sqlite_master;');
+            await fresh.execAsync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
+            return fresh;
         }
     })();
     nativeDbPromise.catch(() => {
@@ -568,7 +522,6 @@ export function useTestBackend(initial?: Partial<Db>): void {
 export function replaceBackend(next: Kb | null): void {
     kb = next;
     nativeDbPromise = null;
-    migratedLegacyTables.clear();
     memory = null;
     loading = null;
 }
@@ -577,7 +530,6 @@ export function replaceBackend(next: Kb | null): void {
 export async function wipeLocalStore(): Promise<void> {
     memory = null;
     loading = null;
-    migratedLegacyTables.clear();
     await writeChain.catch(() => undefined);
     if (Platform.OS === 'web') {
         try {

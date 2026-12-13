@@ -343,12 +343,6 @@ describe('budget plans', () => {
         assert.equal(privateUrl.status, 400);
     });
 
-    it('serves the legacy summary shim from the new model', async () => {
-        const shim = await api('/api/budget-plans/legacy/summary', { token: user.token });
-        assert.equal(shim.status, 200);
-        assert.ok('summary' in shim.body);
-    });
-
     it('isolates plans between users', async () => {
         const created = await createPlan({ name: 'Mine only', anchorMonth: thisMonthKey }, user);
         const planId = created.body.plan.id;

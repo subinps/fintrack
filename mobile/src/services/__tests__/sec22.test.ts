@@ -35,4 +35,21 @@ describe('SEC-22 container & Android release build hardening', () => {
     expect(pluginSrc).toContain('ALLOW_DEBUG_RELEASE_SIGNING');
     expect(pluginSrc).toContain('GradleException');
   });
+
+  it('configures R8 ProGuard keep rules for NotificationListenerService, widgets, native modules, and SQLCipher', () => {
+    const appJson = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../../app.json'), 'utf8'),
+    );
+    expect(appJson.expo.plugins).toContain('./plugins/withAndroidProguardRules');
+
+    const proguardPluginSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../../plugins/withAndroidProguardRules.js'),
+      'utf8',
+    );
+    expect(proguardPluginSrc).toContain('NotificationListenerService');
+    expect(proguardPluginSrc).toContain('AppWidgetProvider');
+    expect(proguardPluginSrc).toContain('ReactContextBaseJavaModule');
+    expect(proguardPluginSrc).toContain('net.sqlcipher.**');
+    expect(proguardPluginSrc).toContain('money.fynd.app.Fynd**');
+  });
 });

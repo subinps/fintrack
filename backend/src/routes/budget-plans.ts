@@ -135,33 +135,10 @@ router.get('/', readLimiter, async (req: AuthRequest, res) => {
     res.json({ plans: statuses.map(serialisePlanStatus) });
 });
 
-// Static paths must be registered before the /:id routes, or '/legacy/summary'
-// is read as plan id "legacy" and answers PLAN_NOT_FOUND.
-
 router.get('/billing/overview', readLimiter, async (req: AuthRequest, res) => {
     const statuses = await planOverview(req.user!.id);
     const status = statuses[0] ?? null;
     res.json({ billing: status ? serialisePlanStatus(status) : null });
-});
-
-// --- Legacy read-only shim for the shipped mobile build ---
-
-router.get('/legacy/summary', readLimiter, async (req: AuthRequest, res) => {
-    const statuses = await planOverview(req.user!.id);
-    const status = statuses[0];
-    if (!status) return res.json({ summary: null });
-    const lines = flattenLines(status.lines);
-    res.json({
-        summary: {
-            month: status.monthKey,
-            incomePaise: status.incomePaise.toString(),
-            totalLimitPaise: status.totalTargetPaise.toString(),
-            totalSpentPaise: status.totalSpentPaise.toString(),
-            totalRemainingPaise: status.totalRemainingPaise.toString(),
-            unallocatedPaise: status.unallocatedPaise.toString(),
-        },
-        lineCount: lines.length,
-    });
 });
 
 router.post('/', writeLimiter, async (req: AuthRequest, res) => {

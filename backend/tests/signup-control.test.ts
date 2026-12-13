@@ -46,6 +46,25 @@ describe('registration control (SEC-18)', () => {
         }
     }
 
+    it('defaults to first-user when ALLOW_SIGNUP is unset and blocks second signup', async () => {
+        delete process.env.ALLOW_SIGNUP;
+        (prisma.user as any).count = async () => 1;
+        (prisma.user as any).findFirst = async () => null;
+        (prisma.user as any).findUnique = async () => null;
+        (prisma as any).$queryRaw = async () => [];
+
+        await withServer(async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/auth/register`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ name: 'Extra User', email: 'extra@example.com', password: 'Password123!' }),
+            });
+            const body = (await res.json()) as { code?: string };
+            assert.equal(res.status, 403);
+            assert.equal(body.code, 'SIGNUP_DISABLED');
+        });
+    });
+
     it('rejects email registration with 403 SIGNUP_DISABLED when ALLOW_SIGNUP=closed', async () => {
         process.env.ALLOW_SIGNUP = 'closed';
         let created = false;
