@@ -65,10 +65,22 @@ describe('mobile googleAuth custom server URL & attachment helpers', () => {
 
     const session = await signInWithGoogleBrowser();
     expect(session.user.email).toBe('alex@example.com');
-    expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(
-      'https://finance.example.com/api/auth/google/start?redirect=fyndmoney%3A%2F%2Fauth%2Fgoogle',
-      'fyndmoney://auth/google',
-    );
+    const [calledStartUrl, calledRedirectUri] = (WebBrowser.openAuthSessionAsync as jest.Mock).mock.calls[0];
+    expect(calledRedirectUri).toBe('fyndmoney://auth/google');
+    const parsedUrl = new URL(calledStartUrl);
+    expect(`${parsedUrl.origin}${parsedUrl.pathname}`).toBe('https://finance.example.com/api/auth/google/start');
+    expect(parsedUrl.searchParams.get('redirect')).toBe('fyndmoney://auth/google');
+    expect(parsedUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    const challenge = parsedUrl.searchParams.get('code_challenge') ?? '';
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const [, exchangeBody] = postSpy.mock.calls[0] as [string, { exchange: string; code_verifier?: string }];
+    expect(exchangeBody.code_verifier).toMatch(/^[A-Za-z0-9_-]{43,}$/);
+    const expectedChallenge = require('crypto')
+      .createHash('sha256')
+      .update(exchangeBody.code_verifier)
+      .digest('base64url');
+    expect(challenge).toBe(expectedChallenge);
 
     getSpy.mockRestore();
     postSpy.mockRestore();

@@ -34,6 +34,11 @@
       "package": "money.fynd.app",
       "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.VIBRATE",
@@ -63,6 +68,7 @@
       "./plugins/withAndroidSigning",
       "./plugins/withOptionalGoogleServices",
       "./plugins/withAndroidEdgeToEdgeOptOut",
+      "./plugins/withAndroidSchemeHardening",
       "./plugins/withAndroidProguardLlama",
       "./plugins/withAndroidTouchHaptics",
       "./plugins/withAndroidWidgets",
