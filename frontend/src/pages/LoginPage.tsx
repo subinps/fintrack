@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import api from '../lib/api';
@@ -8,7 +8,24 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { BarChart3, Eye, EyeOff, Mail, Lock, User, ArrowRight, Loader2, ShieldCheck, Server, Activity } from 'lucide-react';
+import {
+    BarChart3,
+    Eye,
+    EyeOff,
+    Mail,
+    Lock,
+    User,
+    ArrowRight,
+    Loader2,
+    ShieldCheck,
+    Server,
+    Activity,
+} from 'lucide-react';
+import {
+    FloatingOrb,
+    LiquidWaveCurtain,
+    type WaveDirection,
+} from '../components/auth/LiquidAuthStage';
 
 const guarantees = [
   { icon: Server, label: 'Runs on your hardware', detail: 'Docker image or a Node process with Postgres or SQLite.' },
@@ -48,9 +65,35 @@ export function LoginPage() {
     const [setupLinkSent, setSetupLinkSent] = useState(false);
     const [shake, setShake] = useState(false);
     const [googleEnabled, setGoogleEnabled] = useState(false);
+    const [waveActive, setWaveActive] = useState(false);
+    const [waveDirection, setWaveDirection] = useState<WaveDirection>('toRegister');
+    const pendingModeRef = useRef<boolean | null>(null);
     const { login } = useAuth();
     const navigate = useNavigate();
     const reduceMotion = useReducedMotion();
+
+    const switchAuthMode = (nextIsLogin: boolean) => {
+        if (waveActive || nextIsLogin === isLogin) return;
+        setPasswordSetupEmail(null);
+        setSetupLinkSent(false);
+        setShowResendVerification(false);
+
+        if (reduceMotion) {
+            setIsLogin(nextIsLogin);
+            return;
+        }
+
+        pendingModeRef.current = nextIsLogin;
+        setWaveDirection(nextIsLogin ? 'toLogin' : 'toRegister');
+        setWaveActive(true);
+    };
+
+    const handleWaveMidpoint = () => {
+        if (pendingModeRef.current !== null) {
+            setIsLogin(pendingModeRef.current);
+            pendingModeRef.current = null;
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -149,284 +192,382 @@ export function LoginPage() {
     };
 
     return (
-        <div className="min-h-screen bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-            {/* Context panel */}
-            <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-card p-10 lg:flex xl:p-14">
-                <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
-                <div className="relative">
-                    <Link to="/" className="inline-flex items-center gap-3">
-                        <span className="ft-orb flex h-9 w-9 items-center justify-center text-white">
-                            <BarChart3 className="h-4 w-4" />
+        <div className="relative flex min-h-screen flex-col overflow-hidden bg-background">
+            <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
+
+            {/* Top header bar */}
+            <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
+                <Link to="/" className="inline-flex items-center gap-3">
+                    <span className="ft-orb flex h-9 w-9 items-center justify-center text-white">
+                        <BarChart3 className="h-4 w-4" />
+                    </span>
+                    <span className="leading-none">
+                        <span className="block text-[15px] font-bold tracking-[-0.02em]">FinTrack</span>
+                        <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+                            Private ledger
                         </span>
-                        <span className="leading-none">
-                            <span className="block text-[15px] font-bold tracking-[-0.02em]">FinTrack</span>
-                            <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                                Private ledger
-                            </span>
-                        </span>
-                    </Link>
-                </div>
+                    </span>
+                </Link>
+                <ThemeToggle />
+            </header>
 
-                <div className="relative max-w-md">
-                    <p className="eyebrow">System · live</p>
-                    <h2 className="mt-4 text-display-sm">Your books, on your own server.</h2>
-                    <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                        Net worth, cash flow, holdings and debt on one grid — priced from market data,
-                        stored in a database you control.
-                    </p>
+            {/* Centered Orbis-style Liquid Split Card */}
+            <main className="relative z-10 flex flex-1 items-center justify-center px-4 pb-10 pt-2 sm:px-8">
+                <motion.div
+                    className="relative grid w-full max-w-[980px] overflow-hidden rounded-[30px] border border-border/80 bg-card shadow-[0_28px_80px_-28px_hsl(220_50%_6%/0.42)] lg:min-h-[600px] lg:grid-cols-2"
+                    animate={shake && !reduceMotion ? { x: [-8, 8, -6, 6, 0] } : { x: 0 }}
+                    transition={{ duration: 0.35 }}
+                >
+                    <LiquidWaveCurtain
+                        active={waveActive}
+                        direction={waveDirection}
+                        onMidpoint={handleWaveMidpoint}
+                        onComplete={() => setWaveActive(false)}
+                    />
 
-                    <ul className="mt-10 divide-y divide-border border-y border-border">
-                        {guarantees.map((item) => {
-                            const Icon = item.icon;
-                            return (
-                                <li key={item.label} className="flex items-start gap-3 py-4">
-                                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control border border-border bg-surface">
-                                        <Icon className="h-3.5 w-3.5 text-primary" />
-                                    </span>
-                                    <div>
-                                        <p className="text-[13px] font-medium text-foreground">{item.label}</p>
-                                        <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{item.detail}</p>
-                                    </div>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
-
-                <p className="relative font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                    MIT licensed · No telemetry · Export everything
-                </p>
-            </aside>
-
-            {/* Form column */}
-            <main className="relative flex min-h-screen flex-col">
-                <div className="flex items-center justify-between px-5 py-4 sm:px-8">
-                    <Link to="/" className="flex items-center gap-2.5 lg:invisible">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
-                            <BarChart3 className="h-3.5 w-3.5 text-primary" />
-                        </span>
-                        <span className="text-[14px] font-semibold tracking-[-0.02em]">FinTrack</span>
-                    </Link>
-                    <div className="ml-auto">
-                        <ThemeToggle />
-                    </div>
-                </div>
-
-                <div className="flex flex-1 items-center justify-center px-5 pb-12 pt-4 sm:px-8">
-                    <motion.div
-                        className="ft-pod w-full max-w-[27.5rem] rounded-[28px] p-6 sm:p-8"
-                        animate={shake && !reduceMotion ? { x: [-8, 8, -6, 6, 0] } : { x: 0 }}
-                        transition={{ duration: 0.35 }}
+                    {/* Dynamic Hero Panel (Left on Sign in, Right on Create account) */}
+                    <section
+                        className={`relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex xl:p-12 ${
+                            isLogin ? 'lg:order-1' : 'lg:order-2'
+                        }`}
+                        style={{
+                            background:
+                                'linear-gradient(145deg, hsl(212 92% 54%) 0%, hsl(208 86% 44%) 48%, hsl(226 78% 34%) 100%)',
+                        }}
                     >
-                        <div className="mb-7">
-                            <p className="eyebrow text-xs">{isLogin ? 'Returning session' : 'New ledger'}</p>
-                            <h1 className="mt-3 text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">
-                                {isLogin ? 'Sign in to FinTrack' : 'Create your account'}
-                            </h1>
-                            <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-                                {isLogin
-                                    ? 'Use the email and password for this instance.'
-                                    : 'One account, one ledger. You can export or reset it at any time.'}
-                            </p>
+                        {/* Organic curved seam blending into form panel */}
+                        <svg
+                            aria-hidden="true"
+                            viewBox="0 0 40 600"
+                            preserveAspectRatio="none"
+                            className={`pointer-events-none absolute top-0 z-10 h-full w-9 ${
+                                isLogin ? 'right-0' : 'left-0 rotate-180'
+                            }`}
+                        >
+                            <path
+                                d="M40 0 C18 140 8 260 22 395 C30 475 20 545 40 600 L40 0 Z"
+                                className="fill-card"
+                            />
+                        </svg>
+
+                        {/* 3D Floating Orbs */}
+                        <FloatingOrb
+                            size={196}
+                            variant="hero"
+                            duration={7.2}
+                            className={`absolute -bottom-10 ${isLogin ? '-right-10' : '-left-10'} z-0`}
+                        />
+                        <FloatingOrb
+                            size={54}
+                            variant="hero"
+                            duration={5.8}
+                            delay={0.9}
+                            className={`absolute top-14 ${isLogin ? 'right-12' : 'left-12'} opacity-80`}
+                        />
+
+                        <div className="relative z-10 inline-flex w-fit items-center gap-2 rounded-full border border-white/25 bg-white/15 px-3 py-1 backdrop-blur-sm">
+                            <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em]">
+                                {isLogin ? 'Returning session' : 'New workspace'}
+                            </span>
                         </div>
 
-                        <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
-                            {!isLogin && (
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="name" className="text-xs font-medium text-foreground">Name</Label>
-                                    <div className="relative">
-                                        <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                                        <Input
-                                            id="name"
-                                            name="name"
-                                            autoComplete="name"
-                                            placeholder="Subin"
-                                            value={name}
-                                            onChange={(e) => setName(e.target.value)}
-                                            required={!isLogin}
-                                            className="h-11 pl-10"
-                                        />
-                                    </div>
-                                </div>
-                            )}
-
-                            <div className="space-y-1.5">
-                                <Label htmlFor="email" className="text-xs font-medium text-foreground">Email</Label>
-                                <div className="relative">
-                                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                                    <Input
-                                        id="email"
-                                        name="email"
-                                        type="email"
-                                        autoComplete="email"
-                                        inputMode="email"
-                                        placeholder="you@example.com"
-                                        value={email}
-                                        onChange={(e) => setEmail(e.target.value)}
-                                        required
-                                        className="h-11 pl-10"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="space-y-1.5">
-                                <div className="flex items-center justify-between">
-                                    <Label htmlFor="password" className="text-xs font-medium text-foreground">Password</Label>
-                                    {isLogin && (
-                                        <Link
-                                            to="/forgot-password"
-                                            className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
-                                        >
-                                            Forgot password?
-                                        </Link>
-                                    )}
-                                </div>
-                                <div className="relative">
-                                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                                    <Input
-                                        id="password"
-                                        name="password"
-                                        type={showPassword ? 'text' : 'password'}
-                                        autoComplete={isLogin ? 'current-password' : 'new-password'}
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        required
-                                        className="h-11 pl-10 pr-11"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword(!showPassword)}
-                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                        className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    >
-                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {passwordSetupEmail && (
-                                <div className="rounded-control border border-primary/35 bg-primary/10 p-3.5 space-y-2.5">
-                                    <div className="space-y-1">
-                                        <p className="text-xs font-semibold text-foreground">
-                                            Create a password for {passwordSetupEmail}
-                                        </p>
-                                        <p className="text-[12px] leading-relaxed text-muted-foreground">
-                                            {setupLinkSent
-                                                ? 'We sent a one-time setup link to your inbox. Open it to create a password, then sign in with email.'
-                                                : 'This email uses Google Sign-In and has no password yet. Send a setup link to create a password, or continue with Google.'}
-                                        </p>
-                                    </div>
-                                    <div className="flex flex-col gap-2 sm:flex-row">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            onClick={handleSendPasswordSetup}
-                                            disabled={setupLinkSending || setupLinkSent}
-                                            className="flex-1"
-                                        >
-                                            {setupLinkSending ? 'Sending…' : setupLinkSent ? 'Setup link sent' : 'Send create-password link'}
-                                        </Button>
-                                        {googleEnabled && (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={handleGoogle}
-                                                disabled={loading || setupLinkSending}
-                                                className="flex-1"
-                                            >
-                                                Continue with Google
-                                            </Button>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {showResendVerification && (
-                                <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
-                                    <p className="text-[12px] leading-relaxed text-warning">
-                                        This email has not been verified. Send the verification link again.
-                                    </p>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={handleResendVerification}
-                                        disabled={loading}
-                                        className="mt-2.5 w-full border-warning/40"
-                                    >
-                                        {loading ? 'Sending…' : 'Resend verification email'}
-                                    </Button>
-                                </div>
-                            )}
-
-                            <Button type="submit" className="mt-2 h-11 w-full text-sm" disabled={loading}>
-                                {loading ? (
-                                    <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                        Please wait…
-                                    </>
-                                ) : (
-                                    <>
-                                        {isLogin ? 'Sign in' : 'Create account'}
-                                        <ArrowRight className="h-4 w-4" />
-                                    </>
-                                )}
-                            </Button>
-                        </form>
-
-                        {googleEnabled && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="mt-4 h-11 w-full gap-2.5 text-sm"
-                                onClick={handleGoogle}
-                                disabled={loading}
+                        <AnimatePresence mode="wait">
+                            <motion.div
+                                key={isLogin ? 'hero-login' : 'hero-register'}
+                                initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={reduceMotion ? undefined : { opacity: 0, y: -10 }}
+                                transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                                className="relative z-10 max-w-sm"
                             >
-                                <GoogleMark />
-                                {isLogin ? 'Continue with Google' : 'Sign up with Google'}
-                            </Button>
-                        )}
+                                <h2 className="text-[2rem] font-extrabold uppercase leading-[1.08] tracking-[-0.03em] text-white">
+                                    {isLogin ? 'Welcome back' : 'Start your ledger'}
+                                </h2>
+                                <p className="mt-3 text-[13.5px] leading-relaxed text-white/85">
+                                    {isLogin
+                                        ? 'Your balances, cash flow and investments wait on your own ledger.'
+                                        : 'One clean workspace for daily spending, accounts, budgets and market-tracked holdings.'}
+                                </p>
 
-                        {googleEnabled && (
-                            <div className="mt-6 flex items-center gap-3">
-                                <span className="h-px flex-1 bg-border" />
-                                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">or</span>
-                                <span className="h-px flex-1 bg-border" />
-                            </div>
-                        )}
+                                <ul className="mt-7 space-y-2.5">
+                                    {guarantees.map((item) => {
+                                        const Icon = item.icon;
+                                        return (
+                                            <li key={item.label} className="flex items-start gap-2.5 text-[12px] text-white/90">
+                                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/15">
+                                                    <Icon className="h-3 w-3 text-white" />
+                                                </span>
+                                                <span>{item.label}</span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </motion.div>
+                        </AnimatePresence>
 
-                        <div className={`${googleEnabled ? 'mt-5' : 'mt-6'} text-center text-[13px] text-muted-foreground`}>
+                        <p className="relative z-10 font-mono text-[10px] uppercase tracking-[0.14em] text-white/75">
+                            No telemetry · Export everything
+                        </p>
+                    </section>
+
+                    {/* Form Panel (Right on Sign in, Left on Create account) */}
+                    <section
+                        className={`relative flex flex-col justify-center bg-card p-6 sm:p-10 ${
+                            isLogin ? 'lg:order-2' : 'lg:order-1'
+                        }`}
+                    >
+                        <FloatingOrb
+                            size={68}
+                            variant="subtle"
+                            duration={6.8}
+                            delay={0.4}
+                            className={`pointer-events-none absolute -bottom-7 ${
+                                isLogin ? '-right-7' : '-left-7'
+                            } opacity-55`}
+                        />
+
+                        {/* Compact mobile-web top gradient strip */}
+                        <div className="mb-6 flex items-center justify-between lg:hidden">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                                {isLogin ? 'Returning session' : 'New ledger'}
+                            </span>
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setIsLogin(!isLogin);
-                                    setPasswordSetupEmail(null);
-                                    setSetupLinkSent(false);
-                                    setShowResendVerification(false);
-                                }}
-                                className="rounded-full px-2 py-1 font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => switchAuthMode(!isLogin)}
+                                className="text-xs font-semibold text-primary hover:underline"
                             >
-                                {isLogin ? "Don't have an account? " : 'Already have an account? '}
-                                <span className="font-semibold text-primary">{isLogin ? 'Create one' : 'Sign in'}</span>
+                                {isLogin ? 'Create account →' : 'Sign in →'}
                             </button>
                         </div>
 
-                        <p className="mt-8 text-center text-xs leading-relaxed text-muted-foreground">
-                            By continuing you agree to the
-                            <br />
-                            <Link to="/terms" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">terms of service</Link>
-                            {' '}and{' '}
-                            <Link to="/privacy" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">privacy policy</Link>.
-                        </p>
+                        <motion.div
+                            key={isLogin ? 'form-login' : 'form-register'}
+                            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                            className="relative z-10 mx-auto w-full max-w-[23.5rem]"
+                        >
+                            <div className="mb-6">
+                                <h1 className="text-[1.65rem] font-semibold leading-tight tracking-[-0.03em] text-foreground">
+                                    {isLogin ? 'Sign in' : 'Create account'}
+                                </h1>
+                                <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
+                                    {isLogin
+                                        ? 'Enter your credentials to open your FinTrack workspace.'
+                                        : 'Set up your personal double-entry ledger in seconds.'}
+                                </p>
+                            </div>
 
-                        <p className="mt-4 text-center text-[12px]">
-                            <Link to="/welcome" className="text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
-                                What FinTrack does
-                            </Link>
-                        </p>
-                    </motion.div>
-                </div>
+                            <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
+                                {!isLogin && (
+                                    <motion.div
+                                        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{ duration: 0.25, delay: 0.04 }}
+                                        className="space-y-1.5"
+                                    >
+                                        <Label htmlFor="name" className="text-xs font-medium text-foreground">Name</Label>
+                                        <div className="relative">
+                                            <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                                            <Input
+                                                id="name"
+                                                name="name"
+                                                autoComplete="name"
+                                                placeholder="Subin"
+                                                value={name}
+                                                onChange={(e) => setName(e.target.value)}
+                                                required={!isLogin}
+                                                className="h-11 pl-10"
+                                            />
+                                        </div>
+                                    </motion.div>
+                                )}
+
+                                <motion.div
+                                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ duration: 0.25, delay: isLogin ? 0.04 : 0.08 }}
+                                    className="space-y-1.5"
+                                >
+                                    <Label htmlFor="email" className="text-xs font-medium text-foreground">Email</Label>
+                                    <div className="relative">
+                                        <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                                        <Input
+                                            id="email"
+                                            name="email"
+                                            type="email"
+                                            autoComplete="email"
+                                            inputMode="email"
+                                            placeholder="you@example.com"
+                                            value={email}
+                                            onChange={(e) => setEmail(e.target.value)}
+                                            required
+                                            className="h-11 pl-10"
+                                        />
+                                    </div>
+                                </motion.div>
+
+                                <motion.div
+                                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ duration: 0.25, delay: isLogin ? 0.08 : 0.12 }}
+                                    className="space-y-1.5"
+                                >
+                                    <div className="flex items-center justify-between">
+                                        <Label htmlFor="password" className="text-xs font-medium text-foreground">Password</Label>
+                                        {isLogin && (
+                                            <Link
+                                                to="/forgot-password"
+                                                className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                                            >
+                                                Forgot password?
+                                            </Link>
+                                        )}
+                                    </div>
+                                    <div className="relative">
+                                        <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                                        <Input
+                                            id="password"
+                                            name="password"
+                                            type={showPassword ? 'text' : 'password'}
+                                            autoComplete={isLogin ? 'current-password' : 'new-password'}
+                                            value={password}
+                                            onChange={(e) => setPassword(e.target.value)}
+                                            required
+                                            className="h-11 pl-10 pr-11"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPassword(!showPassword)}
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        >
+                                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                        </button>
+                                    </div>
+                                </motion.div>
+
+                                {passwordSetupEmail && (
+                                    <div className="space-y-2.5 rounded-control border border-primary/35 bg-primary/10 p-3.5">
+                                        <div className="space-y-1">
+                                            <p className="text-xs font-semibold text-foreground">
+                                                Create a password for {passwordSetupEmail}
+                                            </p>
+                                            <p className="text-[12px] leading-relaxed text-muted-foreground">
+                                                {setupLinkSent
+                                                    ? 'We sent a one-time setup link to your inbox. Open it to create a password, then sign in with email.'
+                                                    : 'This email uses Google Sign-In and has no password yet. Send a setup link to create a password, or continue with Google.'}
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-col gap-2 sm:flex-row">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                onClick={handleSendPasswordSetup}
+                                                disabled={setupLinkSending || setupLinkSent}
+                                                className="flex-1"
+                                            >
+                                                {setupLinkSending ? 'Sending…' : setupLinkSent ? 'Setup link sent' : 'Send create-password link'}
+                                            </Button>
+                                            {googleEnabled && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={handleGoogle}
+                                                    disabled={loading || setupLinkSending}
+                                                    className="flex-1"
+                                                >
+                                                    Continue with Google
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {showResendVerification && (
+                                    <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
+                                        <p className="text-[12px] leading-relaxed text-warning">
+                                            This email has not been verified. Send the verification link again.
+                                        </p>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleResendVerification}
+                                            disabled={loading}
+                                            className="mt-2.5 w-full border-warning/40"
+                                        >
+                                            {loading ? 'Sending…' : 'Resend verification email'}
+                                        </Button>
+                                    </div>
+                                )}
+
+                                <Button type="submit" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.99]" disabled={loading}>
+                                    {loading ? (
+                                        <>
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                            Please wait…
+                                        </>
+                                    ) : (
+                                        <>
+                                            {isLogin ? 'Sign in' : 'Create account'}
+                                            <ArrowRight className="h-4 w-4" />
+                                        </>
+                                    )}
+                                </Button>
+                            </form>
+
+                            {googleEnabled && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="mt-3.5 h-11 w-full gap-2.5 text-sm transition-transform active:scale-[0.99]"
+                                        onClick={handleGoogle}
+                                        disabled={loading}
+                                    >
+                                        <GoogleMark />
+                                        {isLogin ? 'Continue with Google' : 'Sign up with Google'}
+                                    </Button>
+
+                                    <div className="mt-5 flex items-center gap-3">
+                                        <span className="h-px flex-1 bg-border" />
+                                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">or</span>
+                                        <span className="h-px flex-1 bg-border" />
+                                    </div>
+                                </>
+                            )}
+
+                            <div className={`${googleEnabled ? 'mt-4' : 'mt-6'} text-center text-[13px] text-muted-foreground`}>
+                                <button
+                                    type="button"
+                                    disabled={waveActive}
+                                    onClick={() => switchAuthMode(!isLogin)}
+                                    className="rounded-full px-2 py-1 font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                                >
+                                    {isLogin ? "Don't have an account? " : 'Already have an account? '}
+                                    <span className="font-semibold text-primary">{isLogin ? 'Create one' : 'Sign in'}</span>
+                                </button>
+                            </div>
+
+                            <p className="mt-6 text-center text-xs leading-relaxed text-muted-foreground">
+                                By continuing you agree to the{' '}
+                                <Link to="/terms" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">terms of service</Link>
+                                {' '}and{' '}
+                                <Link to="/privacy" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">privacy policy</Link>.
+                            </p>
+
+                            <p className="mt-3 text-center text-[12px]">
+                                <Link to="/welcome" className="text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
+                                    What FinTrack does
+                                </Link>
+                            </p>
+                        </motion.div>
+                    </section>
+                </motion.div>
             </main>
         </div>
     );

@@ -8,9 +8,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardScrollProvider, Text, useKeyboardScrollHost, useTheme } from '../../design-system';
 import { radius, space } from '../../design-system/tokens';
+import { FloatingSphereOrb } from './LiquidOrbStage';
 
 export interface AuthScaffoldProps {
   title: string;
@@ -19,15 +21,25 @@ export interface AuthScaffoldProps {
   footer?: React.ReactNode;
   onBack?: () => void;
   icon?: keyof typeof Ionicons.glyphMap;
+  hero?: React.ReactNode;
+  overlay?: React.ReactNode;
 }
 
 /**
- * Shared shell for the four auth screens. One column, 440px max, phone-first: a brand bar, a
- * headline, the form, then the secondary links. No gradient washes — the ledger look is flat
- * surfaces and a single accent, the same tokens the rest of the app uses.
+ * Shared shell for auth screens. Supports either a minimal headline bar (used by Forgot Password /
+ * Offline Setup) or a full curved liquid-orb hero banner with wave overlay transitions.
  */
-export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }: AuthScaffoldProps) {
-  const { colors } = useTheme();
+export function AuthScaffold({
+  title,
+  subtitle,
+  children,
+  footer,
+  onBack,
+  icon,
+  hero,
+  overlay,
+}: AuthScaffoldProps) {
+  const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   const { viewportRef, extraPaddingBottom, onScrollTrack, contextValue } = useKeyboardScrollHost({
@@ -46,60 +58,80 @@ export function AuthScaffold({ title, subtitle, children, footer, onBack, icon }
             onScroll={onScrollTrack}
             scrollEventThrottle={16}
             contentContainerStyle={[
-              styles.scroll,
-              { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.xxl + extraPaddingBottom },
+              hero ? styles.heroScroll : styles.scroll,
+              {
+                paddingTop: hero ? 0 : insets.top + space.md,
+                paddingBottom: insets.bottom + space.xxl + extraPaddingBottom,
+              },
             ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-        <View style={styles.column}>
-          <View style={styles.topRow}>
-            {onBack ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Back"
-                hitSlop={8}
-                onPress={onBack}
-                style={({ pressed }) => [
-                  styles.back,
-                  { backgroundColor: pressed ? colors.surfaceStrong : colors.card, borderColor: colors.border },
-                ]}
+            {hero ?? null}
+            <View style={[styles.column, hero ? styles.heroColumn : null]}>
+              {!hero ? (
+                <>
+                  <FloatingSphereOrb
+                    size={90}
+                    variant="subtle"
+                    durationMs={4200}
+                    style={styles.cornerOrb}
+                  />
+                  <View style={styles.topRow}>
+                    {onBack ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Back"
+                        hitSlop={8}
+                        onPress={onBack}
+                        style={({ pressed }) => [
+                          styles.back,
+                          { backgroundColor: pressed ? colors.surfaceStrong : colors.card, borderColor: colors.border },
+                        ]}
+                      >
+                        <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+                      </Pressable>
+                    ) : (
+                      <View style={styles.brand}>
+                        <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
+                          <Ionicons name="wallet" size={18} color={colors.onPrimary} />
+                        </View>
+                        <Text variant="h2" weight="700" color={colors.foreground}>
+                          FinTrack
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <View style={styles.head}>
+                    {icon ? (
+                      <View style={[styles.headIcon, { backgroundColor: colors.primarySoft }]}>
+                        <Ionicons name={icon} size={22} color={colors.primaryStrong} />
+                      </View>
+                    ) : null}
+                    <Text variant="h1" color={colors.foreground} accessibilityRole="header">
+                      {title}
+                    </Text>
+                    {subtitle ? (
+                      <Text variant="body" tone="muted">
+                        {subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                </>
+              ) : null}
+
+              <Animated.View
+                entering={reduceMotion ? undefined : FadeInDown.duration(260)}
+                style={styles.form}
               >
-                <Ionicons name="arrow-back" size={20} color={colors.foreground} />
-              </Pressable>
-            ) : (
-              <View style={styles.brand}>
-                <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
-                  <Ionicons name="wallet" size={18} color={colors.onPrimary} />
-                </View>
-                <Text variant="h2" weight="700" color={colors.foreground}>
-                  FinTrack
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.head}>
-            {icon ? (
-              <View style={[styles.headIcon, { backgroundColor: colors.primarySoft }]}>
-                <Ionicons name={icon} size={22} color={colors.primaryStrong} />
-              </View>
-            ) : null}
-            <Text variant="h1" color={colors.foreground} accessibilityRole="header">
-              {title}
-            </Text>
-            {subtitle ? (
-              <Text variant="body" tone="muted">
-                {subtitle}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.form}>{children}</View>
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </View>
-      </ScrollView>
+                {children}
+              </Animated.View>
+              {footer ? <View style={styles.footer}>{footer}</View> : null}
+            </View>
+          </ScrollView>
         </KeyboardScrollProvider>
+        {overlay ?? null}
       </View>
     </KeyboardAvoidingView>
   );
@@ -111,7 +143,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space.xl,
   },
-  column: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: space.xl },
+  heroScroll: {
+    flexGrow: 1,
+  },
+  column: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: space.xl, position: 'relative' },
+  heroColumn: { paddingHorizontal: space.xl, paddingTop: space.lg },
+  cornerOrb: { position: 'absolute', top: -18, right: -16, opacity: 0.45 },
   topRow: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   mark: {
