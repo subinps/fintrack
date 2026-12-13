@@ -12,10 +12,14 @@ RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app/backend
 COPY backend/package*.json ./
 RUN npm ci
-COPY backend/ .
+COPY backend/prisma ./prisma
 RUN npx prisma generate
-RUN npm run build
-RUN npm prune --production
+COPY backend/tsconfig.json ./
+COPY backend/src ./src
+RUN npm run build \
+  && npm prune --omit=dev \
+  && rm -rf node_modules/.cache \
+  && find node_modules -type f \( -name '*.map' -o -name '*.md' \) -delete
 
 # Stage 3: Production
 FROM node:20-alpine

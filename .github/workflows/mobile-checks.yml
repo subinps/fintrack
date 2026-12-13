@@ -3,11 +3,11 @@ name: Mobile checks
 on:
   push:
     paths:
-      - 'mobile/**'
-      - '.github/workflows/mobile-checks.yml'
+      - "mobile/**"
+      - ".github/workflows/mobile-checks.yml"
   pull_request:
     paths:
-      - 'mobile/**'
+      - "mobile/**"
 
 concurrency:
   group: mobile-checks-${{ github.ref }}
@@ -29,7 +29,7 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
 
       - name: Install
-        run: npm ci
+        run: npm ci --prefer-offline --legacy-peer-deps
 
       - name: Type check
         run: npm run typecheck

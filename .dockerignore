@@ -1,4 +1,4 @@
-# Never bake local secrets or caches into image layers
+# Never bake local secrets, mobile code, tests, docs, or caches into image layers
 **/.env
 **/.env.*
 !**/.env.example
@@ -6,13 +6,21 @@
 .github
 .mlai
 .shots
+.vscode
 docs
+mobile
+desktop
+uploads
+backend/uploads
+backend/tests
+**/__tests__
+**/*.test.*
+*.md
+**/*.md
+coverage
 node_modules
 **/node_modules
 backend/dist
 frontend/dist
-mobile/.expo
-mobile/android
-mobile/ios
 *.log
 FINDINGS.md
