@@ -250,16 +250,16 @@ function Shell() {
     | 'ios_from_right';
   const modalOptions = {
     presentation: (Platform.OS === 'ios' ? 'modal' : 'card') as 'modal' | 'card',
-    animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'fade_from_bottom') as
+    animation: (reduceMotion ? 'none' : Platform.OS === 'ios' ? 'default' : 'slide_from_bottom') as
       | 'none'
       | 'default'
-      | 'fade_from_bottom',
-    animationDuration: 240,
+      | 'slide_from_bottom',
+    animationDuration: 300,
     gestureEnabled: true,
   };
   const fadeBottomOptions = {
     animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 220,
+    animationDuration: 260,
   };
 
   return (
@@ -274,7 +274,7 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 260,
+            animationDuration: 310,
             gestureEnabled: Platform.OS === 'ios',
             fullScreenGestureEnabled: Platform.OS === 'ios',
           }}

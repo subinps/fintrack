@@ -31,6 +31,7 @@ import {
   STARTER_TEMPLATES,
   SUGGESTED_LEDGERS,
   writeWebOnboarded,
+  type LedgerCategoryType,
   type OnboardingBankDraft,
   type OnboardingInvestmentDraft,
   type StarterTemplatePack,
@@ -77,7 +78,7 @@ export function OnboardingWizard({
   const [selectedLedgerIds, setSelectedLedgerIds] = useState<string[]>(() => [...STARTER_TEMPLATES[0].ledgerIds]);
   const [customLedgers, setCustomLedgers] = useState<SuggestedLedgerItem[]>([]);
   const [customLedgerName, setCustomLedgerName] = useState('');
-  const [customLedgerType, setCustomLedgerType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
+  const [customLedgerType, setCustomLedgerType] = useState<LedgerCategoryType>('EXPENSE');
 
   const [wantsInvestments, setWantsInvestments] = useState<'yes' | 'skip'>('skip');
   const [investments, setInvestments] = useState<OnboardingInvestmentDraft[]>([]);
@@ -138,7 +139,12 @@ export function OnboardingWizard({
       name: clean,
       type: customLedgerType,
       subType: clean.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      group: customLedgerType === 'INCOME' ? 'Income' : 'Food & Daily',
+      group:
+        customLedgerType === 'INCOME'
+          ? 'Income'
+          : customLedgerType === 'EXPENSE'
+            ? 'Bills & Life'
+            : 'Custom',
     };
     setCustomLedgers((prev) => [...prev, item]);
     setSelectedLedgerIds((prev) => [...prev, id]);
@@ -618,8 +624,9 @@ export function OnboardingWizard({
                 </div>
               </div>
 
-              {(['Income', 'Food & Daily', 'Bills & Life'] as const).map((group) => {
+              {(['Income', 'Food & Daily', 'Bills & Life', 'Custom'] as const).map((group) => {
                 const items = allLedgerOptions.filter((l) => l.group === group);
+                if (items.length === 0) return null;
                 return (
                   <div key={group} className="space-y-2">
                     <p className="eyebrow">{group}</p>
@@ -664,14 +671,17 @@ export function OnboardingWizard({
                 />
                 <Select
                   value={customLedgerType}
-                  onValueChange={(v) => setCustomLedgerType(v as 'EXPENSE' | 'INCOME')}
+                  onValueChange={(v) => setCustomLedgerType(v as LedgerCategoryType)}
                 >
-                  <SelectTrigger className="h-9 w-32">
+                  <SelectTrigger className="h-9 w-36">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="EXPENSE">Expense</SelectItem>
                     <SelectItem value="INCOME">Income</SelectItem>
+                    <SelectItem value="ASSET">Asset</SelectItem>
+                    <SelectItem value="LIABILITY">Liability</SelectItem>
+                    <SelectItem value="EQUITY">Equity</SelectItem>
                   </SelectContent>
                 </Select>
                 <Button type="button" size="sm" variant="secondary" className="h-9" onClick={addCustomLedger}>

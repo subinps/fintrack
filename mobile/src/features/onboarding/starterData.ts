@@ -22,13 +22,90 @@ export async function writeLedgerOnboarded(value: boolean): Promise<void> {
   }
 }
 
+export type LedgerCategoryType = 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE' | 'EQUITY';
+
 export interface SuggestedLedgerItem {
   id: string;
   name: string;
-  type: 'INCOME' | 'EXPENSE';
+  type: LedgerCategoryType;
   subType: string;
-  group: 'Income' | 'Food & Daily' | 'Bills & Life';
+  group: 'Income' | 'Food & Daily' | 'Bills & Life' | 'Custom';
+  openingBalance?: string;
 }
+
+export const LEDGER_GROUP_OPTIONS: { value: LedgerCategoryType; label: string; hint: string }[] = [
+  { value: 'EXPENSE', label: 'Expense', hint: 'Day-to-day spending categories' },
+  { value: 'INCOME', label: 'Income', hint: 'Salary, freelance, interest & receipts' },
+  { value: 'ASSET', label: 'Asset', hint: 'Receivables, property, deposits & pots' },
+  { value: 'LIABILITY', label: 'Liability', hint: 'Loans, payable dues & overdrafts' },
+  { value: 'EQUITY', label: 'Equity', hint: 'Opening balances, capital & reserves' },
+];
+
+export const SUBTYPES_BY_LEDGER_GROUP: Record<LedgerCategoryType, { value: string; label: string }[]> = {
+  EXPENSE: [
+    { value: 'food', label: 'Food & Dining' },
+    { value: 'groceries', label: 'Groceries' },
+    { value: 'rent', label: 'Rent' },
+    { value: 'utilities', label: 'Utilities' },
+    { value: 'transportation', label: 'Transportation' },
+    { value: 'subscriptions', label: 'Subscriptions' },
+    { value: 'health', label: 'Health' },
+    { value: 'shopping', label: 'Shopping' },
+    { value: 'entertainment', label: 'Entertainment' },
+    { value: 'travel', label: 'Travel' },
+    { value: 'education', label: 'Education' },
+    { value: 'insurance', label: 'Insurance' },
+    { value: 'tax', label: 'Tax' },
+    { value: 'donation', label: 'Donation' },
+    { value: 'personal-care', label: 'Personal Care' },
+    { value: 'home', label: 'Home' },
+    { value: 'kids', label: 'Kids' },
+    { value: 'pets', label: 'Pets' },
+    { value: 'other-expense', label: 'Other Expense' },
+  ],
+  INCOME: [
+    { value: 'salary', label: 'Salary' },
+    { value: 'freelance', label: 'Freelance' },
+    { value: 'business', label: 'Business' },
+    { value: 'dividend', label: 'Dividend' },
+    { value: 'interest', label: 'Interest' },
+    { value: 'rental', label: 'Rental' },
+    { value: 'refund', label: 'Refund' },
+    { value: 'gift', label: 'Gift' },
+    { value: 'bonus', label: 'Bonus' },
+    { value: 'grant', label: 'Grant' },
+    { value: 'other-income', label: 'Other Income' },
+  ],
+  ASSET: [
+    { value: 'savings', label: 'Savings' },
+    { value: 'current', label: 'Current' },
+    { value: 'wallet', label: 'Wallet' },
+    { value: 'cash', label: 'Cash' },
+    { value: 'receivable', label: 'Receivable' },
+    { value: 'property', label: 'Property' },
+    { value: 'vehicle', label: 'Vehicle' },
+    { value: 'stock', label: 'Stock' },
+    { value: 'mutual-fund', label: 'Mutual Fund' },
+    { value: 'etf', label: 'ETF' },
+    { value: 'bond', label: 'Bond' },
+    { value: 'gold', label: 'Gold' },
+    { value: 'crypto', label: 'Crypto' },
+    { value: 'other-asset', label: 'Other Asset' },
+  ],
+  LIABILITY: [
+    { value: 'credit-card', label: 'Credit Card' },
+    { value: 'loan', label: 'Loan' },
+    { value: 'mortgage', label: 'Mortgage' },
+    { value: 'payable', label: 'Payable' },
+    { value: 'overdraft', label: 'Overdraft' },
+    { value: 'other-liability', label: 'Other Liability' },
+  ],
+  EQUITY: [
+    { value: 'opening-balance', label: 'Opening Balance' },
+    { value: 'capital', label: 'Capital' },
+    { value: 'retained-earnings', label: 'Retained Earnings' },
+  ],
+};
 
 export const SUGGESTED_LEDGERS: SuggestedLedgerItem[] = [
   { id: 'inc-salary', name: 'Salary', type: 'INCOME', subType: 'salary', group: 'Income' },

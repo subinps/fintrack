@@ -28,6 +28,7 @@ const HIDDEN_PREFIXES = [
   '/add-',
   '/edit-',
   '/setup-modules',
+  '/onboarding-ledger',
   '/customize',
   '/search',
   '/reconcile',

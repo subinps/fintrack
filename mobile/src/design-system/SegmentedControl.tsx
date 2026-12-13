@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { alpha, motion, radius, resolveSelectedIcon, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
-
-const EASE_OUT = Easing.bezier(...motion.easeOut);
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -53,7 +51,7 @@ export function SegmentedControl<T extends string>({
     if (reduceMotion) {
       offset.value = target;
     } else {
-      offset.value = withTiming(target, { duration: 200, easing: EASE_OUT });
+      offset.value = withSpring(target, motion.navSpring);
     }
   }, [index, segment, offset, reduceMotion]);
 

@@ -1,10 +1,24 @@
 import {
   buildStarterTemplateCsv,
+  LEDGER_GROUP_OPTIONS,
   STARTER_TEMPLATES,
+  SUBTYPES_BY_LEDGER_GROUP,
   SUGGESTED_LEDGERS,
 } from './starterData';
 
 describe('onboarding starterData', () => {
+  it('supports all 5 accounting ledger groups with sub-types', () => {
+    expect(LEDGER_GROUP_OPTIONS.map((g) => g.value)).toEqual([
+      'EXPENSE',
+      'INCOME',
+      'ASSET',
+      'LIABILITY',
+      'EQUITY',
+    ]);
+    for (const group of LEDGER_GROUP_OPTIONS) {
+      expect(SUBTYPES_BY_LEDGER_GROUP[group.value].length).toBeGreaterThan(0);
+    }
+  });
   it('provides starter templates referencing valid suggested ledger ids', () => {
     const validIds = new Set(SUGGESTED_LEDGERS.map((l) => l.id));
     expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(4);

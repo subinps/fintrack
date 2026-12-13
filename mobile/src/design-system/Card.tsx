@@ -5,7 +5,7 @@ import { useTheme } from './ThemeProvider';
 import { alpha, Colors, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
-const EASE_OUT_FN = Easing.out(Easing.cubic);
+const EASE_OUT_FN = Easing.out(Easing.poly(4));
 
 export type CardVariant = 'solid' | 'tonal' | 'outline' | 'flat';
 
@@ -171,7 +171,7 @@ export const Card = React.memo(function Card({
 
   if (!onPress) {
     return entering && !reduceMotion ? (
-      <Animated.View style={outerLayoutStyle} entering={FadeInDown.duration(220).easing(EASE_OUT_FN)}>
+      <Animated.View style={outerLayoutStyle} entering={FadeInDown.duration(260).easing(EASE_OUT_FN)}>
         {body}
       </Animated.View>
     ) : (

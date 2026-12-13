@@ -3,6 +3,7 @@ import { StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -136,18 +137,24 @@ export function SubTabScene({
 
   useEffect(() => {
     if (reduceMotion || direction === 'none') {
+      cancelAnimation(offset);
+      cancelAnimation(scale);
+      cancelAnimation(opacity);
       offset.value = 0;
       scale.value = 1;
       opacity.value = 1;
       return;
     }
     const easeOut = Easing.bezier(...motion.easeOut);
-    offset.value = direction === 'next' ? 24 : -24;
-    scale.value = 0.975;
-    opacity.value = 0.35;
-    offset.value = withTiming(0, { duration: 200, easing: easeOut });
-    scale.value = withTiming(1, { duration: 200, easing: easeOut });
-    opacity.value = withTiming(1, { duration: 190, easing: easeOut });
+    cancelAnimation(offset);
+    cancelAnimation(scale);
+    cancelAnimation(opacity);
+    offset.value = direction === 'next' ? 32 : -32;
+    scale.value = 0.985;
+    opacity.value = 0;
+    offset.value = withSpring(0, motion.navSpring);
+    scale.value = withSpring(1, motion.navSpring);
+    opacity.value = withTiming(1, { duration: 220, easing: easeOut });
   }, [tabKey, direction, reduceMotion, offset, scale, opacity]);
 
   const animStyle = useAnimatedStyle(() => ({

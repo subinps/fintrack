@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { LayoutChangeEvent, Pressable, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   FadeInDown,
@@ -84,7 +84,7 @@ export const ChoiceCard = React.memo(function ChoiceCard({
     if (reduceMotion) {
       activeVal.value = target;
     } else {
-      activeVal.value = withTiming(target, { duration: 180 });
+      activeVal.value = withSpring(target, motion.navSpring);
     }
   }, [selected, reduceMotion, activeVal]);
 
@@ -246,7 +246,11 @@ export function StepProgress({
 
   return (
     <View style={styles.progressRoot}>
-      <View style={styles.stepRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.stepRow}
+      >
         {steps.map((step, idx) => {
           const active = idx === currentIndex;
           const done = idx < currentIndex;
@@ -285,15 +289,13 @@ export function StepProgress({
                 color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
                 weight={active ? '600' : '500'}
                 numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.88}
               >
                 {step.label}
               </Text>
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       <View
         style={[styles.track, { backgroundColor: colors.surfaceStrong }]}
@@ -324,9 +326,9 @@ export function StaggerView({
   if (reduceMotion) {
     return <View style={style}>{children}</View>;
   }
-  const delay = Math.min(index, 6) * 35;
+  const delay = Math.min(index, 6) * 32;
   return (
-    <Animated.View entering={FadeInDown.delay(delay).duration(210).easing(EASE_OUT_FN)} style={style}>
+    <Animated.View entering={FadeInDown.delay(delay).duration(250).easing(EASE_OUT_FN)} style={style}>
       {children}
     </Animated.View>
   );
@@ -379,20 +381,20 @@ const styles = StyleSheet.create({
   },
   stepRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
+    alignItems: 'center',
+    gap: space.xs + 2,
+    paddingVertical: 2,
   },
   stepPill: {
-    flex: 1,
-    minWidth: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs + 2,
+    gap: 6,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 3,
     borderRadius: radius.pill,
     borderWidth: 1,
+    minHeight: 34,
   },
   track: {
     height: 4,

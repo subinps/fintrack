@@ -71,8 +71,8 @@ export function Sheet({
     enabled: scroll && activeForKeyboard,
   });
 
-  const translateY = useSharedValue(reduceMotion ? 0 : 280);
-  const panelScale = useSharedValue(reduceMotion ? 1 : 0.96);
+  const translateY = useSharedValue(reduceMotion ? 0 : 340);
+  const panelScale = useSharedValue(reduceMotion ? 1 : 0.965);
   const scrimOpacity = useSharedValue(visible ? 0.58 : 0);
   const dismissDetentHit = useSharedValue(false);
 
@@ -103,9 +103,9 @@ export function Sheet({
     setAndroidKeyboardLift((prev) => (prev === 0 ? prev : 0));
     setAndroidMaxHeight((prev) => (prev === null ? prev : null));
     if (!mounted) return;
-    const dur = reduceMotion ? 0 : 150;
+    const dur = reduceMotion ? 0 : 175;
     const easeOut = Easing.bezier(...motion.easeOut);
-    translateY.value = withTiming(240, { duration: dur, easing: easeOut });
+    translateY.value = withTiming(340, { duration: dur, easing: easeOut });
     panelScale.value = withTiming(0.97, { duration: dur, easing: easeOut });
     scrimOpacity.value = withTiming(0, { duration: dur, easing: easeOut });
     const timer = setTimeout(() => setMounted(false), Math.max(dur, 16));
@@ -121,12 +121,12 @@ export function Sheet({
       scrimOpacity.value = 0.58;
     } else {
       const easeOut = Easing.bezier(...motion.easeOut);
-      translateY.value = 140;
-      panelScale.value = 0.965;
+      translateY.value = 300;
+      panelScale.value = 0.97;
       scrimOpacity.value = 0;
-      translateY.value = withTiming(0, { duration: 240, easing: easeOut });
-      panelScale.value = withTiming(1, { duration: 240, easing: easeOut });
-      scrimOpacity.value = withTiming(0.58, { duration: 180, easing: easeOut });
+      translateY.value = withSpring(0, motion.sheetSpring);
+      panelScale.value = withSpring(1, motion.sheetSpring);
+      scrimOpacity.value = withTiming(0.58, { duration: 220, easing: easeOut });
     }
   }, [mounted, visible, reduceMotion, translateY, panelScale, scrimOpacity]);
 
@@ -168,8 +168,14 @@ export function Sheet({
         })
         .onUpdate((event) => {
           'worklet';
-          const dy = Math.max(0, event.translationY);
+          const dy = event.translationY;
+          if (dy < 0) {
+            translateY.value = Math.max(-18, dy * 0.12);
+            scrimOpacity.value = 0.58;
+            return;
+          }
           translateY.value = dy;
+          scrimOpacity.value = Math.max(0.08, 0.58 * (1 - dy / 360));
           const pastThreshold = dy > 96;
           if (pastThreshold && !dismissDetentHit.value) {
             dismissDetentHit.value = true;
@@ -180,26 +186,29 @@ export function Sheet({
         })
         .onEnd((event) => {
           'worklet';
-          if (event.translationY > 96 || event.velocityY > 850) {
+          if (event.translationY > 96 || event.velocityY > 820) {
             if (reduceMotion) {
               runOnJS(triggerClose)();
               return;
             }
             const easeOut = Easing.bezier(...motion.easeOut);
-            translateY.value = withTiming(360, { duration: 150, easing: easeOut }, () => {
+            scrimOpacity.value = withTiming(0, { duration: 165, easing: easeOut });
+            translateY.value = withTiming(380, { duration: 170, easing: easeOut }, () => {
               runOnJS(triggerClose)();
             });
           } else {
-            translateY.value = withSpring(0, motion.pressSpring);
+            translateY.value = withSpring(0, motion.sheetSpring);
+            scrimOpacity.value = withTiming(0.58, { duration: 160 });
           }
         })
         .onFinalize((_event, success) => {
           'worklet';
           if (!success && translateY.value !== 0) {
-            translateY.value = withSpring(0, motion.pressSpring);
+            translateY.value = withSpring(0, motion.sheetSpring);
+            scrimOpacity.value = withTiming(0.58, { duration: 160 });
           }
         }),
-    [visible, reduceMotion, translateY, dismissDetentHit, triggerDetentHaptic, triggerClose],
+    [visible, reduceMotion, translateY, scrimOpacity, dismissDetentHit, triggerDetentHaptic, triggerClose],
   );
 
   if (!mounted) return null;

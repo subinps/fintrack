@@ -36,7 +36,8 @@ const TabBarButton = React.memo(function TabBarButton({
   onPress: () => void;
 }) {
   const { colors, reduceMotion, screenWidth, density, textScale } = useTheme();
-  const iconScale = useSharedValue(focused ? 1.04 : 1);
+  const pressScale = useSharedValue(1);
+  const iconScale = useSharedValue(focused ? 1.05 : 1);
   const pillScaleX = useSharedValue(focused ? 1 : 0.45);
   const pillOpacity = useSharedValue(focused ? 1 : 0);
 
@@ -48,18 +49,18 @@ const TabBarButton = React.memo(function TabBarButton({
       return;
     }
     if (focused) {
-      iconScale.value = withSpring(1.05, motion.pressSpring);
-      pillScaleX.value = withTiming(1, { duration: 190, easing: EASE_OUT });
-      pillOpacity.value = withTiming(1, { duration: 150, easing: EASE_OUT });
+      iconScale.value = withSpring(1.06, motion.navSpring);
+      pillScaleX.value = withSpring(1, motion.navSpring);
+      pillOpacity.value = withTiming(1, { duration: 170, easing: EASE_OUT });
     } else {
-      iconScale.value = withSpring(1, motion.pressSpring);
-      pillScaleX.value = withTiming(0.45, { duration: 130, easing: EASE_OUT });
-      pillOpacity.value = withTiming(0, { duration: 110, easing: EASE_OUT });
+      iconScale.value = withSpring(1, motion.navSpring);
+      pillScaleX.value = withSpring(0.45, motion.navSpring);
+      pillOpacity.value = withTiming(0, { duration: 120, easing: EASE_OUT });
     }
   }, [focused, reduceMotion, iconScale, pillScaleX, pillOpacity]);
 
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: iconScale.value }],
+    transform: [{ scale: iconScale.value * pressScale.value }],
   }));
 
   const pillStyle = useAnimatedStyle(() => ({
@@ -82,6 +83,12 @@ const TabBarButton = React.memo(function TabBarButton({
         accessibilityState={{ selected: focused }}
         accessibilityLabel={badge && badge > 0 ? `${label}, ${badge} pending` : label}
         unstable_pressDelay={0}
+      onPressIn={() => {
+        if (!reduceMotion) pressScale.value = withSpring(0.92, motion.pressSpring);
+      }}
+      onPressOut={() => {
+        if (!reduceMotion) pressScale.value = withSpring(1, motion.pressSpring);
+      }}
       onPress={() => {
         void selectionHaptic();
         onPress();

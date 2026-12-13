@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -75,8 +75,8 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
       {children}
       {current ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeInDown.duration(220)}
-          exiting={reduceMotion ? undefined : FadeOutDown.duration(160)}
+          entering={reduceMotion ? undefined : FadeInDown.springify().damping(22).stiffness(280).mass(0.85)}
+          exiting={reduceMotion ? undefined : FadeOutDown.duration(180).easing(Easing.out(Easing.poly(4)))}
           style={[
             styles.snack,
             {

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -11,8 +12,12 @@ import {
   Chip,
   ChoiceCard,
   IconButton,
+  ListItem,
+  MultiSelectField,
   Screen,
   SectionHeader,
+  SelectField,
+  Sheet,
   StaggerView,
   StepProgress,
   SubTabScene,
@@ -20,6 +25,7 @@ import {
   TextField,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
 import { useGetAccounts } from '../src/hooks/useQueries';
@@ -30,10 +36,13 @@ import {
   BANK_SUGGESTIONS,
   buildStarterTemplateCsv,
   INVESTMENT_SUGGESTIONS,
+  LEDGER_GROUP_OPTIONS,
+  LedgerCategoryType,
   OnboardingBankDraft,
   OnboardingInvestmentDraft,
   STARTER_TEMPLATES,
   StarterTemplatePack,
+  SUBTYPES_BY_LEDGER_GROUP,
   SUGGESTED_LEDGERS,
   SuggestedLedgerItem,
   writeLedgerOnboarded,
@@ -48,21 +57,40 @@ const WIZARD_STEPS = [
   { id: 'finish', label: 'Finish', icon: 'checkmark-done-outline' as const },
 ] as const;
 
-const BANK_TYPE_OPTIONS: { value: OnboardingBankDraft['subType']; label: string }[] = [
-  { value: 'savings', label: 'Savings' },
-  { value: 'current', label: 'Current' },
-  { value: 'wallet', label: 'Wallet' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'credit-card', label: 'Credit Card' },
-];
+const BANK_TYPE_LABELS: Record<OnboardingBankDraft['subType'], string> = {
+  savings: 'Savings Bank',
+  current: 'Current Account',
+  wallet: 'Digital Wallet',
+  cash: 'Cash in Hand',
+  'credit-card': 'Credit Card',
+};
 
-const INV_TYPE_OPTIONS: { value: OnboardingInvestmentDraft['subType']; label: string }[] = [
-  { value: 'mutual-fund', label: 'Mutual Fund' },
-  { value: 'stock', label: 'Stock' },
-  { value: 'etf', label: 'ETF' },
-  { value: 'bond', label: 'Bond / FD' },
-  { value: 'gold', label: 'Gold' },
-  { value: 'crypto', label: 'Crypto' },
+const BANK_TYPE_ICONS: Record<OnboardingBankDraft['subType'], keyof typeof Ionicons.glyphMap> = {
+  savings: 'business-outline',
+  current: 'briefcase-outline',
+  wallet: 'phone-portrait-outline',
+  cash: 'cash-outline',
+  'credit-card': 'card-outline',
+};
+
+const INV_TYPE_LABELS: Record<OnboardingInvestmentDraft['subType'], string> = {
+  'mutual-fund': 'Mutual Fund',
+  stock: 'Stock / Equity',
+  etf: 'ETF',
+  bond: 'Bond / FD',
+  gold: 'Gold / SGB',
+  crypto: 'Crypto',
+  'other-investment': 'Other Investment',
+};
+
+type LedgerFilterGroup = 'ALL' | 'Income' | 'Food & Daily' | 'Bills & Life' | 'Custom';
+
+const LEDGER_FILTER_OPTIONS: SelectOption<LedgerFilterGroup>[] = [
+  { value: 'ALL', label: 'All groups', icon: 'apps-outline', subtitle: 'Show every suggested & custom ledger' },
+  { value: 'Income', label: 'Income', icon: 'trending-up-outline', subtitle: 'Salary, freelance, interest & dividends' },
+  { value: 'Food & Daily', label: 'Food & Daily', icon: 'cafe-outline', subtitle: 'Dining, groceries, transport & shopping' },
+  { value: 'Bills & Life', label: 'Bills & Life', icon: 'receipt-outline', subtitle: 'Rent, utilities, health, insurance & education' },
+  { value: 'Custom', label: 'Custom ledgers', icon: 'create-outline', subtitle: 'Ledgers you added manually' },
 ];
 
 type ImportSummary = {
@@ -77,12 +105,13 @@ const nextDraftKey = (prefix: string) => `${prefix}-${draftKeySeq++}`;
 export default function LedgerOnboardingScreen() {
   const router = useRouter();
   const { fromSettings } = useLocalSearchParams<{ fromSettings?: string }>();
-  const { colors, currency } = useTheme();
+  const { colors, currency, dark, screenWidth, density } = useTheme();
   const { isLocalMode } = useAuth();
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
   const { data: existingAccounts = [] } = useGetAccounts();
 
+  const compact = screenWidth < 360 || density === 'compact';
   const currencySymbol =
     currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '₹';
 
@@ -102,11 +131,33 @@ export default function LedgerOnboardingScreen() {
     () => STARTER_TEMPLATES[0].ledgerIds,
   );
   const [customLedgers, setCustomLedgers] = useState<SuggestedLedgerItem[]>([]);
-  const [customLedgerName, setCustomLedgerName] = useState('');
-  const [customLedgerType, setCustomLedgerType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterGroup>('ALL');
 
+  // Account editor bottom Sheet state
+  const [bankSheetOpen, setBankSheetOpen] = useState(false);
+  const [editingBankKey, setEditingBankKey] = useState<string | null>(null);
+  const [bankNameDraft, setBankNameDraft] = useState('');
+  const [bankTypeDraft, setBankTypeDraft] = useState<OnboardingBankDraft['subType']>('savings');
+  const [bankBalanceDraft, setBankBalanceDraft] = useState('');
+
+  // Custom ledger bottom Sheet state (dropdown-driven, supports all 5 accounting groups)
+  const [ledgerSheetOpen, setLedgerSheetOpen] = useState(false);
+  const [customLedgerGroup, setCustomLedgerGroup] = useState<LedgerCategoryType>('EXPENSE');
+  const [customLedgerSubType, setCustomLedgerSubType] = useState<string>('food');
+  const [customLedgerName, setCustomLedgerName] = useState('');
+  const [customLedgerOpeningBal, setCustomLedgerOpeningBal] = useState('');
+
+  // Investments state & Sheet editor
   const [wantsInvestments, setWantsInvestments] = useState<boolean>(false);
   const [investments, setInvestments] = useState<OnboardingInvestmentDraft[]>([]);
+  const [invSheetOpen, setInvSheetOpen] = useState(false);
+  const [editingInvKey, setEditingInvKey] = useState<string | null>(null);
+  const [invNameDraft, setInvNameDraft] = useState('');
+  const [invTypeDraft, setInvTypeDraft] =
+    useState<OnboardingInvestmentDraft['subType']>('mutual-fund');
+  const [invSymbolDraft, setInvSymbolDraft] = useState('');
+  const [invUnitsDraft, setInvUnitsDraft] = useState('');
+  const [invPriceDraft, setInvPriceDraft] = useState('');
 
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
@@ -123,10 +174,106 @@ export default function LedgerOnboardingScreen() {
     [existingAccounts],
   );
 
+  const bankTypeOptions: SelectOption<OnboardingBankDraft['subType']>[] = useMemo(
+    () => [
+      { value: 'savings', label: 'Savings Bank', subtitle: 'Regular salary or personal bank account', icon: 'business-outline', tone: colors.assets },
+      { value: 'current', label: 'Current Account', subtitle: 'Business or freelance checking account', icon: 'briefcase-outline', tone: colors.primary },
+      { value: 'wallet', label: 'Digital Wallet', subtitle: 'UPI lite, Paytm, PhonePe or spending pot', icon: 'phone-portrait-outline', tone: colors.investments },
+      { value: 'cash', label: 'Cash in Hand', subtitle: 'Physical cash wallet or petty cash', icon: 'cash-outline', tone: colors.income },
+      { value: 'credit-card', label: 'Credit Card', subtitle: 'Revolving credit limit billed monthly', icon: 'card-outline', tone: colors.liabilities },
+    ],
+    [colors],
+  );
+
+  const invTypeOptions: SelectOption<OnboardingInvestmentDraft['subType']>[] = useMemo(
+    () => [
+      { value: 'mutual-fund', label: 'Mutual Fund', subtitle: 'Index, flexi-cap or SIP funds', icon: 'pie-chart-outline', tone: colors.investments },
+      { value: 'stock', label: 'Stock / Equity', subtitle: 'Listed shares (NSE/BSE/US)', icon: 'trending-up-outline', tone: colors.income },
+      { value: 'etf', label: 'ETF', subtitle: 'Exchange-traded index or gold ETFs', icon: 'bar-chart-outline', tone: colors.primary },
+      { value: 'bond', label: 'Bond / FD', subtitle: 'Fixed deposits, PPF or debt bonds', icon: 'shield-checkmark-outline', tone: colors.savings },
+      { value: 'gold', label: 'Gold / SGB', subtitle: 'Digital gold or Sovereign Gold Bonds', icon: 'diamond-outline', tone: colors.warning },
+      { value: 'crypto', label: 'Crypto', subtitle: 'Bitcoin, Ethereum or tokens', icon: 'logo-bitcoin', tone: colors.equity },
+      { value: 'other-investment', label: 'Other Investment', subtitle: 'REITs, startups or unlisted holdings', icon: 'layers-outline', tone: colors.mutedForeground },
+    ],
+    [colors],
+  );
+
+  const ledgerGroupTone = (type: LedgerCategoryType) => {
+    switch (type) {
+      case 'INCOME':
+        return colors.income;
+      case 'EXPENSE':
+        return colors.expense;
+      case 'ASSET':
+        return colors.assets;
+      case 'LIABILITY':
+        return colors.liabilities;
+      case 'EQUITY':
+        return colors.equity;
+    }
+  };
+
+  const ledgerGroupIcon = (type: LedgerCategoryType): keyof typeof Ionicons.glyphMap => {
+    switch (type) {
+      case 'INCOME':
+        return 'arrow-down-circle-outline';
+      case 'EXPENSE':
+        return 'arrow-up-circle-outline';
+      case 'ASSET':
+        return 'wallet-outline';
+      case 'LIABILITY':
+        return 'card-outline';
+      case 'EQUITY':
+        return 'scale-outline';
+    }
+  };
+
+  const ledgerGroupSelectOptions: SelectOption<LedgerCategoryType>[] = useMemo(
+    () =>
+      LEDGER_GROUP_OPTIONS.map((g) => ({
+        value: g.value,
+        label: g.label,
+        subtitle: g.hint,
+        icon: ledgerGroupIcon(g.value),
+        tone: ledgerGroupTone(g.value),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [colors],
+  );
+
+  const ledgerSubTypeSelectOptions: SelectOption<string>[] = useMemo(
+    () =>
+      (SUBTYPES_BY_LEDGER_GROUP[customLedgerGroup] ?? []).map((item) => ({
+        value: item.value,
+        label: item.label,
+        tone: ledgerGroupTone(customLedgerGroup),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customLedgerGroup, colors],
+  );
+
   const allLedgerOptions = useMemo(
-    () => [...SUGGESTED_LEDGERS, ...customLedgers],
+    () => [...customLedgers, ...SUGGESTED_LEDGERS],
     [customLedgers],
   );
+
+  const ledgerMultiSelectOptions: SelectOption<string>[] = useMemo(
+    () =>
+      allLedgerOptions.map((item) => ({
+        value: item.id,
+        label: item.name,
+        subtitle: `${item.type.charAt(0) + item.type.slice(1).toLowerCase()} · ${item.group}`,
+        icon: ledgerGroupIcon(item.type),
+        tone: ledgerGroupTone(item.type),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allLedgerOptions, colors],
+  );
+
+  const visibleLedgers = useMemo(() => {
+    if (ledgerFilter === 'ALL') return allLedgerOptions;
+    return allLedgerOptions.filter((l) => l.group === ledgerFilter);
+  }, [allLedgerOptions, ledgerFilter]);
 
   const goToStep = (next: number) => {
     const clamped = Math.max(0, Math.min(WIZARD_STEPS.length - 1, next));
@@ -160,24 +307,70 @@ export default function LedgerOnboardingScreen() {
     goToStep(1);
   };
 
+  // --- Accounts Sheet CRUD ---
+  const openAddBankSheet = () => {
+    void selectionHaptic();
+    setEditingBankKey(null);
+    setBankNameDraft('');
+    setBankTypeDraft('savings');
+    setBankBalanceDraft('');
+    setBankSheetOpen(true);
+  };
+
+  const openEditBankSheet = (bank: OnboardingBankDraft) => {
+    void selectionHaptic();
+    setEditingBankKey(bank.key);
+    setBankNameDraft(bank.name);
+    setBankTypeDraft(bank.subType);
+    setBankBalanceDraft(bank.balance);
+    setBankSheetOpen(true);
+  };
+
+  const saveBankSheet = () => {
+    const trimmed = bankNameDraft.trim();
+    if (!trimmed) {
+      snackbar.show({ message: 'Enter an account name first', tone: 'expense' });
+      return;
+    }
+    const cleanBalance = bankBalanceDraft.replace(/,/g, '').trim();
+    if (editingBankKey) {
+      setBanks((prev) =>
+        prev.map((b) =>
+          b.key === editingBankKey
+            ? { ...b, name: trimmed, subType: bankTypeDraft, balance: cleanBalance }
+            : b,
+        ),
+      );
+    } else {
+      setBanks((prev) => [
+        ...prev,
+        {
+          key: nextDraftKey('bank'),
+          name: trimmed,
+          subType: bankTypeDraft,
+          balance: cleanBalance,
+        },
+      ]);
+    }
+    void successHaptic();
+    setBankSheetOpen(false);
+  };
+
   const addQuickBank = (name: string, subType: OnboardingBankDraft['subType']) => {
     void selectionHaptic();
-    setBanks((prev) => {
-      if (prev.some((b) => b.name.trim().toLowerCase() === name.toLowerCase())) return prev;
-      return [...prev, { key: nextDraftKey('bank'), name, subType, balance: '' }];
-    });
-  };
-
-  const addBlankBank = () => {
-    void selectionHaptic();
-    setBanks((prev) => [
-      ...prev,
-      { key: nextDraftKey('bank'), name: '', subType: 'savings', balance: '' },
-    ]);
-  };
-
-  const updateBank = (key: string, patch: Partial<OnboardingBankDraft>) => {
-    setBanks((prev) => prev.map((b) => (b.key === key ? { ...b, ...patch } : b)));
+    const existing = banks.find((b) => b.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      openEditBankSheet(existing);
+      return;
+    }
+    const newEntry: OnboardingBankDraft = {
+      key: nextDraftKey('bank'),
+      name,
+      subType,
+      balance: '',
+    };
+    setBanks((prev) => [...prev, newEntry]);
+    openEditBankSheet(newEntry);
   };
 
   const removeBank = (key: string) => {
@@ -185,6 +378,7 @@ export default function LedgerOnboardingScreen() {
     setBanks((prev) => prev.filter((b) => b.key !== key));
   };
 
+  // --- Suggested & Custom Ledgers ---
   const toggleLedger = (id: string) => {
     void selectionHaptic();
     setSelectedLedgerIds((prev) =>
@@ -192,33 +386,107 @@ export default function LedgerOnboardingScreen() {
     );
   };
 
-  const addCustomLedger = () => {
-    const trimmed = customLedgerName.trim();
-    if (!trimmed) return;
-    const exists = allLedgerOptions.find(
+  const openCustomLedgerSheet = () => {
+    void selectionHaptic();
+    setCustomLedgerGroup('EXPENSE');
+    setCustomLedgerSubType('food');
+    setCustomLedgerName('');
+    setCustomLedgerOpeningBal('');
+    setLedgerSheetOpen(true);
+  };
+
+  const handleGroupChange = (nextGroup: LedgerCategoryType) => {
+    setCustomLedgerGroup(nextGroup);
+    const firstSub = SUBTYPES_BY_LEDGER_GROUP[nextGroup]?.[0]?.value ?? '';
+    setCustomLedgerSubType(firstSub);
+  };
+
+  const saveCustomLedgerSheet = () => {
+    const subLabel =
+      SUBTYPES_BY_LEDGER_GROUP[customLedgerGroup]?.find((s) => s.value === customLedgerSubType)
+        ?.label ?? '';
+    const trimmed = customLedgerName.trim() || subLabel;
+    if (!trimmed) {
+      snackbar.show({ message: 'Enter a ledger name', tone: 'expense' });
+      return;
+    }
+    const existing = allLedgerOptions.find(
       (item) =>
         item.name.trim().toLowerCase() === trimmed.toLowerCase() &&
-        item.type === customLedgerType,
+        item.type === customLedgerGroup,
     );
-    if (exists) {
-      if (!selectedLedgerIds.includes(exists.id)) {
-        setSelectedLedgerIds((prev) => [...prev, exists.id]);
+    if (existing) {
+      if (!selectedLedgerIds.includes(existing.id)) {
+        setSelectedLedgerIds((prev) => [...prev, existing.id]);
       }
-      setCustomLedgerName('');
+      setLedgerSheetOpen(false);
       return;
     }
     const id = nextDraftKey('custom-ledger');
+    const cleanOpening = customLedgerOpeningBal.replace(/,/g, '').trim();
     const created: SuggestedLedgerItem = {
       id,
       name: trimmed,
-      type: customLedgerType,
-      subType: trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'other',
-      group: customLedgerType === 'INCOME' ? 'Income' : 'Bills & Life',
+      type: customLedgerGroup,
+      subType:
+        customLedgerSubType ||
+        trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') ||
+        'other',
+      group: 'Custom',
+      openingBalance: cleanOpening || undefined,
     };
-    setCustomLedgers((prev) => [...prev, created]);
+    setCustomLedgers((prev) => [created, ...prev]);
     setSelectedLedgerIds((prev) => [...prev, id]);
-    setCustomLedgerName('');
+    void successHaptic();
+    setLedgerSheetOpen(false);
+  };
+
+  // --- Investments Sheet CRUD ---
+  const openAddInvSheet = () => {
     void selectionHaptic();
+    setWantsInvestments(true);
+    setEditingInvKey(null);
+    setInvNameDraft('');
+    setInvTypeDraft('mutual-fund');
+    setInvSymbolDraft('');
+    setInvUnitsDraft('');
+    setInvPriceDraft('');
+    setInvSheetOpen(true);
+  };
+
+  const openEditInvSheet = (inv: OnboardingInvestmentDraft) => {
+    void selectionHaptic();
+    setEditingInvKey(inv.key);
+    setInvNameDraft(inv.name);
+    setInvTypeDraft(inv.subType);
+    setInvSymbolDraft(inv.symbol);
+    setInvUnitsDraft(inv.units);
+    setInvPriceDraft(inv.pricePerUnit);
+    setInvSheetOpen(true);
+  };
+
+  const saveInvSheet = () => {
+    const trimmed = invNameDraft.trim();
+    if (!trimmed) {
+      snackbar.show({ message: 'Enter a holding or fund name', tone: 'expense' });
+      return;
+    }
+    const patch: Omit<OnboardingInvestmentDraft, 'key'> = {
+      name: trimmed,
+      subType: invTypeDraft,
+      symbol: invSymbolDraft.trim().toUpperCase(),
+      units: invUnitsDraft.replace(/,/g, '').trim(),
+      pricePerUnit: invPriceDraft.replace(/,/g, '').trim(),
+    };
+    if (editingInvKey) {
+      setInvestments((prev) =>
+        prev.map((item) => (item.key === editingInvKey ? { ...item, ...patch } : item)),
+      );
+    } else {
+      setInvestments((prev) => [...prev, { key: nextDraftKey('inv'), ...patch }]);
+    }
+    void successHaptic();
+    setInvSheetOpen(false);
   };
 
   const addQuickInvestment = (
@@ -228,40 +496,21 @@ export default function LedgerOnboardingScreen() {
   ) => {
     void selectionHaptic();
     setWantsInvestments(true);
-    setInvestments((prev) => {
-      if (prev.some((inv) => inv.name.trim().toLowerCase() === name.toLowerCase())) return prev;
-      return [
-        ...prev,
-        {
-          key: nextDraftKey('inv'),
-          name,
-          subType,
-          symbol,
-          units: '',
-          pricePerUnit: '',
-        },
-      ];
-    });
-  };
-
-  const addBlankInvestment = () => {
-    void selectionHaptic();
-    setWantsInvestments(true);
-    setInvestments((prev) => [
-      ...prev,
-      {
-        key: nextDraftKey('inv'),
-        name: '',
-        subType: 'mutual-fund',
-        symbol: '',
-        units: '',
-        pricePerUnit: '',
-      },
-    ]);
-  };
-
-  const updateInvestment = (key: string, patch: Partial<OnboardingInvestmentDraft>) => {
-    setInvestments((prev) => prev.map((inv) => (inv.key === key ? { ...inv, ...patch } : inv)));
+    const existing = investments.find((inv) => inv.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      openEditInvSheet(existing);
+      return;
+    }
+    const item: OnboardingInvestmentDraft = {
+      key: nextDraftKey('inv'),
+      name,
+      subType,
+      symbol,
+      units: '',
+      pricePerUnit: '',
+    };
+    setInvestments((prev) => [...prev, item]);
+    openEditInvSheet(item);
   };
 
   const removeInvestment = (key: string) => {
@@ -269,6 +518,7 @@ export default function LedgerOnboardingScreen() {
     setInvestments((prev) => prev.filter((inv) => inv.key !== key));
   };
 
+  // --- Excel / CSV Import & Templates ---
   const shareCsvTemplate = async (templateId: StarterTemplatePack['id']) => {
     const csv = buildStarterTemplateCsv(templateId);
     const filename = `fintrack-${templateId}-template.csv`;
@@ -393,6 +643,16 @@ export default function LedgerOnboardingScreen() {
     [wantsInvestments, investments],
   );
 
+  const liquidEstimate = useMemo(
+    () =>
+      validBanks.reduce((sum, b) => {
+        const v = Number.parseFloat(b.balance.replace(/,/g, ''));
+        if (!Number.isFinite(v) || v === 0) return sum;
+        return b.subType === 'credit-card' ? sum - Math.abs(v) : sum + Math.abs(v);
+      }, 0),
+    [validBanks],
+  );
+
   const handleCreateAll = async () => {
     setSaving(true);
     let createdCount = 0;
@@ -424,10 +684,14 @@ export default function LedgerOnboardingScreen() {
       }
 
       for (const ledger of selectedLedgers) {
+        const rawOpening = ledger.openingBalance?.replace(/,/g, '').trim();
+        const openingNum = rawOpening ? Math.abs(Number(rawOpening)) : 0;
         await createSafe({
           name: ledger.name,
           type: ledger.type,
           subType: ledger.subType,
+          openingBalance:
+            Number.isFinite(openingNum) && openingNum > 0 ? String(openingNum) : undefined,
         });
       }
 
@@ -476,22 +740,22 @@ export default function LedgerOnboardingScreen() {
     templates: {
       title: 'Pick a starter setup',
       eyebrow: 'Step 1 of 6 · Templates',
-      subtitle: 'Start with a curated pack of accounts and ledgers, start blank, or skip for later.',
+      subtitle: 'Start with a curated pack of accounts and ledgers, begin blank, or import Excel.',
     },
     accounts: {
       title: 'Bank, cash & cards',
       eyebrow: 'Step 2 of 6 · Balances',
-      subtitle: 'Add the accounts you use and today’s balance so your net worth is accurate right away.',
+      subtitle: 'Tap any row to set its current balance or change account type using the dropdown.',
     },
     ledgers: {
       title: 'Suggested ledgers',
-      eyebrow: 'Step 3 of 6 · Categories',
-      subtitle: 'Choose everyday income and expense ledgers like Salary, Food, Groceries & Rent.',
+      eyebrow: 'Step 3 of 6 · Chart of Accounts',
+      subtitle: 'Pick everyday categories or create custom Expense, Income, Asset, Liability & Equity ledgers.',
     },
     investments: {
       title: 'Add investments?',
       eyebrow: 'Step 4 of 6 · Portfolio',
-      subtitle: 'Optional: track stocks, mutual funds, bonds or gold now, or skip and add them later.',
+      subtitle: 'Track mutual funds, stocks, bonds or gold now, or skip and add them later.',
     },
     import: {
       title: 'Import Excel or CSV',
@@ -499,9 +763,9 @@ export default function LedgerOnboardingScreen() {
       subtitle: 'Download a starter template or upload your existing list of accounts & balances.',
     },
     finish: {
-      title: 'Ready to launch',
-      eyebrow: 'Step 6 of 6 · Review',
-      subtitle: 'Review your starter accounts and ledgers before saving. Nothing is locked in.',
+      title: 'Review & launch',
+      eyebrow: 'Step 6 of 6 · Summary',
+      subtitle: 'Confirm your starter accounts and ledgers below. You can change everything later.',
     },
   };
 
@@ -527,376 +791,483 @@ export default function LedgerOnboardingScreen() {
         if (stepIdx > 0) goToStep(stepIdx - 1);
       }}
     >
-      <StepProgress steps={WIZARD_STEPS} currentIndex={stepIdx} onSelectStep={goToStep} />
+      <View style={styles.progressBlock}>
+        <StepProgress steps={WIZARD_STEPS} currentIndex={stepIdx} onSelectStep={goToStep} />
+      </View>
 
-      <SubTabScene tabKey={currentStep.id} direction={stepDir} style={{ gap: space.lg }}>
+      <SubTabScene tabKey={currentStep.id} direction={stepDir} style={styles.sceneBody}>
         {currentStep.id === 'templates' ? (
-          <View style={{ gap: space.md }}>
+          <View style={styles.sectionStack}>
             <SectionHeader
               title="Starter packs"
-              hint="Tap a pack to pre-fill accounts and suggested ledgers"
+              hint="Tap a pack to pre-fill banks, cash & ledgers"
+              icon="sparkles-outline"
+              iconTone={colors.primary}
             />
-            {STARTER_TEMPLATES.map((pack, idx) => (
-              <StaggerView key={pack.id} index={idx}>
-                <ChoiceCard
-                  title={pack.name}
-                  subtitle={`${pack.tagline} (${pack.accounts.length} accounts · ${pack.ledgerIds.length} ledgers)`}
-                  icon={
-                    pack.id === 'salaried'
-                      ? 'briefcase-outline'
-                      : pack.id === 'freelancer'
-                        ? 'laptop-outline'
-                        : pack.id === 'household'
-                          ? 'home-outline'
-                          : 'flash-outline'
-                  }
-                  tone={colors.primary}
-                  selected={selectedTemplateId === pack.id}
-                  onPress={() => applyTemplate(pack)}
-                />
-              </StaggerView>
-            ))}
-
-            <View style={styles.inlineActions}>
-              <Button
-                label="Start blank"
-                variant="outline"
-                size="sm"
-                icon="add-circle-outline"
-                onPress={startBlank}
-              />
-              <Button
-                label="Jump to Excel / CSV"
-                variant="tonal"
-                size="sm"
-                icon="document-text-outline"
-                onPress={() => goToStep(4)}
-              />
+            <View style={styles.cardStack}>
+              {STARTER_TEMPLATES.map((pack, idx) => (
+                <StaggerView key={pack.id} index={idx}>
+                  <ChoiceCard
+                    title={pack.name}
+                    subtitle={pack.tagline}
+                    badge={`${pack.accounts.length} accts · ${pack.ledgerIds.length} ledgers`}
+                    icon={
+                      pack.id === 'salaried'
+                        ? 'briefcase-outline'
+                        : pack.id === 'freelancer'
+                          ? 'laptop-outline'
+                          : pack.id === 'household'
+                            ? 'home-outline'
+                            : 'flash-outline'
+                    }
+                    tone={colors.primary}
+                    selected={selectedTemplateId === pack.id}
+                    onPress={() => applyTemplate(pack)}
+                  />
+                </StaggerView>
+              ))}
             </View>
+
+            <Card variant="tonal" padding={space.md} style={styles.quickActionCard}>
+              <Text variant="caption" tone="muted">
+                Prefer a clean slate or already have an Excel sheet?
+              </Text>
+              <View style={styles.inlineActions}>
+                <Button
+                  label="Start blank"
+                  variant="outline"
+                  size="sm"
+                  icon="add-circle-outline"
+                  style={{ flex: 1 }}
+                  onPress={startBlank}
+                />
+                <Button
+                  label="Import Excel / CSV"
+                  variant="tonal"
+                  size="sm"
+                  icon="document-text-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => goToStep(4)}
+                />
+              </View>
+            </Card>
           </View>
         ) : null}
 
         {currentStep.id === 'accounts' ? (
-          <View style={{ gap: space.md }}>
-            <SectionHeader
-              title="Quick add common banks & cards"
-              hint="Tap any chip to add it below"
-            />
-            <View style={styles.chipWrap}>
-              {BANK_SUGGESTIONS.map((item) => (
-                <Chip
-                  key={item.label}
-                  label={item.label}
-                  icon="add"
-                  selected={banks.some(
+          <View style={styles.sectionStack}>
+            <View style={styles.sectionHeaderBlock}>
+              <SectionHeader
+                title="Quick add"
+                hint="Tap to add & set balance"
+                icon="flash-outline"
+                iconTone={colors.assets}
+              />
+              <View style={styles.chipWrap}>
+                {BANK_SUGGESTIONS.map((item) => {
+                  const exists = banks.some(
                     (b) => b.name.trim().toLowerCase() === item.label.toLowerCase(),
-                  )}
-                  onPress={() => addQuickBank(item.label, item.subType)}
-                />
-              ))}
+                  );
+                  return (
+                    <Chip
+                      key={item.label}
+                      label={item.label}
+                      icon={exists ? 'checkmark-circle' : 'add'}
+                      compact
+                      selected={exists}
+                      onPress={() => addQuickBank(item.label, item.subType)}
+                    />
+                  );
+                })}
+              </View>
             </View>
 
-            {banks.length === 0 ? (
-              <Card style={{ gap: space.sm }}>
-                <Text variant="body" weight="600">
-                  No bank or cash accounts added yet
-                </Text>
-                <Text variant="caption" tone="muted">
-                  Tap a quick-add chip above, add one manually, or skip this step and add accounts
-                  later.
-                </Text>
-              </Card>
-            ) : (
-              banks.map((bank, idx) => (
-                <Card key={bank.key} style={{ gap: space.sm }}>
-                  <View style={styles.cardHeader}>
-                    <Text variant="caption" tone="muted" weight="600">
-                      Account {idx + 1}
-                    </Text>
-                    <IconButton
-                      icon="trash-outline"
-                      label={`Remove account ${idx + 1}`}
-                      variant="ghost"
-                      size={36}
-                      color={colors.expense}
-                      onPress={() => removeBank(bank.key)}
-                    />
-                  </View>
-                  <TextField
-                    label="Account name"
-                    placeholder="e.g. HDFC Savings"
-                    value={bank.name}
-                    onChangeText={(name) => updateBank(bank.key, { name })}
-                  />
-                  <View style={styles.chipWrap}>
-                    {BANK_TYPE_OPTIONS.map((opt) => (
-                      <Chip
-                        key={opt.value}
-                        label={opt.label}
-                        selected={bank.subType === opt.value}
-                        onPress={() => updateBank(bank.key, { subType: opt.value })}
-                      />
-                    ))}
-                  </View>
-                  <TextField
-                    label={
-                      bank.subType === 'credit-card'
-                        ? 'Current amount owed (optional)'
-                        : 'Current balance (optional)'
-                    }
-                    placeholder="0"
-                    prefix={currencySymbol}
-                    keyboardType="decimal-pad"
-                    amount
-                    value={bank.balance}
-                    onChangeText={(balance) => updateBank(bank.key, { balance })}
-                  />
-                </Card>
-              ))
-            )}
-
-            <View style={styles.inlineActions}>
-              <Button
-                label="Add account row"
-                variant="tonal"
-                size="sm"
-                icon="add-outline"
-                onPress={addBlankBank}
+            <View style={styles.sectionHeaderBlock}>
+              <SectionHeader
+                title={`Your accounts (${validBanks.length})`}
+                hint={
+                  liquidEstimate !== 0
+                    ? `Net opening balance: ${currencySymbol}${Math.round(liquidEstimate).toLocaleString('en-IN')}`
+                    : 'Tap any account row to edit type or balance'
+                }
+                icon="wallet-outline"
+                iconTone={colors.primary}
               />
+
+              {banks.length === 0 ? (
+                <Card style={{ gap: space.sm }}>
+                  <Text variant="label" weight="600">
+                    No accounts added yet
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    Use quick add above or tap "+ Add account" below. You can also skip this step
+                    and add accounts later.
+                  </Text>
+                </Card>
+              ) : (
+                <Card padding={0}>
+                  {banks.map((bank, idx) => {
+                    const bal = bank.balance.trim();
+                    const parsedBal = bal ? Number.parseFloat(bal.replace(/,/g, '')) : 0;
+                    const balanceDisplay =
+                      Number.isFinite(parsedBal) && parsedBal > 0
+                        ? `${bank.subType === 'credit-card' ? '-' : ''}${currencySymbol}${parsedBal.toLocaleString('en-IN')}`
+                        : 'Set balance';
+                    const tone =
+                      bank.subType === 'credit-card'
+                        ? colors.liabilities
+                        : bank.subType === 'cash'
+                          ? colors.income
+                          : colors.assets;
+                    return (
+                      <ListItem
+                        key={bank.key}
+                        title={bank.name || 'Untitled account'}
+                        subtitle={BANK_TYPE_LABELS[bank.subType]}
+                        icon={BANK_TYPE_ICONS[bank.subType]}
+                        iconTone={tone}
+                        divider={idx < banks.length - 1}
+                        onPress={() => openEditBankSheet(bank)}
+                        trailing={
+                          <View style={styles.rowTrailing}>
+                            <Text
+                              variant="label"
+                              color={
+                                Number.isFinite(parsedBal) && parsedBal > 0
+                                  ? colors.foreground
+                                  : colors.primaryStrong
+                              }
+                            >
+                              {balanceDisplay}
+                            </Text>
+                            <IconButton
+                              icon="trash-outline"
+                              label={`Remove ${bank.name || 'account'}`}
+                              variant="ghost"
+                              size={32}
+                              color={colors.expense}
+                              onPress={() => removeBank(bank.key)}
+                            />
+                          </View>
+                        }
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+
               <Button
-                label="Skip step"
-                variant="ghost"
-                size="sm"
-                onPress={() => goToStep(stepIdx + 1)}
+                label="Add account"
+                variant="tonal"
+                icon="add-circle-outline"
+                fullWidth
+                onPress={openAddBankSheet}
               />
             </View>
           </View>
         ) : null}
 
         {currentStep.id === 'ledgers' ? (
-          <View style={{ gap: space.md }}>
-            <View style={styles.inlineActions}>
-              <Button
-                label="Select common"
-                variant="tonal"
-                size="sm"
-                onPress={() => {
-                  void selectionHaptic();
-                  setSelectedLedgerIds(STARTER_TEMPLATES[0].ledgerIds);
-                }}
-              />
-              <Button
-                label="Select all"
-                variant="outline"
-                size="sm"
-                onPress={() => {
-                  void selectionHaptic();
-                  setSelectedLedgerIds(allLedgerOptions.map((l) => l.id));
-                }}
-              />
-              <Button
-                label="Clear"
-                variant="ghost"
-                size="sm"
-                onPress={() => {
-                  void selectionHaptic();
-                  setSelectedLedgerIds([]);
-                }}
-              />
-            </View>
-
-            {(['Income', 'Food & Daily', 'Bills & Life'] as const).map((groupName) => {
-              const items = allLedgerOptions.filter((l) => l.group === groupName);
-              return (
-                <Card key={groupName} style={{ gap: space.sm }}>
-                  <Text variant="label" weight="600">
-                    {groupName}
+          <View style={styles.sectionStack}>
+            <Card padding={space.md} style={{ gap: space.md }}>
+              <View style={styles.summaryRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="label" weight="700">
+                    {selectedLedgers.length} ledgers selected
                   </Text>
-                  <View style={styles.chipWrap}>
-                    {items.map((item) => (
-                      <Chip
-                        key={item.id}
-                        label={item.name}
-                        selected={selectedLedgerIds.includes(item.id)}
-                        tone={item.type === 'INCOME' ? colors.income : colors.primary}
-                        onPress={() => toggleLedger(item.id)}
-                      />
-                    ))}
-                  </View>
-                </Card>
-              );
-            })}
-
-            <Card style={{ gap: space.sm }}>
-              <Text variant="label" weight="600">
-                Add custom ledger
-              </Text>
-              <View style={styles.chipWrap}>
-                <Chip
-                  label="Expense"
-                  selected={customLedgerType === 'EXPENSE'}
-                  tone={colors.expense}
-                  onPress={() => setCustomLedgerType('EXPENSE')}
-                />
-                <Chip
-                  label="Income"
-                  selected={customLedgerType === 'INCOME'}
-                  tone={colors.income}
-                  onPress={() => setCustomLedgerType('INCOME')}
+                  <Text variant="caption" tone="muted">
+                    Use the dropdown picker or tap any row below to toggle
+                  </Text>
+                </View>
+                <Button
+                  label="New custom"
+                  variant="tonal"
+                  size="sm"
+                  icon="add"
+                  onPress={openCustomLedgerSheet}
                 />
               </View>
-              <TextField
-                label="Custom category name"
-                placeholder="e.g. Gym, Side Business, Pet Care"
-                value={customLedgerName}
-                onChangeText={setCustomLedgerName}
+
+              <MultiSelectField<string>
+                label="Quick multi-select dropdown"
+                values={selectedLedgerIds}
+                options={ledgerMultiSelectOptions}
+                onChange={(next) => setSelectedLedgerIds(next)}
+                placeholder="Choose ledgers from dropdown…"
+                icon="list-outline"
+                sheetTitle="Select ledgers"
+                sheetDescription="Search and check Expense, Income, Asset, Liability, or Equity ledgers."
               />
-              <Button
-                label="Add ledger"
-                variant="tonal"
-                size="sm"
-                icon="add-outline"
-                disabled={!customLedgerName.trim()}
-                onPress={addCustomLedger}
-              />
+
+              <View style={styles.twoCol}>
+                <SelectField<LedgerFilterGroup>
+                  containerStyle={{ flex: 1.3 }}
+                  label="Filter by group"
+                  value={ledgerFilter}
+                  options={LEDGER_FILTER_OPTIONS}
+                  onChange={setLedgerFilter}
+                  sheetTitle="Filter ledger group"
+                />
+                <View style={styles.presetCol}>
+                  <Text variant="caption" tone="muted">
+                    Presets
+                  </Text>
+                  <View style={styles.inlineActions}>
+                    <Button
+                      label="Common"
+                      variant="outline"
+                      size="sm"
+                      style={{ flex: 1 }}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setSelectedLedgerIds(STARTER_TEMPLATES[0].ledgerIds);
+                      }}
+                    />
+                    <Button
+                      label="Clear"
+                      variant="ghost"
+                      size="sm"
+                      onPress={() => {
+                        void selectionHaptic();
+                        setSelectedLedgerIds([]);
+                      }}
+                    />
+                  </View>
+                </View>
+              </View>
+            </Card>
+
+            <Card padding={0}>
+              {visibleLedgers.length === 0 ? (
+                <View style={styles.emptyCardBody}>
+                  <Text variant="body" weight="600">
+                    No custom ledgers yet
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    Tap "New custom" above to create Expense, Income, Asset, Liability, or Equity
+                    ledgers using dropdowns.
+                  </Text>
+                </View>
+              ) : (
+                visibleLedgers.map((item, idx) => {
+                  const selected = selectedLedgerIds.includes(item.id);
+                  const tone = ledgerGroupTone(item.type);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={`${item.name}, ${item.type}`}
+                      onPress={() => toggleLedger(item.id)}
+                      android_ripple={{ color: alpha(colors.primary, 0.12) }}
+                      style={({ pressed }) => [
+                        styles.checkRow,
+                        {
+                          paddingHorizontal: compact ? space.md : space.lg,
+                          paddingVertical: compact ? space.sm + 2 : space.md,
+                          backgroundColor: selected ? alpha(tone, dark ? 0.1 : 0.06) : 'transparent',
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                        idx < visibleLedgers.length - 1
+                          ? {
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: alpha(colors.foreground, 0.08),
+                            }
+                          : null,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.checkbox,
+                          {
+                            backgroundColor: selected ? tone : 'transparent',
+                            borderColor: selected ? tone : colors.borderStrong,
+                          },
+                        ]}
+                      >
+                        {selected ? (
+                          <Ionicons name="checkmark" size={14} color={colors.onPrimary} />
+                        ) : null}
+                      </View>
+                      <View
+                        style={[
+                          styles.miniIcon,
+                          { backgroundColor: alpha(tone, 0.14) },
+                        ]}
+                      >
+                        <Ionicons name={ledgerGroupIcon(item.type)} size={16} color={tone} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                        <Text variant="label" weight="600" numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text variant="caption" tone="muted" numberOfLines={1}>
+                          {item.group} · {item.subType}
+                          {item.openingBalance ? ` · ${currencySymbol}${item.openingBalance}` : ''}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.typeTag,
+                          {
+                            backgroundColor: alpha(tone, 0.12),
+                            borderColor: alpha(tone, 0.28),
+                          },
+                        ]}
+                      >
+                        <Text variant="eyebrow" color={tone}>
+                          {item.type}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
             </Card>
           </View>
         ) : null}
 
         {currentStep.id === 'investments' ? (
-          <View style={{ gap: space.md }}>
-            <ChoiceCard
-              title="Skip investments for now"
-              subtitle="Focus on everyday spending first — you can add investments anytime from Portfolio"
-              icon="time-outline"
-              tone={colors.mutedForeground}
-              selected={!wantsInvestments}
-              onPress={() => {
-                void selectionHaptic();
-                setWantsInvestments(false);
-              }}
-            />
-            <ChoiceCard
-              title="Yes, add investments now"
-              subtitle="Track mutual funds, stocks, bonds, gold or crypto alongside your net worth"
-              icon="trending-up-outline"
-              tone={colors.investments}
-              selected={wantsInvestments}
-              onPress={() => {
-                void selectionHaptic();
-                setWantsInvestments(true);
-                if (investments.length === 0) {
-                  addBlankInvestment();
-                }
-              }}
-            />
+          <View style={styles.sectionStack}>
+            <View style={styles.cardStack}>
+              <ChoiceCard
+                title="Skip investments for now"
+                subtitle="Focus on spending first — you can add investments anytime from Wealth"
+                icon="time-outline"
+                tone={colors.mutedForeground}
+                selected={!wantsInvestments}
+                onPress={() => {
+                  void selectionHaptic();
+                  setWantsInvestments(false);
+                }}
+              />
+              <ChoiceCard
+                title="Yes, add investments now"
+                subtitle="Track mutual funds, stocks, bonds, gold or crypto in your net worth"
+                icon="trending-up-outline"
+                tone={colors.investments}
+                selected={wantsInvestments}
+                onPress={() => {
+                  void selectionHaptic();
+                  setWantsInvestments(true);
+                }}
+              />
+            </View>
 
             {wantsInvestments ? (
               <>
-                <SectionHeader
-                  title="Quick add holdings"
-                  hint="Tap to add a sample holding"
-                />
-                <View style={styles.chipWrap}>
-                  {INVESTMENT_SUGGESTIONS.map((item) => (
-                    <Chip
-                      key={item.name}
-                      label={item.name}
-                      icon="add"
-                      tone={colors.investments}
-                      selected={investments.some(
+                <View style={styles.sectionHeaderBlock}>
+                  <SectionHeader
+                    title="Quick add sample holdings"
+                    hint="Tap to add & enter units/value"
+                    icon="sparkles-outline"
+                    iconTone={colors.investments}
+                  />
+                  <View style={styles.chipWrap}>
+                    {INVESTMENT_SUGGESTIONS.map((item) => {
+                      const exists = investments.some(
                         (inv) => inv.name.trim().toLowerCase() === item.name.toLowerCase(),
-                      )}
-                      onPress={() => addQuickInvestment(item.name, item.subType, item.symbol)}
-                    />
-                  ))}
+                      );
+                      return (
+                        <Chip
+                          key={item.name}
+                          label={item.name}
+                          icon={exists ? 'checkmark-circle' : 'add'}
+                          compact
+                          tone={colors.investments}
+                          selected={exists}
+                          onPress={() => addQuickInvestment(item.name, item.subType, item.symbol)}
+                        />
+                      );
+                    })}
+                  </View>
                 </View>
 
-                {investments.map((inv, idx) => (
-                  <Card key={inv.key} style={{ gap: space.sm }}>
-                    <View style={styles.cardHeader}>
-                      <Text variant="caption" tone="muted" weight="600">
-                        Holding {idx + 1}
+                <View style={styles.sectionHeaderBlock}>
+                  <SectionHeader
+                    title={`Your holdings (${validInvestments.length})`}
+                    hint="Tap a holding to edit type, symbol or units"
+                  />
+                  {investments.length === 0 ? (
+                    <Card style={{ gap: space.xs }}>
+                      <Text variant="label" weight="600">
+                        No holdings added yet
                       </Text>
-                      <IconButton
-                        icon="trash-outline"
-                        label={`Remove holding ${idx + 1}`}
-                        variant="ghost"
-                        size={36}
-                        color={colors.expense}
-                        onPress={() => removeInvestment(inv.key)}
-                      />
-                    </View>
-                    <TextField
-                      label="Investment name"
-                      placeholder="e.g. Nifty 50 Index Fund"
-                      value={inv.name}
-                      onChangeText={(name) => updateInvestment(inv.key, { name })}
-                    />
-                    <View style={styles.chipWrap}>
-                      {INV_TYPE_OPTIONS.map((opt) => (
-                        <Chip
-                          key={opt.value}
-                          label={opt.label}
-                          tone={colors.investments}
-                          selected={inv.subType === opt.value}
-                          onPress={() => updateInvestment(inv.key, { subType: opt.value })}
-                        />
-                      ))}
-                    </View>
-                    <TextField
-                      label="Ticker / Symbol (optional)"
-                      placeholder="e.g. RELIANCE.NS or NIFTYBEES"
-                      autoCapitalize="characters"
-                      value={inv.symbol}
-                      onChangeText={(symbol) => updateInvestment(inv.key, { symbol })}
-                    />
-                    <View style={styles.twoCol}>
-                      <TextField
-                        containerStyle={{ flex: 1 }}
-                        label="Units"
-                        placeholder="0"
-                        keyboardType="decimal-pad"
-                        value={inv.units}
-                        onChangeText={(units) => updateInvestment(inv.key, { units })}
-                      />
-                      <TextField
-                        containerStyle={{ flex: 1 }}
-                        label="Avg price / value"
-                        placeholder="0"
-                        prefix={currencySymbol}
-                        keyboardType="decimal-pad"
-                        value={inv.pricePerUnit}
-                        onChangeText={(pricePerUnit) =>
-                          updateInvestment(inv.key, { pricePerUnit })
-                        }
-                      />
-                    </View>
-                  </Card>
-                ))}
+                      <Text variant="caption" tone="muted">
+                        Pick a suggestion above or tap "+ Add holding" below.
+                      </Text>
+                    </Card>
+                  ) : (
+                    <Card padding={0}>
+                      {investments.map((inv, idx) => {
+                        const unitsNum = Number(inv.units || 0);
+                        const priceNum = Number(inv.pricePerUnit || 0);
+                        const totalVal =
+                          unitsNum > 0 && priceNum > 0
+                            ? unitsNum * priceNum
+                            : priceNum > 0
+                              ? priceNum
+                              : 0;
+                        return (
+                          <ListItem
+                            key={inv.key}
+                            title={inv.name || 'Untitled holding'}
+                            subtitle={`${INV_TYPE_LABELS[inv.subType]}${inv.symbol ? ` · ${inv.symbol}` : ''}${unitsNum > 0 ? ` · ${unitsNum} units` : ''}`}
+                            icon="trending-up-outline"
+                            iconTone={colors.investments}
+                            divider={idx < investments.length - 1}
+                            onPress={() => openEditInvSheet(inv)}
+                            trailing={
+                              <View style={styles.rowTrailing}>
+                                <Text
+                                  variant="label"
+                                  color={totalVal > 0 ? colors.foreground : colors.primaryStrong}
+                                >
+                                  {totalVal > 0
+                                    ? `${currencySymbol}${Math.round(totalVal).toLocaleString('en-IN')}`
+                                    : 'Edit'}
+                                </Text>
+                                <IconButton
+                                  icon="trash-outline"
+                                  label={`Remove ${inv.name || 'holding'}`}
+                                  variant="ghost"
+                                  size={32}
+                                  color={colors.expense}
+                                  onPress={() => removeInvestment(inv.key)}
+                                />
+                              </View>
+                            }
+                          />
+                        );
+                      })}
+                    </Card>
+                  )}
 
-                <Button
-                  label="Add another holding"
-                  variant="tonal"
-                  size="sm"
-                  icon="add-outline"
-                  onPress={addBlankInvestment}
-                />
+                  <Button
+                    label="Add holding"
+                    variant="tonal"
+                    icon="add-circle-outline"
+                    fullWidth
+                    onPress={openAddInvSheet}
+                  />
+                </View>
               </>
             ) : null}
           </View>
         ) : null}
 
         {currentStep.id === 'import' ? (
-          <View style={{ gap: space.md }}>
-            <Card style={{ gap: space.sm }}>
+          <View style={styles.sectionStack}>
+            <Card style={{ gap: space.md }}>
               <SectionHeader
                 title="Upload accounts spreadsheet"
                 hint={
                   isLocalMode
-                    ? 'On-device mode accepts .csv spreadsheets (Name, Group, Type, Opening balance)'
-                    : 'Supports .xlsx, .xls and .csv files with Name, Group, Type, Opening balance'
+                    ? 'On-device mode imports .csv spreadsheets (Name, Group, Type, Opening balance)'
+                    : 'Supports .xlsx, .xls and .csv with Name, Group, Type, Opening balance'
                 }
+                icon="cloud-upload-outline"
+                iconTone={colors.primary}
               />
               <Button
                 label={importing ? 'Importing file…' : 'Choose Excel / CSV file'}
@@ -923,40 +1294,50 @@ export default function LedgerOnboardingScreen() {
               ) : null}
             </Card>
 
-            <Card style={{ gap: space.sm }}>
+            <View style={styles.sectionHeaderBlock}>
               <SectionHeader
                 title="Download starter templates"
-                hint="Open in Excel or Google Sheets, fill balances, and upload above"
+                hint="Open in Excel or Sheets, edit balances, and import above"
+                icon="download-outline"
+                iconTone={colors.investments}
               />
-              {!isLocalMode ? (
-                <Button
-                  label="Blank Excel (.xlsx) template"
-                  variant="tonal"
-                  icon="download-outline"
-                  fullWidth
-                  onPress={() => void downloadServerXlsxTemplate()}
-                />
-              ) : null}
-              <View style={styles.chipWrap}>
-                {STARTER_TEMPLATES.map((pack) => (
-                  <Chip
+              <Card padding={0}>
+                {!isLocalMode ? (
+                  <ListItem
+                    title="Blank Excel (.xlsx) template"
+                    subtitle="Formatted Excel workbook from your server"
+                    icon="document-outline"
+                    iconTone={colors.primary}
+                    chevron
+                    divider
+                    onPress={() => void downloadServerXlsxTemplate()}
+                  />
+                ) : null}
+                {STARTER_TEMPLATES.map((pack, idx) => (
+                  <ListItem
                     key={pack.id}
-                    label={`${pack.name} CSV`}
+                    title={`${pack.name} (.csv)`}
+                    subtitle={`${pack.accounts.length} starter accounts & ${pack.ledgerIds.length} ledgers`}
                     icon="download-outline"
+                    iconTone={colors.investments}
+                    chevron
+                    divider={idx < STARTER_TEMPLATES.length - 1}
                     onPress={() => void shareCsvTemplate(pack.id)}
                   />
                 ))}
-              </View>
-            </Card>
+              </Card>
+            </View>
           </View>
         ) : null}
 
         {currentStep.id === 'finish' ? (
-          <View style={{ gap: space.md }}>
+          <View style={styles.sectionStack}>
             <Card style={{ gap: space.md }}>
               <SectionHeader
-                title="Your setup summary"
-                hint="Tap any step indicator above to adjust before saving"
+                title="Setup summary"
+                hint="Tap any step pill above to adjust before saving"
+                icon="checkmark-done-outline"
+                iconTone={colors.income}
               />
               <View style={styles.statGrid}>
                 <View
@@ -965,11 +1346,11 @@ export default function LedgerOnboardingScreen() {
                     { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
                   ]}
                 >
-                  <Text variant="title" weight="700">
+                  <Text variant="h2" weight="700">
                     {validBanks.length}
                   </Text>
                   <Text variant="caption" tone="muted">
-                    Banks & cards
+                    Accounts
                   </Text>
                 </View>
                 <View
@@ -978,11 +1359,11 @@ export default function LedgerOnboardingScreen() {
                     { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
                   ]}
                 >
-                  <Text variant="title" weight="700">
+                  <Text variant="h2" weight="700">
                     {selectedLedgers.length}
                   </Text>
                   <Text variant="caption" tone="muted">
-                    Suggested ledgers
+                    Ledgers
                   </Text>
                 </View>
                 <View
@@ -991,27 +1372,24 @@ export default function LedgerOnboardingScreen() {
                     { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
                   ]}
                 >
-                  <Text variant="title" weight="700">
+                  <Text variant="h2" weight="700">
                     {validInvestments.length}
                   </Text>
                   <Text variant="caption" tone="muted">
-                    Investments
+                    Holdings
                   </Text>
                 </View>
               </View>
 
-              {validBanks.length === 0 &&
-              selectedLedgers.length === 0 &&
-              validInvestments.length === 0 ? (
+              {validBanks.length > 0 || selectedLedgers.length > 0 || validInvestments.length > 0 ? (
                 <Text variant="caption" tone="muted">
-                  No new rows queued here
-                  {importSummary && importSummary.createdCount > 0
-                    ? ` (${importSummary.createdCount} already imported from your spreadsheet).`
-                    : ' — you can launch FinTrack now and add accounts whenever ready.'}
+                  Duplicate names already in your ledger are skipped automatically.
                 </Text>
               ) : (
                 <Text variant="caption" tone="muted">
-                  Duplicate names already in your ledger will be skipped automatically.
+                  {importSummary && importSummary.createdCount > 0
+                    ? `${importSummary.createdCount} accounts imported from your spreadsheet.`
+                    : 'No rows queued here — you can launch FinTrack now and add accounts anytime.'}
                 </Text>
               )}
             </Card>
@@ -1019,7 +1397,12 @@ export default function LedgerOnboardingScreen() {
         ) : null}
       </SubTabScene>
 
-      <View style={styles.footerNav}>
+      <View
+        style={[
+          styles.footerNav,
+          { borderTopColor: alpha(colors.foreground, dark ? 0.1 : 0.08) },
+        ]}
+      >
         <Button
           label={stepIdx === 0 ? 'Skip & do later' : 'Back'}
           variant="outline"
@@ -1040,7 +1423,7 @@ export default function LedgerOnboardingScreen() {
                   : 'Next step'
           }
           loading={saving}
-          style={{ flex: 1.4 }}
+          style={{ flex: 1.35 }}
           iconRight={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
           onPress={() => {
             if (isLastStep) void handleCreateAll();
@@ -1048,15 +1431,215 @@ export default function LedgerOnboardingScreen() {
           }}
         />
       </View>
+
+      {/* Account Add / Edit Bottom Sheet */}
+      <Sheet
+        visible={bankSheetOpen}
+        onClose={() => setBankSheetOpen(false)}
+        title={editingBankKey ? 'Edit account' : 'Add bank, cash or card'}
+        description="Pick the account type using the dropdown and enter today’s balance."
+        footer={
+          <View style={styles.sheetFooter}>
+            <Button
+              label="Cancel"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setBankSheetOpen(false)}
+            />
+            <Button
+              label={editingBankKey ? 'Save changes' : 'Add account'}
+              style={{ flex: 1.4 }}
+              onPress={saveBankSheet}
+            />
+          </View>
+        }
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="Account name"
+            placeholder="e.g. HDFC Savings, Salary Bank, Cash"
+            value={bankNameDraft}
+            onChangeText={setBankNameDraft}
+          />
+          <SelectField<OnboardingBankDraft['subType']>
+            label="Account type"
+            value={bankTypeDraft}
+            options={bankTypeOptions}
+            onChange={setBankTypeDraft}
+            sheetTitle="Choose account type"
+            sheetDescription="Select how this account tracks money in FinTrack."
+          />
+          <TextField
+            label={
+              bankTypeDraft === 'credit-card'
+                ? 'Current amount owed (optional)'
+                : 'Current balance (optional)'
+            }
+            placeholder="0"
+            prefix={currencySymbol}
+            keyboardType="decimal-pad"
+            amount
+            value={bankBalanceDraft}
+            onChangeText={setBankBalanceDraft}
+          />
+        </View>
+      </Sheet>
+
+      {/* Custom Ledger Creator Sheet (All 5 Categories + Dropdowns) */}
+      <Sheet
+        visible={ledgerSheetOpen}
+        onClose={() => setLedgerSheetOpen(false)}
+        title="Create custom ledger"
+        description="Choose any FinTrack ledger group (Expense, Income, Asset, Liability, or Equity) and category."
+        footer={
+          <View style={styles.sheetFooter}>
+            <Button
+              label="Cancel"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setLedgerSheetOpen(false)}
+            />
+            <Button
+              label="Add ledger"
+              icon="add"
+              style={{ flex: 1.4 }}
+              onPress={saveCustomLedgerSheet}
+            />
+          </View>
+        }
+      >
+        <View style={{ gap: space.md }}>
+          <SelectField<LedgerCategoryType>
+            label="Ledger group"
+            value={customLedgerGroup}
+            options={ledgerGroupSelectOptions}
+            onChange={handleGroupChange}
+            sheetTitle="Select ledger group"
+            sheetDescription="All five accounting groups are supported."
+          />
+          <SelectField<string>
+            label="Category / sub-type"
+            value={customLedgerSubType}
+            options={ledgerSubTypeSelectOptions}
+            onChange={setCustomLedgerSubType}
+            searchable
+            sheetTitle="Select category"
+            sheetDescription={`Categories under ${customLedgerGroup.toLowerCase()}.`}
+          />
+          <TextField
+            label="Ledger name"
+            placeholder="e.g. Pet Care, Home Loan, Emergency Fund, Capital"
+            value={customLedgerName}
+            onChangeText={setCustomLedgerName}
+          />
+          {customLedgerGroup === 'ASSET' ||
+          customLedgerGroup === 'LIABILITY' ||
+          customLedgerGroup === 'EQUITY' ? (
+            <TextField
+              label="Opening balance (optional)"
+              placeholder="0"
+              prefix={currencySymbol}
+              keyboardType="decimal-pad"
+              amount
+              value={customLedgerOpeningBal}
+              onChangeText={setCustomLedgerOpeningBal}
+            />
+          ) : null}
+        </View>
+      </Sheet>
+
+      {/* Investment Holding Editor Sheet */}
+      <Sheet
+        visible={invSheetOpen}
+        onClose={() => setInvSheetOpen(false)}
+        title={editingInvKey ? 'Edit holding' : 'Add investment holding'}
+        description="Choose the asset class from the dropdown and enter units or current value."
+        footer={
+          <View style={styles.sheetFooter}>
+            <Button
+              label="Cancel"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setInvSheetOpen(false)}
+            />
+            <Button
+              label={editingInvKey ? 'Save holding' : 'Add holding'}
+              style={{ flex: 1.4 }}
+              onPress={saveInvSheet}
+            />
+          </View>
+        }
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="Holding name"
+            placeholder="e.g. Nifty 50 Index Fund"
+            value={invNameDraft}
+            onChangeText={setInvNameDraft}
+          />
+          <SelectField<OnboardingInvestmentDraft['subType']>
+            label="Asset class"
+            value={invTypeDraft}
+            options={invTypeOptions}
+            onChange={setInvTypeDraft}
+            sheetTitle="Select investment type"
+          />
+          <TextField
+            label="Ticker / symbol (optional)"
+            placeholder="e.g. RELIANCE.NS or NIFTYBEES"
+            autoCapitalize="characters"
+            value={invSymbolDraft}
+            onChangeText={setInvSymbolDraft}
+          />
+          <View style={styles.twoCol}>
+            <TextField
+              containerStyle={{ flex: 1 }}
+              label="Units"
+              placeholder="0"
+              keyboardType="decimal-pad"
+              value={invUnitsDraft}
+              onChangeText={setInvUnitsDraft}
+            />
+            <TextField
+              containerStyle={{ flex: 1 }}
+              label="Avg price / value"
+              placeholder="0"
+              prefix={currencySymbol}
+              keyboardType="decimal-pad"
+              value={invPriceDraft}
+              onChangeText={setInvPriceDraft}
+            />
+          </View>
+        </View>
+      </Sheet>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  progressBlock: {
+    marginTop: space.xs,
+    marginBottom: space.xs,
+  },
+  sceneBody: {
+    gap: space.xl,
+  },
+  sectionStack: {
+    gap: space.lg,
+  },
+  sectionHeaderBlock: {
+    gap: space.md,
+  },
+  cardStack: {
+    gap: space.sm + 2,
+  },
+  quickActionCard: {
+    gap: space.sm,
+  },
   chipWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.xs,
+    gap: space.xs + 2,
   },
   inlineActions: {
     flexDirection: 'row',
@@ -1064,14 +1647,54 @@ const styles = StyleSheet.create({
     gap: space.sm,
     alignItems: 'center',
   },
-  cardHeader: {
+  summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  presetCol: {
+    flex: 1,
+    gap: space.xs,
+  },
+  rowTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
   },
   twoCol: {
     flexDirection: 'row',
     gap: space.sm,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typeTag: {
+    paddingHorizontal: space.xs + 3,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  emptyCardBody: {
+    padding: space.lg,
+    gap: space.xs,
   },
   summaryBanner: {
     borderRadius: radius.md,
@@ -1087,13 +1710,20 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: radius.md,
     borderWidth: 1,
-    padding: space.md,
+    paddingVertical: space.md + 2,
+    paddingHorizontal: space.sm,
     alignItems: 'center',
     gap: 2,
   },
   footerNav: {
     flexDirection: 'row',
     gap: space.sm,
-    paddingTop: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.md,
+    marginTop: space.xs,
+  },
+  sheetFooter: {
+    flexDirection: 'row',
+    gap: space.sm,
   },
 });

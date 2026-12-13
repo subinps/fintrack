@@ -19,12 +19,14 @@ export function writeWebOnboarded(value: boolean): void {
   }
 }
 
+export type LedgerCategoryType = 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE' | 'EQUITY';
+
 export interface SuggestedLedgerItem {
   id: string;
   name: string;
-  type: 'INCOME' | 'EXPENSE';
+  type: LedgerCategoryType;
   subType: string;
-  group: 'Income' | 'Food & Daily' | 'Bills & Life';
+  group: 'Income' | 'Food & Daily' | 'Bills & Life' | 'Custom';
 }
 
 export const SUGGESTED_LEDGERS: SuggestedLedgerItem[] = [
