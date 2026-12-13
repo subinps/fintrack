@@ -140,6 +140,8 @@ model McpOAuthCode {
   createdAt     DateTime  @default(now())
 
   @@index([clientId, expiresAt])
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model McpOAuthRefreshToken {
@@ -156,6 +158,7 @@ model McpOAuthRefreshToken {
 
   @@index([userId, revokedAt])
   @@index([patId])
+  @@index([expiresAt])
 }
 
 model Automation {
@@ -183,6 +186,7 @@ model Automation {
   runs     AutomationRun[]
 
   @@index([userId, archivedAt])
+  @@index([isActive, archivedAt, triggerType])
 }
 
 model AutomationRun {
@@ -250,6 +254,7 @@ model BudgetItem {
 
   @@index([budgetId])
   @@index([accountId])
+  @@index([parentId])
 }
 
 model BudgetAlertLog {
@@ -261,7 +266,6 @@ model BudgetAlertLog {
   createdAt   DateTime   @default(now())
 
   @@unique([itemId, periodStart, threshold])
-  @@index([itemId])
 }
 
 model BudgetPlan {
@@ -330,7 +334,6 @@ model BudgetWeek {
   updatedAt   DateTime   @updatedAt
 
   @@unique([planId, monthKey, weekIndex])
-  @@index([planId, monthKey])
 }
 
 model BudgetWarning {
@@ -364,7 +367,6 @@ model WebhookEndpoint {
   createdAt   DateTime  @default(now())
 
   @@unique([userId, url])
-  @@index([userId])
 }
 
 model Goal {
@@ -385,6 +387,7 @@ model Goal {
   updatedAt       DateTime       @updatedAt
 
   @@index([userId, archivedAt])
+  @@index([linkedAccountId])
 }
 
 model Session {
@@ -398,6 +401,7 @@ model Session {
   createdAt  DateTime @default(now())
 
   @@index([userId])
+  @@index([lastActive])
 }
 
 model Account {
@@ -439,7 +443,6 @@ model Account {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([userId])
   @@index([userId, type])
 }
 
@@ -469,8 +472,8 @@ model Transaction {
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
-  @@index([userId, deletedAt])
   @@index([userId, deletedAt, source])
+  @@index([userId, sourceId])
   @@index([tags], type: Gin)
 }
 
@@ -530,6 +533,7 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([userId, createdAt(sort: Desc)])
+  @@index([createdAt])
 }
 
 model PushToken {
@@ -580,7 +584,6 @@ model Category {
   user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, type, key])
-  @@index([userId, type])
 }
 
 model RecurringRule {
@@ -622,6 +625,7 @@ model RecurringRule {
   occurrences RecurringOccurrence[]
 
   @@index([userId, isActive, nextRunAt])
+  @@index([isActive, deletedAt, nextRunAt])
   @@index([nextRunAt])
 }
 
@@ -661,6 +665,7 @@ model ImportRule {
   updatedAt DateTime @updatedAt
 
   @@index([userId, active, priority])
+  @@index([accountId])
 }
 
 model SavedView {
@@ -691,7 +696,9 @@ model Attachment {
   createdAt      DateTime      @default(now())
 
   @@index([userId, transactionId])
+  @@index([transactionId])
   @@index([splitExpenseId])
+  @@index([storageKey])
 }
 
 model TaxProfile {
@@ -808,6 +815,10 @@ model SplitExpense {
   attachments Attachment[] @relation("SplitExpenseAttachments")
 
   @@index([groupId, date])
+  @@index([paidById])
+  @@index([transactionId])
+  @@index([accountId])
+  @@index([categoryAccountId])
 }
 
 /// One member's sign-off on an expense in APPROVE mode.
@@ -860,6 +871,10 @@ model SplitSettlement {
   counterTransactionId Int?
 
   @@index([groupId, date])
+  @@index([fromId])
+  @@index([toId])
+  @@index([transactionId])
+  @@index([counterTransactionId])
 }
 
 /// Per-user ledger account representing another member inside a shared group.
@@ -877,7 +892,6 @@ model SplitCounterAccount {
   updatedAt DateTime    @updatedAt
 
   @@unique([userId, groupId, memberId])
-  @@index([userId, groupId])
 }
 
 /// Persisted cross-net adjustment batch reassigning bilateral member debts into simplified net transfers.
@@ -919,4 +933,5 @@ model SplitAdjustmentEntry {
   transactionId Int?
 
   @@unique([adjustmentId, memberId])
+  @@index([transactionId])
 }

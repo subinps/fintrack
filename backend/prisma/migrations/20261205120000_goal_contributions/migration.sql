@@ -1,3 +1,0 @@
--- Goal contribution history is derived from the ledger transfer (linked goals) and the
--- goal's running saved total (manual goals), so no table is needed. This migration is a
--- deliberate no-op that keeps migration history continuous.
