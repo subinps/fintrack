@@ -5,14 +5,13 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
-  Chip,
   ListItem,
   Screen,
   SectionHeader,
   Text,
   useTheme,
 } from '../../src/design-system';
-import { alpha, space } from '../../src/design-system/tokens';
+import { space } from '../../src/design-system/tokens';
 import { NotificationStore } from '../../src/services/notificationStore';
 import {
   getActiveAiConfig,
@@ -117,54 +116,25 @@ export default function AutomationSettingsHubScreen() {
         />
       }
     >
-      <Card padding={space.lg} style={{ gap: space.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 14,
-              borderCurve: 'continuous',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: alpha(engineReady ? colors.income : colors.warning, 0.14),
-            }}
-          >
-            <Ionicons
-              name="chatbubble-ellipses-outline"
-              size={22}
-              color={engineReady ? colors.income : colors.warning}
+      {!engineReady ? (
+        <Card padding={space.md} style={{ gap: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Ionicons name="key-outline" size={18} color={colors.warning} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text variant="label">Connect an AI key to enable FinTrack AI</Text>
+              <Text variant="caption" tone="muted">
+                Selected: {activePreset.shortLabel}
+              </Text>
+            </View>
+            <Button
+              label="Connect"
+              variant="filled"
+              size="sm"
+              onPress={() => router.push('/automation/engine-cloud')}
             />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text variant="title" numberOfLines={1}>
-              {activePreset.shortLabel}
-            </Text>
-            <Text variant="caption" tone="muted" numberOfLines={1}>
-              {engineReady
-                ? `Text: ${modelName || activePreset.defaultModel} · Image: ${visionModelName || activePreset.defaultVisionModel}`
-                : 'Add an API key to activate'}
-            </Text>
-          </View>
-          <Chip
-            label={engineReady ? 'Ready' : 'Setup'}
-            compact
-            selected={engineReady}
-            tone={engineReady ? colors.income : colors.warning}
-            toneText={colors.onPrimary}
-          />
-        </View>
-
-        {!engineReady ? (
-          <Button
-            label="Add API key"
-            variant="filled"
-            size="sm"
-            icon="key-outline"
-            onPress={() => router.push('/automation/engine-cloud')}
-          />
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
 
       <View style={{ gap: space.xs }}>
         <SectionHeader

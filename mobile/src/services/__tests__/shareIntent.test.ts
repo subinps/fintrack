@@ -1,0 +1,162 @@
+import {
+  buildSharedTransactionPrompt,
+  consumePendingShare,
+  enqueueSharedPayload,
+  parseSharedIntentPayload,
+  peekPendingShare,
+  resetShareIntentStateForTests,
+  subscribePendingShare,
+} from '../shareIntent';
+
+const shareIntentPlugin = require('../../../plugins/withAndroidShareIntent');
+
+describe('shareIntent service & plugin', () => {
+  beforeEach(() => {
+    resetShareIntentStateForTests();
+  });
+
+  it('parses shared UPI screenshot payloads and builds an AI drafting prompt', () => {
+    const parsed = parseSharedIntentPayload(
+      JSON.stringify({
+        id: 'share_123',
+        createdAt: 1734100000000,
+        text: 'Paid ₹240 to Blue Tokai via UPI',
+        files: [
+          {
+            uri: 'file:///data/cache/fintrack-share/share-1.jpg',
+            name: 'Screenshot_GPay.jpg',
+            mimeType: 'image/jpeg',
+            size: 98412,
+          },
+        ],
+      }),
+    );
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.files).toHaveLength(1);
+    expect(parsed?.files[0].uri).toContain('file://');
+
+    const prompt = buildSharedTransactionPrompt(parsed!);
+    expect(prompt).toContain('payment screenshot');
+    expect(prompt).toContain('Paid ₹240 to Blue Tokai via UPI');
+    expect(prompt.toLowerCase()).toContain('draft the transaction');
+  });
+
+  it('builds a clean screenshot prompt when only an image is shared', () => {
+    const parsed = parseSharedIntentPayload({
+      id: 'share_img_only',
+      createdAt: 1734100000001,
+      files: [{ uri: 'file:///tmp/upi.jpg', name: 'upi.jpg', mimeType: 'image/jpeg' }],
+    });
+
+    expect(parsed).not.toBeNull();
+    const prompt = buildSharedTransactionPrompt(parsed!);
+    expect(prompt).toContain('UPI / payment screenshot');
+    expect(prompt.toLowerCase()).toContain('draft the transaction');
+  });
+
+  it('parses text-only shared bank SMS / notes and builds an AI processing prompt', () => {
+    const parsed = parseSharedIntentPayload({
+      id: 'share_text_only',
+      createdAt: 1734100000002,
+      subject: 'HDFC Bank Alert',
+      text: 'Rs.680 debited from a/c **1234 to Zomato on 13-12-26',
+      files: [],
+    });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.files).toHaveLength(0);
+    const prompt = buildSharedTransactionPrompt(parsed!);
+    expect(prompt).toContain('HDFC Bank Alert');
+    expect(prompt).toContain('Zomato');
+    expect(prompt.toLowerCase()).toContain('draft');
+  });
+
+  it('queues, deduplicates, notifies subscribers, and consumes shared payloads once', () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribePendingShare(listener);
+
+    const first = enqueueSharedPayload({
+      id: 'share_dup_1',
+      createdAt: 100,
+      files: [{ uri: 'file:///tmp/a.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }],
+    });
+    expect(first?.id).toBe('share_dup_1');
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(peekPendingShare()?.id).toBe('share_dup_1');
+
+    // Duplicate ID while queued or already consumed must be ignored
+    expect(
+      enqueueSharedPayload({
+        id: 'share_dup_1',
+        createdAt: 100,
+        files: [{ uri: 'file:///tmp/a.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }],
+      }),
+    ).toBeNull();
+
+    const consumed = consumePendingShare();
+    expect(consumed?.id).toBe('share_dup_1');
+    expect(peekPendingShare()).toBeNull();
+    expect(consumePendingShare()).toBeNull();
+
+    // Still deduplicated after consumption
+    expect(
+      enqueueSharedPayload({
+        id: 'share_dup_1',
+        createdAt: 100,
+        files: [{ uri: 'file:///tmp/a.jpg', name: 'a.jpg', mimeType: 'image/jpeg' }],
+      }),
+    ).toBeNull();
+
+    unsubscribe();
+  });
+
+  it('config plugin idempotently adds SEND/SEND_MULTIPLE filters and MainActivity hooks', () => {
+    const activity: Record<string, unknown> = {
+      $: { 'android:name': '.MainActivity' },
+      'intent-filter': [],
+    };
+    shareIntentPlugin.addShareIntentFilters(activity);
+    shareIntentPlugin.addShareIntentFilters(activity);
+
+    const filters = activity['intent-filter'] as Array<{
+      action: Array<{ $: { 'android:name': string } }>;
+      data: Array<{ $: { 'android:mimeType': string } }>;
+    }>;
+    expect(filters).toHaveLength(5);
+    expect(filters[0].action[0].$['android:name']).toBe('android.intent.action.SEND');
+    expect(filters[0].data[0].$['android:mimeType']).toBe('image/*');
+    expect(filters[1].action[0].$['android:name']).toBe('android.intent.action.SEND_MULTIPLE');
+    expect(filters[2].action[0].$['android:name']).toBe('android.intent.action.SEND');
+    expect(filters[2].data[0].$['android:mimeType']).toBe('text/plain');
+    expect(filters[3].action[0].$['android:name']).toBe('android.intent.action.SEND');
+    expect(filters[3].data[0].$['android:mimeType']).toBe('text/html');
+    expect(filters[4].action[0].$['android:name']).toBe('android.intent.action.PROCESS_TEXT');
+    expect(filters[4].data[0].$['android:mimeType']).toBe('text/plain');
+
+    const sampleMain = `package \`in\`.subinps.fintrack
+
+import android.os.Build
+import android.os.Bundle
+
+class MainActivity : ReactActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    setTheme(R.style.AppTheme);
+    super.onCreate(null)
+  }
+
+  override fun getMainComponentName(): String = "main"
+}
+`;
+    const patchedOnce = shareIntentPlugin.patchMainActivityKotlin(sampleMain);
+    const patchedTwice = shareIntentPlugin.patchMainActivityKotlin(patchedOnce);
+    expect(patchedOnce).toContain('import android.content.Intent');
+    expect(patchedOnce).toContain('FinTrackShareStore.handleIntent(this, intent)');
+    expect(patchedOnce).toContain('override fun onNewIntent(intent: Intent)');
+    expect(patchedTwice).toBe(patchedOnce);
+
+    const ktSource = shareIntentPlugin.buildShareIntentKotlinSource('`in`.subinps.fintrack');
+    expect(ktSource).toContain('override fun getName(): String = "FinTrackShareIntent"');
+    expect(ktSource).toContain('FinTrackShareIntentPackage : ReactPackage');
+  });
+});

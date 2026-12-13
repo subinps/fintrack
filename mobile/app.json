@@ -63,6 +63,7 @@
       "./plugins/withAndroidProguardLlama",
       "./plugins/withAndroidTouchHaptics",
       "./plugins/withAndroidWidgets",
+      "./plugins/withAndroidShareIntent",
       "llama.rn",
       "expo-router",
       "expo-secure-store",

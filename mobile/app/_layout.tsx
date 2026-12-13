@@ -1,4 +1,4 @@
-import { Stack, useRouter, type ErrorBoundaryProps } from 'expo-router';
+import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
@@ -62,9 +62,15 @@ import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
-import { LogBox, Platform, useColorScheme, View } from 'react-native';
+import { LogBox, Platform, AppState, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { COLORS, PortalHost, SnackbarProvider, ThemeProvider, useTheme } from '../src/design-system';
+import {
+  peekPendingShare,
+  startShareIntentListener,
+  subscribePendingShare,
+  syncPendingShareFromNative,
+} from '../src/services/shareIntent';
 
 configureReanimatedLogger({
   level: ReanimatedLogLevel.warn,
@@ -241,6 +247,66 @@ function AutomationBridge() {
   return <AutomationBridgeInner />;
 }
 
+function ShareIntentBridge() {
+  const { token, isLocalMode } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  const authenticated = Boolean(token || isLocalMode);
+  const authRef = useRef(authenticated);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    authRef.current = authenticated;
+  }, [authenticated]);
+
+  const openAgentIfNeeded = () => {
+    if (!authRef.current) return;
+    const curPath = pathnameRef.current;
+    // Wait for splash/biometric route (/) and auth flows before opening AI Agent
+    if (!curPath || curPath === '/' || curPath.startsWith('/auth')) return;
+    if (!peekPendingShare()) return;
+    if (curPath !== '/ai-agent') {
+      router.push('/ai-agent' as never);
+    }
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const stopNative = startShareIntentListener();
+    const stopSubscribe = subscribePendingShare(() => {
+      openAgentIfNeeded();
+    });
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncPendingShareFromNative().then(() => openAgentIfNeeded());
+      }
+    });
+
+    void syncPendingShareFromNative().then(() => openAgentIfNeeded());
+
+    return () => {
+      stopSubscribe();
+      stopNative();
+      appStateSub.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    openAgentIfNeeded();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authenticated, pathname]);
+
+  return null;
+}
+
 function Shell() {
   const { colors, dark, reduceMotion } = useTheme();
   const router = useRouter();
@@ -268,6 +334,7 @@ function Shell() {
       <PushNotificationBridge />
       <WidgetBridgeSync />
       <AutomationBridge />
+      <ShareIntentBridge />
       <AppErrorBoundary onGoHome={() => router.replace('/(tabs)')}>
         <Stack
           screenOptions={{

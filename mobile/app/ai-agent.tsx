@@ -74,10 +74,18 @@ import {
   applyMobileMemoryMutations,
   getActiveAiConfig,
   getAiMemories,
+  getCloudProviderPreset,
   syncAiSettingsFromServer,
   type AgentImageAttachment,
   type AiEngineConfig,
 } from '../src/services/aiProviders';
+import {
+  buildSharedTransactionPrompt,
+  consumePendingShare,
+  subscribePendingShare,
+  syncPendingShareFromNative,
+  type SharedIntentPayload,
+} from '../src/services/shareIntent';
 import {
   executeMobilePendingAction,
   runMobileAgentTurn,
@@ -780,6 +788,17 @@ export default function AiAgentScreen() {
   const [statusText, setStatusText] = useState('Thinking…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
+  const handledShareIdsRef = useRef<Set<string>>(new Set());
+  const sendingRef = useRef(false);
+  const messagesRef = useRef(messages);
+
+  useEffect(() => {
+    sendingRef.current = sending;
+  }, [sending]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const refreshEngineAndMemories = useCallback(() => {
     void Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]).then(
@@ -842,22 +861,6 @@ export default function AiAgentScreen() {
     [pendingImages.length, snackbar],
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      refreshEngineAndMemories();
-      void consumePendingReceiptPhoto().then((res) => {
-        if (res.files.length > 0) {
-          void attachPickedFiles(res.files);
-        }
-      });
-    }, [attachPickedFiles, refreshEngineAndMemories]),
-  );
-
-  useEffect(() => {
-    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
-    return () => clearTimeout(timer);
-  }, [messages.length, sending, statusText, pendingImages.length]);
-
   const invalidateLedger = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['transactions'] });
     void queryClient.invalidateQueries({ queryKey: ['accounts'] });
@@ -866,6 +869,197 @@ export default function AiAgentScreen() {
     void queryClient.invalidateQueries({ queryKey: ['networth'] });
     void queryClient.invalidateQueries({ queryKey: ['goals'] });
   }, [queryClient]);
+
+  const dispatchTurn = useCallback(
+    async (
+      prompt: string,
+      imagesToSend: AgentImageAttachment[],
+      options?: { writeModeOverride?: 'DRAFT' | 'DIRECT'; clearComposer?: boolean },
+    ) => {
+      if ((!prompt && imagesToSend.length === 0) || sendingRef.current) return;
+
+      const userMsg: ChatBubble = {
+        id: `user_${Date.now()}`,
+        role: 'user',
+        content: prompt,
+        ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+      };
+      const nextHistory = [...messagesRef.current, userMsg];
+      messagesRef.current = nextHistory;
+      setMessages(nextHistory);
+      if (options?.clearComposer) {
+        setDraft('');
+        setPendingImages([]);
+      }
+      sendingRef.current = true;
+      setSending(true);
+      setStatusText(
+        imagesToSend.length > 0
+          ? 'Reading your uploaded screenshot…'
+          : 'Understanding your request…',
+      );
+
+      try {
+        const apiMessages = nextHistory
+          .filter((m) => m.id !== 'welcome')
+          .map((m) => ({
+            role: m.role,
+            content: m.content,
+            ...(m.images?.length ? { images: m.images } : {}),
+          }));
+        const result = await runMobileAgentTurn(
+          apiMessages,
+          (status) => {
+            setStatusText(status);
+          },
+          options?.writeModeOverride
+            ? { writeMode: options.writeModeOverride }
+            : undefined,
+        );
+
+        if (result.memoryOperations?.length) {
+          setMemories(await getAiMemories());
+        }
+
+        if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
+          invalidateLedger();
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `assistant_${Date.now()}`,
+            role: 'assistant',
+            content: result.reply,
+            executedTools: result.executedTools,
+            pendingActions: result.pendingActions,
+            resolvedActionIds: [],
+            skippedActionIds: [],
+          },
+        ]);
+      } catch (error) {
+        const msg = errorMessage(error, 'Could not reach AI engine');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err_${Date.now()}`,
+            role: 'assistant',
+            content: msg,
+          },
+        ]);
+        snackbar.show({ message: msg, tone: 'expense' });
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [invalidateLedger, snackbar],
+  );
+
+  const processSharedPayload = useCallback(
+    async (shared: SharedIntentPayload) => {
+      if (handledShareIdsRef.current.has(shared.id)) return;
+      handledShareIdsRef.current.add(shared.id);
+
+      setAttachingImage(true);
+      const attachments: AgentImageAttachment[] = [];
+      try {
+        for (const file of shared.files.slice(0, MAX_CHAT_IMAGES)) {
+          const base64 = await readFileAsBase64(file.uri);
+          if (!base64) continue;
+          attachments.push({
+            uri: file.uri,
+            mimeType: file.mimeType || 'image/jpeg',
+            base64,
+            name: file.name,
+            size: file.size,
+          });
+        }
+      } catch (err) {
+        snackbar.show({
+          message: errorMessage(err, 'Could not read shared screenshot'),
+          tone: 'expense',
+        });
+      } finally {
+        setAttachingImage(false);
+      }
+
+      if (attachments.length === 0 && !shared.text) return;
+
+      const prompt = buildSharedTransactionPrompt(shared);
+      const cfg = await getActiveAiConfig();
+      const preset = getCloudProviderPreset(cfg.provider);
+      const keyReady = preset.requiresApiKey
+        ? Boolean(cfg.apiKey.trim())
+        : Boolean(cfg.baseUrl.trim());
+
+      if (!keyReady) {
+        if (attachments.length > 0) {
+          setPendingImages((prev) => [...prev, ...attachments].slice(0, MAX_CHAT_IMAGES));
+        } else if (shared.text) {
+          setDraft(shared.text);
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err_share_${Date.now()}`,
+            role: 'assistant',
+            content: `Your shared ${attachments.length > 0 ? 'screenshot is attached below' : 'message is ready'}. Add your ${preset.shortLabel} API key in AI Settings so FinTrack AI can read it and draft the transaction automatically.`,
+          },
+        ]);
+        return;
+      }
+
+      await dispatchTurn(prompt, attachments, { writeModeOverride: 'DRAFT' });
+    },
+    [dispatchTurn, snackbar],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshEngineAndMemories();
+      void consumePendingReceiptPhoto().then((res) => {
+        if (res.files.length > 0) {
+          void attachPickedFiles(res.files);
+        }
+      });
+
+      if (!sendingRef.current) {
+        const immediateShare = consumePendingShare();
+        if (immediateShare) {
+          void processSharedPayload(immediateShare);
+        } else {
+          void syncPendingShareFromNative().then(() => {
+            if (sendingRef.current) return;
+            const syncedShare = consumePendingShare();
+            if (syncedShare) {
+              void processSharedPayload(syncedShare);
+            }
+          });
+        }
+      }
+    }, [attachPickedFiles, processSharedPayload, refreshEngineAndMemories]),
+  );
+
+  useEffect(() => {
+    const consumeIfIdle = () => {
+      if (sendingRef.current) return;
+      const incoming = consumePendingShare();
+      if (incoming) {
+        void processSharedPayload(incoming);
+      }
+    };
+    const unsubscribe = subscribePendingShare(consumeIfIdle);
+    if (!sending) {
+      consumeIfIdle();
+    }
+    return unsubscribe;
+  }, [processSharedPayload, sending]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [messages.length, sending, statusText, pendingImages.length]);
 
   const handleResetChat = () => {
     setMessages((prev) => (prev.length > 0 ? [prev[0]] : []));
@@ -914,71 +1108,7 @@ export default function AiAgentScreen() {
         ? 'Please read this receipt or screenshot, ask any quick clarifying questions if anything is unclear, and prepare a draft transaction.'
         : 'Please read these receipts/images, ask any clarifying questions if needed, and prepare draft transactions.');
 
-    const userMsg: ChatBubble = {
-      id: `user_${Date.now()}`,
-      role: 'user',
-      content: prompt,
-      ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
-    };
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    if (!overrideText) {
-      setDraft('');
-      setPendingImages([]);
-    }
-    setSending(true);
-    setStatusText(
-      imagesToSend.length > 0
-        ? 'Reading your uploaded image…'
-        : 'Understanding your request…',
-    );
-
-    try {
-      const apiMessages = nextHistory
-        .filter((m) => m.id !== 'welcome')
-        .map((m) => ({
-          role: m.role,
-          content: m.content,
-          ...(m.images?.length ? { images: m.images } : {}),
-        }));
-      const result = await runMobileAgentTurn(apiMessages, (status) => {
-        setStatusText(status);
-      });
-
-      if (result.memoryOperations?.length) {
-        setMemories(await getAiMemories());
-      }
-
-      if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
-        invalidateLedger();
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `assistant_${Date.now()}`,
-          role: 'assistant',
-          content: result.reply,
-          executedTools: result.executedTools,
-          pendingActions: result.pendingActions,
-          resolvedActionIds: [],
-          skippedActionIds: [],
-        },
-      ]);
-    } catch (error) {
-      const msg = errorMessage(error, 'Could not reach AI engine');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err_${Date.now()}`,
-          role: 'assistant',
-          content: msg,
-        },
-      ]);
-      snackbar.show({ message: msg, tone: 'expense' });
-    } finally {
-      setSending(false);
-    }
+    await dispatchTurn(prompt, imagesToSend, { clearComposer: !overrideText });
   };
 
   const handleApproveAction = async (

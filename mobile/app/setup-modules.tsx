@@ -895,20 +895,19 @@ export default function SetupModulesScreen() {
 
             {aiChoice === 'enable' ? (
               <>
-                <View style={{ gap: space.sm }}>
-                  <SectionHeader title="Choose AI provider" />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                    {CLOUD_PROVIDER_PRESETS.map((preset) => (
-                      <Chip
-                        key={preset.id}
-                        label={preset.shortLabel}
-                        compact
-                        selected={aiProvider === preset.id}
-                        onPress={() => void handleSelectAiProvider(preset.id)}
-                      />
-                    ))}
-                  </View>
-                </View>
+                <SelectField
+                  label="AI Provider"
+                  value={aiProvider}
+                  options={CLOUD_PROVIDER_PRESETS.map((preset) => ({
+                    value: preset.id,
+                    label: preset.label,
+                    subtitle: preset.defaultModel,
+                  }))}
+                  onChange={(next) => void handleSelectAiProvider(next)}
+                  icon="sparkles-outline"
+                  sheetTitle="Choose AI Provider"
+                  sheetDescription="Select which AI service FinTrack should use."
+                />
 
                 <View style={{ gap: space.sm }}>
                   <SectionHeader title={`How to get a ${activeAiPreset.shortLabel} key`} />

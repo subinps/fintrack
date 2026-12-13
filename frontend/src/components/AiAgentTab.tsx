@@ -1534,49 +1534,44 @@ export function AiAgentWorkspace({
               </span>
             </div>
 
-            {/* Provider Selector Cards */}
+            {/* Provider Dropdown Selector */}
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">Choose provider</Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {providers.map((preset) => {
-                  const selected = config.provider === preset.id;
-                  const entry = config.entries[preset.id];
-                  const ready = preset.requiresApiKey
-                    ? Boolean(entry?.apiKey?.trim())
-                    : Boolean(entry?.baseUrl?.trim());
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() =>
-                        setConfig((prev) => ({ ...prev, provider: preset.id }))
-                      }
-                      className={cn(
-                        'flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all',
-                        selected
-                          ? 'border-primary bg-primary-soft/55 ring-2 ring-primary/20'
-                          : 'border-border bg-surface hover:border-border-strong',
-                      )}
-                    >
-                      <div className="flex w-full items-center justify-between gap-1">
-                        <span className="truncate text-[12.5px] font-semibold text-foreground">
-                          {preset.shortLabel || preset.label}
+              <Label htmlFor="ai-provider-select" className="text-xs text-muted-foreground">
+                AI Provider
+              </Label>
+              <Select
+                value={config.provider}
+                onValueChange={(next) =>
+                  setConfig((prev) => ({ ...prev, provider: next as WebLlmProviderId }))
+                }
+              >
+                <SelectTrigger id="ai-provider-select" className="w-full bg-surface">
+                  <SelectValue placeholder="Choose provider" />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.map((preset) => {
+                    const entry = config.entries[preset.id];
+                    const ready = preset.requiresApiKey
+                      ? Boolean(entry?.apiKey?.trim())
+                      : Boolean(entry?.baseUrl?.trim());
+                    return (
+                      <SelectItem key={preset.id} value={preset.id}>
+                        <span className="flex items-center gap-2">
+                          <span>{preset.label}</span>
+                          <span
+                            className={cn(
+                              'text-[10.5px]',
+                              ready ? 'text-success font-medium' : 'text-muted-foreground',
+                            )}
+                          >
+                            {ready ? '· Connected' : ''}
+                          </span>
                         </span>
-                        <span
-                          className={cn(
-                            'h-2 w-2 shrink-0 rounded-full',
-                            ready ? 'bg-success' : 'bg-muted-foreground/30',
-                          )}
-                          title={ready ? 'Configured' : 'Needs key'}
-                        />
-                      </div>
-                      <span className="line-clamp-1 font-mono text-[10.5px] text-muted-foreground">
-                        {entry?.model || preset.defaultModel}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
               {activePreset ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/65 px-3 py-2">
                   <p className="text-[11.5px] text-muted-foreground">{activePreset.hint}</p>
