@@ -9,7 +9,8 @@
     "web": "expo start --web --port 8082",
     "postinstall": "patch-package",
     "test": "jest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@expo-google-fonts/dm-sans": "^0.4.2",
