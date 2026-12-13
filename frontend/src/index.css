@@ -27,11 +27,11 @@
     --surface: 220 18% 97%;
     --surface-strong: 220 16% 90%;
 
-    --primary: 208 85% 43%;          /* #1170CC — 4.9:1 under a white label */
+    --primary: 18 72% 38%;           /* #A7441B — rich copper, >5.5:1 under a white label */
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 208 100% 95%;    /* blue wash */
-    --primary-strong: 208 90% 30%;   /* deep blue on the wash */
-    --primary-solid: 208 76% 43%;    /* #1170CC filled CTA */
+    --primary-soft: 20 80% 94%;      /* warm copper wash */
+    --primary-strong: 18 76% 28%;    /* deep copper on the wash */
+    --primary-solid: 18 72% 38%;     /* filled copper CTA */
 
     --secondary: 220 18% 94%;
     --secondary-foreground: 222 47% 10%;
@@ -61,7 +61,7 @@
     --border: 220 14% 90%;           /* #E2E6EC subtle hairline */
     --border-strong: 220 14% 80%;
     --input: 220 14% 86%;
-    --ring: 208 85% 43%;
+    --ring: 18 72% 38%;
     --surface-header: 0 0% 100%;
 
     --radius: 1.5rem;                /* 24px — the card radius */
@@ -73,8 +73,8 @@
     --shadow-lifted: 0 2px 4px -2px hsl(222 47% 11% / 0.1), 0 30px 60px -30px hsl(222 47% 11% / 0.3);
 
     /* Feature surfaces — the two gradients from the reference, plus their ink */
-    --feature-blue-from: 208 82% 50%;   /* #1580E8 */
-    --feature-blue-to: 208 76% 43%;     /* #1170CC */
+    --feature-blue-from: 18 76% 52%;   /* warm copper highlight */
+    --feature-blue-to: 14 72% 38%;     /* deep copper gradient end */
     --feature-violet-from: 247 90% 60%; /* #4F3DF5 */
     --feature-violet-to: 275 87% 45%;   /* #8A0FD9 */
     --feature-violet-ink: 275 88% 36%;  /* violet label on a white pill, 8:1 */
@@ -122,11 +122,11 @@
     --surface: 222 20% 5%;           /* #0A0C11 recessed fill */
     --surface-strong: 222 16% 13%;   /* #1C2029 control surface */
 
-    --primary: 208 88% 52%;          /* #1A8CF0 the signal */
-    --primary-foreground: 0 0% 100%;
-    --primary-soft: 210 62% 10%;     /* #0A1A2A lit wash */
-    --primary-strong: 207 89% 73%;   /* #7CC0F7 on the wash */
-    --primary-solid: 208 76% 43%;    /* #1170CC — 4.9:1 under a white label */
+    --primary: 20 100% 74%;          /* #FFA47A warm luminous copper */
+    --primary-foreground: 18 85% 9%;
+    --primary-soft: 18 46% 14%;      /* warm dark copper wash */
+    --primary-strong: 22 100% 86%;   /* highlight on copper wash */
+    --primary-solid: 18 72% 40%;     /* #B04A1C — >=4.5:1 under a white label */
 
     --secondary: 222 16% 11%;
     --secondary-foreground: 0 0% 100%;
@@ -155,7 +155,7 @@
     --border: 222 14% 12%;           /* #1A1D24 whisper-quiet divider */
     --border-strong: 222 14% 20%;    /* #2C313C */
     --input: 222 14% 17%;            /* #252933 */
-    --ring: 208 88% 52%;
+    --ring: 20 100% 74%;
     --surface-header: 222 18% 10%;   /* #151821 header icon buttons */
 
     --grid-line: 222 14% 12%;
@@ -288,8 +288,18 @@
   .palette-preview[data-palette='violet'] { background: hsl(260 24% 6%); }
 
   /* Accent themes — one attribute on <html>, one token swap, saved per browser.
-     The default is the blueprint blue; these four re-point --primary, --ring and the two
-     feature gradients so every page keeps a single accent. */
+     The default is Copper; these presets re-point --primary, --ring and the primary
+     feature gradient so every page keeps a single accent. */
+  [data-accent='azure'] {
+    --primary: 208 88% 52%;
+    --primary-foreground: 0 0% 100%;
+    --primary-soft: 210 62% 10%;
+    --primary-strong: 207 89% 73%;
+    --primary-solid: 208 76% 43%;
+    --ring: 208 88% 52%;
+    --feature-blue-from: 208 82% 50%;
+    --feature-blue-to: 208 76% 43%;
+  }
   [data-accent='violet'] {
     --primary: 258 88% 66%;
     --primary-foreground: 258 100% 7%;
@@ -334,17 +344,7 @@
     --feature-blue-to: 342 76% 40%;
   }
 
-  /* Curated accent presets */
-  [data-accent='copper'] {
-    --primary: 20 100% 74%;
-    --primary-foreground: 18 85% 9%;
-    --primary-soft: 18 46% 14%;
-    --primary-strong: 22 100% 86%;
-    --primary-solid: 18 72% 40%;
-    --ring: 20 100% 74%;
-    --feature-blue-from: 18 76% 52%;
-    --feature-blue-to: 14 72% 38%;
-  }
+  /* Copper is default on :root/.dark; remaining curated accent presets */
 
   [data-accent='cobalt'] {
     --primary: 227 100% 80%;
@@ -415,13 +415,13 @@
     --ring: 348 74% 42%;
   }
 
-  html:not(.dark)[data-accent='copper'] {
-    --primary: 18 72% 38%;
+  html:not(.dark)[data-accent='azure'] {
+    --primary: 208 85% 43%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 20 80% 94%;
-    --primary-strong: 18 76% 28%;
-    --primary-solid: 18 72% 38%;
-    --ring: 18 72% 38%;
+    --primary-soft: 208 100% 95%;
+    --primary-strong: 208 90% 30%;
+    --primary-solid: 208 76% 43%;
+    --ring: 208 85% 43%;
   }
 
   html:not(.dark)[data-accent='cobalt'] {

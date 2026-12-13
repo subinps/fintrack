@@ -17,11 +17,11 @@ const WEB_LIGHT = {
   popover: hsl(0, 0, 100),
   surface: hsl(220, 18, 97),
   surfaceStrong: hsl(220, 16, 90),
-  primary: hsl(208, 85, 43),
+  primary: hsl(18, 72, 38),
   onPrimary: hsl(0, 0, 100),
-  primarySoft: hsl(208, 100, 95),
-  primaryStrong: hsl(208, 90, 30),
-  primarySolid: hsl(208, 76, 43),
+  primarySoft: hsl(20, 80, 94),
+  primaryStrong: hsl(18, 76, 28),
+  primarySolid: hsl(18, 72, 38),
   secondary: hsl(220, 18, 94),
   muted: hsl(220, 18, 94),
   mutedForeground: hsl(217, 14, 38),
@@ -41,7 +41,7 @@ const WEB_LIGHT = {
   border: hsl(220, 14, 90),
   borderStrong: hsl(220, 14, 80),
   input: hsl(220, 16, 85),
-  ring: hsl(208, 85, 43),
+  ring: hsl(18, 72, 38),
   headerIcon: hsl(220, 16, 92),
 } as const;
 
@@ -52,11 +52,11 @@ const WEB_DARK = {
   popover: hsl(222, 18, 11),
   surface: hsl(222, 20, 5),
   surfaceStrong: hsl(222, 16, 13),
-  primary: hsl(208, 88, 52),
-  onPrimary: hsl(0, 0, 100),
-  primarySoft: hsl(210, 62, 10),
-  primaryStrong: hsl(207, 89, 73),
-  primarySolid: hsl(208, 76, 43),
+  primary: hsl(20, 100, 74),
+  onPrimary: hsl(18, 85, 9),
+  primarySoft: hsl(18, 46, 14),
+  primaryStrong: hsl(22, 100, 86),
+  primarySolid: hsl(18, 72, 40),
   secondary: hsl(222, 16, 11),
   muted: hsl(222, 16, 10),
   mutedForeground: hsl(215, 20, 65),
@@ -76,7 +76,7 @@ const WEB_DARK = {
   border: hsl(222, 14, 12),
   borderStrong: hsl(222, 14, 20),
   input: hsl(222, 14, 17),
-  ring: hsl(208, 88, 52),
+  ring: hsl(20, 100, 74),
   headerIcon: hsl(222, 18, 10),
 } as const;
 
@@ -212,7 +212,7 @@ export const COLORS: Record<ThemeName, Colors> = {
   amoled: buildColors('amoled'),
 };
 
-export type AccentId = 'cobalt' | 'emerald' | 'violet' | 'amber' | 'rose' | 'teal';
+export type AccentId = 'copper' | 'cobalt' | 'emerald' | 'violet' | 'amber' | 'rose' | 'teal';
 
 export interface AccentPreset {
   id: AccentId;
@@ -236,6 +236,25 @@ export interface AccentPreset {
 
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
   {
+    id: 'copper',
+    label: 'Copper',
+    swatch: '#C2592B',
+    light: {
+      primary: hsl(18, 72, 38),
+      primaryStrong: hsl(18, 76, 28),
+      primarySoft: hsl(20, 80, 94),
+      primarySolid: hsl(18, 72, 38),
+      ring: hsl(18, 72, 38),
+    },
+    dark: {
+      primary: hsl(20, 100, 74),
+      primaryStrong: hsl(22, 100, 86),
+      primarySoft: hsl(18, 46, 14),
+      primarySolid: hsl(18, 72, 40),
+      ring: hsl(20, 100, 74),
+    },
+  },
+  {
     id: 'cobalt',
     label: 'Cobalt',
     swatch: '#1674D6',
@@ -244,14 +263,14 @@ export const ACCENT_PRESETS: readonly AccentPreset[] = [
       primaryStrong: hsl(208, 90, 30),
       primarySoft: hsl(208, 100, 95),
       primarySolid: hsl(208, 76, 43),
-      ring: hsl(208, 85, 43),
+      ring: hsl(18, 72, 38),
     },
     dark: {
       primary: hsl(208, 88, 52),
       primaryStrong: hsl(207, 89, 73),
       primarySoft: hsl(210, 62, 10),
       primarySolid: hsl(208, 76, 43),
-      ring: hsl(208, 88, 52),
+      ring: hsl(20, 100, 74),
     },
   },
   {
@@ -352,7 +371,7 @@ export const ACCENT_PRESETS: readonly AccentPreset[] = [
 ] as const;
 
 export function applyAccent(base: Colors, accentId: AccentId, themeName: ThemeName): Colors {
-  if (accentId === 'cobalt') return base;
+  if (accentId === 'copper') return base;
   const preset = ACCENT_PRESETS.find((item) => item.id === accentId);
   if (!preset) return base;
   const variant = themeName === 'light' ? preset.light : preset.dark;

@@ -71,7 +71,8 @@ describe('palette parity with the web app', () => {
     expect(emerald.background).toBe(COLORS.dark.background);
     expect(emerald.foreground).toBe(COLORS.dark.foreground);
     expect(emerald.primary).not.toBe(COLORS.dark.primary);
-    expect(applyAccent(COLORS.light, 'cobalt', 'light')).toBe(COLORS.light);
+    expect(applyAccent(COLORS.light, 'copper', 'light')).toBe(COLORS.light);
+    expect(applyAccent(COLORS.light, 'cobalt', 'light').primary).not.toBe(COLORS.light.primary);
   });
 
   it('resolves font presets including Poppins default, DM Sans, Jakarta, Inter, Lexend, and system', () => {

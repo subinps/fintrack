@@ -3,8 +3,8 @@ export const CUSTOM_ACCENT_STORAGE_KEY = 'fynd.accent.custom';
 export const PALETTE_STORAGE_KEY = 'fynd.palette';
 
 export const ACCENTS = [
-  { id: 'azure', label: 'Azure (default)' },
-  { id: 'copper', label: 'Copper' },
+  { id: 'copper', label: 'Copper (default)' },
+  { id: 'azure', label: 'Azure' },
   { id: 'cobalt', label: 'Cobalt' },
   { id: 'ocean', label: 'Ocean' },
   { id: 'pine', label: 'Pine' },
@@ -48,17 +48,17 @@ export function isPaletteId(value: string | null): value is PaletteId {
 export function readStoredAccent(): AccentId {
   try {
     const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
-    return isAccentId(stored) ? stored : 'azure';
+    return isAccentId(stored) ? stored : 'copper';
   } catch {
-    return 'azure';
+    return 'copper';
   }
 }
 
 export function readStoredCustomHex(): string {
   try {
-    return localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) ?? '#1A8CF0';
+    return localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) ?? '#C2592B';
   } catch {
-    return '#1A8CF0';
+    return '#C2592B';
   }
 }
 
@@ -167,7 +167,7 @@ export function applyAccent(id: AccentId, customHex?: string, darkOverride?: boo
     const hex = customHex ?? readStoredCustomHex();
     const hsl = hexToHsl(hex);
     if (!hsl) {
-      applyAccent('azure');
+      applyAccent('copper');
       return;
     }
     const lightness = accessibleLightness(hsl.h, hsl.s, hsl.l, isDark);
@@ -190,7 +190,7 @@ export function applyAccent(id: AccentId, customHex?: string, darkOverride?: boo
     return;
   }
 
-  if (id !== 'azure') root.dataset.accent = id;
+  if (id !== 'copper') root.dataset.accent = id;
   persist(ACCENT_STORAGE_KEY, id);
 }
 

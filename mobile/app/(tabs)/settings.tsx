@@ -75,7 +75,7 @@ function SettingsScreenContent() {
     .join('')
     .toUpperCase();
 
-  const accentLabel = ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Cobalt';
+  const accentLabel = ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper';
   const modeLabel = mode === 'amoled' ? 'AMOLED' : mode.charAt(0).toUpperCase() + mode.slice(1);
   const densityLabel = density === 'compact' ? 'Compact' : 'Comfortable';
   const textLabel = textSize === 'large' ? 'Large text' : textSize === 'compact' ? 'Small text' : 'Default text';

@@ -187,7 +187,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const screenWidth = windowWidth > 0 ? windowWidth : 390;
   const wide = screenWidth >= 768;
   const [mode, setModeState] = useState<ThemeMode>('system');
-  const [accent, setAccentState] = useState<AccentId>('cobalt');
+  const [accent, setAccentState] = useState<AccentId>('copper');
   const [fontPreset, setFontPresetState] = useState<FontPreset>('poppins');
   const [textSize, setTextSizeState] = useState<TextSizePreset>('standard');
   const [density, setDensityState] = useState<DensityMode>('comfortable');

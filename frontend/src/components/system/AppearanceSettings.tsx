@@ -17,7 +17,7 @@ import {
 
 /** Full colour-theme control: theme mode, canvas palette, and a free custom accent. */
 export function AppearanceSettings() {
-  const [accent, setAccent] = useState<AccentId>('azure');
+  const [accent, setAccent] = useState<AccentId>('copper');
   const [customHex, setCustomHex] = useState(() => readStoredCustomHex());
   const [palette, setPalette] = useState<PaletteId>('void');
   const { resolvedTheme } = useTheme();
@@ -60,7 +60,7 @@ export function AppearanceSettings() {
         <button
           type="button"
           onClick={() => {
-            chooseAccent('azure');
+            chooseAccent('copper');
             choosePalette('void');
           }}
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-caption font-medium text-muted-foreground transition-colors duration-feedback ease-vault hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"

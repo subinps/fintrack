@@ -46,7 +46,7 @@ function parseCssColorRgb(input: string): [number, number, number] {
     else [r, g, b] = [c, 0, x];
     return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
   }
-  return [17, 112, 204];
+  return [176, 74, 28];
 }
 
 function mixToHex(a: [number, number, number], b: [number, number, number], t: number): string {

@@ -271,7 +271,7 @@ const DRAWABLE_SURFACE = `<?xml version="1.0" encoding="utf-8"?>
 
 const DRAWABLE_PRIMARY = `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#2563EB" />
+  <solid android:color="#B04A1C" />
   <corners android:radius="12dp" />
 </shape>
 `;

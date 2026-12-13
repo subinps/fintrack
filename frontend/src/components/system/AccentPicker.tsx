@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 /** D1.5: one accent at a time, saved per browser, applied through the primary token. */
 export function AccentPicker() {
-  const [accent, setAccent] = useState<AccentId>('azure');
+  const [accent, setAccent] = useState<AccentId>('copper');
 
   useEffect(() => {
     const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
