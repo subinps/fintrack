@@ -47,7 +47,10 @@
     },
     "extra": {
       "eas": {
-        "projectId": "0200b7e7-dd74-47e2-a2a7-202284c252e7"
+        "projectId": "3ca0c7d6-bdf1-4c7b-9f05-4627888d1789"
+      },
+      "router": {
+        "origin": false
       }
     },
     "owner": "subinps",
@@ -94,7 +97,7 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/0200b7e7-dd74-47e2-a2a7-202284c252e7"
+      "url": "https://u.expo.dev/3ca0c7d6-bdf1-4c7b-9f05-4627888d1789"
     }
   }
 }

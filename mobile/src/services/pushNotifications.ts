@@ -24,7 +24,7 @@ export function resolveExpoProjectId(): string | undefined {
   return (
     Constants.expoConfig?.extra?.eas?.projectId ??
     Constants.easConfig?.projectId ??
-    '0200b7e7-dd74-47e2-a2a7-202284c252e7'
+    '3ca0c7d6-bdf1-4c7b-9f05-4627888d1789'
   );
 }
 

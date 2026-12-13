@@ -40,6 +40,8 @@ yarn-error.log*
 
 #Keys
 *.keystore
-*.jkss
+*.jks
+google-services.json
+firebase.json
 # Uploaded receipt files (kept out of Postgres)
 uploads/
