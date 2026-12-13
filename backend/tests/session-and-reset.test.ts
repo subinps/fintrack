@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { classifyDeviceKind, cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../src/lib/session-device';
 import { resetUserFinancialData } from '../src/lib/reset-user-data';
 
@@ -44,6 +46,69 @@ describe('session device & IP helpers', () => {
                 },
             }),
             'Chrome on Windows',
+        );
+    });
+
+    it('parses major desktop, mobile, and native UAs accurately without AGPL ua-parser-js', () => {
+        const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')) as {
+            dependencies?: Record<string, string>;
+            devDependencies?: Record<string, string>;
+        };
+        assert.equal(pkg.dependencies?.['ua-parser-js'], undefined, 'AGPL ua-parser-js must not be a production dependency');
+        assert.equal(pkg.devDependencies?.['@types/ua-parser-js'], undefined, '@types/ua-parser-js should be removed');
+
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent':
+                        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+                },
+            }),
+            'Safari on macOS',
+        );
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent':
+                        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+                },
+            }),
+            'Apple iPhone · Safari on iOS',
+        );
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent':
+                        'Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0',
+                },
+            }),
+            'Firefox on Linux',
+        );
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent':
+                        'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+                },
+            }),
+            'Google Pixel 8 · Chrome on Android',
+        );
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent':
+                        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+                },
+            }),
+            'Edge on Windows',
+        );
+        assert.equal(
+            parseSessionDeviceName({
+                headers: {
+                    'user-agent': 'Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/AP1A)',
+                },
+            }),
+            'Google Pixel 8 · Android App',
         );
     });
 

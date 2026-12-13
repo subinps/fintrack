@@ -1,5 +1,4 @@
 import type express from 'express';
-import { UAParser } from 'ua-parser-js';
 
 /**
  * Normalize an IP address string for session display:
@@ -104,6 +103,42 @@ function stripQuoted(raw: unknown): string | null {
     return cleaned || null;
 }
 
+function parseAndroidModel(ua: string): string | undefined {
+    const match = /\bAndroid\b[^;)]*;\s*([^;)]+?)(?:\s+Build\/[^;)]*)?(?:;|\))/i.exec(ua);
+    const raw = match?.[1]?.trim();
+    if (!raw || /^(?:wv|K|U|Mobile|Linux)$/i.test(raw)) return undefined;
+    if (/^Pixel\b/i.test(raw)) return `Google ${raw}`;
+    if (/^SM-/i.test(raw)) return `Samsung ${raw}`;
+    if (/^(?:Redmi|POCO)\b/i.test(raw)) return `Xiaomi ${raw}`;
+    return raw;
+}
+
+function parseUserAgent(ua: string): { device?: string; browser?: string; osName?: string } {
+    let device: string | undefined;
+    if (/\biPhone\b/i.test(ua)) device = 'Apple iPhone';
+    else if (/\biPad\b/i.test(ua)) device = 'Apple iPad';
+    else if (/\biPod\b/i.test(ua)) device = 'Apple iPod';
+    else device = parseAndroidModel(ua);
+
+    let osName: string | undefined;
+    if (/\b(?:iPhone|iPad|iPod)\b/i.test(ua)) osName = 'iOS';
+    else if (/\bAndroid\b/i.test(ua)) osName = 'Android';
+    else if (/\bWindows NT\b/i.test(ua)) osName = 'Windows';
+    else if (/\b(?:Macintosh|Mac OS X)\b/i.test(ua)) osName = 'macOS';
+    else if (/\bCrOS\b/i.test(ua)) osName = 'Chrome OS';
+    else if (/\bLinux\b/i.test(ua)) osName = 'Linux';
+
+    let browser: string | undefined;
+    if (/\b(?:Edg|EdgA|EdgiOS)\//i.test(ua)) browser = 'Edge';
+    else if (/\b(?:OPR|Opera)\//i.test(ua)) browser = 'Opera';
+    else if (/\bSamsungBrowser\//i.test(ua)) browser = 'Samsung Browser';
+    else if (/\b(?:Firefox|FxiOS)\//i.test(ua)) browser = 'Firefox';
+    else if (/\b(?:Chrome|CriOS)\//i.test(ua)) browser = 'Chrome';
+    else if (/\bSafari\//i.test(ua)) browser = 'Safari';
+
+    return { device, browser, osName };
+}
+
 /**
  * Parse a human-friendly device label from request headers + User-Agent.
  * Recognizes native mobile headers (`X-Device-Name`, `okhttp`, `CFNetwork`, `Expo`)
@@ -132,10 +167,8 @@ export function parseSessionDeviceName(req: Pick<express.Request, 'headers'>): s
             return 'Mobile (Expo App)';
         }
         if (/okhttp|dalvik/i.test(ua)) {
-            const parser = new UAParser(ua);
-            const res = parser.getResult();
-            const model = [res.device.vendor, res.device.model].filter(Boolean).join(' ');
-            return model ? `${model} · Android App` : 'Android App';
+            const { device } = parseUserAgent(ua);
+            return device ? `${device} · Android App` : 'Android App';
         }
         if (/cfnetwork|darwin/i.test(ua) && !/mozilla|safari|chrome/i.test(ua)) {
             return 'iOS App';
@@ -143,11 +176,10 @@ export function parseSessionDeviceName(req: Pick<express.Request, 'headers'>): s
     }
 
     if (ua) {
-        const parser = new UAParser(ua);
-        const result = parser.getResult();
-        const device = [result.device.vendor, result.device.model].filter(Boolean).join(' ').trim();
-        const browser = result.browser.name?.trim();
-        const osName = result.os.name?.trim() || chPlatform || undefined;
+        const parsed = parseUserAgent(ua);
+        const device = parsed.device;
+        const browser = parsed.browser;
+        const osName = parsed.osName || chPlatform || undefined;
 
         if (browser && osName && device) {
             return `${device} · ${browser} on ${osName}`;
