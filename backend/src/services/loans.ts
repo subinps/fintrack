@@ -120,17 +120,21 @@ export const nextDueDate = (day: number, now: Date = new Date()): { due: string;
 };
 
 export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
-    const accounts = await prisma.account.findMany({
-        where: { userId, type: 'LIABILITY' },
-        orderBy: { name: 'asc' },
-    });
-    const splits = await prisma.transactionSplit.findMany({
-        where: { account: { userId, type: 'LIABILITY' }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
-        select: { accountId: true, amount: true },
-    });
+    const [accounts, balanceRows] = await Promise.all([
+        prisma.account.findMany({
+            where: { userId, type: 'LIABILITY' },
+            orderBy: { name: 'asc' },
+        }),
+        prisma.transactionSplit.groupBy({
+            by: ['accountId'],
+            where: { account: { userId, type: 'LIABILITY' }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+            _sum: { amount: true },
+        }),
+    ]);
+    const balanceMap = new Map(balanceRows.map((row) => [row.accountId, row._sum.amount ?? 0n]));
 
     return accounts.map((account) => {
-        const balancePaise = splits.filter((split) => split.accountId === account.id).reduce((sum, split) => sum + split.amount, 0n);
+        const balancePaise = balanceMap.get(account.id) ?? 0n;
         // Liability balances are negative credits; outstanding is the positive amount owed.
         const outstanding = balancePaise < 0n ? -balancePaise : balancePaise;
         const principal = account.loanPrincipalPaise ?? outstanding;
@@ -144,9 +148,16 @@ export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
         let payoffDate: string | null = null;
         if (rate !== null && tenure && outstanding > 0n) {
             const remainingMonths = emi > 0n ? Math.max(1, Math.ceil(Number(outstanding) / Number(emi))) : tenure;
-            schedule = amortise(outstanding, rate, remainingMonths, 24);
-            const full = amortise(outstanding, rate, remainingMonths, 600);
-            const interest = full.reduce((sum, row) => sum + BigInt(Math.round(Number(row.interest) * 100)), 0n);
+            const full = amortiseRaw(outstanding, rate, remainingMonths, 600);
+            schedule = full.slice(0, 24).map((row) => ({
+                month: row.month,
+                dueDate: row.dueDate,
+                emi: formatPaise(row.emiPaise),
+                interest: formatPaise(row.interestPaise),
+                principal: formatPaise(row.principalPaise),
+                balance: formatPaise(row.balancePaise),
+            }));
+            const interest = full.reduce((sum, row) => sum + row.interestPaise, 0n);
             interestRemaining = formatPaise(interest);
             const last = full[full.length - 1];
             payoffDate = last?.dueDate ?? null;

@@ -94,35 +94,55 @@ const importBackupSchema = z.object({
     transactions: z.array(importTransactionSchema).max(20_000),
 });
 
-// Export User Data (JSON)
+const stringifySafe = (value: unknown) =>
+    JSON.stringify(value, (_key, v) => (typeof v === 'bigint' ? v.toString() : v));
+
+// Export User Data (streaming JSON in O(500) heap batches)
 router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
 
-        // Fetch all data
-        const [accounts, categories, transactions] = await Promise.all([
+        const [accounts, categories] = await Promise.all([
             prisma.account.findMany({ where: { userId } }),
             prisma.category.findMany({ where: { userId } }),
-            prisma.transaction.findMany({
-                where: { userId },
-                include: { splits: true },
-            }),
         ]);
-
-        const exportData = {
-            version: 1,
-            exportedAt: new Date(),
-            accounts,
-            categories,
-            transactions,
-        };
 
         res.setHeader('Content-Disposition', `attachment; filename="fynd_money_backup_${new Date().toISOString().split('T')[0]}.json"`);
         res.setHeader('Content-Type', 'application/json');
-        res.send(JSON.stringify(exportData, (_key, value) => (typeof value === 'bigint' ? value.toString() : value), 2));
+
+        res.write(`{"version":1,"exportedAt":${JSON.stringify(new Date())},"accounts":${stringifySafe(accounts)},"categories":${stringifySafe(categories)},"transactions":[`);
+
+        const CHUNK_SIZE = 500;
+        let lastId = 0;
+        let wroteFirst = false;
+
+        while (!res.destroyed) {
+            const batch = await prisma.transaction.findMany({
+                where: { userId, id: { gt: lastId } },
+                include: { splits: true },
+                orderBy: { id: 'asc' },
+                take: CHUNK_SIZE,
+            });
+            if (batch.length === 0) break;
+
+            const parts: string[] = [];
+            for (const tx of batch) {
+                parts.push(`${wroteFirst ? ',' : ''}${stringifySafe(tx)}`);
+                wroteFirst = true;
+            }
+            res.write(parts.join(''));
+            lastId = batch[batch.length - 1].id;
+            if (batch.length < CHUNK_SIZE) break;
+        }
+
+        res.end(']}');
     } catch (error) {
         console.error('Export error:', error);
-        res.status(500).json({ error: 'Failed to export data' });
+        if (!res.headersSent) {
+            res.status(500).json({ error: 'Failed to export data' });
+        } else {
+            res.end();
+        }
     }
 });
 

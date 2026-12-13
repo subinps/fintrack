@@ -535,10 +535,26 @@ export async function listGroups(userId: string) {
     const groups = await prisma.splitGroup.findMany({
         where: { OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
         orderBy: { updatedAt: 'desc' },
-        include: {
-            members: { where: { status: { not: 'DECLINED' } } },
-            expenses: { where: { status: 'APPROVED' }, include: { shares: true } },
-            settlements: true,
+        select: {
+            id: true,
+            name: true,
+            emoji: true,
+            postingMode: true,
+            userId: true,
+            updatedAt: true,
+            members: {
+                where: { status: { not: 'DECLINED' } },
+                select: { id: true, name: true, email: true, status: true, userId: true, isMe: true, postAccountId: true, accountId: true, invitedAt: true },
+            },
+            expenses: {
+                where: { status: 'APPROVED' },
+                select: {
+                    paidById: true,
+                    amountPaise: true,
+                    shares: { select: { memberId: true, amountPaise: true } },
+                },
+            },
+            settlements: { select: { fromId: true, toId: true, amountPaise: true } },
         },
     });
 
@@ -2253,18 +2269,24 @@ export async function addExpense(
     const allGroupMembers = await prisma.splitMember.findMany({
         where: { groupId, status: { not: 'DECLINED' } },
     });
-    const priorGroupExpenses = await prisma.splitExpense.findMany({
-        where: { groupId },
-        select: { paidById: true, shares: { select: { memberId: true } } },
-    });
-    const priorSettlements = await prisma.splitSettlement.findMany({
-        where: { groupId },
-        select: { fromId: true, toId: true },
-    });
-    const priorActivity = buildActivitySet(priorGroupExpenses, priorSettlements);
-    const members = allGroupMembers.filter(
-        (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && priorActivity.has(member.id))
-    );
+    const hasInvited = allGroupMembers.some((member) => member.status === 'INVITED');
+    let members = allGroupMembers;
+    if (hasInvited) {
+        const activeRows = await prisma.$queryRaw<{ memberId: string }[]>`
+            SELECT DISTINCT e."paidById" AS "memberId" FROM "SplitExpense" e WHERE e."groupId" = ${groupId}
+            UNION
+            SELECT DISTINCT sh."memberId" AS "memberId" FROM "SplitShare" sh
+            JOIN "SplitExpense" e ON e."id" = sh."expenseId" WHERE e."groupId" = ${groupId}
+            UNION
+            SELECT DISTINCT s."fromId" AS "memberId" FROM "SplitSettlement" s WHERE s."groupId" = ${groupId}
+            UNION
+            SELECT DISTINCT s."toId" AS "memberId" FROM "SplitSettlement" s WHERE s."groupId" = ${groupId}
+        `;
+        const priorActivity = new Set(activeRows.map((row) => row.memberId));
+        members = allGroupMembers.filter(
+            (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && priorActivity.has(member.id))
+        );
+    }
     const memberIds = new Set(members.map((member) => member.id));
     if (!memberIds.has(input.paidById)) {
         throw new LedgerError(400, 'UNKNOWN_PAYER', 'Whoever paid must be a member of this group');

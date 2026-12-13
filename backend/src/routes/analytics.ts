@@ -3,7 +3,7 @@ import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { zonedDateParts } from '../lib/dates';
-import { snapshotNetWorth } from '../services/networth';
+import { computeNetWorth, snapshotNetWorth } from '../services/networth';
 import {
     getBankCashflow,
     getIncomeExpenseAnalytics,
@@ -13,25 +13,32 @@ import {
 
 const router = createAsyncRouter();
 
+const safeTimeZone = (zone?: string | null): string => {
+    const candidate = (zone ?? '').trim() || 'Asia/Kolkata';
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+        return candidate;
+    } catch {
+        return 'Asia/Kolkata';
+    }
+};
+
 router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
 
-        // Today's snapshot is recomputed and upserted, then the full series is returned.
-        await snapshotNetWorth(userId);
+        // Read historical snapshots and live today totals concurrently with zero write-on-GET.
+        const [history, userRow, liveTotals] = await Promise.all([
+            prisma.netWorthSnapshot.findMany({
+                where: { userId },
+                orderBy: { date: 'asc' },
+            }),
+            prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
+            computeNetWorth(userId),
+        ]);
 
-        const history = await prisma.netWorthSnapshot.findMany({
-            where: { userId },
-            orderBy: { date: 'asc' },
-        });
+        const zone = safeTimeZone(userRow?.timezone);
 
-        const zone = (await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
-
-        // Convert Decimal to Number for the JSON response. The snapshot date is a day
-        // marker held as the user's local midnight, so send it back as a calendar day:
-        // the raw instant reads as the previous day west of UTC and mislabels months.
-        // Rows written before the day marker was floored can share a day, so the later
-        // row of each day wins and the series stays one point per day.
         const byDay = new Map<string, { date: string; netWorth: number; assets: number; liabilities: number; at: number }>();
         for (const record of history) {
             const { year, month, day } = zonedDateParts(record.date, zone);
@@ -46,74 +53,78 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
                 at: record.date.getTime(),
             });
         }
-        res.json([...byDay.values()].map(({ at: _at, ...point }) => point));
+
+        const todayParts = zonedDateParts(new Date(), zone);
+        const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(todayParts.day).padStart(2, '0')}`;
+        byDay.set(todayKey, {
+            date: todayKey,
+            netWorth: liveTotals.netWorth,
+            assets: liveTotals.assets,
+            liabilities: liveTotals.liabilities,
+            at: Date.now(),
+        });
+
+        const sorted = [...byDay.values()]
+            .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+            .map(({ at: _at, ...point }) => point);
+        res.json(sorted);
     } catch (error) {
         console.error('Error fetching net worth history:', error);
         res.status(500).json({ error: 'Failed to fetch net worth history' });
     }
 });
 
+router.post('/net-worth-history/snapshot', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const snapshot = await snapshotNetWorth(req.user!.id);
+        res.status(201).json(snapshot);
+    } catch (error) {
+        console.error('Error creating net worth snapshot:', error);
+        res.status(500).json({ error: 'Failed to snapshot net worth' });
+    }
+});
+
 router.get('/balance-history/:accountId', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { accountId } = req.params;
-        const { period = 'day' } = req.query; // 'day' or 'month'
+        const accountId = Number.parseInt(req.params.accountId, 10);
+        if (!Number.isInteger(accountId) || accountId <= 0) {
+            return res.status(400).json({ error: 'Invalid account id' });
+        }
+        const period = req.query.period === 'month' ? 'month' : 'day';
         const userId = req.user!.id;
 
-        // Verify account ownership
-        const account = await prisma.account.findFirst({
-            where: { id: parseInt(accountId), userId }
-        });
+        const [account, userRow] = await Promise.all([
+            prisma.account.findFirst({
+                where: { id: accountId, userId },
+                select: { id: true },
+            }),
+            prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
+        ]);
 
         if (!account) {
             return res.status(404).json({ error: 'Account not found' });
         }
 
-        const zone = (await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
+        const zone = safeTimeZone(userRow?.timezone);
+        const formatPattern = period === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD';
+        const buckets = await prisma.$queryRaw<{ bucket: string; balance: bigint }[]>`
+            SELECT period_key AS "bucket",
+                   SUM(delta) OVER (ORDER BY period_key ASC)::bigint AS "balance"
+            FROM (
+                SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, ${formatPattern}) AS period_key,
+                       COALESCE(SUM(s."amount"), 0)::bigint AS delta
+                FROM "TransactionSplit" s
+                JOIN "Transaction" t ON t."id" = s."transactionId"
+                WHERE s."accountId" = ${accountId}
+                  AND t."userId" = ${userId}
+                  AND t."status" = 'COMPLETED'
+                  AND t."deletedAt" IS NULL
+                GROUP BY period_key
+            ) grouped
+            ORDER BY period_key ASC
+        `;
 
-        // Fetch all splits ordered by date. Only the amount and the date are used,
-        // so the join stops at those two columns instead of the whole transaction.
-        const splits = await prisma.transactionSplit.findMany({
-            where: {
-                accountId: parseInt(accountId),
-                transaction: { status: 'COMPLETED' }
-            },
-            select: { amount: true, transaction: { select: { date: true } } },
-            orderBy: { transaction: { date: 'asc' } }
-        });
-
-        let runningBalance = BigInt(0);
-        const history = new Map<string, number>();
-
-        // Calculate running balance and store based on period
-        splits.forEach(split => {
-            runningBalance += BigInt(split.amount);
-
-            // Bucket by the user's own calendar: a UTC key files an evening transaction
-            // under the previous day east of UTC.
-            const { year, month, day } = zonedDateParts(new Date(split.transaction.date), zone);
-
-            let key = '';
-            if (period === 'month') {
-                // YYYY-MM
-                key = `${year}-${String(month).padStart(2, '0')}`;
-            } else {
-                // YYYY-MM-DD
-                key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            }
-
-            // Store/Overwrite balance for this key (so we get the closing balance of the period)
-            history.set(key, Number(runningBalance));
-        });
-
-        // Convert to array
-        const result = Array.from(history).map(([date, balance]) => ({ date, balance }));
-
-        // If month view, we might want to ensure we have a point for every month since start?
-        // For now, let's return the points where activity happened. 
-        // Ideally, we should fill gaps, but let's see how it looks first.
-
-        res.json(result);
-
+        res.json(buckets.map((row) => ({ date: row.bucket, balance: Number(row.balance) })));
     } catch (error) {
         console.error('Error fetching balance history:', error);
         res.status(500).json({ error: 'Failed to fetch balance history' });

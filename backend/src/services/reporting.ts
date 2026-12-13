@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { featureKeys, matchesAnyKey } from '../lib/categories';
@@ -18,29 +19,34 @@ interface RawSplit {
 }
 
 const loadSplits = async (userId: string, from?: Date, to?: Date): Promise<RawSplit[]> => {
-    const splits = await prisma.transactionSplit.findMany({
-        where: {
-            transaction: {
-                userId,
-                status: 'COMPLETED', deletedAt: null,
-                ...(from || to
-                    ? {
-                          date: {
-                              ...(from ? { gte: from } : {}),
-                              ...(to ? { lte: to } : {}),
-                          },
-                      }
-                    : {}),
-            },
-        },
-        select: { accountId: true, amount: true, account: { select: { name: true, type: true, subType: true } } },
-    });
-    return splits.map((split) => ({
-        accountId: split.accountId,
-        amount: split.amount,
-        accountType: split.account.type as AccountType,
-        accountName: split.account.name,
-        accountSubType: split.account.subType,
+    const rows = await prisma.$queryRaw<{
+        accountId: number;
+        amount: bigint;
+        accountType: string;
+        accountName: string;
+        accountSubType: string | null;
+    }[]>`
+        SELECT s."accountId" AS "accountId",
+               COALESCE(SUM(s."amount"), 0)::bigint AS "amount",
+               a."type"::text AS "accountType",
+               a."name" AS "accountName",
+               a."subType" AS "accountSubType"
+        FROM "TransactionSplit" s
+        JOIN "Transaction" t ON t."id" = s."transactionId"
+        JOIN "Account" a ON a."id" = s."accountId"
+        WHERE t."userId" = ${userId}
+          AND t."status" = 'COMPLETED'
+          AND t."deletedAt" IS NULL
+          ${from ? Prisma.sql`AND t."date" >= ${from}` : Prisma.empty}
+          ${to ? Prisma.sql`AND t."date" <= ${to}` : Prisma.empty}
+        GROUP BY s."accountId", a."type", a."name", a."subType"
+    `;
+    return rows.map((row) => ({
+        accountId: row.accountId,
+        amount: row.amount,
+        accountType: row.accountType as AccountType,
+        accountName: row.accountName,
+        accountSubType: row.accountSubType,
     }));
 };
 

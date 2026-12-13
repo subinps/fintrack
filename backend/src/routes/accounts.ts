@@ -395,7 +395,7 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
     let openingBalance = BigInt(0);
 
     if (startDate) {
-        const previousSplits = await prisma.transactionSplit.findMany({
+        const openingAgg = await prisma.transactionSplit.aggregate({
             where: {
                 accountId,
                 transaction: {
@@ -404,9 +404,9 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
                     date: { lt: new Date(startDate) }
                 }
             },
-            select: { amount: true },
+            _sum: { amount: true },
         });
-        openingBalance = previousSplits.reduce((sum, split) => sum + BigInt(split.amount), BigInt(0));
+        openingBalance = openingAgg._sum.amount ?? BigInt(0);
 
         whereClause.transaction = {
             status: 'COMPLETED',
@@ -431,7 +431,7 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
             transaction: {
                 include: {
                     splits: {
-                        include: { account: true }
+                        include: { account: { select: { id: true, name: true } } }
                     }
                 }
             }
@@ -439,148 +439,7 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
         orderBy: { transaction: { date: 'asc' } }
     });
 
-    const rows: any[] = [];
-    let runningBalance = openingBalance;
-
-    // If there is an opening balance from previous period, add it as a row
-    if (startDate && openingBalance !== BigInt(0)) {
-        rows.push({
-            id: 'opening',
-            date: startDate,
-            description: 'Opening Balance',
-            accountInvolved: '-',
-            debit: openingBalance > 0 ? (Number(openingBalance) / 100).toFixed(2) : '',
-            credit: openingBalance < 0 ? (Math.abs(Number(openingBalance)) / 100).toFixed(2) : '',
-            balance: (Number(runningBalance) / 100).toFixed(2),
-            isOpening: true
-        });
-    }
-
-    splits.forEach(split => {
-        const amount = BigInt(split.amount);
-        runningBalance += amount;
-
-        const transaction = split.transaction;
-        const otherSplits = transaction.splits.filter(s => s.id !== split.id);
-
-        const mySign = amount > 0 ? 1 : -1;
-        const opposingSplits = otherSplits.filter(s => {
-            const sAmount = BigInt(s.amount);
-            return (sAmount > 0 ? 1 : -1) !== mySign;
-        });
-
-        if (opposingSplits.length > 0) {
-            opposingSplits.forEach(oppSplit => {
-                // Logic: If I am debited 100, and there are 2 credits of 50 each.
-                // I want to show 2 rows of 50 debit each.
-                // But wait, if I have 1 split and they have 2, I can't easily split my amount unless I know the ratio.
-                // Simplified Logic: 
-                // If 1-to-1 or 1-to-Many (where I am the 1), we can show details.
-                // If Many-to-Many or Many-to-1 (where I am one of Many), it's harder.
-
-                // For now, let's stick to the previous logic:
-                // We just list the opposing account. 
-                // BUT, we need to be careful about the amount. 
-                // If we just list opposing amount, it might not sum up to my amount if there are multiple of me.
-
-                // Let's use the "Account Involved" column to list them, but keep the amount as MY amount split?
-                // No, the user wants to see "What did I spend this 100 on?" -> "50 for Food, 50 for Tax".
-
-                // If I am the only split on my side:
-                const mySideSplits = transaction.splits.filter(s => (BigInt(s.amount) > 0 ? 1 : -1) === mySign);
-
-                if (mySideSplits.length === 1) {
-                    // I am the only one on my side. I can split my row into multiple rows based on opposing splits.
-                    const oppAmount = BigInt(oppSplit.amount);
-                    // The amount shown for this row should be the portion of MY amount that corresponds to this opposing split.
-                    // Since I am the only one, the opposing split's amount (inverted) is exactly what corresponds to me.
-                    const rowAmount = -oppAmount;
-
-                    let debit = '';
-                    let credit = '';
-
-                    if (rowAmount > 0) {
-                        debit = (Number(rowAmount) / 100).toFixed(2);
-                    } else if (rowAmount < 0) {
-                        credit = (Math.abs(Number(rowAmount)) / 100).toFixed(2);
-                    }
-
-                    rows.push({
-                        id: transaction.id,
-                        date: transaction.date.toISOString().split('T')[0],
-                        description: transaction.description,
-                        accountInvolved: oppSplit.account.name,
-                        debit,
-                        credit,
-                        balance: (Number(runningBalance) / 100).toFixed(2), // Note: This running balance is technically "after the whole transaction", but for display we might want intermediate? 
-                        // Actually, showing the same final balance for all rows of the same transaction is common in some ledgers, 
-                        // OR we calculate intermediate. Let's stick to final balance for simplicity for now, or it gets very complex.
-                        // Wait, if we split into rows, the balance should update row by row?
-                        // If we split 100 into 50 and 50.
-                        // Row 1: 50. Balance = Start + 50.
-                        // Row 2: 50. Balance = Start + 100.
-                        // Yes, that looks better.
-                    });
-                } else {
-                    // Complex case (Many-to-Many). Just show one row for me.
-                    // We can't easily attribute specific opposing splits to me.
-                    // Fallback to single row.
-                    // But we are inside a loop of opposing splits? No, we need to break this.
-                }
-            });
-
-            // If we were in the "Complex" case, we didn't push any rows yet.
-            const mySideSplits = transaction.splits.filter(s => (BigInt(s.amount) > 0 ? 1 : -1) === mySign);
-            if (mySideSplits.length > 1) {
-                let debit = '';
-                let credit = '';
-
-                if (amount > 0) {
-                    debit = (Number(amount) / 100).toFixed(2);
-                } else if (amount < 0) {
-                    credit = (Math.abs(Number(amount)) / 100).toFixed(2);
-                }
-
-                rows.push({
-                    id: transaction.id,
-                    date: transaction.date.toISOString().split('T')[0],
-                    description: transaction.description,
-                    accountInvolved: 'Split / Multiple',
-                    debit,
-                    credit,
-                    balance: (Number(runningBalance) / 100).toFixed(2)
-                });
-            } else {
-                // We handled the 1-to-Many case above.
-                // BUT wait, the running balance logic in the loop above was tricky.
-                // If we split into multiple rows, we need to increment running balance per row.
-                // Let's re-do the loop to handle balance correctly.
-            }
-        } else {
-            // No opposing splits? (e.g. unbalanced transaction or error). Show raw.
-            let debit = '';
-            let credit = '';
-
-            if (amount > 0) {
-                debit = (Number(amount) / 100).toFixed(2);
-            } else if (amount < 0) {
-                credit = (Math.abs(Number(amount)) / 100).toFixed(2);
-            }
-
-            rows.push({
-                id: transaction.id,
-                date: transaction.date.toISOString().split('T')[0],
-                description: transaction.description,
-                accountInvolved: 'Unknown',
-                debit,
-                credit,
-                balance: (Number(runningBalance) / 100).toFixed(2)
-            });
-        }
-    });
-
-    // RE-IMPLEMENTING LOOP FOR CORRECT BALANCE
-    // Clear rows and re-calculate to be safe and clean
+    // Calculate running balance and opposing accounts in a single pass.
     const finalRows: any[] = [];
     let currentBalance = openingBalance;
 
