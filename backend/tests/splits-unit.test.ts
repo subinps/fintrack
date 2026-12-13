@@ -116,6 +116,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                 { id: 'mem-c', name: 'Charlie', userId: null, isMe: false, status: 'ACTIVE' },
             ];
         }) as any;
+        prisma.splitExpense.findMany = (async () => []) as any;
+        prisma.splitSettlement.findMany = (async () => []) as any;
         prisma.splitExpense.create = (async (args: any) => ({
             id: 'exp-1',
             groupId: 'grp-1',
@@ -357,6 +359,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             status: 'APPROVED',
             shares: args.data.shares.create.map((s: any) => ({ ...s, transactionId: null })),
         })) as any;
+        prisma.splitExpense.findMany = (async () => []) as any;
+        prisma.splitSettlement.findMany = (async () => []) as any;
         prisma.account.findFirst = (async (args: any) => {
             if (args?.where?.id === 60) return { id: 60, type: 'ASSET' };
             if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
@@ -458,6 +462,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                 { id: 'mem-b', name: 'Bob', userId: 'user-b', isMe: false, status: 'ACTIVE' },
             ];
         }) as any;
+        prisma.splitExpense.findMany = (async () => []) as any;
+        prisma.splitSettlement.findMany = (async () => []) as any;
         prisma.splitExpense.create = (async (args: any) => ({
             id: 'exp-inc',
             groupId: 'grp-1',
@@ -565,6 +571,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.user.findFirst = (async () => null) as any;
         prisma.$queryRaw = (async () => []) as any;
         prisma.splitMember.findFirst = (async () => null) as any;
+        prisma.splitMember.findMany = (async () => []) as any;
         prisma.splitMember.create = (async (args: any) => {
             const row = { id: 'mem-new', ...args.data };
             createdMembers.push(row);
@@ -655,6 +662,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                 { memberId: 'mem-b', amountPaise: 10000n, transactionId: null },
             ],
         };
+        prisma.splitExpense.findMany = (async () => []) as any;
+        prisma.splitSettlement.findMany = (async () => []) as any;
         prisma.splitExpense.create = (async () => createdExpense) as any;
         prisma.splitExpense.findFirst = (async () => createdExpense) as any;
         prisma.account.findFirst = (async (args: any) => {
