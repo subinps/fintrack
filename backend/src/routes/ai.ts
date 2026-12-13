@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
@@ -12,7 +13,7 @@ import {
     runInHouseAgentTurn,
 } from '../services/ai-agent';
 
-const router = Router();
+const router = createAsyncRouter();
 router.use(authenticateToken);
 
 const providerEnum = z.enum([

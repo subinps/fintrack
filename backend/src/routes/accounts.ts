@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { Account, Prisma, TransactionSplit } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -12,7 +13,7 @@ import { recordSubType } from '../lib/category-store';
 import { openingBalanceAccount } from '../lib/opening-balance';
 import { createAccount, updateAccount } from '../services/accounts';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 // Get all accounts
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {

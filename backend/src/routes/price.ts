@@ -1,9 +1,10 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken } from '../middleware/auth';
 import { fetchLastClosingPrice, lookupSymbol, searchTickers } from '../lib/market-price';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const SYMBOL_PATTERN = /^[A-Za-z0-9.\-^]{1,16}$/;
 const MAX_BATCH_SYMBOLS = 50;

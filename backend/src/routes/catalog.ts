@@ -1,9 +1,10 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { mcpToolCatalog } from '../mcp/server';
 import { readLimiter } from '../lib/validation';
 import { collectRoutes } from '../lib/route-catalog';
 
-const router = Router();
+const router = createAsyncRouter();
 
 /**
  * The published tool list, without a session. The API reference page reads this

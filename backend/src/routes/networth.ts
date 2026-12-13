@@ -1,9 +1,10 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { computeNetWorth, computeNetWorthAccounts, computeNetWorthTimeline, snapshotNetWorth } from '../services/networth';
 import { enqueue, QUEUES } from '../lib/queue';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 // POST /api/networth/recompute — recompute now, persist today's snapshot, and re-queue.
 router.post('/recompute', authenticateToken, async (req: AuthRequest, res) => {

@@ -1,10 +1,11 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { canonicalLabel, canonicalSubType, isSystemCategory } from '../lib/categories';
 import multer from 'multer';
 
-const router = express.Router();
+const router = createAsyncRouter();
 const upload = multer({ storage: multer.memoryStorage() });
 
 // Export User Data (JSON)

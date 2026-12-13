@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { renderInviteResultPage } from '../lib/email';
@@ -33,7 +34,7 @@ import {
 } from '../services/splits';
 import { LedgerError } from '../services/ledger';
 
-const router = Router();
+const router = createAsyncRouter();
 
 // Email invitation acceptance / decline links (signed token, clicked directly from mail clients)
 router.get('/invites/accept', async (req, res) => {

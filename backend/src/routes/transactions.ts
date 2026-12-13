@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
@@ -26,7 +27,7 @@ const upload = multer({
     limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
 });
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 // Ledger writes are the endpoints a script or a retry loop abuses; every
 // non-GET on this router shares one 300-per-15-minutes bucket per IP.

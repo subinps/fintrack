@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createAsyncRouter } from '../lib/async-handler';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -20,7 +21,7 @@ import {
 import { isFinScript, checkFinScript } from '../services/finscript';
 import { logger } from '../lib/logger';
 
-const router = Router();
+const router = createAsyncRouter();
 
 const triggerTypeSchema = z.enum(['MANUAL', 'SCHEDULE', 'EVENT', 'WEBHOOK']);
 const eventSchema = z.enum([

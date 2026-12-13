@@ -1,11 +1,12 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { capitalGainsStatement } from '../services/capital-gains';
 import { getProfile, taxSummary } from '../services/tax';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const profileSchema = z.object({
     fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),

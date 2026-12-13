@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { isoDateSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
@@ -17,7 +18,7 @@ import {
     updateGoal,
 } from '../services/goals';
 
-const router = Router();
+const router = createAsyncRouter();
 
 router.use(authenticateToken);
 

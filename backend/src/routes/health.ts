@@ -1,9 +1,10 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { isQueueStarted } from '../lib/queue';
 import { isWorkerRunning, queueDepth } from '../jobs';
 
-const router = Router();
+const router = createAsyncRouter();
 
 /**
  * Liveness: the process is up. No dependency checks, so it stays green in split

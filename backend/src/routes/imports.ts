@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import multer from 'multer';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -13,7 +14,7 @@ import { openingBalanceAccount } from '../lib/opening-balance';
 import { strictLimiter } from '../lib/validation';
 import { accountsTemplate } from '../services/report-files';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 // Parsing an upload is the most expensive thing a user can ask for, so it gets a
 // tighter bucket than the global limiter: 60 writes per 15 minutes per IP.

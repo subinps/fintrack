@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createAsyncRouter } from '../lib/async-handler';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -539,7 +540,7 @@ function sanitizeRegistrationBody(req: Request, _res: Response, next: NextFuncti
 }
 
 export function buildMcpOAuthRouter(): express.Router {
-    const router = express.Router();
+    const router = createAsyncRouter();
 
     const protectedResourceHandler = (req: Request, res: Response) => {
         const origin = requestOrigin(req);

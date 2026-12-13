@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
@@ -14,7 +15,7 @@ import {
     type ItemStatus,
 } from '../services/budgets';
 
-const router = Router();
+const router = createAsyncRouter();
 
 router.use(authenticateToken);
 

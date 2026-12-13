@@ -1,10 +1,11 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { investmentAnalytics } from '../services/investments';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 router.get('/analytics', authenticateToken, async (req: AuthRequest, res) => {
     try {

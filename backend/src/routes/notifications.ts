@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { clearNotifications, listNotifications, markRead } from '../services/notifications';
@@ -13,7 +14,7 @@ import {
 } from '../services/push';
 import { prisma } from '../lib/prisma';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const pushPrefsSchema = z.object({
     enabled: z.boolean().optional(),

@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { balanceSheet, cashFlow, profitAndLoss, trialBalance } from '../services/reporting';
 import { reportWorkbook } from '../services/report-files';
@@ -6,7 +7,7 @@ import { LedgerError } from '../services/ledger';
 import { prisma } from '../lib/prisma';
 import { zonedDateParts } from '../lib/dates';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const date = (value: unknown, fallback: Date): Date => {
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(`${value}T00:00:00Z`);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { RRule } from 'rrule';
 import { Prisma, RecurringRule } from '@prisma/client';
@@ -27,7 +28,7 @@ import {
 } from '../services/recurring';
 import { logger } from '../lib/logger';
 
-const router = Router();
+const router = createAsyncRouter();
 
 const templateSchema = z.object({
     description: z.string().trim().min(1).max(200),

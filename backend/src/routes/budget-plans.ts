@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '../lib/prisma';
@@ -28,7 +29,7 @@ import {
     type PlanStatus,
 } from '../services/budget-plans';
 
-const router = Router();
+const router = createAsyncRouter();
 
 router.use(authenticateToken);
 

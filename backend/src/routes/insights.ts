@@ -1,8 +1,9 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { digest, insights, search } from '../services/insights';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 router.get('/search', authenticateToken, async (req: AuthRequest, res) => {
     try {

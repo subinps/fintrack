@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createAsyncRouter } from '../lib/async-handler';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -7,7 +8,7 @@ import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validat
 import { issueToken } from '../services/tokens';
 import { mcpToolCatalog } from '../mcp/server';
 
-const router = Router();
+const router = createAsyncRouter();
 
 router.use(authenticateToken);
 

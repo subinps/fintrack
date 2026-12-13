@@ -1,4 +1,5 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -14,7 +15,7 @@ import {
     writeAttachmentFile,
 } from '../lib/attachment-store';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'application/pdf']);
 

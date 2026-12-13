@@ -1,10 +1,11 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { CATEGORY_TYPES } from '../lib/default-categories';
 import { canonicalSubType, defaultCategoryRows, isSystemCategory, slug, systemFeature } from '../lib/categories';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const isKnownType = (type: string) => CATEGORY_TYPES.includes(type);
 

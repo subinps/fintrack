@@ -1,9 +1,10 @@
 import express from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { completeReconciliation, listLines, summarise, undoReconciliation, adjustmentSuggestion } from '../services/reconciliation';
 import { LedgerError } from '../services/ledger';
 
-const router = express.Router();
+const router = createAsyncRouter();
 
 const parseId = (value: string): number => {
     const id = Number.parseInt(value, 10);

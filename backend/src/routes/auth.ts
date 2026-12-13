@@ -23,10 +23,11 @@ import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
 import { claimPendingSplitInvitesForUser } from '../services/splits';
 import { prisma } from '../lib/prisma';
+import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 
-const router = express.Router();
+const router = createAsyncRouter();
 function getJwtSecret(): string {
     const secret = process.env.JWT_SECRET;
     if (!secret) throw new Error('JWT_SECRET environment variable is required');
@@ -892,7 +893,7 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 // Revoke All Other Sessions
-router.delete('/sessions/others', authenticateToken, async (req: AuthRequest, res) => {
+router.delete('/sessions/others', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
     try {
         const { password, confirm, currentRefreshToken } = req.body ?? {};
         const userId = req.user!.id;
@@ -1324,7 +1325,8 @@ const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) 
             return res.status(404).json({ error: 'User not found' });
         }
 
-        if (user.hasPassword) {
+        const isChangingExisting = user.hasPassword;
+        if (isChangingExisting) {
             if (!currentPassword) {
                 return res.status(400).json({ error: 'Current password is required' });
             }
@@ -1335,23 +1337,44 @@ const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) 
         }
 
         const hashedPassword = await bcrypt.hash(newPassword, 12);
-        await prisma.user.update({
-            where: { id: user.id },
-            data: { password: hashedPassword, hasPassword: true },
-        });
+        const presentedRefreshToken =
+            (typeof req.body?.currentRefreshToken === 'string' && req.body.currentRefreshToken) ||
+            readRefreshToken(req) ||
+            '';
+        const currentHashedToken = presentedRefreshToken ? hashToken(presentedRefreshToken) : null;
 
-        res.json({ message: user.hasPassword ? 'Password updated' : 'Password created', hasPassword: true });
+        if (isChangingExisting) {
+            await prisma.$transaction([
+                prisma.user.update({
+                    where: { id: user.id },
+                    data: { password: hashedPassword, hasPassword: true },
+                }),
+                prisma.session.deleteMany({
+                    where: {
+                        userId: user.id,
+                        ...(currentHashedToken ? { token: { not: currentHashedToken } } : {}),
+                    },
+                }),
+            ]);
+        } else {
+            await prisma.user.update({
+                where: { id: user.id },
+                data: { password: hashedPassword, hasPassword: true },
+            });
+        }
+
+        res.json({ message: isChangingExisting ? 'Password updated' : 'Password created', hasPassword: true });
     } catch (error) {
         console.error('Set password error:', error);
         res.status(500).json({ error: 'Server error' });
     }
 };
 
-router.post('/set-password', authenticateToken, handleSetPassword);
-router.post('/change-password', authenticateToken, handleSetPassword);
+router.post('/set-password', authenticateToken, authLimiter, handleSetPassword);
+router.post('/change-password', authenticateToken, authLimiter, handleSetPassword);
 
 // Refresh Token - Get new access token using refresh token
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', authLimiter, async (req, res) => {
     try {
         const presentedToken = readRefreshToken(req);
         const fromCookie = Boolean((req as express.Request & { cookies?: Record<string, string> }).cookies?.[REFRESH_COOKIE]);

@@ -1,10 +1,11 @@
 import { Router } from 'express';
+import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { zonedDateParts } from '../lib/dates';
 import { snapshotNetWorth } from '../services/networth';
 
-const router = Router();
+const router = createAsyncRouter();
 
 router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res) => {
     try {

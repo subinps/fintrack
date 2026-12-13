@@ -45,7 +45,7 @@ import { authenticatePersonalToken } from './services/tokens';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { logger } from './lib/logger';
 import { assertRuntimeEnv } from './lib/env';
-import { LedgerError } from './services/ledger';
+import { globalErrorHandler } from './lib/async-handler';
 import { startWorker } from './jobs';
 import { registerBudgetAlertHandlers } from './jobs/budget-alerts';
 import { registerAutomationEventHandlers } from './services/automation';
@@ -88,7 +88,9 @@ app.use(cors({
 // Compress JSON and text assets. Dashboard JSON is the largest payload this API
 // sends and it is highly repetitive, so gzip/brotli pays for itself.
 app.use(compression());
-app.use(express.json());
+// AI agent endpoints accept up to 3 base64 receipt images; keep general JSON bodies tightly bounded.
+app.use('/api/ai', express.json({ limit: '16mb' }));
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(pinoHttp({
     logger,
@@ -231,13 +233,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 // Global Error Handler
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (err instanceof LedgerError) {
-        return res.status(err.statusCode).json({ error: err.message, code: err.code });
-    }
-    logger.error({ err }, 'unhandled request error');
-    res.status(500).json({ error: 'Something went wrong!' });
-});
+app.use(globalErrorHandler);
 
 async function deployMigrations() {
     // Applying migrations from inside the API process races every time it runs in
