@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -74,7 +74,8 @@ import {
   type RunStatus,
   type TriggerType,
 } from '../hooks/useAutomations';
-import { FinScriptEditor, type FinScriptEditorHandle } from './automations/FinScriptEditor';
+import type { FinScriptEditorHandle } from './automations/FinScriptEditor';
+const FinScriptEditor = lazy(() => import('./automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
 import { ScriptExplorerPanel } from './automations/ScriptExplorerPanel';
 import type { DiagnosticMarker, FinScriptRuntimeContext } from './automations/FinScriptLanguage';
 
@@ -752,16 +753,18 @@ function TabScriptStudio({
             onInsert={(code) => editorRef.current?.insertSnippet(code)}
             onRevealLine={(line) => editorRef.current?.revealLine(line)}
           />
-          <FinScriptEditor
-            ref={editorRef}
-            value={script}
-            onChange={setScript}
-            context={ledgerContext}
-            height={420}
-            ariaLabel="Script Studio editor"
-            onDiagnosticsChange={setDiagnostics}
-            onRunRehearsal={runDry}
-          />
+          <Suspense fallback={<div className="h-[420px] w-full animate-pulse rounded-xl bg-surface" />}>
+            <FinScriptEditor
+              ref={editorRef}
+              value={script}
+              onChange={setScript}
+              context={ledgerContext}
+              height={420}
+              ariaLabel="Script Studio editor"
+              onDiagnosticsChange={setDiagnostics}
+              onRunRehearsal={runDry}
+            />
+          </Suspense>
           <DiagnosticsStrip diagnostics={diagnostics} onJump={(line) => editorRef.current?.revealLine(line)} />
 
           <div className="border-t border-border/60 pt-2">
@@ -1633,16 +1636,18 @@ function AutomationEditor({
             onToggleExpand={() => setExpandedEditor((v) => !v)}
           />
 
-          <FinScriptEditor
-            ref={editorRef}
-            value={script}
-            onChange={setScript}
-            context={ledgerContext}
-            height={expandedEditor ? 540 : 400}
-            ariaLabel="Automation script"
-            onDiagnosticsChange={setDiagnostics}
-            onRunRehearsal={runDryPreview}
-          />
+          <Suspense fallback={<div className="h-[400px] w-full animate-pulse rounded-xl bg-surface" />}>
+            <FinScriptEditor
+              ref={editorRef}
+              value={script}
+              onChange={setScript}
+              context={ledgerContext}
+              height={expandedEditor ? 540 : 400}
+              ariaLabel="Automation script"
+              onDiagnosticsChange={setDiagnostics}
+              onRunRehearsal={runDryPreview}
+            />
+          </Suspense>
 
           <DiagnosticsStrip diagnostics={diagnostics} onJump={(line) => editorRef.current?.revealLine(line)} />
 

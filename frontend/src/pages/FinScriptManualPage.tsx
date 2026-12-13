@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -24,7 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useFinScriptEval, type FinScriptEvalResult } from '@/hooks/useAutomations';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { DocShell } from '@/components/editorial/DocShell';
-import { FinScriptEditor } from '@/components/automations/FinScriptEditor';
+const FinScriptEditor = lazy(() => import('@/components/automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
 
 const SECTIONS = [
   { id: 'start', label: 'Start here', group: 'Getting started' },
@@ -1431,13 +1431,15 @@ end`}
                         </button>
                       ))}
                     </div>
-                    <FinScriptEditor
-                      value={script}
-                      onChange={setScript}
-                      height={300}
-                      ariaLabel="finScript sandbox"
-                      onRunRehearsal={() => run()}
-                    />
+                    <Suspense fallback={<div className="h-[300px] w-full animate-pulse rounded-control bg-surface" />}>
+                      <FinScriptEditor
+                        value={script}
+                        onChange={setScript}
+                        height={300}
+                        ariaLabel="finScript sandbox"
+                        onRunRehearsal={() => run()}
+                      />
+                    </Suspense>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11.5px] text-muted-foreground">{lines} lines · rehearsal only · Ctrl+Enter to run</span>
                       <Button className="h-10 gap-2" onClick={() => run()} disabled={evaluate.isPending || !user}>

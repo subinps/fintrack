@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -43,7 +43,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PdfDocumentPreview } from './PdfPreview';
+const PdfDocumentPreview = lazy(() => import('./PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
 
 const ACCEPT_ATTR = 'image/png,image/jpeg,image/webp,image/heic,application/pdf';
 const MAX_CLIENT_FILES_PER_TX = 10;
@@ -354,7 +354,9 @@ function AttachmentLightbox({
               <p>Preview unavailable for this file type. Download it to view locally.</p>
             </div>
           ) : isPdf && buffer ? (
-            <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
+            <Suspense fallback={<div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" /><span>Preparing PDF…</span></div>}>
+              <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
+            </Suspense>
           ) : blobUrl ? (
             <img
               src={blobUrl}

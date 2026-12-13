@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { formatBytes } from '@/lib/image-compress';
 import { DatePicker } from '@/components/system/DatePicker';
-import { PdfDocumentPreview } from '@/components/transaction/PdfPreview';
+const PdfDocumentPreview = lazy(() => import('@/components/transaction/PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { useGetAccounts, useUploadAttachment, type Account } from '../hooks/useQueries';
 import {
@@ -3780,7 +3780,9 @@ function SplitReceiptPreviewDialog({
           ) : error ? (
             <p className="py-12 text-center text-sm text-destructive">Could not load this receipt.</p>
           ) : isPdf && buffer ? (
-            <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
+            <Suspense fallback={<div className="flex h-56 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Preparing PDF...</div>}>
+              <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
+            </Suspense>
           ) : isImage && blobUrl ? (
             <img
               src={blobUrl}
