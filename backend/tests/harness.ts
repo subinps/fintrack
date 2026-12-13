@@ -68,18 +68,21 @@ export async function startServer(): Promise<void> {
         env.PORT = String(PORT);
     }
 
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-        cwd: path.resolve(__dirname, '..'),
+    const backendRoot = path.resolve(__dirname, '..');
+    const prismaCli = path.join(backendRoot, 'node_modules/prisma/build/index.js');
+
+    execFileSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {
+        cwd: backendRoot,
         env,
         stdio: 'pipe',
     });
 
-    // Its own process group, so the node server dies with npx instead of being orphaned on the port.
-    server = spawn('npx', ['tsx', 'src/index.ts'], {
-        cwd: path.resolve(__dirname, '..'),
+    // Spawn Node directly (no npx shim) so Windows/POSIX alike cleanly terminate the child.
+    server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+        cwd: backendRoot,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
+        detached: process.platform !== 'win32',
     });
     const child = server;
     const logs: string[] = [];
