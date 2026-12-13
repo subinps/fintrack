@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { escapeCsvCell } from '../lib/safe-export';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { balanceSheet, cashFlow, profitAndLoss, trialBalance } from '../services/reporting';
 import { reportWorkbook } from '../services/report-files';
@@ -111,13 +112,7 @@ router.post('/export-csv', authenticateToken, (req: AuthRequest, res) => {
     const rows = (raw as unknown[][]).map((row) =>
         Array.isArray(row) ? row.slice(0, 12).map((cell) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : String(cell ?? '').slice(0, 200))) : []
     );
-    const escape = (value: string | number) => {
-        let text = String(value ?? '');
-        // Neutralise spreadsheet formulas so an exported cell cannot execute on open.
-        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-        return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-    };
-    const csv = rows.map((row) => row.map(escape).join(',')).join('\n');
+    const csv = rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="fynd-money-report-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(csv);

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
+import { neutralizeSpreadsheetCell, safeWorksheetName } from '../lib/safe-export';
 
 /**
  * Downloadable spreadsheets: a formatted report export and the account-import
@@ -42,7 +43,7 @@ const writeTable = (page: ExcelJS.Worksheet, rows: NonNullable<TableRows>): numb
     if (!rows.length) return 4;
     const [header, ...body] = rows;
     const headerRow = page.getRow(4);
-    headerRow.values = header.map((cell) => String(cell));
+    headerRow.values = header.map((cell) => neutralizeSpreadsheetCell(String(cell)));
     styleHeaderRow(headerRow);
     let cursor = 5;
     for (const row of body) {
@@ -54,7 +55,7 @@ const writeTable = (page: ExcelJS.Worksheet, rows: NonNullable<TableRows>): numb
                 target.numFmt = money;
                 target.alignment = { horizontal: 'right' };
             } else {
-                target.value = cell;
+                target.value = neutralizeSpreadsheetCell(cell);
             }
             target.border = { bottom: { style: 'hair', color: { argb: HAIRLINE } } };
         });
@@ -78,46 +79,52 @@ export async function reportWorkbook(sheet: ReportSheet, rows?: TableRows): Prom
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'fynd.money';
     workbook.created = new Date();
-    const page = workbook.addWorksheet(sheet.title.slice(0, 31) || 'Report', {
+    const page = workbook.addWorksheet(safeWorksheetName(sheet.title), {
         views: [{ state: 'frozen', ySplit: 3 }],
         pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.6, right: 0.6, top: 0.7, bottom: 0.7, header: 0.3, footer: 0.3 } },
     });
     page.columns = [{ width: 46 }, { width: 20 }];
 
     const title = page.getCell('A1');
-    title.value = sheet.title;
+    title.value = neutralizeSpreadsheetCell(sheet.title);
     title.font = { bold: true, size: 18, color: { argb: INK } };
     title.alignment = { vertical: 'middle' };
     page.mergeCells('A1:B1');
     page.getRow(1).height = 30;
 
     const subtitle = page.getCell('A2');
-    subtitle.value = sheet.subtitle;
+    subtitle.value = neutralizeSpreadsheetCell(sheet.subtitle);
     subtitle.font = { size: 11, color: { argb: MUTED } };
     page.mergeCells('A2:B2');
 
     page.getCell('A3').border = { bottom: { style: 'medium', color: { argb: ACCENT } } };
     page.getCell('B3').border = { bottom: { style: 'medium', color: { argb: ACCENT } } };
 
-    const [leftHeader, rightHeader] = sheet.columns ?? ['Account', 'Amount (INR)'];
-    if (rows?.length) {
-        const noteRow = writeTable(page, rows);
+    const safeLeftHeader = neutralizeSpreadsheetCell(sheet.columns?.[0] ?? 'Account');
+    const safeRightHeader = neutralizeSpreadsheetCell(sheet.columns?.[1] ?? 'Amount (INR)');
+    const safeTitleForFooter = safeWorksheetName(sheet.title, 'Report');
+    const finalize = async (noteCursor: number) => {
         if (sheet.note) {
-            const note = page.getRow(noteRow);
-            note.getCell(1).value = sheet.note;
+            const note = page.getRow(noteCursor);
+            note.getCell(1).value = neutralizeSpreadsheetCell(sheet.note);
             note.getCell(1).font = { italic: true, size: 9, color: { argb: MUTED } };
-            page.mergeCells(`A${noteRow}:B${noteRow}`);
+            page.mergeCells(`A${noteCursor}:B${noteCursor}`);
         }
-        page.headerFooter.oddFooter = `&L${leftHeader} · ${sheet.title}&RPage &P of &N`;
+        page.headerFooter.oddFooter = `&L${safeLeftHeader} · ${safeTitleForFooter}&RPage &P of &N`;
         const buffer = await workbook.xlsx.writeBuffer();
         return Buffer.from(buffer as ArrayBuffer);
+    };
+
+    if (rows?.length) {
+        const noteRow = writeTable(page, rows);
+        return finalize(noteRow);
     }
     let cursor = 4;
 
     for (const section of sheet.sections) {
         const band = page.getRow(cursor);
-        band.getCell(1).value = section.label;
-        band.getCell(2).value = rightHeader;
+        band.getCell(1).value = neutralizeSpreadsheetCell(section.label);
+        band.getCell(2).value = safeRightHeader;
         band.getCell(1).font = { bold: true, size: 11, color: { argb: INK } };
         band.getCell(2).font = { bold: true, size: 11, color: { argb: INK } };
         band.eachCell((cell) => {
@@ -130,7 +137,7 @@ export async function reportWorkbook(sheet: ReportSheet, rows?: TableRows): Prom
 
         for (const row of section.rows) {
             const line = page.getRow(cursor);
-            line.getCell(1).value = row.label;
+            line.getCell(1).value = neutralizeSpreadsheetCell(row.label);
             line.getCell(1).alignment = { indent: 1, vertical: 'middle' };
             if (row.amount !== null) {
                 const cell = line.getCell(2);
@@ -145,7 +152,7 @@ export async function reportWorkbook(sheet: ReportSheet, rows?: TableRows): Prom
 
         if (section.totalLabel) {
             const total = page.getRow(cursor);
-            total.getCell(1).value = section.totalLabel;
+            total.getCell(1).value = neutralizeSpreadsheetCell(section.totalLabel);
             if (section.total !== undefined && section.total !== null) {
                 total.getCell(2).value = section.total;
                 total.getCell(2).numFmt = money;
@@ -161,16 +168,7 @@ export async function reportWorkbook(sheet: ReportSheet, rows?: TableRows): Prom
         cursor += 1;
     }
 
-    if (sheet.note) {
-        const note = page.getRow(cursor);
-        note.getCell(1).value = sheet.note;
-        note.getCell(1).font = { italic: true, size: 9, color: { argb: MUTED } };
-        page.mergeCells(`A${cursor}:B${cursor}`);
-    }
-
-    page.headerFooter.oddFooter = `&L${leftHeader} · ${sheet.title}&RPage &P of &N`;
-    const buffer = await workbook.xlsx.writeBuffer();
-    return Buffer.from(buffer as ArrayBuffer);
+    return finalize(cursor);
 }
 
 export const IMPORT_GROUPS = ['Asset', 'Liability', 'Income', 'Expense', 'Equity'];
@@ -235,7 +233,7 @@ export async function accountsTemplate(userId: string): Promise<Buffer> {
         lists.getCell(`A${index + 2}`).value = group;
     });
     kinds.forEach((kind, index) => {
-        lists.getCell(`B${index + 2}`).value = kind;
+        lists.getCell(`B${index + 2}`).value = neutralizeSpreadsheetCell(kind);
     });
     lists.getColumn(1).width = 18;
     lists.getColumn(2).width = 30;

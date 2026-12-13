@@ -21,6 +21,7 @@ import { LedgerViewDialog } from './LedgerViewDialog';
 import { IconBadge, type BadgeTone } from '@/components/system/IconBadge';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { formatINR } from '@/lib/finance';
+import { toCsvLine } from '@/lib/safe-csv';
 import { accountCategoryKind } from '@/lib/categories';
 import {
     CategoryAccountFields,
@@ -421,13 +422,13 @@ export function ChartOfAccountsTab() {
         const headers = ['ID', 'Name', 'Type', 'Sub Type', 'Balance'];
         const csvContent = [
             headers.join(','),
-            ...accounts.map(acc => [
+            ...accounts.map(acc => toCsvLine([
                 acc.id,
-                `"${acc.name}"`,
+                acc.name,
                 acc.type,
                 acc.subType || '',
-                (Number(acc.balance) / 100).toFixed(2)
-            ].join(','))
+                Number((Number(acc.balance) / 100).toFixed(2))
+            ]))
         ].join('\n');
 
         const blob = new Blob([csvContent], { type: 'text/csv' });

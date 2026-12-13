@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { toCsvLine } from '@/lib/safe-csv';
 import { Check, ChevronsUpDown, FileUp, Hash } from 'lucide-react';
 import { DraftsInbox } from './transactions/DraftsInbox';
 import { SourceBadge } from '@/components/system/SourceBadge';
@@ -201,13 +202,13 @@ export function TransactionsTab({
 
         const splitsStr = t.splits.map((s: any) => `${s.account?.name}: ${Number(s.amount) / 100}`).join('; ');
 
-        return [
+        return toCsvLine([
           dayKey(t.date),
-          `"${(t.description || '').replace(/"/g, '""')}"`,
-          totalAmount.toFixed(2),
+          t.description || '',
+          Number(totalAmount.toFixed(2)),
           type,
-          `"${splitsStr}"`
-        ].join(',');
+          splitsStr
+        ]);
       })
     ].join('\n');
 
@@ -221,6 +222,7 @@ export function TransactionsTab({
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     }
   };
 

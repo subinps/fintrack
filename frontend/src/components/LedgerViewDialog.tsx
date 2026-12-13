@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { DateRange } from 'react-day-picker';
 import { TransactionDialog } from './TransactionDialog';
 import { calendarDay, dayKey } from '@/lib/utils';
+import { toCsvLine } from '@/lib/safe-csv';
 
 interface LedgerViewDialogProps {
     accountId: number | null;
@@ -89,14 +90,14 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                 const headers = ['Date', 'Description', 'Account Involved', 'Debit', 'Credit', 'Balance'];
                 const csvContent = [
                     headers.join(','),
-                    ...filteredData.map(row => [
+                    ...filteredData.map(row => toCsvLine([
                         row.date ? dayKey(row.date) : '',
-                        `"${row.description.replace(/"/g, '""')}"`,
-                        `"${row.accountInvolved.replace(/"/g, '""')}"`,
+                        row.description,
+                        row.accountInvolved,
                         row.debit || '',
                         row.credit || '',
                         row.balance
-                    ].join(','))
+                    ]))
                 ].join('\n');
 
                 const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

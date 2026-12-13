@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody } from '../lib/validation';
 import ExcelJS from 'exceljs';
+import { neutralizeSpreadsheetCell, safeLedgerExportNumber } from '../lib/safe-export';
 import { LedgerError, postTransaction } from '../services/ledger';
 import { emitLedgerEvent } from '../lib/events';
 import { serializeAccount } from '../lib/serialize';
@@ -723,8 +724,16 @@ router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
             { header: 'Balance', key: 'balance', width: 15 },
         ];
 
-        rows.forEach(row => {
-            sheet.addRow(row);
+        rows.forEach((row) => {
+            sheet.addRow({
+                id: row.id,
+                date: row.date,
+                description: neutralizeSpreadsheetCell(row.description),
+                accountInvolved: neutralizeSpreadsheetCell(row.accountInvolved),
+                debit: safeLedgerExportNumber(row.debit),
+                credit: safeLedgerExportNumber(row.credit),
+                balance: safeLedgerExportNumber(row.balance),
+            });
         });
 
         res.setHeader('Content-Disposition', `attachment; filename="ledger_${account.name.replace(/[^a-z0-9]/gi, '_')}.xlsx"`);
