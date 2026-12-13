@@ -163,8 +163,17 @@ export function useDraftTransactions() {
   return useQuery<Transaction[]>({
     queryKey: ['mcp', 'drafts'],
     queryFn: async () => {
-      const res = await api.get('/transactions', { params: { status: 'DRAFT', limit: 100 } });
-      return (res.data.data || res.data) as Transaction[];
+      const drafts: Transaction[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 50; page += 1) {
+        const res = await api.get('/transactions', { params: { status: 'DRAFT', limit: 200, ...(cursor ? { cursor } : {}) } });
+        const rows = (res.data?.data || res.data || []) as Transaction[];
+        drafts.push(...rows);
+        const next = res.data?.pagination?.nextCursor;
+        if (!next || rows.length === 0) break;
+        cursor = next;
+      }
+      return drafts;
     },
   });
 }

@@ -225,12 +225,13 @@ export interface TransactionPageInfo {
 
 export function useGetTransactions(
   status: 'COMPLETED' | 'DRAFT' | 'VOIDED' = 'COMPLETED',
-  limit = -1,
+  limit = 50,
 ) {
+  const boundedLimit = Math.min(Math.max(limit, 1), 200);
   return useQuery<Transaction[]>({
-    queryKey: ['transactions', status, limit],
+    queryKey: ['transactions', status, boundedLimit],
     queryFn: async () => {
-      const res = await api.get('/transactions', { params: { status, limit } });
+      const res = await api.get('/transactions', { params: { status, limit: boundedLimit } });
       const payload = res.data;
       if (Array.isArray(payload)) return payload;
       if (Array.isArray(payload?.data)) return payload.data;
@@ -873,10 +874,20 @@ export function useGetTrash() {
   return useQuery<Transaction[]>({
     queryKey: ['trash'],
     queryFn: async () => {
-      const res = await api.get('/transactions?status=VOIDED&limit=-1');
-      if (Array.isArray(res.data)) return res.data;
-      if (Array.isArray(res.data?.data)) return res.data.data;
-      return [];
+      const all: Transaction[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 50; page += 1) {
+        const res = await api.get('/transactions', {
+          params: { status: 'VOIDED', limit: 200, ...(cursor ? { cursor } : {}) },
+        });
+        const payload = res.data;
+        const rows: Transaction[] = Array.isArray(payload) ? payload : payload?.data ?? [];
+        all.push(...rows);
+        const next = payload?.pagination?.nextCursor;
+        if (!next || rows.length === 0) break;
+        cursor = next;
+      }
+      return all;
     },
   });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -6,11 +6,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetTransactionPage } from '../hooks/useQueries';
+import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetBankCashflow } from '../hooks/useQueries';
 import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet } from 'lucide-react';
-import { formatINR, monthLabel } from '../lib/finance';
+import { formatINR } from '../lib/finance';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -50,30 +50,8 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
   const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [selectedType, setSelectedType] = useState<string | null>(initialType ?? null);
 
-  // Six months of real money in and out of the liquid accounts, from the whole ledger.
-  const { data: ledger } = useGetTransactionPage({ limit: -1, history: 'all' });
-  const liquidIds = useMemo(() => new Set((accounts ?? []).filter((a: Account) => a.type === 'ASSET').map((a: Account) => a.id)), [accounts]);
-  const cashflow = useMemo(() => {
-    const now = new Date();
-    const buckets = new Map<string, { key: string; label: string; inflow: number; outflow: number }>();
-    for (let index = 5; index >= 0; index -= 1) {
-      const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1));
-      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-      buckets.set(key, { key, label: monthLabel(date), inflow: 0, outflow: 0 });
-    }
-    for (const transaction of ledger?.data ?? []) {
-      if (transaction.status !== 'COMPLETED') continue;
-      const bucket = buckets.get(transaction.date.slice(0, 7));
-      if (!bucket) continue;
-      for (const split of transaction.splits ?? []) {
-        if (!liquidIds.has(split.accountId)) continue;
-        const amount = Number(split.amount);
-        if (amount > 0) bucket.inflow += amount;
-        else bucket.outflow += Math.abs(amount);
-      }
-    }
-    return [...buckets.values()];
-  }, [ledger, liquidIds]);
+  // Six months of money in and out of liquid ASSET accounts, aggregated server-side.
+  const { data: cashflow = [] } = useGetBankCashflow(6);
 
   const liquidTotal = (accounts ?? []).filter((a: Account) => a.type === 'ASSET').reduce((sum: number, a: Account) => sum + Number(a.balance), 0);
   const cardOwed = (accounts ?? []).filter((a: Account) => a.type === 'LIABILITY').reduce((sum: number, a: Account) => sum + Math.abs(Number(a.balance)), 0);

@@ -86,33 +86,128 @@ const decodeCursor = (raw: unknown): { date: Date; id: number } | null => {
     return { date: new Date(millis), id: parsedId };
 };
 
-// Get all transactions
+const parseOptionalDate = (raw: unknown, boundary: 'start' | 'end'): Date | undefined => {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined;
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return new Date(`${trimmed}T${boundary === 'start' ? '00:00:00.000' : '23:59:59.999'}Z`);
+    }
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+        throw new LedgerError(400, 'INVALID_DATE', `Invalid ${boundary === 'start' ? 'startDate' : 'endDate'} parameter`);
+    }
+    return parsed;
+};
+
+const parseOptionalPaise = (raw: unknown, field: string): bigint | undefined => {
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new LedgerError(400, 'INVALID_AMOUNT', `${field} must be a non-negative number`);
+    }
+    return BigInt(Math.round(parsed * 100));
+};
+
+// Get all transactions (strictly paginated up to MAX_PAGE=200 with server-side filtering)
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
+        const userId = req.user!.id;
         const rawPage = req.query.page !== undefined ? Number.parseInt(req.query.page as string, 10) : 1;
         const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.min(rawPage, 100_000) : 1;
-        const MAX_PAGE = 200; // ?limit is a page size; anything larger is a bug or an attack
-        const MAX_UNPAGED = 500; // how much history `limit=-1` may pull for the client-side filters
-        const MAX_HISTORY = 20000; // `history=all` for whole-ledger analysis (income and expense tab)
-        const rawLimit = req.query.limit !== undefined ? Number.parseInt(req.query.limit as string) : 50;
+        const MAX_PAGE = 200; // ?limit is strictly bounded per request; callers loop cursor pages if all rows are needed
+        const rawLimit = req.query.limit !== undefined ? Number.parseInt(req.query.limit as string, 10) : 50;
         if (req.query.limit !== undefined && !Number.isFinite(rawLimit)) {
             throw new LedgerError(400, 'INVALID_LIMIT', 'limit must be a number');
         }
-        const unbounded = rawLimit === -1;
-        const limit = unbounded ? -1 : Math.min(Math.max(rawLimit, 1), MAX_PAGE);
+        const limit = Math.min(Math.max(rawLimit, 1), MAX_PAGE);
 
-        const take = unbounded ? (req.query.history === 'all' ? MAX_HISTORY : MAX_UNPAGED) : limit;
         const cursor = decodeCursor(req.query.cursor);
-        const skip = cursor || unbounded ? undefined : (page - 1) * take;
+        const skip = cursor ? undefined : (page - 1) * limit;
 
         const status = parseStatusFilter(req.query.status);
         const tagFilter = typeof req.query.tag === 'string' ? req.query.tag.trim().toLowerCase() : '';
         const sourceFilter = typeof req.query.source === 'string' ? req.query.source.trim().toUpperCase() : '';
+
+        const rawAccountId = req.query.accountId;
+        let accountId: number | undefined;
+        if (rawAccountId !== undefined && rawAccountId !== '' && rawAccountId !== 'all') {
+            const parsedId = Number.parseInt(String(rawAccountId), 10);
+            if (!Number.isInteger(parsedId) || parsedId <= 0) {
+                throw new LedgerError(400, 'INVALID_ACCOUNT_ID', 'accountId must be a positive integer');
+            }
+            accountId = parsedId;
+        }
+
+        const startDate = parseOptionalDate(req.query.startDate ?? req.query.from, 'start');
+        const endDate = parseOptionalDate(req.query.endDate ?? req.query.to, 'end');
+        const dateFilter: Prisma.DateTimeFilter | undefined =
+            startDate || endDate ? { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lte: endDate } : {}) } : undefined;
+
+        const searchRaw = req.query.q ?? req.query.search;
+        const searchTerm = typeof searchRaw === 'string' ? searchRaw.trim().slice(0, 120) : '';
+
+        const rawType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+        if (rawType && rawType !== 'all' && rawType !== 'income' && rawType !== 'expense' && rawType !== 'transfer') {
+            throw new LedgerError(400, 'INVALID_TYPE', 'type must be income, expense, transfer, or all');
+        }
+
+        const minPaise = parseOptionalPaise(req.query.minAmount, 'minAmount');
+        const maxPaise = parseOptionalPaise(req.query.maxAmount, 'maxAmount');
+
+        let amountIdFilter: number[] | undefined;
+        if (minPaise !== undefined || maxPaise !== undefined) {
+            const statusSql =
+                typeof status === 'string'
+                    ? status === 'VOIDED'
+                        ? Prisma.sql`t."status"::text = 'VOIDED'`
+                        : Prisma.sql`t."status"::text = ${status} AND t."deletedAt" IS NULL`
+                    : Prisma.sql`t."status"::text IN ('DRAFT', 'COMPLETED') AND t."deletedAt" IS NULL`;
+            const havingSql =
+                minPaise !== undefined && maxPaise !== undefined
+                    ? Prisma.sql`COALESCE(SUM(s."amount"), 0) >= ${minPaise} AND COALESCE(SUM(s."amount"), 0) <= ${maxPaise}`
+                    : minPaise !== undefined
+                      ? Prisma.sql`COALESCE(SUM(s."amount"), 0) >= ${minPaise}`
+                      : Prisma.sql`COALESCE(SUM(s."amount"), 0) <= ${maxPaise!}`;
+            const matchingRows = await prisma.$queryRaw<{ id: number }[]>`
+                SELECT t."id"
+                FROM "Transaction" t
+                JOIN "TransactionSplit" s ON s."transactionId" = t."id"
+                WHERE t."userId" = ${userId}
+                  AND ${statusSql}
+                  AND s."amount" > 0
+                GROUP BY t."id"
+                HAVING ${havingSql}
+            `;
+            amountIdFilter = matchingRows.map((r) => r.id);
+        }
+
+        const andFilters: Prisma.TransactionWhereInput[] = [];
+        if (accountId !== undefined) {
+            andFilters.push({ splits: { some: { accountId } } });
+        }
+        if (rawType === 'income') {
+            andFilters.push({ splits: { some: { account: { type: 'INCOME' } } } });
+        } else if (rawType === 'expense') {
+            andFilters.push({ splits: { some: { account: { type: 'EXPENSE' } } } });
+        } else if (rawType === 'transfer') {
+            andFilters.push(
+                { splits: { none: { account: { type: 'INCOME' } } } },
+                { splits: { none: { account: { type: 'EXPENSE' } } } },
+            );
+        }
+        if (amountIdFilter !== undefined) {
+            andFilters.push({ id: { in: amountIdFilter } });
+        }
+
         const baseWhere: Prisma.TransactionWhereInput = {
-            userId: req.user?.id,
+            userId,
             status,
+            ...(status === 'VOIDED' ? {} : { deletedAt: null }),
             ...(tagFilter ? { tags: { has: tagFilter } } : {}),
             ...(sourceFilter ? { source: sourceFilter } : {}),
+            ...(dateFilter ? { date: dateFilter } : {}),
+            ...(searchTerm ? { description: { contains: searchTerm, mode: 'insensitive' } } : {}),
+            ...(andFilters.length > 0 ? { AND: andFilters } : {}),
         };
         const where: Prisma.TransactionWhereInput = cursor
             ? {
@@ -139,7 +234,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                     _count: { select: { attachments: true } },
                 },
                 orderBy: [{ date: 'desc' }, { id: 'desc' }],
-                take,
+                take: limit,
                 skip,
             }),
             cursor ? Promise.resolve(0) : prisma.transaction.count({ where: baseWhere })
@@ -151,9 +246,9 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
                 total,
                 page,
                 limit,
-                totalPages: unbounded ? 1 : Math.ceil(total / take),
-                nextCursor: !unbounded && transactions.length === take ? encodeCursor(transactions[transactions.length - 1]) : null,
-                truncated: unbounded && total > transactions.length,
+                totalPages: Math.max(1, Math.ceil(total / limit)),
+                nextCursor: transactions.length === limit ? encodeCursor(transactions[transactions.length - 1]) : null,
+                truncated: false,
             }
         });
     } catch (error) {

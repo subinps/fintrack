@@ -168,18 +168,76 @@ export function useGetAccountBalanceHistory(accountId: number, period: 'day' | '
 // Transaction Queries
 export interface TransactionPage {
   data: Transaction[];
-  pagination: { total: number; page: number; limit: number; totalPages: number; truncated?: boolean };
+  pagination: { total: number; page: number; limit: number; totalPages: number; nextCursor?: string | null; truncated?: boolean };
 }
 
-/** The list envelope, for callers that need to know the server capped the result. */
-export function useGetTransactionPage(params?: { limit?: number; page?: number; history?: 'all' }, options?: { enabled?: boolean }) {
+export interface TransactionFilterParams {
+  limit?: number;
+  page?: number;
+  cursor?: string;
+  status?: 'COMPLETED' | 'DRAFT' | 'VOIDED' | 'ALL';
+  accountId?: string | number;
+  startDate?: string;
+  endDate?: string;
+  q?: string;
+  minAmount?: string;
+  maxAmount?: string;
+  type?: string;
+  tag?: string;
+  source?: string;
+}
+
+const cleanTransactionParams = (params?: TransactionFilterParams) => {
+  const query: Record<string, string | number> = {};
+  if (!params) return query;
+  if (params.limit !== undefined) query.limit = Math.min(Math.max(params.limit, 1), 200);
+  if (params.page !== undefined) query.page = params.page;
+  if (params.cursor) query.cursor = params.cursor;
+  if (params.status) query.status = params.status;
+  if (params.accountId !== undefined && params.accountId !== 'all' && params.accountId !== '') query.accountId = params.accountId;
+  if (params.startDate) query.startDate = params.startDate;
+  if (params.endDate) query.endDate = params.endDate;
+  if (params.q && params.q.trim()) query.q = params.q.trim();
+  if (params.minAmount && params.minAmount.trim()) query.minAmount = params.minAmount.trim();
+  if (params.maxAmount && params.maxAmount.trim()) query.maxAmount = params.maxAmount.trim();
+  if (params.type && params.type !== 'all') query.type = params.type;
+  if (params.tag && params.tag !== 'all') query.tag = params.tag;
+  if (params.source && params.source !== 'all') query.source = params.source;
+  return query;
+};
+
+/** Loops bounded cursor pages (limit <= 200) for explicit user exports and full lists like Trash. */
+export async function fetchAllTransactionPages(
+  params?: Omit<TransactionFilterParams, 'limit' | 'page' | 'cursor'>,
+): Promise<{ data: Transaction[]; pagination: { total: number } }> {
+  const all: Transaction[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  for (let page = 0; page < 100; page += 1) {
+    const res = await api.get('/transactions', {
+      params: cleanTransactionParams({ ...params, limit: 200, cursor }),
+    });
+    const payload = res.data;
+    const rows: Transaction[] = Array.isArray(payload) ? payload : payload?.data ?? [];
+    if (page === 0) total = payload?.pagination?.total ?? rows.length;
+    all.push(...rows);
+    const next = payload?.pagination?.nextCursor;
+    if (!next || rows.length === 0) break;
+    cursor = next;
+  }
+  return { data: all, pagination: { total: Math.max(total, all.length) } };
+}
+
+/** One bounded page of transactions (max 200 rows per request). */
+export function useGetTransactionPage(params?: TransactionFilterParams, options?: { enabled?: boolean }) {
   return useQuery<TransactionPage>({
     queryKey: ['transactions', params],
     queryFn: async () => {
-      const limit = params?.limit ?? -1;
+      const limit = Math.min(Math.max(params?.limit ?? 50, 1), 200);
       const page = params?.page ?? 1;
-      const history = params?.history === 'all' ? '&history=all' : '';
-      const res = await api.get(`/transactions?limit=${limit}&page=${page}${history}`);
+      const res = await api.get('/transactions', {
+        params: cleanTransactionParams({ ...params, limit, page }),
+      });
       return res.data.data
         ? res.data
         : { data: res.data, pagination: { total: res.data.length ?? 0, page, limit, totalPages: 1 } };
@@ -188,7 +246,7 @@ export function useGetTransactionPage(params?: { limit?: number; page?: number; 
   });
 }
 
-export function useGetTransactions(params?: { limit?: number; page?: number }, options?: { enabled?: boolean }) {
+export function useGetTransactions(params?: TransactionFilterParams, options?: { enabled?: boolean }) {
   const query = useGetTransactionPage(params, options);
   return { ...query, data: query.data?.data as Transaction[] | undefined };
 }
@@ -269,18 +327,30 @@ export function useGetTransaction(id: number | null) {
   });
 }
 
-export function useGetTransactionsInfinite(limit = 50, options?: { enabled?: boolean }) {
+export function useGetTransactionsInfinite(
+  limit = 50,
+  filtersOrOptions?: Omit<TransactionFilterParams, 'limit' | 'page' | 'cursor'> | { enabled?: boolean },
+  options?: { enabled?: boolean },
+) {
+  const hasFiltersArg = filtersOrOptions && !('enabled' in filtersOrOptions && Object.keys(filtersOrOptions).length === 1);
+  const filters = (hasFiltersArg ? filtersOrOptions : undefined) as Omit<TransactionFilterParams, 'limit' | 'page' | 'cursor'> | undefined;
+  const resolvedOptions = hasFiltersArg ? options : (filtersOrOptions as { enabled?: boolean } | undefined);
+  const boundedLimit = Math.min(Math.max(limit, 1), 200);
   return useInfiniteQuery({
-    queryKey: ['transactions', 'infinite', limit],
+    queryKey: ['transactions', 'infinite', boundedLimit, filters ?? null],
     queryFn: async ({ pageParam }) => {
       const res = await api.get('/transactions', {
-        params: pageParam ? { limit, cursor: pageParam } : { limit },
+        params: cleanTransactionParams({
+          ...filters,
+          limit: boundedLimit,
+          cursor: pageParam,
+        }),
       });
       return res.data;
     },
     getNextPageParam: (lastPage: any) => lastPage.pagination?.nextCursor ?? undefined,
     initialPageParam: undefined as string | undefined,
-    enabled: options?.enabled,
+    enabled: resolvedOptions?.enabled,
   });
 }
 
@@ -304,6 +374,7 @@ export function useAddTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -328,6 +399,7 @@ export function useEditTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -342,6 +414,7 @@ export function useDeleteTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -357,6 +430,7 @@ export function useRestoreTransaction() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['trash'] });
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -374,6 +448,7 @@ export function useApproveTransaction() {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       queryClient.invalidateQueries({ queryKey: ['networth'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -381,10 +456,7 @@ export function useApproveTransaction() {
 export function useGetTrash() {
   return useQuery<{ data: Transaction[]; pagination: { total: number } }>({
     queryKey: ['trash'],
-    queryFn: async () => {
-      const res = await api.get('/transactions', { params: { status: 'VOIDED', limit: 50 } });
-      return res.data;
-    },
+    queryFn: () => fetchAllTransactionPages({ status: 'VOIDED' }),
   });
 }
 
@@ -578,6 +650,87 @@ export function useGetNetWorthHistory() {
       const res = await api.get('/analytics/net-worth-history');
       return res.data;
     },
+  });
+}
+
+export interface OverviewAnalyticsResponse {
+  cashflow: { key: string; label: string; fullLabel: string; income: number; expense: number; net: number }[];
+  incomeCategories: { name: string; value: number }[];
+  categorySlices: { slices: { name: string; total: number; previous: number; change: number; share: number; colorIndex: number }[]; total: number };
+  recurring: { id: string; merchant: string; category: string; amount: number; previousAmount: number; occurrences: number; lastDate: string; nextDate: string; cadence: 'monthly' }[];
+  activity: Transaction[];
+  liabilityCycles: Record<string, { due: string; days: number; paidPaise: number; expectedPaise: number; lastPaidOn: string | null; lastPaidPaise: number } | null>;
+}
+
+export function useGetOverviewAnalytics(months = 12) {
+  return useQuery<OverviewAnalyticsResponse>({
+    queryKey: ['analytics', 'overview', months],
+    queryFn: async () => (await api.get('/analytics/overview', { params: { months } })).data,
+    staleTime: 60_000,
+  });
+}
+
+export interface AnalyticsFlowCategory {
+  accountId: number;
+  name: string;
+  amount: number;
+  count: number;
+  share: number;
+  lastDate: string;
+  colorIndex: number;
+}
+
+export interface AnalyticsFlowStats {
+  total: number;
+  count: number;
+  averagePerMonth: number;
+  averageTicket: number;
+  largest: {
+    id: string;
+    txId: number;
+    date: string;
+    day: string;
+    month: string;
+    description: string;
+    category: string;
+    categoryId: number;
+    counterpart: string;
+    amount: number;
+    tags: string[];
+  } | null;
+  topThreeShare: number;
+  monthOverMonthPct: number;
+  categories: AnalyticsFlowCategory[];
+}
+
+export interface IncomeExpenseAnalyticsResponse {
+  cashflow: { key: string; label: string; fullLabel: string; income: number; expense: number; net: number }[];
+  income: AnalyticsFlowStats;
+  expense: AnalyticsFlowStats;
+  movers: { name: string; current: number; previous: number; delta: number; pct: number }[];
+}
+
+export function useGetIncomeExpenseAnalytics(months = 6) {
+  return useQuery<IncomeExpenseAnalyticsResponse>({
+    queryKey: ['analytics', 'income-expense', months],
+    queryFn: async () => (await api.get('/analytics/income-expense', { params: { months } })).data,
+    staleTime: 60_000,
+  });
+}
+
+export function useGetBankCashflow(months = 6) {
+  return useQuery<{ key: string; label: string; inflow: number; outflow: number }[]>({
+    queryKey: ['analytics', 'bank-cashflow', months],
+    queryFn: async () => (await api.get('/analytics/bank-cashflow', { params: { months } })).data,
+    staleTime: 60_000,
+  });
+}
+
+export function useGetLiabilityCycles() {
+  return useQuery<Record<string, { due: string; days: number; paidPaise: number; expectedPaise: number; lastPaidOn: string | null; lastPaidPaise: number } | null>>({
+    queryKey: ['analytics', 'liability-cycles'],
+    queryFn: async () => (await api.get('/analytics/liability-cycles')).data,
+    staleTime: 60_000,
   });
 }
 export interface NetWorthTimelinePoint {

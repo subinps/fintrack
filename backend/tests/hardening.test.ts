@@ -170,13 +170,15 @@ describe('transaction list bounds', () => {
         assert.equal(result.body.pagination.limit, 200);
     });
 
-    it('serves the unbounded filter mode but never more than 500 rows', async () => {
-        const result = await api<{ pagination: { limit: number; totalPages: number } }>('/api/transactions?limit=-1', {
-            token: user.token,
-        });
+    it('clamps limit=-1 instead of serving unbounded history', async () => {
+        const result = await api<{ data: unknown[]; pagination: { limit: number; truncated: boolean } }>(
+            '/api/transactions?limit=-1&history=all',
+            { token: user.token }
+        );
         assert.equal(result.status, 200);
-        assert.equal(result.body.pagination.limit, -1);
-        assert.equal(result.body.pagination.totalPages, 1);
+        assert.equal(result.body.pagination.limit, 1);
+        assert.ok(result.body.data.length <= 1);
+        assert.equal(result.body.pagination.truncated, false);
     });
 });
 

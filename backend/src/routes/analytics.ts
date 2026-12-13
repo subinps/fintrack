@@ -4,6 +4,12 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { zonedDateParts } from '../lib/dates';
 import { snapshotNetWorth } from '../services/networth';
+import {
+    getBankCashflow,
+    getIncomeExpenseAnalytics,
+    getLiabilityCycles,
+    getOverviewAnalytics,
+} from '../services/dashboard-analytics';
 
 const router = createAsyncRouter();
 
@@ -111,6 +117,45 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
     } catch (error) {
         console.error('Error fetching balance history:', error);
         res.status(500).json({ error: 'Failed to fetch balance history' });
+    }
+});
+
+router.get('/overview', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const months = req.query.months !== undefined ? Number.parseInt(String(req.query.months), 10) : 12;
+        res.json(await getOverviewAnalytics(req.user!.id, Number.isFinite(months) ? months : 12));
+    } catch (error) {
+        console.error('Error fetching overview analytics:', error);
+        res.status(500).json({ error: 'Failed to fetch overview analytics' });
+    }
+});
+
+router.get('/income-expense', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const months = req.query.months !== undefined ? Number.parseInt(String(req.query.months), 10) : 0;
+        res.json(await getIncomeExpenseAnalytics(req.user!.id, Number.isFinite(months) ? months : 0));
+    } catch (error) {
+        console.error('Error fetching income-expense analytics:', error);
+        res.status(500).json({ error: 'Failed to fetch income and expense analytics' });
+    }
+});
+
+router.get('/bank-cashflow', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const months = req.query.months !== undefined ? Number.parseInt(String(req.query.months), 10) : 6;
+        res.json(await getBankCashflow(req.user!.id, Number.isFinite(months) ? months : 6));
+    } catch (error) {
+        console.error('Error fetching bank cashflow analytics:', error);
+        res.status(500).json({ error: 'Failed to fetch bank cashflow' });
+    }
+});
+
+router.get('/liability-cycles', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        res.json(await getLiabilityCycles(req.user!.id));
+    } catch (error) {
+        console.error('Error fetching liability cycles:', error);
+        res.status(500).json({ error: 'Failed to fetch liability cycles' });
     }
 });
 

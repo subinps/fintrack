@@ -2,16 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Check, Compass, FileSpreadsheet, Landmark, LayoutGrid, ReceiptText, Sparkles, Target, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
-import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetTransactionPage, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
+import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetOverviewAnalytics, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
 import { useCachedMarketData } from '../hooks/useMarketData';
 import { useAuth } from '../context/AuthContext';
 import {
   balanceSheetAccounts,
-  buildCashflow,
   buildSignals,
-  categoryBreakdown,
   changePct,
-  detectRecurring,
   formatINR,
   healthScore,
   RANGE_LABEL,
@@ -115,8 +112,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const accountsQuery = useGetAccounts();
   // Every chart, health score and signal below is computed from these rows, so
   // ask for the full history the API can return: a page limit of 1000 is
-  // clamped to 200 and silently skews all of them.
-  const transactionsPage = useGetTransactionPage({ limit: -1 });
+  const overviewQuery = useGetOverviewAnalytics(12);
   const historyQuery = useGetNetWorthHistory();
   const [asOf, setAsOf] = useState('');
   const breakdownQuery = useGetNetWorthBreakdown(asOf);
@@ -154,8 +150,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   );
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
-  const transactions = useMemo(() => transactionsPage.data?.data ?? [], [transactionsPage.data]);
-  const historyTruncated = transactionsPage.data?.pagination?.truncated === true;
+  const overviewData = overviewQuery.data;
   const snapshots = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
 
   const marketAccounts = useMemo(
@@ -172,25 +167,41 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     [accounts, getPrice]
   );
 
-  const fullCashflow = useMemo(() => buildCashflow(transactions, 12), [transactions]);
+  const fullCashflow = useMemo(() => overviewData?.cashflow ?? [], [overviewData?.cashflow]);
   const summary = useMemo(() => summarizeAccounts(marketAccounts, fullCashflow), [marketAccounts, fullCashflow]);
   const health = useMemo(() => healthScore(summary, fullCashflow), [summary, fullCashflow]);
-  const { slices, total } = useMemo(() => categoryBreakdown(transactions), [transactions]);
-  const recurring = useMemo(() => detectRecurring(transactions), [transactions]);
-  const activity = useMemo(() => recentActivity(transactions, 6), [transactions]);
+  const slices = useMemo(() => overviewData?.categorySlices.slices ?? [], [overviewData]);
+  const total = overviewData?.categorySlices.total ?? 0;
+  const recurring = useMemo(() => overviewData?.recurring ?? [], [overviewData]);
+  const activity = useMemo(() => recentActivity(overviewData?.activity ?? [], 6), [overviewData]);
+  const liabilityCycles = useMemo(() => {
+    const raw = overviewData?.liabilityCycles ?? {};
+    return Object.fromEntries(
+      Object.entries(raw).map(([id, c]) => [
+        id,
+        c
+          ? {
+              ...c,
+              due: new Date(c.due),
+              lastPaidOn: c.lastPaidOn ? new Date(c.lastPaidOn) : null,
+            }
+          : null,
+      ]),
+    );
+  }, [overviewData]);
 
   const signals = useMemo(
     () =>
       buildSignals({
         accounts: marketAccounts,
-        transactions,
+        liabilityCycles,
         cashflow: fullCashflow,
         recurring,
         categories: slices,
         summary,
         health,
       }),
-    [marketAccounts, transactions, fullCashflow, recurring, slices, summary, health]
+    [marketAccounts, liabilityCycles, fullCashflow, recurring, slices, summary, health]
   );
 
   // Dates are calendar days (YYYY-MM-DD); compare them as such so a device
@@ -251,7 +262,6 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const [pulseInsight, setPulseInsight] = useState<PulseTone | null>(null);
   const [healthInsight, setHealthInsight] = useState<'savings' | 'debt' | 'cash' | null>(null);
   const todayIso = todayKey;
-  const currentMonth = todayIso.slice(0, 7);
 
   const asOfSnapshot = useMemo(() => {
     if (!asOf) return null;
@@ -326,24 +336,16 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
     return { assets: build(accountBars.assets, 'asset'), liabilities: build(accountBars.liabilities, 'liability') };
   }, [accountBars, marketAccounts, onNavigate]);
 
-  const incomeBars = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const tx of transactions) {
-      const date = calendarDay(tx.date);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      if (key !== currentMonth) continue;
-      for (const split of tx.splits ?? []) {
-        if (split.account?.type !== 'INCOME') continue;
-        const amount = Number(split.amount ?? 0);
-        if (amount >= 0) continue;
-        const name = split.account?.name ?? 'Uncategorised';
-        map.set(name, (map.get(name) ?? 0) + -amount);
-      }
-    }
-    return [...map.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map<InsightBar>(([label, value]) => ({ label, value, display: formatINR(value), tone: 'positive' }));
-  }, [transactions, currentMonth]);
+  const incomeBars = useMemo(
+    () =>
+      (overviewData?.incomeCategories ?? []).map<InsightBar>((item) => ({
+        label: item.name,
+        value: item.value,
+        display: formatINR(item.value),
+        tone: 'positive',
+      })),
+    [overviewData]
+  );
 
   const expenseBars = useMemo(
     () =>
@@ -417,8 +419,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const liquidTotal = liquidBars.reduce((sum, bar) => sum + bar.value, 0);
   const monthsOfCash = current?.expense ? liquidTotal / current.expense : 0;
 
-  const loading = accountsQuery.isLoading || transactionsPage.isLoading;
-  const failed = accountsQuery.isError || transactionsPage.isError;
+  const loading = accountsQuery.isLoading || overviewQuery.isLoading;
+  const failed = accountsQuery.isError || overviewQuery.isError;
 
   useEffect(() => {
     if (promptedOnboardingRef.current || loading || failed) return;
@@ -429,7 +431,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   }, [accounts.length, loading, failed]);
   const retry = () => {
     if (accountsQuery.isError) void accountsQuery.refetch();
-    if (transactionsPage.isError) void transactionsPage.refetch();
+    if (overviewQuery.isError) void overviewQuery.refetch();
     if (historyQuery.isError) void historyQuery.refetch();
   };
 
@@ -625,13 +627,6 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
           </Button>
         }
       />
-
-      {historyTruncated && (
-        <p className="text-xs text-muted-foreground">
-          Figures cover your latest {transactions.length.toLocaleString('en-IN')} transactions; older
-          history is not included in these totals.
-        </p>
-      )}
 
       {overview.editing ? (
         <CustomiseBar

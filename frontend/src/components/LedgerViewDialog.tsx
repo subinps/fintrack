@@ -238,10 +238,9 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
 
     const handleRowClick = (row: any) => {
         if (row.transactionId) {
-            api.get(`/transactions`).then(res => {
-                const found = res.data.find((t: any) => t.id === row.transactionId);
-                if (found) {
-                    setEditingTransaction(found);
+            api.get(`/transactions/${row.transactionId}`).then(res => {
+                if (res.data) {
+                    setEditingTransaction(res.data);
                     setTransactionDialogOpen(true);
                 }
             });

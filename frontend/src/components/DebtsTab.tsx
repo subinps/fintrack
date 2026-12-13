@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt, useGetTransactions, useGetAccounts } from '../hooks/useQueries';
+import { useGetDebts, useGetReceivables, useAddDebt, useEditDebt, useDeleteDebt, useGetLiabilityCycles, useGetAccounts } from '../hooks/useQueries';
 import { useSplitPeople } from '../hooks/useSplits';
 import { SettleUpDialog, type SettlementTarget } from './SplitsTab';
 import { Plus, CreditCard, AlertCircle, Edit, Trash2, TrendingUp, Users, Check } from 'lucide-react';
@@ -25,7 +25,7 @@ import {
 } from './CategoryAccountFields';
 
 import { LedgerViewDialog } from './LedgerViewDialog';
-import { liabilityCycle, describeCycle } from '../lib/liability-due';
+import { describeCycle, type LiabilityCycle } from '../lib/liability-due';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { DatePicker } from '@/components/system/DatePicker';
 import { LoansPanel } from './LoansPanel';
@@ -33,7 +33,7 @@ import { LoansPanel } from './LoansPanel';
 export function DebtsTab() {
   const { data: debts, isLoading: debtsLoading } = useGetDebts();
   const { data: receivables, isLoading: receivablesLoading } = useGetReceivables();
-  const { data: transactions } = useGetTransactions({ limit: -1 });
+  const { data: liabilityCycles } = useGetLiabilityCycles();
   const addDebt = useAddDebt();
   const editDebt = useEditDebt();
   const deleteDebt = useDeleteDebt();
@@ -204,7 +204,14 @@ export function DebtsTab() {
     const isReceivable = debt.type === 'ASSET';
     // Liabilities derive their next instalment from payments actually posted, so
     // paying on time clears the reminder instead of waiting for the stored date.
-    const cycle = !isReceivable && debt.dueDate ? liabilityCycle(debt, transactions ?? []) : null;
+    const rawCycle = !isReceivable && debt.dueDate ? liabilityCycles?.[String(debt.id)] : null;
+    const cycle: LiabilityCycle | null = rawCycle
+      ? {
+          ...rawCycle,
+          due: new Date(rawCycle.due),
+          lastPaidOn: rawCycle.lastPaidOn ? new Date(rawCycle.lastPaidOn) : null,
+        }
+      : null;
     const fallbackDue = isReceivable && debt.dueDate ? new Date(debt.dueDate) : null;
     const dueDate = cycle ? cycle.due : fallbackDue;
     const daysUntilDue = dueDate

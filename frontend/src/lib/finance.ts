@@ -1,5 +1,5 @@
 import type { Account, NetWorthSnapshot, Transaction } from '../hooks/useQueries';
-import { liabilityCycle } from './liability-due';
+import { liabilityCycle, type LiabilityCycle } from './liability-due';
 import { calendarDay, dayKey } from './utils';
 
 export type { NetWorthSnapshot };
@@ -526,14 +526,15 @@ export interface Signal {
 
 export function buildSignals(input: {
   accounts: Account[];
-  transactions: Transaction[];
+  transactions?: Transaction[];
+  liabilityCycles?: Record<string, LiabilityCycle | null>;
   cashflow: CashflowPoint[];
   recurring: RecurringPayment[];
   categories: CategorySlice[];
   summary: AccountSummary;
   health: HealthScore;
 }): Signal[] {
-  const { accounts, transactions, cashflow, recurring, categories, summary, health } = input;
+  const { accounts, transactions = [], liabilityCycles, cashflow, recurring, categories, summary, health } = input;
   const signals: Signal[] = [];
   const current = cashflow[cashflow.length - 1];
   const previous = cashflow[cashflow.length - 2];
@@ -587,7 +588,13 @@ export function buildSignals(input: {
 
   const soon = accounts
     .filter((account) => account.type === 'LIABILITY' && account.dueDate)
-    .map((account) => ({ account, cycle: liabilityCycle(account, transactions) }))
+    .map((account) => ({
+      account,
+      cycle:
+        liabilityCycles && Object.prototype.hasOwnProperty.call(liabilityCycles, String(account.id))
+          ? liabilityCycles[String(account.id)]
+          : liabilityCycle(account, transactions),
+    }))
     .filter((item) => item.cycle !== null)
     .map((item) => ({ account: item.account, cycle: item.cycle! }))
     .filter((item) => item.cycle.days >= -1 && item.cycle.days <= 14)

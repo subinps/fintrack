@@ -5,7 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { barProps, barGradientDefs, barAxisTick, barCursor, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
-import { formatINR, formatPct, flowMonthSeries, flowStats, flowWindow, type FlowEntry, type FlowKind } from '@/lib/finance';
+import { useGetTransactionsInfinite, type AnalyticsFlowStats } from '@/hooks/useQueries';
+import { flowEntries, formatINR, formatPct, flowMonthSeries, flowStats, flowWindow, type CashflowPoint, type FlowEntry, type FlowKind, type FlowStats } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import { calendarDay } from '@/lib/utils';
 
@@ -26,6 +27,8 @@ export function FlowDetailDialog({
   open,
   onOpenChange,
   entries,
+  stats: serverStats,
+  cashflow: serverCashflow,
   months,
   onMonthsChange,
   initialCategory = null,
@@ -33,7 +36,9 @@ export function FlowDetailDialog({
   kind: FlowKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  entries: FlowEntry[];
+  entries?: FlowEntry[];
+  stats?: AnalyticsFlowStats | FlowStats;
+  cashflow?: CashflowPoint[];
   months: number;
   onMonthsChange: (months: number) => void;
   initialCategory?: string | null;
@@ -45,17 +50,77 @@ export function FlowDetailDialog({
   const [sort, setSort] = useState<'date' | 'amount'>('date');
 
   const isIncome = kind === 'income';
-  const stats = useMemo(() => flowStats(entries, months), [entries, months]);
-  const windowed = useMemo(() => flowWindow(entries, months), [entries, months]);
-  const monthly = useMemo(() => flowMonthSeries(entries, months <= 0 ? 12 : months), [entries, months]);
+  const serverCategoryId = useMemo(() => {
+    if (!category || !serverStats || !('categories' in serverStats)) return undefined;
+    const hit = serverStats.categories.find((c) => c.name === category) as { accountId?: number } | undefined;
+    return hit?.accountId;
+  }, [category, serverStats]);
+
+  const { startDate, endDate } = useMemo(() => {
+    if (month !== 'all' && /^\d{4}-\d{2}$/.test(month)) {
+      const [y, m] = month.split('-').map(Number);
+      const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      return {
+        startDate: `${month}-01`,
+        endDate: `${month}-${String(last).padStart(2, '0')}`,
+      };
+    }
+    if (months > 0) {
+      const now = new Date();
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1));
+      return {
+        startDate: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`,
+        endDate: undefined,
+      };
+    }
+    return { startDate: undefined, endDate: undefined };
+  }, [months, month]);
+
+  const txInfinite = useGetTransactionsInfinite(
+    200,
+    {
+      status: 'COMPLETED',
+      type: kind,
+      accountId: serverCategoryId,
+      startDate,
+      endDate,
+      q: query.trim() || undefined,
+    },
+    { enabled: open && !entries }
+  );
+
+  const fetchedEntries = useMemo(() => {
+    if (entries) return entries;
+    const txs = txInfinite.data?.pages.flatMap((p: any) => p.data) ?? [];
+    return flowEntries(txs, kind);
+  }, [entries, txInfinite.data, kind]);
+
+  const stats = useMemo(
+    () => (entries ? flowStats(entries, months) : serverStats ?? flowStats(fetchedEntries, months)),
+    [entries, serverStats, fetchedEntries, months]
+  );
+  const windowed = useMemo(() => flowWindow(fetchedEntries, entries ? months : 0), [fetchedEntries, entries, months]);
+  const monthly = useMemo(() => {
+    if (!entries && serverCashflow?.length) {
+      return serverCashflow.map((p) => ({
+        key: p.key,
+        label: p.label,
+        fullLabel: p.label,
+        amount: isIncome ? p.income : p.expense,
+      }));
+    }
+    return flowMonthSeries(fetchedEntries, months <= 0 ? 12 : months);
+  }, [entries, serverCashflow, fetchedEntries, months, isIncome]);
 
   const monthOptions = useMemo(() => {
-    const keys = [...new Set(windowed.map((entry) => entry.month))].sort().reverse();
+    const keys = !entries && serverCashflow?.length
+      ? serverCashflow.map((p) => p.key).sort().reverse()
+      : [...new Set(windowed.map((entry) => entry.month))].sort().reverse();
     return keys.map((key) => ({
       key,
       label: calendarDay(`${key}-01`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
     }));
-  }, [windowed]);
+  }, [entries, serverCashflow, windowed]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -325,7 +390,19 @@ export function FlowDetailDialog({
               ))
             )}
           </ul>
-          {visible.length > 200 ? (
+          {!entries && txInfinite.hasNextPage ? (
+            <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>Loaded {visible.length} matching postings.</span>
+              <button
+                type="button"
+                onClick={() => void txInfinite.fetchNextPage()}
+                disabled={txInfinite.isFetchingNextPage}
+                className="font-medium text-primary hover:underline"
+              >
+                {txInfinite.isFetchingNextPage ? 'Loading more…' : 'Load more postings'}
+              </button>
+            </div>
+          ) : visible.length > 200 ? (
             <p className="mt-2 text-[11px] text-muted-foreground">Showing the first 200 postings — narrow the period or search to see the rest.</p>
           ) : null}
         </section>

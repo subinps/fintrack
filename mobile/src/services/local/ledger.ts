@@ -530,8 +530,7 @@ export async function listTransactions(params: {
     endDate?: string;
 }) {
     const data = await load();
-    const limit = params.limit ?? 50;
-    const unbounded = limit === -1;
+    const rawLimit = params.limit ?? 50;
     const status = params.status ?? 'COMPLETED';
     let rows = data.transactions.filter((transaction) => matchesStatus(transaction, status));
     if (params.tag) rows = rows.filter((transaction) => (transaction.tags ?? []).includes(params.tag as string));
@@ -558,12 +557,7 @@ export async function listTransactions(params: {
     rows = rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id - a.id);
 
     const offset = Math.max(0, Number(params.cursor ?? 0) || 0);
-    if (unbounded) {
-        const capped = rows.slice(0, 500);
-        const items = capped.map((transaction) => serializeTransaction(data, transaction));
-        return { data: items, pagination: { total: rows.length, page: 1, limit: items.length, totalPages: 1, nextCursor: null, truncated: rows.length > 500 } };
-    }
-    const pageSize = Math.min(Math.max(limit, 1), 200);
+    const pageSize = Math.min(Math.max(rawLimit, 1), 200);
     const capped = rows.slice(offset, offset + pageSize);
     const items = capped.map((transaction) => serializeTransaction(data, transaction));
     const nextOffset = offset + capped.length;

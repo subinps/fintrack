@@ -1,17 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useGetTransactionPage } from '../hooks/useQueries';
+import { useGetIncomeExpenseAnalytics } from '../hooks/useQueries';
 import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from './charts/bars';
 import { ChartTooltip } from './charts/ChartTooltip';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { PAGE_HELP } from '@/lib/page-help';
 import { cn } from '@/lib/utils';
 import {
-  buildCashflow,
-  flowEntries,
-  flowStats,
-  flowWindow,
   formatINR,
   formatPct,
   monthLabel,
@@ -27,42 +23,29 @@ const RANGE_OPTIONS = [
   { months: 0, label: 'All' },
 ];
 
+const EMPTY_FLOW_STATS = {
+  total: 0,
+  count: 0,
+  averagePerMonth: 0,
+  averageTicket: 0,
+  largest: null,
+  topThreeShare: 0,
+  monthOverMonthPct: 0,
+  categories: [],
+};
+
 export function IncomeExpenseTab() {
-  // Whole-ledger totals: `history=all` lifts the API's 500-row cap for this analysis,
-  // so no month is silently missing from the numbers below.
-  const { data: page, isLoading } = useGetTransactionPage({ limit: -1, history: 'all' });
   const [months, setMonths] = useState(6);
+  const { data: analytics, isLoading } = useGetIncomeExpenseAnalytics(months);
   const [dialog, setDialog] = useState<null | { kind: FlowKind; category: string | null }>(null);
   const barScope = useBarScope('income-expense');
-  const transactions = useMemo(() => page?.data ?? [], [page]);
 
-  const income = useMemo(() => flowEntries(transactions, 'income'), [transactions]);
-  const expense = useMemo(() => flowEntries(transactions, 'expense'), [transactions]);
-  const incomeStats = useMemo(() => flowStats(income, months), [income, months]);
-  const expenseStats = useMemo(() => flowStats(expense, months), [expense, months]);
-  const cashflow = useMemo(() => buildCashflow(transactions, months <= 0 ? 12 : months), [transactions, months]);
+  const incomeStats = useMemo(() => analytics?.income ?? EMPTY_FLOW_STATS, [analytics?.income]);
+  const expenseStats = useMemo(() => analytics?.expense ?? EMPTY_FLOW_STATS, [analytics?.expense]);
+  const cashflow = useMemo(() => analytics?.cashflow ?? [], [analytics]);
   const kept = incomeStats.total - expenseStats.total;
   const savingsRate = incomeStats.total > 0 ? (kept / incomeStats.total) * 100 : 0;
-
-  const expenseWindow = useMemo(() => flowWindow(expense, months), [expense, months]);
-  const movers = useMemo(() => {
-    const now = new Date();
-    const thisKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const prevKey = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
-    const totals = new Map<string, { current: number; previous: number }>();
-    for (const entry of expenseWindow) {
-      const bucket = totals.get(entry.category) ?? { current: 0, previous: 0 };
-      if (entry.month === thisKey) bucket.current += entry.amount;
-      if (entry.month === prevKey) bucket.previous += entry.amount;
-      totals.set(entry.category, bucket);
-    }
-    return [...totals.entries()]
-      .map(([name, bucket]) => ({ name, ...bucket, delta: bucket.current - bucket.previous }))
-      .filter((row) => row.current > 0 || row.previous > 0)
-      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-      .slice(0, 5);
-  }, [expenseWindow]);
+  const movers = useMemo(() => analytics?.movers ?? [], [analytics]);
 
   const topExpenses = useMemo(() => expenseStats.categories.filter((row) => row.amount > 0).slice(0, 6), [expenseStats]);
   const topIncome = useMemo(() => incomeStats.categories.filter((row) => row.amount > 0).slice(0, 4), [incomeStats]);
@@ -309,7 +292,8 @@ export function IncomeExpenseTab() {
           kind={dialog.kind}
           open={open}
           onOpenChange={(next) => (next ? undefined : setDialog(null))}
-          entries={dialog.kind === 'income' ? income : expense}
+          stats={dialog.kind === 'income' ? incomeStats : expenseStats}
+          cashflow={cashflow}
           months={months}
           onMonthsChange={setMonths}
           initialCategory={dialog.category}

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetTransactionPage, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage, type TransactionAttachment } from '../hooks/useQueries';
+import { fetchAllTransactionPages, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage, type TransactionAttachment } from '../hooks/useQueries';
 import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical, Paperclip } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -83,89 +83,37 @@ export function TransactionsTab({
     }
   }, [initialAddOpen, onInitialAddConsumed]);
 
-  // Hybrid Query Logic
+  // Server-filtered cursor pagination — never fetches unbounded history.
   const isFiltered = filterAccountId !== 'all' || !!startDate || !!endDate || !!searchQuery || !!minAmount || !!maxAmount || transactionType !== 'all' || filterTag !== 'all' || sourceFilter !== 'all';
+
+  const serverFilters = useMemo(
+    () => ({
+      status: 'COMPLETED' as const,
+      accountId: filterAccountId !== 'all' ? filterAccountId : undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      q: searchQuery.trim() || undefined,
+      minAmount: minAmount.trim() || undefined,
+      maxAmount: maxAmount.trim() || undefined,
+      type: transactionType !== 'all' ? transactionType : undefined,
+      tag: filterTag !== 'all' ? filterTag : undefined,
+      source: sourceFilter !== 'all' ? sourceFilter : undefined,
+    }),
+    [filterAccountId, startDate, endDate, searchQuery, minAmount, maxAmount, transactionType, filterTag, sourceFilter]
+  );
 
   const {
     data: infiniteData,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-    isLoading: infiniteLoading
-  } = useGetTransactionsInfinite(50, { enabled: !isFiltered });
+    isLoading: transactionsLoading
+  } = useGetTransactionsInfinite(50, serverFilters);
 
-  const {
-    data: allTransactionsPage,
-    isLoading: allLoading
-  } = useGetTransactionPage({ limit: -1 }, { enabled: isFiltered });
-  const allTransactions = allTransactionsPage?.data;
-  // The server caps the unfiltered-by-date window; say so rather than showing a
-  // silently short list.
-  const filterWindowTruncated = isFiltered && allTransactionsPage?.pagination?.truncated === true;
-
-  const transactionsLoading = isFiltered ? allLoading : infiniteLoading;
-
-  const rawTransactions = useMemo(
-    () =>
-      isFiltered
-        ? (allTransactions || [])
-        : (infiniteData?.pages.flatMap((p: any) => p.data) || []),
-    [isFiltered, allTransactions, infiniteData]
+  const filteredTransactions = useMemo(
+    () => (infiniteData?.pages.flatMap((p: any) => p.data) || []) as Transaction[],
+    [infiniteData]
   );
-
-  const filteredTransactions = useMemo(() => {
-    let data = rawTransactions;
-    if (isFiltered) {
-      data = data.filter((t: Transaction) => {
-        // 1. Account Filter
-        const matchesAccount = filterAccountId === 'all' || t.splits.some((s: any) => s.accountId.toString() === filterAccountId);
-
-        // 2. Date Filter
-        let matchesDate = true;
-        const tDate = dayKey(t.date);
-        if (startDate && endDate) {
-          matchesDate = tDate >= startDate && tDate <= endDate;
-        } else if (startDate) {
-          matchesDate = tDate >= startDate;
-        } else if (endDate) {
-          matchesDate = tDate <= endDate;
-        }
-
-        // 3. Search Filter
-        const matchesSearch = !searchQuery || (t.description || '').toLowerCase().includes(searchQuery.toLowerCase());
-
-        // 4. Amount Filter
-        const totalAmount = t.splits.reduce((sum: number, split: any) => {
-          const amt = Number(split.amount);
-          return amt > 0 ? sum + amt : sum;
-        }, 0) / 100;
-
-        let matchesAmount = true;
-        if (minAmount) matchesAmount = matchesAmount && totalAmount >= parseFloat(minAmount);
-        if (maxAmount) matchesAmount = matchesAmount && totalAmount <= parseFloat(maxAmount);
-
-        // 5. Type Filter
-        let matchesType = true;
-        if (transactionType !== 'all') {
-          const hasIncome = t.splits.some((s: any) => s.account?.type === 'INCOME');
-          const hasExpense = t.splits.some((s: any) => s.account?.type === 'EXPENSE');
-
-          if (transactionType === 'income') matchesType = hasIncome;
-          else if (transactionType === 'expense') matchesType = hasExpense;
-          else if (transactionType === 'transfer') matchesType = !hasIncome && !hasExpense;
-        }
-
-        // 6. Tag Filter
-        const matchesTag = filterTag === 'all' || (t.tags ?? []).some((tag) => tag.toLowerCase() === filterTag.toLowerCase());
-
-        // 7. Source filter — who or what wrote the posting
-        const matchesSource = sourceFilter === 'all' || (t.source || 'MANUAL') === sourceFilter;
-
-        return matchesAccount && matchesDate && matchesSearch && matchesAmount && matchesType && matchesTag && matchesSource;
-      });
-    }
-    return data;
-  }, [rawTransactions, isFiltered, filterAccountId, startDate, endDate, searchQuery, minAmount, maxAmount, transactionType, filterTag, sourceFilter]);
 
   const groupedTransactions = useMemo(() => {
     const groups: Record<string, Transaction[]> = {};
@@ -181,14 +129,24 @@ export function TransactionsTab({
     return groups;
   }, [filteredTransactions]);
 
-  const handleExport = () => {
-    if (!filteredTransactions || filteredTransactions.length === 0) {
+  const handleExport = async () => {
+    let rowsToExport = filteredTransactions;
+    if (hasNextPage) {
+      try {
+        const allPages = await fetchAllTransactionPages(serverFilters);
+        rowsToExport = allPages.data;
+      } catch {
+        toast.error('Could not load all matching transactions for export');
+        return;
+      }
+    }
+    if (!rowsToExport || rowsToExport.length === 0) {
       toast.error('No transactions to export');
       return;
     }
     const csvContent = [
       ['Date', 'Description', 'Amount', 'Type', 'Splits'].join(','),
-      ...filteredTransactions.map((t: Transaction) => {
+      ...rowsToExport.map((t: Transaction) => {
         const totalAmount = t.splits.reduce((sum: number, split: any) => {
           const amt = Number(split.amount);
           return amt > 0 ? sum + amt : sum;
@@ -663,12 +621,6 @@ export function TransactionsTab({
           </div>
         ))}
 
-        {filterWindowTruncated && (
-          <p className="px-4 pb-2 text-xs text-muted-foreground">
-            Filters search your 500 most recent entries. Set a start date to search further back.
-          </p>
-        )}
-
         {filteredTransactions.length === 0 && !transactionsLoading && (
           <div className="text-center py-20 text-muted-foreground">
             <p>{filterTag !== 'all' ? `No transactions tagged #${filterTag}.` : 'No transactions found.'}</p>
@@ -694,7 +646,7 @@ export function TransactionsTab({
           </div>
         )}
 
-        {!isFiltered && hasNextPage && (
+        {hasNextPage && (
           <div className="flex justify-center pt-4">
             <Button
               variant="outline"
