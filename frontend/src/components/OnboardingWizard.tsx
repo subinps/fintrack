@@ -259,7 +259,7 @@ export function OnboardingWizard({
     try {
       const existing = existingAccountsQuery.data ?? [];
       const seen = new Set(existing.map((a) => `${a.name.trim().toLowerCase()}|${a.type}`));
-      let createdCount = 0;
+      const pendingPayloads: Array<Record<string, unknown>> = [];
 
       // 1. Bank, Cash & Credit Cards
       for (const bank of banks) {
@@ -271,14 +271,13 @@ export function OnboardingWizard({
 
         const parsedBal = Number.parseFloat(bank.balance.replace(/,/g, ''));
         const opening = Number.isFinite(parsedBal) ? Math.abs(parsedBal) : 0;
-        await api.post('/accounts', {
+        seen.add(key);
+        pendingPayloads.push({
           name: cleanName,
           type,
           subType: bank.subType,
           openingBalance: opening > 0 ? String(opening) : undefined,
         });
-        seen.add(key);
-        createdCount += 1;
       }
 
       // 2. Suggested Ledgers (Income & Expense)
@@ -286,13 +285,12 @@ export function OnboardingWizard({
       for (const ledger of chosenLedgers) {
         const key = `${ledger.name.trim().toLowerCase()}|${ledger.type}`;
         if (seen.has(key)) continue;
-        await api.post('/accounts', {
+        seen.add(key);
+        pendingPayloads.push({
           name: ledger.name.trim(),
           type: ledger.type,
           subType: ledger.subType,
         });
-        seen.add(key);
-        createdCount += 1;
       }
 
       // 3. Optional Investments
@@ -308,7 +306,8 @@ export function OnboardingWizard({
           const safeUnits = Number.isFinite(units) && units > 0 ? units : 1;
           const totalRupees = Number.isFinite(price) && price > 0 ? safeUnits * price : 0;
 
-          await api.post('/accounts', {
+          seen.add(key);
+          pendingPayloads.push({
             name: cleanName,
             type: 'ASSET',
             subType: inv.subType,
@@ -316,10 +315,16 @@ export function OnboardingWizard({
             units: safeUnits,
             openingBalance: totalRupees > 0 ? String(totalRupees) : undefined,
           });
-          seen.add(key);
-          createdCount += 1;
         }
       }
+
+      // Post in bounded parallel chunks instead of N serial sequential awaits.
+      const CONCURRENCY = 6;
+      for (let i = 0; i < pendingPayloads.length; i += CONCURRENCY) {
+        const batch = pendingPayloads.slice(i, i + CONCURRENCY);
+        await Promise.all(batch.map((payload) => api.post('/accounts', payload)));
+      }
+      const createdCount = pendingPayloads.length;
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['accounts'] }),

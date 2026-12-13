@@ -36,6 +36,33 @@ const MIN_SCALE = 0.45;
  * scaled from its top centre so charts, rows and captions keep their proportions and nothing is
  * ever hidden behind a scrollbar or spills into the card below.
  */
+interface FitTask {
+  clearTransform: () => void;
+  measure: () => number | null;
+  apply: (scale: number | null) => void;
+}
+
+const pendingFitTasks = new Set<FitTask>();
+let sharedFitRaf = 0;
+
+function scheduleFitTask(task: FitTask) {
+  pendingFitTasks.add(task);
+  if (sharedFitRaf !== 0) return;
+  sharedFitRaf = requestAnimationFrame(() => {
+    sharedFitRaf = 0;
+    const tasks = Array.from(pendingFitTasks);
+    pendingFitTasks.clear();
+    // Phase 1a: reset existing transforms together before any layout reads.
+    for (const item of tasks) item.clearTransform();
+    // Phase 1b: batch all geometry reads across sibling cards (one reflow for all cards).
+    const scales = tasks.map((item) => item.measure());
+    // Phase 2: apply all computed scales together without interleaving further reads.
+    for (let i = 0; i < tasks.length; i += 1) {
+      tasks[i].apply(scales[i]);
+    }
+  });
+}
+
 function FitBox({
   id,
   children,
@@ -54,32 +81,36 @@ function FitBox({
     const frame = frameRef.current;
     const content = contentRef.current;
     if (!frame || !content) return;
-    let frameHandle = 0;
 
-    const fit = () => {
-      content.style.transform = '';
-      const available = frame.clientHeight;
-      const natural = content.offsetHeight;
-      // Reported before the scale is applied, and read off the untransformed layout box, so the
-      // number is the space the content itself needs and does not depend on the card's height.
-      if (natural > 0) measureRef.current?.(id, natural);
-      if (!available || natural <= available + 1) return;
-      const scale = Math.max(available / natural, MIN_SCALE);
-      content.style.transformOrigin = 'top center';
-      content.style.transform = `scale(${scale})`;
-    };
-    const schedule = () => {
-      cancelAnimationFrame(frameHandle);
-      frameHandle = requestAnimationFrame(fit);
+    const task: FitTask = {
+      clearTransform: () => {
+        if (content.style.transform) content.style.transform = '';
+      },
+      measure: () => {
+        const available = frame.clientHeight;
+        const natural = content.offsetHeight;
+        // Reported before the scale is applied, and read off the untransformed layout box, so the
+        // number is the space the content itself needs and does not depend on the card's height.
+        if (natural > 0) measureRef.current?.(id, natural);
+        if (!available || natural <= available + 1) return null;
+        return Math.max(available / natural, MIN_SCALE);
+      },
+      apply: (scale) => {
+        if (scale == null) return;
+        content.style.transformOrigin = 'top center';
+        content.style.transform = `scale(${scale})`;
+      },
     };
 
     // Measured once before the first paint, so a fitted height never flashes oversized.
-    fit();
-    const observer = new ResizeObserver(schedule);
+    task.clearTransform();
+    task.apply(task.measure());
+
+    const observer = new ResizeObserver(() => scheduleFitTask(task));
     observer.observe(frame);
     observer.observe(content);
     return () => {
-      cancelAnimationFrame(frameHandle);
+      pendingFitTasks.delete(task);
       observer.disconnect();
     };
   }, [id]);

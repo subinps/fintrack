@@ -88,16 +88,17 @@ export function paidWithin(
   return { paid, last };
 }
 
-/** Paise paid into the account before `before`, oldest to newest. */
-const paidBefore = (accountId: number, transactions: DueTransaction[], before: Date): number[] =>
-  transactions
-    .map((tx) => ({ when: new Date(tx.date), tx }))
-    .filter(({ when }) => !Number.isNaN(when.getTime()) && when < before)
-    .sort((a, b) => a.when.getTime() - b.when.getTime())
-    .map(({ tx }) =>
-      tx.splits.filter((split) => split.accountId === accountId).reduce((sum, split) => sum + toPaise(split.amount), 0),
-    )
-    .filter((amount) => amount > 0);
+/** Binary search index of first item with `item.time >= targetTime`. */
+const lowerBoundTime = <T extends { time: number }>(items: T[], targetTime: number): number => {
+  let lo = 0;
+  let hi = items.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (items[mid].time < targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
 
 /**
  * Walk the cycles from the anchor month forward and return the first one that
@@ -121,18 +122,57 @@ export function liabilityCycle(
   // A cleared liability owes nothing, so it needs no reminder even though the
   // due date stays on the account for the next borrowing cycle.
   if (outstanding === 0) return null;
-  const before = paidBefore(account.id, transactions, now);
+
+  // Pre-index all postings for this account once (O(T log T) instead of rescanning T per cycle).
+  const entries: { time: number; when: Date; amount: number }[] = [];
+  for (const tx of transactions) {
+    const when = new Date(tx.date);
+    const time = when.getTime();
+    if (Number.isNaN(time)) continue;
+    let amount = 0;
+    for (const split of tx.splits) {
+      if (split.accountId === account.id) amount += toPaise(split.amount);
+    }
+    if (amount !== 0) entries.push({ time, when, amount });
+  }
+  entries.sort((a, b) => a.time - b.time);
+
+  const positiveEntries: { time: number; amount: number; prefixMax: number }[] = [];
+  let runningMax = 0;
+  for (const entry of entries) {
+    if (entry.amount > 0) {
+      runningMax = Math.max(runningMax, entry.amount);
+      positiveEntries.push({ time: entry.time, amount: entry.amount, prefixMax: runningMax });
+    }
+  }
+
+  const maxBefore = (before: Date): number | null => {
+    const idx = lowerBoundTime(positiveEntries, before.getTime());
+    return idx > 0 ? positiveEntries[idx - 1].prefixMax : null;
+  };
+
+  const sumWithin = (from: Date, to: Date): { paid: number; last: Date | null } => {
+    const startIdx = lowerBoundTime(entries, from.getTime());
+    const toTime = to.getTime();
+    let paid = 0;
+    let last: Date | null = null;
+    for (let i = startIdx; i < entries.length && entries[i].time <= toTime; i += 1) {
+      paid += entries[i].amount;
+      last = entries[i].when;
+    }
+    return { paid, last };
+  };
 
   let lastPaidOn: Date | null = null;
   let lastPaidPaise = 0;
+  const expiredBeforeMs = addDays(now, -31).getTime();
 
   for (let index = 0; index < 24; index += 1) {
     const due = monthOn(anchor, index, dueDay);
     const from = addDays(due, -EARLY_DAYS);
     const to = addDays(due, LATE_DAYS);
-    const history = paidBefore(account.id, transactions, from);
-    const expected = history.length > 0 ? Math.max(...history) : outstanding;
-    const { paid, last } = paidWithin(account.id, transactions, from, to);
+    const expected = maxBefore(from) ?? outstanding;
+    const { paid, last } = sumWithin(from, to);
     const threshold = expected * SETTLE_RATIO;
 
     if (paid > 0 && (threshold === 0 || paid >= threshold)) {
@@ -143,7 +183,7 @@ export function liabilityCycle(
 
     // Past cycles that were skipped entirely still belong to the answer only
     // until they are a month old; after that they are history, not a reminder.
-    if (to < addDays(now, -31) && paid === 0) continue;
+    if (to.getTime() < expiredBeforeMs && paid === 0) continue;
 
     return {
       due,
@@ -160,7 +200,7 @@ export function liabilityCycle(
     due,
     days: Math.ceil((due.getTime() - now.getTime()) / DAY_MS),
     paidPaise: 0,
-    expectedPaise: before.length > 0 ? Math.max(...before) : outstanding,
+    expectedPaise: maxBefore(now) ?? outstanding,
     lastPaidOn,
     lastPaidPaise,
   };

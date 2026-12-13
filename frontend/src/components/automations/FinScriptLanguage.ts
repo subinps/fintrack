@@ -996,6 +996,11 @@ export function validateFinScriptDraft(source: string): DiagnosticMarker[] {
   }
 
   const blockStack: { keyword: string; line: number; col: number }[] = [];
+  const envTypes: Record<string, FinValueType> = {};
+  for (const mod of GLOBAL_MODULES) {
+    envTypes[mod.name] = mod.type;
+  }
+  const envBlockStack: { kind: string; loopVar?: string }[] = [];
   let parenDepth = 0;
   let bracketDepth = 0;
   let braceDepth = 0;
@@ -1140,8 +1145,40 @@ export function validateFinScriptDraft(source: string): DiagnosticMarker[] {
       }
     }
 
+    // Incremental type inference matching inferVariableTypesAtLine(source, lineNum) in O(L) total time
+    const envRaw = rawLine.replace(/\/\/.*$/, '').trim();
+    let pendingEndLoopVar: string | undefined;
+    if (envRaw && !envRaw.startsWith('#')) {
+      if (/^end\b/.test(envRaw)) {
+        pendingEndLoopVar = envBlockStack.pop()?.loopVar;
+      } else {
+        const forMatch = /^for\s+([A-Za-z_]\w*)\s+in\s+(.+)$/.exec(envRaw);
+        if (forMatch) {
+          const varName = forMatch[1];
+          const iterType = inferExpressionType(forMatch[2], envTypes);
+          const elem = extractElementType(iterType);
+          envTypes[varName] = (elem as FinValueType) ?? 'any';
+          envBlockStack.push({ kind: 'for', loopVar: varName });
+        } else if (/^(if|while)\b/.test(envRaw)) {
+          envBlockStack.push({ kind: envRaw.split(/\s+/)[0] });
+        } else {
+          const fnMatch = /^fn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/.exec(envRaw);
+          if (fnMatch) {
+            envBlockStack.push({ kind: 'fn' });
+            const params = fnMatch[2].split(',').map((s) => s.trim()).filter(Boolean);
+            for (const p of params) envTypes[p] = 'any';
+          } else {
+            const assignMatch = /^(?:(?:let|const)\s+)?([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(envRaw);
+            if (assignMatch) {
+              envTypes[assignMatch[1]] = inferExpressionType(assignMatch[2], envTypes);
+            }
+          }
+        }
+      }
+    }
+
     // Check unknown dotted record field accesses on inferred types (helpful attribute check!)
-    const envAtLine = inferVariableTypesAtLine(source, lineNum);
+    const envAtLine = envTypes;
     const dotAccessRegex = /\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b(?!\s*\()/g;
     let match: RegExpExecArray | null;
     while ((match = dotAccessRegex.exec(codeOnly)) !== null) {
@@ -1189,6 +1226,10 @@ export function validateFinScriptDraft(source: string): DiagnosticMarker[] {
         message: `Lists use len(${match[1]}) or ${match[1]}.len(), not ${match[1]}.len.`,
         severity: 'error',
       });
+    }
+
+    if (pendingEndLoopVar) {
+      delete envTypes[pendingEndLoopVar];
     }
   }
 

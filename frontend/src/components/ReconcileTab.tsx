@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -134,6 +135,7 @@ export function ReconcileTab() {
 }
 
 function EmptyReconcile() {
+  const navigate = useNavigate();
   return (
     <Card className="border-dashed">
       <CardContent className="flex flex-col items-start gap-2 py-10">
@@ -145,7 +147,7 @@ function EmptyReconcile() {
           Reconciliation compares one bank account against a statement. Create a bank or cash account, then come back with
           your statement file.
         </p>
-        <Button variant="outline" size="sm" onClick={() => window.location.assign('/?tab=accounts')}>
+        <Button variant="outline" size="sm" onClick={() => navigate('/?tab=accounts')}>
           Add a bank account
         </Button>
       </CardContent>
