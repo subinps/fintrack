@@ -542,7 +542,14 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
     for (const p of CLOUD_PROVIDERS) {
       const entry = remote.entries?.[p];
       if (entry) {
-        await writeProviderCredentialsLocal(p, entry);
+        const nextEntry = { ...entry };
+        if (!nextEntry.apiKey?.trim()) {
+          const existing = await getProviderCredentials(p);
+          if (existing.apiKey.trim()) {
+            nextEntry.apiKey = existing.apiKey;
+          }
+        }
+        await writeProviderCredentialsLocal(p, nextEntry);
       }
     }
     await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, remote.provider);

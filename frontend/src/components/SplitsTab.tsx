@@ -3724,7 +3724,10 @@ function SplitReceiptPreviewDialog({
       .then((res) => {
         if (cancelled) return;
         const data = res.data;
-        const blob = new Blob([data], { type: attachment.mimeType || 'application/octet-stream' });
+        const SAFE_PREVIEW_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
+        const rawMime = (attachment.mimeType || '').toLowerCase();
+        const safeMime = SAFE_PREVIEW_MIMES.has(rawMime) ? rawMime : 'application/octet-stream';
+        const blob = new Blob([data], { type: safeMime });
         objectUrl = URL.createObjectURL(blob);
         setBuffer(data);
         setBlobUrl(objectUrl);

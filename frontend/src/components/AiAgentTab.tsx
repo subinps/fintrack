@@ -848,13 +848,15 @@ export function AiAgentWorkspace({
   const activeEntry = config.entries[config.provider];
 
   const isConfigured = activePreset?.requiresApiKey
-    ? Boolean(activeEntry.apiKey.trim())
+    ? Boolean(activeEntry.apiKey.trim() || activeEntry.hasApiKey)
     : Boolean(activeEntry.baseUrl.trim());
 
   const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
     const entry = initial.entries[initial.provider];
-    const configured = initial.provider === 'openai_compatible' ? Boolean(entry?.baseUrl?.trim()) : Boolean(entry?.apiKey?.trim());
+    const configured = initial.provider === 'openai_compatible'
+      ? Boolean(entry?.baseUrl?.trim())
+      : Boolean(entry?.apiKey?.trim() || entry?.hasApiKey);
     return configured ? 'chat' : 'setup';
   });
 
@@ -1017,7 +1019,7 @@ export function AiAgentWorkspace({
       const hasReadyCreds =
         nextConfig.provider === 'openai_compatible'
           ? Boolean(entry?.baseUrl?.trim())
-          : Boolean(entry?.apiKey?.trim());
+          : Boolean(entry?.apiKey?.trim() || entry?.hasApiKey);
       if (hasReadyCreds) {
         setView((prev) => (prev === 'setup' ? 'chat' : prev));
       }
@@ -1027,7 +1029,7 @@ export function AiAgentWorkspace({
     // First-time migration: push existing local Web config/memories to encrypted server storage
     const hasLocalConfig =
       memories.length > 0 ||
-      Object.values(config.entries).some((entry) => Boolean(entry.apiKey.trim()));
+      Object.values(config.entries).some((entry) => Boolean(entry.apiKey.trim() || entry.hasApiKey));
     if (hasLocalConfig) {
       saveSyncedSettings.mutate({ ...config, memories });
     }
@@ -1037,10 +1039,23 @@ export function AiAgentWorkspace({
     nextConfig: StoredAiAgentConfig = config,
     nextMemories: string[] = memories,
   ) => {
-    saveSyncedSettings.mutate({
-      ...nextConfig,
-      memories: nextMemories,
-    });
+    saveSyncedSettings.mutate(
+      {
+        ...nextConfig,
+        memories: nextMemories,
+      },
+      {
+        onSuccess: (redacted) => {
+          setConfig((prev) => ({
+            ...prev,
+            entries: {
+              ...prev.entries,
+              ...redacted.entries,
+            },
+          }));
+        },
+      },
+    );
   };
 
   useEffect(() => {
@@ -1552,7 +1567,7 @@ export function AiAgentWorkspace({
                   {providers.map((preset) => {
                     const entry = config.entries[preset.id];
                     const ready = preset.requiresApiKey
-                      ? Boolean(entry?.apiKey?.trim())
+                      ? Boolean(entry?.apiKey?.trim() || entry?.hasApiKey)
                       : Boolean(entry?.baseUrl?.trim());
                     return (
                       <SelectItem key={preset.id} value={preset.id}>
@@ -1645,7 +1660,11 @@ export function AiAgentWorkspace({
                       );
                     }
                   }}
-                  placeholder="Paste your provider API key"
+                  placeholder={
+                    activeEntry.hasApiKey
+                      ? `Saved (${activeEntry.maskedApiKey || 'encrypted'}) — paste new key to replace`
+                      : 'Paste your provider API key'
+                  }
                   className="pr-10"
                 />
                 <button

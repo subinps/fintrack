@@ -28,6 +28,12 @@ const proxy = {
     },
 };
 
+const allowedHosts = process.env.VITE_ALLOWED_HOSTS
+    ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+    : undefined;
+
+const devHost = process.env.VITE_DEV_HOST || '127.0.0.1';
+
 // https://vitejs.dev/config/
 export default defineConfig({
     plugins: [react()],
@@ -51,13 +57,13 @@ export default defineConfig({
         },
     },
     server: {
-        host: true,
-        allowedHosts: true,
+        host: devHost,
+        ...(allowedHosts ? { allowedHosts } : {}),
         proxy,
     },
     preview: {
-        host: true,
-        allowedHosts: true,
+        host: devHost,
+        ...(allowedHosts ? { allowedHosts } : {}),
         proxy,
     },
 });

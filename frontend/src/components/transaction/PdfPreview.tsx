@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { ExternalLink, FileText, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, FileText, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -122,9 +122,11 @@ export function PdfDocumentPreview({
         <FileText className="size-8 text-muted-foreground/60" />
         <p>Could not render this PDF inline.</p>
         {blobUrl && (
-          <Button type="button" size="sm" variant="outline" onClick={() => window.open(blobUrl, '_blank', 'noopener,noreferrer')}>
-            <ExternalLink className="size-3.5" />
-            Open in new tab
+          <Button asChild size="sm" variant="outline">
+            <a href={blobUrl} download="receipt.pdf">
+              <Download className="size-3.5" />
+              Download PDF
+            </a>
           </Button>
         )}
       </div>
@@ -163,13 +165,14 @@ export function PdfDocumentPreview({
           </Button>
           {blobUrl && (
             <Button
-              type="button"
+              asChild
               size="sm"
               variant="ghost"
               className="ml-1 h-6 px-2 text-[11px]"
-              onClick={() => window.open(blobUrl, '_blank', 'noopener,noreferrer')}
             >
-              <ExternalLink className="size-3" /> New tab
+              <a href={blobUrl} download="receipt.pdf">
+                <Download className="size-3" /> Download
+              </a>
             </Button>
           )}
         </div>

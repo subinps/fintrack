@@ -1,11 +1,19 @@
 import { Platform } from 'react-native';
 import * as ExpoSecureStore from 'expo-secure-store';
 
-// expo-secure-store has no web implementation. Keys, tokens and small user
-// preferences live in localStorage there, which also survives a page reload.
+// expo-secure-store has no web implementation. On web, keep tokens in ephemeral
+// sessionStorage rather than persistent localStorage (and scrub any legacy copies).
 const isWeb = Platform.OS === 'web';
 
-function fallbackStorage(): Storage | null {
+function sessionFallbackStorage(): Storage | null {
+    try {
+        return typeof window !== 'undefined' ? window.sessionStorage : null;
+    } catch {
+        return null;
+    }
+}
+
+function legacyLocalStorage(): Storage | null {
     try {
         return typeof window !== 'undefined' ? window.localStorage : null;
     } catch {
@@ -15,7 +23,8 @@ function fallbackStorage(): Storage | null {
 
 export async function getItemAsync(key: string): Promise<string | null> {
     if (!isWeb) return ExpoSecureStore.getItemAsync(key);
-    return fallbackStorage()?.getItem(key) ?? null;
+    legacyLocalStorage()?.removeItem(key);
+    return sessionFallbackStorage()?.getItem(key) ?? null;
 }
 
 export async function setItemAsync(key: string, value: string): Promise<void> {
@@ -23,7 +32,8 @@ export async function setItemAsync(key: string, value: string): Promise<void> {
         await ExpoSecureStore.setItemAsync(key, value);
         return;
     }
-    fallbackStorage()?.setItem(key, value);
+    legacyLocalStorage()?.removeItem(key);
+    sessionFallbackStorage()?.setItem(key, value);
 }
 
 export async function deleteItemAsync(key: string): Promise<void> {
@@ -31,5 +41,6 @@ export async function deleteItemAsync(key: string): Promise<void> {
         await ExpoSecureStore.deleteItemAsync(key);
         return;
     }
-    fallbackStorage()?.removeItem(key);
+    legacyLocalStorage()?.removeItem(key);
+    sessionFallbackStorage()?.removeItem(key);
 }

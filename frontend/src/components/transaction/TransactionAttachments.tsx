@@ -92,7 +92,9 @@ function useAuthenticatedAttachment(
       .then((res) => {
         if (cancelled) return;
         const data = res.data;
-        const blob = new Blob([data], { type: mimeType || 'application/octet-stream' });
+        const SAFE_PREVIEW_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
+        const rawMime = (mimeType || '').toLowerCase();
+        const blob = new Blob([data], { type: SAFE_PREVIEW_MIMES.has(rawMime) ? rawMime : 'application/octet-stream' });
         createdUrl = URL.createObjectURL(blob);
         setBuffer(data);
         setBlobUrl(createdUrl);
@@ -116,7 +118,9 @@ function useAuthenticatedAttachment(
 async function downloadAttachment(attachment: TransactionAttachment) {
   try {
     const res = await api.get<ArrayBuffer>(`/attachments/${attachment.id}/file`, { responseType: 'arraybuffer' });
-    const blob = new Blob([res.data], { type: attachment.mimeType || 'application/octet-stream' });
+    const SAFE_PREVIEW_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
+    const rawMime = (attachment.mimeType || '').toLowerCase();
+    const blob = new Blob([res.data], { type: SAFE_PREVIEW_MIMES.has(rawMime) ? rawMime : 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -376,17 +380,6 @@ function AttachmentLightbox({
                 >
                   <PlusCircle className="size-3.5" />
                   Create transaction
-                </Button>
-              )}
-              {blobUrl && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => window.open(blobUrl, '_blank', 'noopener,noreferrer')}
-                >
-                  <ExternalLink className="size-3.5" />
-                  Open
                 </Button>
               )}
               <Button type="button" size="sm" variant="outline" onClick={() => void downloadAttachment(attachment)}>

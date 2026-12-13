@@ -53,20 +53,22 @@ describe('web AI storage cleanup on signout', () => {
     else (globalThis as { sessionStorage?: unknown }).sessionStorage = prevSession;
   });
 
-  it('removes API keys, memories, and chat thread when signed out', () => {
+  it('keeps plaintext API keys, memories, and chat threads out of browser storage and clears state on signout', () => {
     const cfg = defaultStoredAiConfig();
     cfg.entries.openrouter.apiKey = 'sk-or-user-a';
     saveStoredAiConfig(cfg);
     saveStoredMemories(['Default paying account: HDFC Savings']);
     saveAiThread([{ id: 'u1', role: 'user', content: 'Coffee 120' }]);
 
-    expect(loadStoredAiConfig().entries.openrouter.apiKey).toBe('sk-or-user-a');
+    expect(loadStoredAiConfig().entries.openrouter.apiKey).toBe('');
+    expect(loadStoredAiConfig().entries.openrouter.hasApiKey).toBe(true);
     expect(loadStoredMemories()).toHaveLength(1);
     expect(loadAiThread()).toHaveLength(1);
 
     clearStoredAiState();
 
     expect(loadStoredAiConfig().entries.openrouter.apiKey).toBe('');
+    expect(loadStoredAiConfig().entries.openrouter.hasApiKey).toBe(false);
     expect(loadStoredMemories()).toEqual([]);
     expect(loadAiThread().map((m) => m.id)).toEqual(['welcome']);
   });

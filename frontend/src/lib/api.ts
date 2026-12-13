@@ -6,12 +6,13 @@ const api = axios.create({
     withCredentials: true,
 });
 
-// Only the short-lived access token is kept in the browser. The refresh token is
-// HttpOnly and never touches JavaScript or localStorage.
+// The short-lived access token lives strictly in JS memory (never localStorage),
+// while the refresh token stays in an HttpOnly cookie.
 const ACCESS_TOKEN_KEY = 'accessToken';
 const LEGACY_REFRESH_TOKEN_KEY = 'refreshToken';
 const SESSION_HINT_KEY = 'sessionHint';
 
+let inMemoryAccessToken: string | null = null;
 let isRefreshing = false;
 let failedQueue: { resolve: (token: string) => void; reject: (error: Error) => void }[] = [];
 
@@ -26,15 +27,27 @@ const processQueue = (error: Error | null, token: string | null = null) => {
     failedQueue = [];
 };
 
-export const getAccessToken = () => localStorage.getItem(ACCESS_TOKEN_KEY);
+export const getAccessToken = () => inMemoryAccessToken;
 
 // A hint that this browser had a session, so the app only tries a cookie refresh
 // when one could exist (avoids a 400 on every signed-out page load).
-export const hasSessionHint = () => localStorage.getItem(SESSION_HINT_KEY) === '1';
+export const hasSessionHint = () => {
+    try {
+        return localStorage.getItem(SESSION_HINT_KEY) === '1';
+    } catch {
+        return false;
+    }
+};
 
 export const setAccessToken = (accessToken: string) => {
-    localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-    localStorage.setItem(SESSION_HINT_KEY, '1');
+    inMemoryAccessToken = accessToken;
+    try {
+        localStorage.removeItem(ACCESS_TOKEN_KEY);
+        localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
+        localStorage.setItem(SESSION_HINT_KEY, '1');
+    } catch {
+        // ignore storage errors
+    }
 };
 
 /** Kept for call sites that still pass a refresh token; it is deliberately ignored. */
@@ -44,9 +57,14 @@ export const setTokens = (accessToken: string, refreshToken?: string) => {
 };
 
 export const clearTokens = () => {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
-    localStorage.removeItem(SESSION_HINT_KEY);
+    inMemoryAccessToken = null;
+    try {
+        localStorage.removeItem(ACCESS_TOKEN_KEY);
+        localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);
+        localStorage.removeItem(SESSION_HINT_KEY);
+    } catch {
+        // ignore storage errors
+    }
 };
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {

@@ -99,6 +99,8 @@ export interface AiAgentTurnResponse {
 
 export interface StoredProviderEntry {
   apiKey: string;
+  hasApiKey?: boolean;
+  maskedApiKey?: string;
   model: string;
   visionModel: string;
   baseUrl: string;
@@ -117,8 +119,11 @@ export interface SyncedAiSettings extends StoredAiAgentConfig {
 }
 
 const STORAGE_KEY = 'fynd_ai_agent_config';
-const THREAD_STORAGE_KEY = 'fynd_ai_thread';
-const MEMORIES_STORAGE_KEY = 'fynd_ai_memories';
+const LEGACY_THREAD_STORAGE_KEY = 'fynd_ai_thread';
+const LEGACY_MEMORIES_STORAGE_KEY = 'fynd_ai_memories';
+
+let inMemoryAiThread: AiChatItem[] | null = null;
+let inMemoryAiMemories: string[] = [];
 
 export interface AiChatItem {
   id: string;
@@ -143,49 +148,35 @@ export const INITIAL_AI_MESSAGES: AiChatItem[] = [
 ];
 
 export function loadAiThread(): AiChatItem[] {
-  try {
-    const raw = sessionStorage.getItem(THREAD_STORAGE_KEY);
-    if (!raw) return INITIAL_AI_MESSAGES;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as AiChatItem[]) : INITIAL_AI_MESSAGES;
-  } catch {
-    return INITIAL_AI_MESSAGES;
-  }
+  return inMemoryAiThread && inMemoryAiThread.length > 0 ? inMemoryAiThread : INITIAL_AI_MESSAGES;
 }
 
 export function saveAiThread(items: AiChatItem[]): void {
+  const compact = items.slice(-40).map((item) =>
+    item.images?.length
+      ? {
+          ...item,
+          images: item.images.map((img) => ({ mimeType: img.mimeType, base64: '', name: img.name })),
+        }
+      : item,
+  );
+  inMemoryAiThread = compact;
   try {
-    const compact = items.slice(-40).map((item) =>
-      item.images?.length
-        ? {
-            ...item,
-            images: item.images.map((img) => ({ mimeType: img.mimeType, base64: '', name: img.name })),
-          }
-        : item,
-    );
-    sessionStorage.setItem(THREAD_STORAGE_KEY, JSON.stringify(compact));
+    sessionStorage.removeItem(LEGACY_THREAD_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
 export function loadStoredMemories(): string[] {
-  try {
-    const raw = localStorage.getItem(MEMORIES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.map((item) => String(item ?? '').trim()).filter(Boolean).slice(0, 30)
-      : [];
-  } catch {
-    return [];
-  }
+  return inMemoryAiMemories;
 }
 
 export function saveStoredMemories(memories: string[]): string[] {
   const clean = Array.from(new Set(memories.map((m) => m.trim()).filter(Boolean))).slice(0, 30);
+  inMemoryAiMemories = clean;
   try {
-    localStorage.setItem(MEMORIES_STORAGE_KEY, JSON.stringify(clean));
+    localStorage.removeItem(LEGACY_MEMORIES_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -320,41 +311,58 @@ export function defaultStoredAiConfig(): StoredAiAgentConfig {
     entries: {
       gemini: {
         apiKey: '',
+        hasApiKey: false,
         model: 'gemini-2.5-flash',
         visionModel: 'gemini-2.5-flash',
         baseUrl: '',
       },
       openrouter: {
         apiKey: '',
+        hasApiKey: false,
         model: 'openrouter/free',
         visionModel: 'openrouter/free',
         baseUrl: 'https://openrouter.ai/api/v1',
       },
       nvidia: {
         apiKey: '',
+        hasApiKey: false,
         model: 'meta/llama-3.3-70b-instruct',
         visionModel: 'nvidia/llama-3.2-90b-vision-instruct',
         baseUrl: 'https://integrate.api.nvidia.com/v1',
       },
       openai: {
         apiKey: '',
+        hasApiKey: false,
         model: 'gpt-4.1-mini',
         visionModel: 'gpt-4.1-mini',
         baseUrl: '',
       },
       anthropic: {
         apiKey: '',
+        hasApiKey: false,
         model: 'claude-sonnet-4-20250514',
         visionModel: 'claude-sonnet-4-20250514',
         baseUrl: '',
       },
       openai_compatible: {
         apiKey: '',
+        hasApiKey: false,
         model: 'llama-3.3-70b-versatile',
         visionModel: 'llama-3.2-90b-vision-preview',
         baseUrl: 'https://api.groq.com/openai/v1',
       },
     },
+  };
+}
+
+function stripEntrySecrets(entry: StoredProviderEntry): StoredProviderEntry {
+  return {
+    apiKey: '',
+    hasApiKey: Boolean(entry.hasApiKey || entry.apiKey?.trim()),
+    maskedApiKey: entry.maskedApiKey ?? '',
+    model: entry.model,
+    visionModel: entry.visionModel,
+    baseUrl: entry.baseUrl,
   };
 }
 
@@ -371,15 +379,15 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
       writePolicy: parsed.writePolicy === 'AUTO' ? 'AUTO' : 'CONFIRM',
       writeMode: parsed.writeMode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
       entries: {
-        gemini: { ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) },
-        openrouter: { ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) },
-        nvidia: { ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) },
-        openai: { ...base.entries.openai, ...(parsed.entries?.openai ?? {}) },
-        anthropic: { ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) },
-        openai_compatible: {
+        gemini: stripEntrySecrets({ ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) }),
+        openrouter: stripEntrySecrets({ ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) }),
+        nvidia: stripEntrySecrets({ ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) }),
+        openai: stripEntrySecrets({ ...base.entries.openai, ...(parsed.entries?.openai ?? {}) }),
+        anthropic: stripEntrySecrets({ ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) }),
+        openai_compatible: stripEntrySecrets({
           ...base.entries.openai_compatible,
           ...(parsed.entries?.openai_compatible ?? {}),
-        },
+        }),
       },
     };
   } catch {
@@ -389,17 +397,32 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
 
 export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    const sanitized: StoredAiAgentConfig = {
+      provider: config.provider,
+      writePolicy: config.writePolicy,
+      writeMode: config.writeMode,
+      entries: {
+        gemini: stripEntrySecrets(config.entries.gemini),
+        openrouter: stripEntrySecrets(config.entries.openrouter),
+        nvidia: stripEntrySecrets(config.entries.nvidia),
+        openai: stripEntrySecrets(config.entries.openai),
+        anthropic: stripEntrySecrets(config.entries.anthropic),
+        openai_compatible: stripEntrySecrets(config.entries.openai_compatible),
+      },
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // ignore storage quota errors
   }
 }
 
 export function clearStoredAiState(): void {
+  inMemoryAiThread = null;
+  inMemoryAiMemories = [];
   try {
     localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(MEMORIES_STORAGE_KEY);
-    sessionStorage.removeItem(THREAD_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_MEMORIES_STORAGE_KEY);
+    sessionStorage.removeItem(LEGACY_THREAD_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -432,11 +455,22 @@ export function useSaveSyncedAiSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: SyncedAiSettings) => {
+      const preparedEntries = Object.fromEntries(
+        Object.entries(input.entries).map(([k, entry]) => [
+          k,
+          {
+            apiKey: entry.apiKey.trim() ? entry.apiKey.trim() : entry.hasApiKey ? '__KEEP__' : '',
+            model: entry.model,
+            visionModel: entry.visionModel,
+            baseUrl: entry.baseUrl,
+          },
+        ]),
+      );
       const res = await api.put<{ data: SyncedAiSettings }>('/ai/settings', {
         provider: input.provider,
         writePolicy: input.writePolicy,
         writeMode: input.writeMode,
-        entries: input.entries,
+        entries: preparedEntries,
         memories: input.memories,
       });
       return res.data.data;

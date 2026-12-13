@@ -79,12 +79,71 @@ const parseNotificationsSchema = providerConfigSchema.extend({
     accountNames: z.array(z.string()).max(100).default([]),
 });
 
+const KEEP_KEY_SENTINEL = '__KEEP__';
+
 const providerEntrySchema = z.object({
     apiKey: z.string().max(500).default(''),
     model: z.string().max(120).default(''),
     visionModel: z.string().max(120).optional(),
     baseUrl: z.string().max(400).default(''),
 });
+
+function maskApiKey(raw: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed.length <= 8) return '••••••••';
+    return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+async function loadDecryptedAiSettings(userId: string): Promise<z.infer<typeof syncedAiSettingsSchema> & { updatedAt?: string } | null> {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { aiConfigEncrypted: true, aiConfigIv: true },
+    });
+    if (!user?.aiConfigEncrypted || !user?.aiConfigIv) return null;
+    const raw = decryptSecrets(user.aiConfigEncrypted, user.aiConfigIv) as Record<string, unknown>;
+    const parsed = syncedAiSettingsSchema.safeParse(raw);
+    if (!parsed.success) return null;
+    return {
+        ...parsed.data,
+        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+    };
+}
+
+async function resolveProviderApiKey(userId: string, provider: z.infer<typeof providerEnum>, supplied?: string): Promise<string | undefined> {
+    const clean = typeof supplied === 'string' ? supplied.trim() : '';
+    if (clean && clean !== KEEP_KEY_SENTINEL) return clean;
+    const saved = await loadDecryptedAiSettings(userId).catch(() => null);
+    const storedKey = saved?.entries?.[provider]?.apiKey?.trim();
+    return storedKey || undefined;
+}
+
+function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSchema>, updatedAt?: string) {
+    const entries = Object.fromEntries(
+        Object.entries(settings.entries).map(([k, entry]) => {
+            const key = (entry.apiKey ?? '').trim();
+            return [
+                k,
+                {
+                    apiKey: '',
+                    hasApiKey: Boolean(key),
+                    maskedApiKey: key ? maskApiKey(key) : '',
+                    model: entry.model,
+                    visionModel: entry.visionModel,
+                    baseUrl: entry.baseUrl,
+                },
+            ];
+        }),
+    );
+    return {
+        provider: settings.provider,
+        writePolicy: settings.writePolicy,
+        writeMode: settings.writeMode,
+        entries,
+        memories: settings.memories,
+        ...(updatedAt ? { updatedAt } : {}),
+    };
+}
 
 const syncedAiSettingsSchema = z.object({
     provider: providerEnum.default('gemini'),
@@ -118,23 +177,12 @@ const syncedAiSettingsSchema = z.object({
 
 router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
     try {
-        const user = await prisma.user.findUnique({
-            where: { id: req.user!.id },
-            select: { aiConfigEncrypted: true, aiConfigIv: true },
-        });
-        if (!user?.aiConfigEncrypted || !user?.aiConfigIv) {
-            return res.json({ data: null });
-        }
-        const raw = decryptSecrets(user.aiConfigEncrypted, user.aiConfigIv) as Record<string, unknown>;
-        const parsed = syncedAiSettingsSchema.safeParse(raw);
-        if (!parsed.success) {
+        const saved = await loadDecryptedAiSettings(req.user!.id);
+        if (!saved) {
             return res.json({ data: null });
         }
         res.json({
-            data: {
-                ...parsed.data,
-                updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
-            },
+            data: redactAiSettingsForClient(saved, saved.updatedAt),
         });
     } catch (error) {
         res.status(500).json({ error: error instanceof Error ? error.message : 'Could not load AI settings' });
@@ -146,13 +194,22 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        for (const [key, entry] of Object.entries(parsed.data.entries)) {
+        const existing = await loadDecryptedAiSettings(req.user!.id).catch(() => null);
+        const mergedEntries = { ...parsed.data.entries };
+        for (const [key, entry] of Object.entries(mergedEntries) as [keyof typeof mergedEntries, z.infer<typeof providerEntrySchema>][]) {
             if (key === 'openai_compatible' && entry.baseUrl.trim()) {
                 validateProviderBaseUrl(entry.baseUrl);
+            }
+            if (entry.apiKey.trim() === KEEP_KEY_SENTINEL) {
+                mergedEntries[key] = {
+                    ...entry,
+                    apiKey: existing?.entries?.[key]?.apiKey ?? '',
+                };
             }
         }
         const payload = {
             ...parsed.data,
+            entries: mergedEntries,
             updatedAt: new Date().toISOString(),
         };
         const { encryptedSecrets, secretsIv } = encryptSecrets(
@@ -165,7 +222,7 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
                 aiConfigIv: secretsIv,
             },
         });
-        res.json({ data: payload });
+        res.json({ data: redactAiSettingsForClient(payload, payload.updatedAt) });
     } catch (error) {
         res.status(500).json({ error: error instanceof Error ? error.message : 'Could not save AI settings' });
     }
@@ -180,9 +237,10 @@ router.post('/models', readLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
         const result = await listAvailableProviderModels({
             provider: parsed.data.provider,
-            apiKey: parsed.data.apiKey,
+            apiKey,
             baseUrl: parsed.data.baseUrl,
         });
         res.json({ data: result });
@@ -205,8 +263,9 @@ router.post('/test', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
         const result = await callProviderTurn({
-            config: parsed.data,
+            config: { ...parsed.data, apiKey },
             messages: [{ role: 'user', content: 'Reply with OK only.' }],
         });
         res.json({
@@ -227,11 +286,12 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
                 provider: parsed.data.provider,
-                apiKey: parsed.data.apiKey,
+                apiKey,
                 model: parsed.data.model,
                 visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,
@@ -265,11 +325,12 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
     };
 
     try {
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
                 provider: parsed.data.provider,
-                apiKey: parsed.data.apiKey,
+                apiKey,
                 model: parsed.data.model,
                 visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,
@@ -316,10 +377,11 @@ router.post('/parse-notifications', writeLimiter, async (req: AuthRequest, res) 
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
         const transactions = await parseNotificationsWithByok({
             config: {
                 provider: parsed.data.provider,
-                apiKey: parsed.data.apiKey,
+                apiKey,
                 model: parsed.data.model,
                 visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,

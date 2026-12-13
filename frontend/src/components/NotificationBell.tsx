@@ -8,6 +8,25 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
 
+export function sanitizeNotificationHref(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.split('').some((ch) => ch.charCodeAt(0) < 32)) return null;
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? null : trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') return parsed.toString();
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const { data, isLoading, isError, refetch } = useGetNotifications();
@@ -128,11 +147,14 @@ export function NotificationBell() {
                 </div>
               </div>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{item.body}</p>
-              {item.href && (
-                <a href={item.href} className="mt-2 inline-block text-[12px] font-medium text-primary-strong hover:underline">
-                  Open
-                </a>
-              )}
+              {(() => {
+                const safeHref = sanitizeNotificationHref(item.href);
+                return safeHref ? (
+                  <a href={safeHref} rel="noopener noreferrer" className="mt-2 inline-block text-[12px] font-medium text-primary-strong hover:underline">
+                    Open
+                  </a>
+                ) : null;
+              })()}
             </div>
           ))}
         </div>

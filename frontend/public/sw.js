@@ -1,6 +1,6 @@
 // Lightweight PWA Service Worker for fynd.money.
 // Keeps financial API & auth traffic network-only while caching static app-shell assets.
-const CACHE_NAME = 'fynd-shell-v1';
+const CACHE_NAME = 'fynd-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache dynamic backend / OAuth / MCP endpoints
+  // Never cache dynamic backend / auth / OAuth / MCP endpoints
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/mcp') ||
@@ -46,7 +46,11 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/authorize') ||
     url.pathname.startsWith('/token') ||
     url.pathname.startsWith('/revoke') ||
-    url.pathname.startsWith('/oauth/')
+    url.pathname.startsWith('/oauth/') ||
+    url.pathname.startsWith('/register') ||
+    url.pathname.startsWith('/login') ||
+    url.pathname.startsWith('/reset-password') ||
+    url.pathname.startsWith('/auth/')
   ) {
     return;
   }
@@ -56,7 +60,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && url.pathname === '/') {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => undefined);
           }
