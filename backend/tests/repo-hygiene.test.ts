@@ -30,4 +30,26 @@ describe('repository OSS hygiene (SEC-18)', () => {
             assert.equal(forbiddenPattern.test(content), false, `Found personal identifier in backend/tests/${file}`);
         }
     });
+
+    it('keeps README free of broken relative links and inaccurate single-user / local-only claims', () => {
+        const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+        assert.equal(readme.includes('single-user by design'), false);
+        assert.equal(readme.includes('docs/screenshots/'), false);
+        assert.equal(readme.includes('AGENT.md'), false);
+        assert.equal(readme.includes('CHANGELOG.md'), false);
+        assert.equal(readme.includes('.mlai/CONVENTIONS.md'), false);
+        assert.equal(readme.includes('ALLOW_SIGNUP'), true);
+        assert.equal(readme.includes('ENCRYPTION_KEY'), true);
+
+        const linkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
+        for (const match of readme.matchAll(linkPattern)) {
+            const target = match[1].split('#')[0].trim();
+            if (!target || /^https?:\/\//i.test(target) || /^mailto:/i.test(target)) continue;
+            assert.equal(
+                fs.existsSync(path.join(REPO_ROOT, target)),
+                true,
+                `Broken relative link in README.md: ${target}`,
+            );
+        }
+    });
 });

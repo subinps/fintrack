@@ -11,8 +11,6 @@ A double-entry personal finance app: a React web dashboard, an Expo mobile app, 
   <img src="https://img.shields.io/badge/Expo-React%20Native-000.svg" alt="Expo" />
 </p>
 
-![Dashboard, dark theme](docs/screenshots/dashboard-dark.png)
-
 ## What it is
 
 fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signed ledger splits** that must sum to zero, so a balance can always be derived from the entries that produced it. That single rule is what makes reconciliation, trial balances, loan schedules and the AI tools trustworthy: none of them read a stored balance they cannot rebuild.
@@ -36,19 +34,10 @@ You get:
 
 ## Who it is for
 
-Someone who wants their own books to be correct and wants an AI to help them operate those books without giving it the keys to write silently. It is single-user by design: one account per deployment, no multi-tenant admin, no team roles.
+People who want their own double-entry books to stay mathematically balanced and want an AI assistant to help read or propose entries without granting silent write access.
 
-If you want a hosted SaaS, this is not it. If you want a ledger you can read end to end, run locally, and point an MCP client at, it is.
-
-## Screenshots
-
-| Landing | Dashboard |
-| --- | --- |
-| ![Landing, dark](docs/screenshots/landing-dark.png) | ![Dashboard, light](docs/screenshots/dashboard-light.png) |
-
-| Login | Mobile landing |
-| --- | --- |
-| ![Login](docs/screenshots/login-light.png) | ![Landing on a phone](docs/screenshots/landing-phone.png) |
+- Every account and ledger entry is isolated per user (`userId`), with Split Groups available when multiple users share expenses.
+- Registration is configurable via `ALLOW_SIGNUP`: `backend/.env.example` sets `ALLOW_SIGNUP="first-user"` for personal self-hosting (allows onboarding the owner account, then closes new signups), or you can set `closed` or `open` for multi-user hosting.
 
 ## Architecture
 
@@ -85,7 +74,7 @@ Money is stored as **integer paise** everywhere (`amountPaise`, `balancePaise`).
 
 - Node.js 20 or newer, npm 10
 - PostgreSQL 15 or newer, reachable by URL
-- An SMTP account. The API **refuses to boot** without one because registration and password reset depend on email. For local development any local catcher works (MailHog, Mailpit) on port 1025 with no auth, set as `SMTP_HOST=127.0.0.1` and `SMTP_PORT=1025`.
+- An SMTP server (required when `NODE_ENV=production`; optional in local development, where verification emails log a warning instead of failing startup). For local development any catcher works (MailHog, Mailpit) on port 1025 with no auth (`SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`).
 - Optional: Docker, for the single-container deployment
 
 ## Quick start
@@ -154,15 +143,17 @@ Scan the QR code with Expo Go, or press `w` for the web build. On a phone, `loca
 
 ### Backend (`backend/.env`)
 
-Five variables are required. The process exits with `CRITICAL: Missing required environment variables: ...` if any is empty.
+`DATABASE_URL` and `JWT_SECRET` are always required; `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are additionally required in `NODE_ENV=production`. The process exits with a `CRITICAL:` error if required variables are missing or if `JWT_SECRET` / `ENCRYPTION_KEY` use weak/placeholder values in production.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | Postgres connection string |
-| `JWT_SECRET` | yes | Signs access tokens; changing it signs everyone out |
-| `SMTP_HOST` | yes | Mail server host |
-| `SMTP_USER` | yes | Mail server user |
-| `SMTP_PASS` | yes | Mail server password |
+| `JWT_SECRET` | yes | Signs access and refresh tokens (32+ random bytes required in production) |
+| `ENCRYPTION_KEY` | recommended | Dedicated key for AES-256-GCM encryption of AI provider keys and automation secrets (`HKDF` fallback from `JWT_SECRET` if omitted) |
+| `ALLOW_SIGNUP` | no | Registration policy: `first-user` (set in `.env.example`), `closed`, or `open` (default when unset) |
+| `SMTP_HOST` | prod | Mail server host |
+| `SMTP_USER` | prod | Mail server user |
+| `SMTP_PASS` | prod | Mail server password |
 | `PORT` | no | API port, default `3000`; the examples use `3005` |
 | `APP_URL` | no | Origin for email links: `<APP_URL>/api/auth/verify`, `<APP_URL>/reset-password`. Use the origin that serves both, which in dev is the Vite server |
 | `FRONTEND_URL` | no | Allowed CORS origin. Without it only `http://localhost:5173` is accepted |
@@ -188,7 +179,7 @@ Five variables are required. The process exits with `CRITICAL: Missing required 
 | --- | --- | --- |
 | `EXPO_PUBLIC_API_URL` | `http://localhost:3005/api` on native, `/api` on web | Backend base URL. Use the LAN IP on a device |
 
-The Gemini key used by notification parsing is **not** an env var: set it in the app under Automation settings and it is stored in the device's secure store.
+AI provider API keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) are **not** server env vars: configure them inside the web or mobile app. Keys are stored locally on the device (and can be synced per user encrypted at rest with AES-256-GCM via `/api/ai/settings`).
 
 ## Feature tour
 
@@ -238,7 +229,7 @@ The web dashboard has 18 sections, in the order the sidebar shows them.
 - **Notifications** — in-app inbox with unread counts and per-item read state; budget alerts and recurring reminders land here.
 - **Price cache** — market prices are cached for 15 minutes before an external lookup.
 - **Health** — `/health` and `/api/health` for uptime probes.
-- **Customisation** — theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser ([docs/CUSTOMISATION.md](docs/CUSTOMISATION.md)).
+- **Customisation** — theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser.
 
 ## API
 
@@ -313,10 +304,10 @@ The Expo app under `mobile/` is a real client, not a shim:
 - **Offline-first**: a local SQLite database (expo-sqlite) holds accounts and transactions; changes sync when the connection returns.
 - **Biometric unlock** on top of the stored session.
 - **Notification capture**: bank and UPI notifications are captured, parsed, and turned into draft transactions.
-- **AI parsing**: an optional Gemini key turns notification text into a structured draft, matched to your account names.
+- **AI parsing & assistant**: bring-your-own-key integration (Gemini, OpenAI, Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) parses bank/UPI notifications or screenshots and drafts structured entries.
 - Tabs for Overview, Accounts, Transactions, Investments, Debts, Plan and Settings.
 
-The key and the local database live on the device. Dropping and reinstalling the app loses local-only data that has not synced.
+The local SQLite database lives on the device, while user-configured AI provider settings are synced per user encrypted at rest when signed in. Dropping and reinstalling the app loses local-only data that has not synced.
 
 ## Testing
 
@@ -340,18 +331,16 @@ The root `Dockerfile` is a two-stage build: the frontend is built with Vite, the
 
 For a compose or PaaS deployment:
 
-- Set `NODE_ENV=production`, a long random `JWT_SECRET`, `FRONTEND_URL` and `APP_URL` to the public origin, and real SMTP credentials.
+- Set `NODE_ENV=production`, a strong random `JWT_SECRET`, a distinct `ENCRYPTION_KEY`, `ALLOW_SIGNUP=first-user` (for personal single-owner installs), `FRONTEND_URL` and `APP_URL` to the public origin, and real SMTP credentials.
 - Keep `RUN_MIGRATIONS_ON_BOOT=false` when you run more than one instance; run `npx prisma migrate deploy` as a release step instead.
 - Keep `RUN_WORKER_INLINE=true` for a single container. Scaling out means `RUN_WORKER_INLINE=false` plus a separate worker (`node dist/worker.js` after a build), or every instance runs the same jobs.
 - `TRUST_PROXY=1` behind a reverse proxy, and set the proxy's forwarded headers, or rate limiting keys every client to the proxy's IP.
-
-Runbooks for backups, restores, incident checks and the scheduled jobs live in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `CRITICAL: Missing required environment variables: SMTP_HOST...` | The API will not boot without SMTP. Fill in all five required variables; a local catcher on port 1025 works |
+| `CRITICAL: Missing required environment variable: ...` | In production the API and worker require `DATABASE_URL`, `JWT_SECRET`, and SMTP credentials (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`). Fill in the missing variables; a local catcher on port 1025 works in dev |
 | Browser requests hit `/api` and 404 or connection-refused | `VITE_API_URL` is absolute, or `PORT` no longer matches the proxy target in `frontend/vite.config.ts` (3005) |
 | Mobile app cannot reach the API | `EXPO_PUBLIC_API_URL` uses `localhost`, which on a phone is the phone. Use the LAN IP and make sure the phone is on the same network |
 | `P1001: Can't reach database server` | Postgres is not running, or `DATABASE_URL` points at the wrong host or port |
@@ -372,24 +361,13 @@ backend/          Express API, Prisma schema and migrations, pg-boss worker
   src/mcp/        MCP server and tool definitions
   tests/          integration tests (node --test)
 frontend/         React 18 + Vite dashboard
-  src/pages/      routing and the Dashboard shell
-  src/components/ feature components, system/ primitives
-  src/index.css   every design token (OLED Void theme)
+  src/pages/      routing, interactive API & finScript docs, and Dashboard shell
+  src/components/ feature components and UI primitives
+  src/index.css   design tokens and themes
 mobile/           Expo app (expo-router, SQLite, sync, notifications)
-docs/             FINSCRIPT.md, CUSTOMISATION.md, OPERATIONS.md, screenshots/
 .github/workflows mobile checks and Android build
 Dockerfile        single-image deployment
-AGENT.md          how the app works, for coding agents
 ```
-
-## Documentation
-
-- [AGENT.md](AGENT.md) — the map a coding agent needs: invariants, where features live, how to add one, how to verify.
-- [CHANGELOG.md](CHANGELOG.md) — user-facing changes.
-- [docs/FINSCRIPT.md](docs/FINSCRIPT.md) — the finScript language: syntax, data modules, actions, every function, errors and limits.
-- [docs/CUSTOMISATION.md](docs/CUSTOMISATION.md) — appearance, motion, start screen and the draggable overview, plus how the automation tab guides a first run.
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — runbooks and scheduled jobs.
-- `.mlai/CONVENTIONS.md` — design system and UI conventions.
 
 ## License
 
