@@ -37,8 +37,8 @@ import {
   useUndoRecon,
   type ImportPreview,
 } from '../hooks/useFinance';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { FIELD_HELP } from '@/lib/page-help';
 
 const money = (value: string | number | null | undefined) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
@@ -71,7 +71,10 @@ export function ReconcileTab() {
         <p className="eyebrow">Statement desk</p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Reconcile</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Reconcile</h1>
+              <PageHelpButton pageKey="reconcile" label="Reconcile" />
+            </div>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               Match the bank’s version of events against your ledger, import statements from any bank, and teach FinTrack how to categorise what it sees.
             </p>
@@ -98,14 +101,15 @@ export function ReconcileTab() {
         </div>
       </header>
 
-      <PageGuide {...PAGE_HELP.reconcile} />
-
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:inline-grid">
-          <TabsTrigger value="reconcile">Reconcile</TabsTrigger>
-          <TabsTrigger value="import">Import statement</TabsTrigger>
-          <TabsTrigger value="rules">Rules</TabsTrigger>
-        </TabsList>
+        <div className="flex flex-wrap items-center gap-2">
+          <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:inline-grid">
+            <TabsTrigger value="reconcile">Reconcile</TabsTrigger>
+            <TabsTrigger value="import">Import statement</TabsTrigger>
+            <TabsTrigger value="rules">Rules</TabsTrigger>
+          </TabsList>
+          <InfoButton label={FIELD_HELP.reconcileMatching.label} summary={FIELD_HELP.reconcileMatching.summary} />
+        </div>
 
         <TabsContent value="reconcile" className="mt-4">
           {effectiveAccountId === null ? (

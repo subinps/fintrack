@@ -48,6 +48,8 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { FIELD_HELP } from '@/lib/page-help';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
 import { useGetAccounts, useGetTransactions } from '@/hooks/useQueries';
@@ -370,6 +372,7 @@ export function AutomationsTab() {
         description="Write scripts that react to transactions or schedules, rehearse safely, and automate your ledger."
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <PageHelpButton pageKey="automations" label="Automations" />
             <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
               <button
                 type="button"
@@ -392,6 +395,7 @@ export function AutomationsTab() {
                 <Code2 className="h-3.5 w-3.5" /> Script Studio
               </button>
             </div>
+            <InfoButton label={FIELD_HELP.finscriptStudio.label} summary={FIELD_HELP.finscriptStudio.summary} />
             <Button className="h-10 gap-1.5" onClick={() => setEditor({ mode: 'create' })}>
               <Plus className="h-4 w-4" /> New automation
             </Button>

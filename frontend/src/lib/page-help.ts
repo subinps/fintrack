@@ -189,6 +189,14 @@ export const PAGE_HELP = {
       'Two months of transaction history unlocks period-over-period comparisons.',
     ],
   },
+  trash: {
+    title: 'How trash works',
+    steps: [
+      'Deleting a transaction voids it cleanly rather than destroying audit history, immediately removing its splits from charts, net worth, and budgets.',
+      'Click Restore on any voided row to return it to active books with all splits intact.',
+    ],
+    tip: 'Voided transactions remain excluded from trial balance and financial reports until restored.',
+  },
 } satisfies Record<string, PageHelp>;
 
 export const FIELD_HELP = {
@@ -245,5 +253,38 @@ export const FIELD_HELP = {
   netWorthCalc: {
     label: 'Net worth',
     summary: 'Sum of all active Assets (including investments and positive receivables) minus Liabilities. Negative asset balances automatically reduce Net Worth.',
+  },
+  insightsRunway: {
+    label: 'Savings rate & liquid runway',
+    summary: 'Savings rate = (Income − Spend) ÷ Income for this month. Liquid runway divides total cash and bank balances by your average monthly spend.',
+    example: '₹1,80,000 in cash & bank accounts ÷ ₹45,000 monthly spend = 4.0 months of runway.',
+  },
+  monthlyDigest: {
+    label: 'Monthly digest',
+    summary: 'Summarizes total inflows, total outflows, net surplus/deficit, and your top expense categories for the active calendar month directly from posted GL entries.',
+  },
+  journalFilters: {
+    label: 'Ledger, drafts & receipts',
+    summary: 'Ledger holds all posted double-entry transactions. Drafts collects pending entries from AI tools or scheduled rules for your review. Receipts lists uploaded attachments across entries.',
+  },
+  reconcileMatching: {
+    label: 'Statement matching & import rules',
+    summary: 'Imported bank lines auto-match against existing ledger transactions by date and amount so importing statements never creates duplicates. Learned rules assign accounts automatically next time.',
+  },
+  taxRegime: {
+    label: 'Regimes & advance tax',
+    summary: 'New regime uses revised slab rates with standard deduction; Old regime unlocks Section 80C/80D/HRA deductions tracked via transaction tags. Advance tax quarterly checkpoints follow statutory Indian tax schedules.',
+  },
+  capitalGains: {
+    label: 'FIFO capital gains',
+    summary: 'Investment sell entries match against your earliest purchase lots (First-In, First-Out) by units to split realized gains into short-term and long-term buckets.',
+  },
+  finscriptStudio: {
+    label: 'Rules vs Script Studio',
+    summary: 'Rules attach automated triggers (cron schedules, webhooks, or transaction events) to run silently. Script Studio lets you rehearse finScript snippets read-only against live ledger data.',
+  },
+  trialBalance: {
+    label: 'Trial Balance check',
+    summary: 'Confirms every debit and credit across all ledger accounts sums to zero over the selected date window.',
   },
 } as const satisfies Record<string, FieldHelp>;

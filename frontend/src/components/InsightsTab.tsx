@@ -4,15 +4,23 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowRight, ArrowUpRight, Compass, Lightbulb, TriangleAlert, TrendingDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatINR } from '@/lib/finance';
 import { useDigest, useInsights } from '../hooks/useFinance';
-import { PageGuide } from '@/components/system/PageGuide';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { VessaMeterBar, VessaPageHeader } from '@/components/system/VessaPrimitives';
-import { PAGE_HELP } from '@/lib/page-help';
+import { FIELD_HELP } from '@/lib/page-help';
 
-const money = (value: string | number | null | undefined) => {
+const money = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
   if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+  const sign = signed && n > 0 ? '+' : n < 0 ? '-' : '';
+  return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+};
+
+const compactMoney = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => {
+  const n = typeof value === 'string' ? Number(value) : value ?? 0;
+  if (!Number.isFinite(n)) return '₹0';
+  return formatINR(n * 100, { compact: true, signed });
 };
 
 const monthName = (value: string) => {
@@ -29,11 +37,12 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
   const positiveCount = insights.filter((i) => i.tone === 'positive').length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-12">
       <VessaPageHeader
         eyebrow="Read the signal"
         liveLabel={warningCount > 0 ? `${warningCount} warning${warningCount === 1 ? '' : 's'}` : 'All signals clear'}
         title="Insights"
+        info={<PageHelpButton pageKey="insights" label="Insights" />}
         description="A short, honest read of your month — savings rate, spending shifts, runway, and what needs a decision this week."
         stats={[
           {
@@ -58,20 +67,19 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
           },
           {
             label: 'Digest net',
-            value: digest ? money(digest.net) : '—',
+            value: digest ? compactMoney(digest.net, { signed: true }) : '—',
             icon: <Compass className="h-4 w-4" />,
             tone: digest && Number(digest.net) < 0 ? 'expense' : 'income',
             badge: digest ? monthName(digest.month) : undefined,
+            info: <InfoButton label={FIELD_HELP.insightsRunway.label} summary={FIELD_HELP.insightsRunway.summary} example={FIELD_HELP.insightsRunway.example} align="end" />,
           },
         ]}
       />
 
-      <PageGuide {...PAGE_HELP.insights} />
-
       {insightsQuery.isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((index) => (
-            <Skeleton key={index} className="h-32 rounded-panel" />
+            <Skeleton key={index} className="h-36 rounded-panel" />
           ))}
         </div>
       ) : insightsQuery.isError ? (
@@ -98,12 +106,12 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {insights.map((insight) => (
             <article
               key={insight.id}
               className={cn(
-                'flex flex-col gap-2.5 rounded-[20px] border p-4.5 transition-all duration-150 hover:scale-[1.005]',
+                'flex flex-col gap-3 rounded-[20px] border p-5 transition-all duration-150 hover:scale-[1.005]',
                 insight.tone === 'warning'
                   ? 'vessa-tint-amber'
                   : insight.tone === 'positive'
@@ -111,7 +119,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
                     : 'vessa-tint-primary'
               )}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-3">
                 <p className="text-sm font-semibold leading-snug text-foreground">{insight.title}</p>
                 {insight.tone === 'warning' ? (
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
@@ -132,7 +140,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
                 <button
                   type="button"
                   onClick={() => onNavigate?.(insight.action!.tab)}
-                  className="mt-auto inline-flex w-fit items-center gap-1 rounded-full border border-border/75 bg-card/90 px-3 py-1 text-[11px] font-semibold text-primary-strong transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-auto inline-flex w-fit items-center gap-1 rounded-full border border-border/75 bg-card/90 px-3 py-1.5 text-[11px] font-semibold text-primary-strong transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {insight.action.label}
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -144,10 +152,13 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
       )}
 
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <CardTitle className="text-base">Monthly digest</CardTitle>
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-base">Monthly digest</CardTitle>
+                <InfoButton label={FIELD_HELP.monthlyDigest.label} summary={FIELD_HELP.monthlyDigest.summary} />
+              </div>
               <CardDescription>{digest ? monthName(digest.month) : 'This month'} in five lines.</CardDescription>
             </div>
             {digest?.changePercent !== null && digest?.changePercent !== undefined && (
@@ -164,14 +175,20 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
           ) : digestQuery.isError || !digest ? (
             <p className="text-sm text-muted-foreground">The digest is not available right now.</p>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
-              <div className="grid grid-cols-3 gap-2">
+            <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+              <div className="grid grid-cols-3 gap-2.5">
                 <DigestStat label="In" value={money(digest.income)} tone="positive" />
                 <DigestStat label="Out" value={money(digest.expense)} />
-                <DigestStat label="Net" value={money(digest.net)} tone={Number(digest.net) >= 0 ? 'positive' : 'warning'} />
+                <DigestStat label="Net" value={money(digest.net, { signed: true })} tone={Number(digest.net) >= 0 ? 'positive' : 'warning'} />
               </div>
               <div>
-                <p className="eyebrow mb-2">Top categories</p>
+                <div className="mb-2.5 flex items-center gap-1.5">
+                  <p className="eyebrow">Top categories</p>
+                  <InfoButton
+                    label="Top categories"
+                    summary="Largest expense categories posted this calendar month, scaled against your highest spending category."
+                  />
+                </div>
                 {digest.topCategories.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No expenses posted this month yet.</p>
                 ) : (
@@ -204,9 +221,9 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
 
 function DigestStat({ label, value, tone = 'neutral' }: { label: string; value: string; tone?: 'neutral' | 'positive' | 'warning' }) {
   return (
-    <div className="rounded-control border border-border bg-surface px-3 py-2">
-      <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
-      <p className={cn('mt-0.5 truncate font-mono text-sm font-semibold tabular-nums', tone === 'positive' ? 'text-success' : tone === 'warning' ? 'text-warning' : 'text-foreground')}>
+    <div className="rounded-[14px] border border-border/80 bg-surface px-3.5 py-3">
+      <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
+      <p className={cn('mt-1 font-mono text-[13px] font-semibold tabular-nums break-words sm:text-sm', tone === 'positive' ? 'text-success' : tone === 'warning' ? 'text-warning' : 'text-foreground')}>
         {value}
       </p>
     </div>

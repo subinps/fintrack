@@ -6,6 +6,7 @@ import { useGetTrash, useRestoreTransaction } from '../hooks/useQueries';
 import { calendarDay } from '@/lib/utils';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { PageHelpButton } from '@/components/system/PageGuide';
 
 const rupees = (paise: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(paise / 100);
@@ -29,7 +30,10 @@ export function TrashTab() {
     <div className="space-y-6">
       <header className="space-y-2">
         <p className="eyebrow">Ledger</p>
-        <h1 className="text-[clamp(1.5rem,2.4vw,2rem)] font-semibold tracking-[-0.03em] text-foreground">Trash</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-[clamp(1.5rem,2.4vw,2rem)] font-semibold tracking-[-0.03em] text-foreground">Trash</h1>
+          <PageHelpButton pageKey="trash" label="Trash" />
+        </div>
         <p className="max-w-[62ch] text-[13px] leading-relaxed text-muted-foreground">
           Deleted entries are voided, not erased: they stop counting towards balances and charts, and can be restored here.
         </p>

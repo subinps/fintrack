@@ -10,8 +10,8 @@ import { CalendarClock, Info, Landmark, Plus, ReceiptText, Trash2 } from 'lucide
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useCapitalGains, useTaxSummary, useUpdateTaxProfile, type CapitalGainsStatement } from '../hooks/useFinance';
-import { PageGuide } from '@/components/system/PageGuide';
-import { PAGE_HELP } from '@/lib/page-help';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { FIELD_HELP } from '@/lib/page-help';
 
 const money = (value: string | number | null | undefined) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;
@@ -86,7 +86,10 @@ export function TaxTab() {
         <p className="eyebrow">Tax workspace</p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Tax</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Tax</h1>
+              <PageHelpButton pageKey="tax" label="Tax" />
+            </div>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
               {data.fiscalYear.label} · {day(data.fiscalYear.from)} → {day(data.fiscalYear.to)}. Income, deductions and the advance tax you should set aside — all estimated from your ledger.
             </p>
@@ -96,8 +99,6 @@ export function TaxTab() {
           </Badge>
         </div>
       </header>
-
-      <PageGuide {...PAGE_HELP.tax} />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile label="Income this year" value={money(data.totalIncome)} hint={`${data.income.length} income sources`} />
@@ -109,7 +110,10 @@ export function TaxTab() {
       <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Advance tax schedule</CardTitle>
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-base">Advance tax schedule</CardTitle>
+              <InfoButton label={FIELD_HELP.taxRegime.label} summary={FIELD_HELP.taxRegime.summary} />
+            </div>
             <CardDescription>Set this much aside by each date so the year never surprises you.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -269,7 +273,10 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
   return (
     <div className="space-y-2">
       <div className="rounded-control border border-border bg-surface p-3 text-[11px] text-muted-foreground">
-        <p className="font-medium text-foreground">Capital gains — FIFO lot-wise from investment sales</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium text-foreground">Capital gains — FIFO lot-wise from investment sales</p>
+          <InfoButton label={FIELD_HELP.capitalGains.label} summary={FIELD_HELP.capitalGains.summary} align="end" />
+        </div>
         <p className="mt-0.5">
           Proceeds {money(gains.totals.proceeds)} − cost {money(gains.totals.cost)} = {money(gains.totals.gain)} · STCG{' '}
           {money(gains.totals.shortTerm)} · LTCG {money(gains.totals.longTerm)}. {gains.note}

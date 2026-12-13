@@ -20,9 +20,9 @@ import { SourceBadge } from '@/components/system/SourceBadge';
 import { TransactionDialog } from './TransactionDialog';
 import { TransactionDetailDrawer } from './TransactionDetailDrawer';
 import { ReceiptsVaultView } from './transaction/TransactionAttachments';
-import { PageGuide } from '@/components/system/PageGuide';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { DatePicker } from '@/components/system/DatePicker';
-import { PAGE_HELP } from '@/lib/page-help';
+import { FIELD_HELP } from '@/lib/page-help';
 import { calendarDay, dayKey } from '@/lib/utils';
 import { useCreateRuleFromTransaction } from '../hooks/useRecurring';
 import { format, isToday, isYesterday } from 'date-fns';
@@ -339,7 +339,10 @@ export function TransactionsTab({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow mb-2">Ledger</p>
-          <h1 className="text-display-sm">Journal</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-display-sm">Journal</h1>
+            <PageHelpButton pageKey="transactions" label="Journal" className="mt-1" />
+          </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Double-entry ledger of every posted transaction.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -360,59 +363,60 @@ export function TransactionsTab({
         </div>
       </div>
 
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/80 bg-surface/90 p-1 text-[12px] font-medium shadow-xs">
-        <button
-          type="button"
-          onClick={() => setView('ledger')}
-          aria-pressed={view === 'ledger'}
-          className={cn(
-            'rounded-full px-3.5 py-1.5 transition-all',
-            view === 'ledger' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          Ledger
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('drafts')}
-          aria-pressed={view === 'drafts'}
-          className={cn(
-            'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
-            view === 'drafts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          Drafts
-          <span
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/80 bg-surface/90 p-1 text-[12px] font-medium shadow-xs">
+          <button
+            type="button"
+            onClick={() => setView('ledger')}
+            aria-pressed={view === 'ledger'}
             className={cn(
-              'mono rounded-full px-1.5 text-[10px] tabular-nums',
-              draftCount?.total ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              'rounded-full px-3.5 py-1.5 transition-all',
+              view === 'ledger' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            {draftCount?.total ?? 0}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setView('receipts')}
-          aria-pressed={view === 'receipts'}
-          className={cn(
-            'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
-            view === 'receipts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          Receipts
-          <span
+            Ledger
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('drafts')}
+            aria-pressed={view === 'drafts'}
             className={cn(
-              'mono rounded-full px-1.5 text-[10px] tabular-nums',
-              attachmentUsage?.count ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+              view === 'drafts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            {attachmentUsage?.count ?? 0}
-          </span>
-        </button>
+            Drafts
+            <span
+              className={cn(
+                'mono rounded-full px-1.5 text-[10px] tabular-nums',
+                draftCount?.total ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              )}
+            >
+              {draftCount?.total ?? 0}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('receipts')}
+            aria-pressed={view === 'receipts'}
+            className={cn(
+              'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+              view === 'receipts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            Receipts
+            <span
+              className={cn(
+                'mono rounded-full px-1.5 text-[10px] tabular-nums',
+                attachmentUsage?.count ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'
+              )}
+            >
+              {attachmentUsage?.count ?? 0}
+            </span>
+          </button>
+        </div>
+        <InfoButton label={FIELD_HELP.journalFilters.label} summary={FIELD_HELP.journalFilters.summary} />
       </div>
-
-      <PageGuide {...PAGE_HELP.transactions} />
 
       {view === 'drafts' ? (
         <DraftsInbox

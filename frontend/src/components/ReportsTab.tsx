@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import api from '../lib/api';
 import { useBalanceSheet, useCashFlow, useProfitAndLoss, useTrialBalance, type PnlLine, type StatementGroup } from '../hooks/useFinance';
-import { PageHelpButton } from '@/components/system/PageGuide';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { calendarDay } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 
@@ -273,7 +273,13 @@ function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; t
         <CardHeader className="pb-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <p className="eyebrow">Profit and loss</p>
+              <div className="flex items-center gap-1.5">
+                <p className="eyebrow">Profit and loss</p>
+                <InfoButton
+                  label="Profit and loss statement"
+                  summary="Sums posted Income vs Expense account splits over the chosen date window. Toggle Compare to see changes against the immediately preceding period."
+                />
+              </div>
               <h2 className="mt-1 flex flex-wrap items-baseline gap-x-2 font-mono text-base font-semibold tabular-nums text-foreground">
                 <span>{prettyDate(data.from)}</span>
                 <span className="text-muted-foreground">→</span>

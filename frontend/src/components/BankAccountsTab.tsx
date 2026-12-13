@@ -21,7 +21,7 @@ import { History } from 'lucide-react';
 
 import { AnimatedNumber } from '@/components/system/VessaPrimitives';
 import { LedgerViewDialog } from './LedgerViewDialog';
-import { PageHelpButton } from '@/components/system/PageGuide';
+import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { accountCategoryKind } from '@/lib/categories';
 import {
   CategoryAccountFields,
@@ -298,7 +298,13 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
         <div className="vessa-kpi p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Liquid balance</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Liquid balance</p>
+                <InfoButton
+                  label="Liquid balance"
+                  summary="Total cash and bank balances across all savings, current, and wallet asset accounts."
+                />
+              </div>
               <div className="mono mt-2 text-2xl font-bold tabular-nums text-foreground">
                 <AnimatedNumber value={liquidTotal} format={(n) => formatINR(n)} />
               </div>
@@ -314,7 +320,13 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
         <div className="vessa-kpi p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Owed on cards</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Owed on cards</p>
+                <InfoButton
+                  label="Owed on cards"
+                  summary="Total outstanding credit card liability. Net liquid subtracts card debt from your liquid cash."
+                />
+              </div>
               <div className={cn('mono mt-2 text-2xl font-bold tabular-nums', cardOwed > 0 ? 'text-expense' : 'text-foreground')}>
                 <AnimatedNumber value={cardOwed} format={(n) => formatINR(n)} />
               </div>

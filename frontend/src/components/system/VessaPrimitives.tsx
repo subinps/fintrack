@@ -246,6 +246,7 @@ export interface VessaStatItem {
   icon: ReactNode;
   tone?: 'primary' | 'income' | 'expense' | 'amber' | 'neutral';
   badge?: string;
+  info?: ReactNode;
 }
 
 const STAT_ICON_TONES: Record<NonNullable<VessaStatItem['tone']>, string> = {
@@ -270,7 +271,7 @@ export function VessaHeaderStats({
   return (
     <div
       className={cn(
-        'grid gap-3 sm:grid-cols-2 xl:grid-cols-4',
+        'grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4',
         stats.length === 3 && 'xl:grid-cols-3',
         stats.length === 2 && 'xl:grid-cols-2',
         className,
@@ -281,22 +282,25 @@ export function VessaHeaderStats({
         return (
           <div
             key={item.label}
-            className="vessa-card flex items-center gap-3.5 px-4 py-3.5"
+            className="vessa-card flex items-start gap-3.5 px-4 py-4"
           >
             <div
               className={cn(
-                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border',
+                'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border',
                 STAT_ICON_TONES[tone],
               )}
             >
               {item.icon}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                {item.label}
-              </p>
-              <div className="mt-0.5 flex items-baseline gap-2">
-                <span className="truncate text-lg font-bold tracking-tight text-foreground tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  {item.label}
+                </p>
+                {item.info}
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                <span className="text-[17px] font-bold tracking-tight text-foreground tabular-nums">
                   {item.value}
                 </span>
                 {item.badge ? (
@@ -320,6 +324,7 @@ export function VessaHeaderStats({
 export function VessaPageHeader({
   eyebrow,
   title,
+  info,
   description,
   actions,
   stats,
@@ -328,6 +333,7 @@ export function VessaPageHeader({
 }: {
   eyebrow?: string;
   title: string;
+  info?: ReactNode;
   description?: string;
   actions?: ReactNode;
   stats?: VessaStatItem[];
@@ -353,9 +359,12 @@ export function VessaPageHeader({
               ) : null}
             </div>
           )}
-          <h1 className="text-[clamp(1.55rem,2.3vw,2.15rem)] font-bold tracking-[-0.035em] text-foreground">
-            {title}
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[clamp(1.55rem,2.3vw,2.15rem)] font-bold tracking-[-0.035em] text-foreground">
+              {title}
+            </h1>
+            {info}
+          </div>
           {description ? (
             <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">
               {description}
