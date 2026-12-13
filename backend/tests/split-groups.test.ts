@@ -144,7 +144,7 @@ describe('linked split groups', () => {
                 amountPaise: 200000,
                 date: today,
                 paidById: ownerMemberId,
-                categoryAccountId: owner.accounts.expense,
+                categoryAccountId: owner.accounts.food,
             },
         });
         assert.equal(added.status, 201, JSON.stringify(added.body));
@@ -158,10 +158,10 @@ describe('linked split groups', () => {
         assert.equal(guestShareBefore?.transactionId, null, 'other member must choose their own expense/asset/liability/income account');
 
         // Guest explicitly chooses which Expense/Asset/Liability/Income account to book their share under.
-        const postedGuest = await api(`/api/splits/groups/${groupId}/expenses/${expenseBefore.id}/post-share`, {
+        const postedGuest = await api(`/api/splits/groups/${groupId}/expenses/${expenseBefore.id}/post`, {
             method: 'POST',
             token: guest.token,
-            body: { categoryAccountId: guest.accounts.expense },
+            body: { categoryAccountId: guest.accounts.food },
         });
         assert.equal(postedGuest.status, 201, JSON.stringify(postedGuest.body));
 
@@ -195,10 +195,17 @@ describe('linked split groups', () => {
         }
 
         const ownerMemberId = created.body.data.members[0].id;
+        const guestMemberId = await memberIdFor(groupId, guest.token, guest.id);
         const added = await api(`/api/splits/groups/${groupId}/expenses`, {
             method: 'POST',
             token: owner.token,
-            body: { description: 'Firewood', amountPaise: 100000, date: today, paidById: ownerMemberId },
+            body: {
+                description: 'Firewood',
+                amountPaise: 100000,
+                date: today,
+                paidById: ownerMemberId,
+                categoryAccountId: owner.accounts.food,
+            },
         });
         assert.equal(added.status, 201);
 
@@ -235,7 +242,22 @@ describe('linked split groups', () => {
         const settled = final.body.data.expenses.find((entry: any) => entry.id === expense.id);
         assert.equal(settled.status, 'APPROVED');
         assert.equal(final.body.data.totalPaise, '100000');
-        assert.ok(settled.shares.every((share: any) => share.transactionId), 'approval posts every share');
+        // Unanimous approval auto-posts the creator's explicit category share; guest chooses their own category via post-share.
+        const ownerShareAfterApprove = settled.shares.find((s: any) => s.memberId === ownerMemberId);
+        const guestShareAfterApprove = settled.shares.find((s: any) => s.memberId === guestMemberId);
+        assert.ok(ownerShareAfterApprove?.transactionId, 'approval auto-posts creator share with explicit category');
+        assert.equal(guestShareAfterApprove?.transactionId, null, 'invited member still picks their own category account');
+
+        const guestPosted = await api(`/api/splits/groups/${groupId}/expenses/${expense.id}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: { categoryAccountId: guest.accounts.food },
+        });
+        assert.equal(guestPosted.status, 201, JSON.stringify(guestPosted.body));
+
+        const afterGuestPost = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        const settledFinal = afterGuestPost.body.data.expenses.find((entry: any) => entry.id === expense.id);
+        assert.ok(settledFinal.shares.every((share: any) => share.transactionId), 'both shares posted after approval and category choice');
     });
 
     it('rejects an expense outright when one member declines it', async () => {
@@ -457,7 +479,7 @@ describe('linked split groups', () => {
                 paidById: guestMemberId,
                 memberIds: [ownerMemberId, guestMemberId],
                 accountId: guest.accounts.bank,
-                categoryAccountId: guest.accounts.expense,
+                categoryAccountId: guest.accounts.food,
                 date: today,
             },
         });
@@ -467,10 +489,10 @@ describe('linked split groups', () => {
         assert.ok(guestExpense.myShareTransactionId, 'payer creator should have their full transaction posted');
         assert.equal(guestExpense.transactionId, null, 'owner share should wait until owner chooses their expense account');
 
-        const ownerPost = await api(`/api/splits/groups/${groupId}/expenses/${guestExpense.id}/post-share`, {
+        const ownerPost = await api(`/api/splits/groups/${groupId}/expenses/${guestExpense.id}/post`, {
             method: 'POST',
             token: owner.token,
-            body: { categoryAccountId: owner.accounts.expense },
+            body: { categoryAccountId: owner.accounts.food },
         });
         assert.equal(ownerPost.status, 201, JSON.stringify(ownerPost.body));
 
