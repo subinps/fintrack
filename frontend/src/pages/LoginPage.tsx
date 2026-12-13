@@ -154,14 +154,14 @@ export function LoginPage() {
             <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-card p-10 lg:flex xl:p-14">
                 <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
                 <div className="relative">
-                    <Link to="/" className="inline-flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
-                            <BarChart3 className="h-4 w-4 text-primary" />
+                    <Link to="/" className="inline-flex items-center gap-3">
+                        <span className="vessa-orb flex h-9 w-9 items-center justify-center text-white">
+                            <BarChart3 className="h-4 w-4" />
                         </span>
                         <span className="leading-none">
-                            <span className="block text-[15px] font-semibold tracking-[-0.02em]">FinTrack</span>
+                            <span className="block text-[15px] font-bold tracking-[-0.02em]">FinTrack</span>
                             <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                                Signal compass
+                                Private ledger
                             </span>
                         </span>
                     </Link>
@@ -214,7 +214,7 @@ export function LoginPage() {
 
                 <div className="flex flex-1 items-center justify-center px-5 pb-12 pt-4 sm:px-8">
                     <motion.div
-                        className="w-full max-w-[26rem]"
+                        className="vessa-pod w-full max-w-[27.5rem] rounded-[28px] p-6 sm:p-8"
                         animate={shake && !reduceMotion ? { x: [-8, 8, -6, 6, 0] } : { x: 0 }}
                         transition={{ duration: 0.35 }}
                     >

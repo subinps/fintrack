@@ -1100,7 +1100,7 @@ describe('UI rendering and native interaction components', () => {
 
   it('applies optimistic delete updates immediately and rolls back on failure', async () => {
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+      defaultOptions: { queries: { retry: false, gcTime: 30_000 }, mutations: { retry: false, gcTime: 0 } },
     });
     const sampleRows = [
       { id: 1, description: 'Coffee', date: '2026-12-12', splits: [], status: 'COMPLETED' },
@@ -1108,7 +1108,7 @@ describe('UI rendering and native interaction components', () => {
     ];
     client.setQueryData(['transactions', 'COMPLETED', 200], sampleRows);
 
-    let rejectDelete!: (err: Error) => void;
+    let rejectDelete: ((err: Error) => void) | undefined;
     const delSpy = jest.spyOn(api, 'delete').mockImplementation(
       () =>
         new Promise((_resolve, reject) => {
@@ -1139,10 +1139,10 @@ describe('UI rendering and native interaction components', () => {
         expect(cached?.map((r) => r.id)).toEqual([2]);
       });
 
-      await waitFor(() => expect(delSpy).toHaveBeenCalledWith(1));
+      await waitFor(() => expect(delSpy).toHaveBeenCalledWith('/transactions/1'));
 
       act(() => {
-        rejectDelete(new Error('Network down'));
+        rejectDelete?.(new Error('Network down'));
       });
 
       await waitFor(() => {
@@ -1150,6 +1150,7 @@ describe('UI rendering and native interaction components', () => {
         expect(rolledBack?.map((r) => r.id)).toEqual([1, 2]);
       });
     } finally {
+      rejectDelete?.(new Error('cleanup'));
       view.unmount();
       delSpy.mockRestore();
       client.clear();

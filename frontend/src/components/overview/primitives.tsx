@@ -154,26 +154,20 @@ export function Sparkline({
   );
 }
 
-/** 270° compass arc used for the financial health score. */
+/** Vessa 48-tick radial fan gauge for the financial health score. */
 export function CompassGauge({ score, band }: { score: number; band: string }) {
-  const size = 168;
-  const stroke = 10;
-  const radius = (size - stroke) / 2;
+  const size = 176;
   const center = size / 2;
-  const startAngle = 135;
-  const sweep = 270;
-  const polar = (angle: number) => {
-    const rad = ((angle - 90) * Math.PI) / 180;
-    return [center + radius * Math.cos(rad), center + radius * Math.sin(rad)];
-  };
-  const [sx, sy] = polar(startAngle);
-  const [ex, ey] = polar(startAngle + sweep);
-  const trackPath = `M ${sx} ${sy} A ${radius} ${radius} 0 1 1 ${ex} ${ey}`;
+  const outerR = 76;
+  const innerR = 62;
+  const startAngle = 145;
+  const sweep = 250;
+  const totalTicks = 48;
   const progress = Math.max(0, Math.min(100, score)) / 100;
-  const [px, py] = polar(startAngle + sweep * progress);
-  const largeArc = sweep * progress > 180 ? 1 : 0;
-  const progressPath = `M ${sx} ${sy} A ${radius} ${radius} 0 ${largeArc} 1 ${px} ${py}`;
-  const strokeColor = score >= 70 ? 'hsl(var(--chart-1))' : score >= 45 ? 'hsl(var(--chart-3))' : 'hsl(var(--destructive))';
+  const activeCount = Math.round(totalTicks * progress);
+  const strokeColor =
+    score >= 70 ? 'hsl(var(--income))' : score >= 45 ? 'hsl(var(--warning))' : 'hsl(var(--expense))';
+
   return (
     <div className="relative">
       <svg
@@ -183,37 +177,44 @@ export function CompassGauge({ score, band }: { score: number; band: string }) {
         role="img"
         aria-label={`Financial health score ${score} out of 100, ${band}`}
       >
-        <path d={trackPath} fill="none" stroke="hsl(var(--muted))" strokeWidth={stroke} strokeLinecap="round" />
-        <path
-          d={progressPath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          style={{ transition: 'stroke-dashoffset 600ms var(--ease-out)' }}
-        />
-        {[0, 25, 50, 75, 100].map((tick) => {
-          const [tx1, ty1] = polar(startAngle + (sweep * tick) / 100);
-          const [tx2, ty2] = polar(startAngle + (sweep * tick) / 100);
-          const inward = tick % 50 === 0 ? 8 : 5;
-          const rad = ((startAngle + (sweep * tick) / 100 - 90) * Math.PI) / 180;
+        {Array.from({ length: totalTicks + 1 }, (_, idx) => {
+          const frac = idx / totalTicks;
+          const deg = startAngle + sweep * frac;
+          const rad = ((deg - 90) * Math.PI) / 180;
+          const major = idx % 12 === 0;
+          const r1 = major ? innerR - 4 : innerR;
+          const r2 = outerR;
+          const x1 = center + r1 * Math.cos(rad);
+          const y1 = center + r1 * Math.sin(rad);
+          const x2 = center + r2 * Math.cos(rad);
+          const y2 = center + r2 * Math.sin(rad);
+          const lit = idx <= activeCount;
           return (
             <line
-              key={tick}
-              x1={tx1}
-              y1={ty1}
-              x2={tx2 - Math.cos(rad) * inward}
-              y2={ty2 - Math.sin(rad) * inward}
-              stroke="hsl(var(--border-strong))"
-              strokeWidth="1"
+              key={idx}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke={lit ? strokeColor : 'hsl(var(--border-strong) / 0.55)'}
+              strokeWidth={major ? 2.4 : 1.75}
               strokeLinecap="round"
+              style={{ transition: 'stroke 400ms var(--ease-out)' }}
             />
           );
         })}
       </svg>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-1">
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-2">
         <span className="stat-value text-[40px] leading-none text-foreground">{score}</span>
-        <span className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{band}</span>
+        <span
+          className="mt-1.5 rounded-full px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em]"
+          style={{
+            background: score >= 70 ? 'hsl(var(--income) / 0.12)' : score >= 45 ? 'hsl(var(--warning) / 0.14)' : 'hsl(var(--expense) / 0.12)',
+            color: strokeColor,
+          }}
+        >
+          {band}
+        </span>
       </div>
     </div>
   );
@@ -243,7 +244,7 @@ export function MeterRow({
         </span>
       </div>
       <div
-        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+        className="vessa-meter mt-1.5"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={max}
@@ -251,7 +252,7 @@ export function MeterRow({
         aria-label={label}
       >
         <div
-          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          className="vessa-meter-fill"
           style={{ width: `${pct}%`, background: color }}
         />
       </div>

@@ -128,8 +128,8 @@ export function AppearanceSettings() {
                   aria-pressed={selected}
                   title={option.label}
                   className={cn(
-                    'accent-swatch relative flex h-9 w-9 items-center justify-center rounded-xl ring-1 ring-inset ring-border transition-transform duration-feedback ease-vault hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-                    selected && 'ring-2 ring-ring',
+                    'accent-swatch relative flex h-9 w-9 items-center justify-center rounded-full ring-1 ring-inset ring-border transition-transform duration-feedback ease-vault hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+                    selected && 'ring-2 ring-ring scale-105',
                   )}
                   data-swatch={option.id}
                 >

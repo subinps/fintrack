@@ -36,19 +36,19 @@ export function NotificationBell() {
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-          className="icon-square relative"
+          className="relative h-9 w-9 rounded-full border border-border/80 bg-surface/90 text-muted-foreground hover:border-border-strong hover:text-foreground"
         >
-          <Bell className="h-[18px] w-[18px]" />
+          <Bell className="h-4 w-4" />
           {unread > 0 && (
-            <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-solid px-1 font-mono text-[9px] font-semibold leading-none text-primary-foreground">
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold leading-none text-white shadow-sm">
               {unread > 9 ? '9+' : unread}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
+      <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] rounded-[22px] p-0 shadow-lifted">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <span className="eyebrow">Notifications</span>
           <div className="flex items-center gap-3">

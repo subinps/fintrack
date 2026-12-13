@@ -33,7 +33,7 @@ export function ChartTooltip({ active, payload, label, formatter, hideLabel, col
     const showShare = payload.length > 1 && total > 0;
 
     return (
-        <div className="min-w-[10rem] rounded-control border border-border bg-popover/95 p-3 shadow-lifted backdrop-blur-md">
+        <div className="min-w-[10.5rem] rounded-[16px] border border-border/85 bg-popover/90 p-3 shadow-lifted backdrop-blur-xl">
             {!hideLabel && label !== undefined && label !== '' && (
                 <p className="eyebrow mb-2 text-muted-foreground">{String(label)}</p>
             )}

@@ -129,6 +129,7 @@ export interface WebWorkspacePrefs {
 export const DENSITY_STORAGE_KEY = 'fintrack:density';
 export const TEXT_SIZE_STORAGE_KEY = 'fintrack:text-size';
 export const PRIVACY_STORAGE_KEY = 'fintrack:privacy';
+export const RAIL_COLLAPSED_STORAGE_KEY = 'fintrack:rail-collapsed';
 export const WORKSPACE_PREFS_KEY = 'fintrack:workspace-prefs';
 export const WORKSPACE_PREFS_EVENT = 'fintrack:workspace-prefs-changed';
 export const PRIVACY_CHANGED_EVENT = 'fintrack:privacy-changed';
@@ -333,6 +334,25 @@ export function writePrivacyMode(enabled: boolean): void {
     window.dispatchEvent(new CustomEvent(PRIVACY_CHANGED_EVENT, { detail: enabled }));
   }
   applyPrivacyMode(enabled);
+}
+
+export function readRailCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeRailCollapsed(collapsed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (collapsed) window.localStorage.setItem(RAIL_COLLAPSED_STORAGE_KEY, '1');
+    else window.localStorage.removeItem(RAIL_COLLAPSED_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function applyAllUiPreferences(): void {

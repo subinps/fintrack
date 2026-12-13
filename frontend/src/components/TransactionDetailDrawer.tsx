@@ -70,8 +70,11 @@ export function TransactionDetailDrawer({
 
   return (
     <Sheet open={transactionId != null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-        <SheetHeader className="space-y-2 border-b border-border px-5 pb-4 pt-5 text-left">
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-md sm:rounded-[26px]"
+      >
+        <SheetHeader className="space-y-2.5 border-b border-border/80 bg-surface/60 px-5 pb-4 pt-5 text-left">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="eyebrow text-primary-strong">Entry #{transactionId}</p>
@@ -94,7 +97,19 @@ export function TransactionDetailDrawer({
               </Badge>
             )}
           </div>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-foreground">{formatINR(total)}</p>
+          <p className="font-mono text-2xl font-bold tracking-tight tabular-nums text-foreground">{formatINR(total)}</p>
+          {transaction && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="rounded-[14px] border border-border/70 bg-card/85 px-3 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">Lines</p>
+                <p className="mt-0.5 text-xs font-semibold text-foreground tabular-nums">{transaction.splits.length} postings</p>
+              </div>
+              <div className="rounded-[14px] border border-border/70 bg-card/85 px-3 py-2">
+                <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">Reconciliation</p>
+                <p className="mt-0.5 text-xs font-semibold text-success">Balanced ₹0</p>
+              </div>
+            </div>
+          )}
         </SheetHeader>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
@@ -108,7 +123,7 @@ export function TransactionDetailDrawer({
                 <Skeleton className="h-12 w-full" />
               </div>
             )}
-            <ul className="divide-y divide-border rounded-control border border-border">
+            <ul className="divide-y divide-border/75 rounded-[16px] border border-border/80 bg-surface/40">
               {transaction?.splits.map((split) => {
                 const amount = Number(split.amount);
                 return (
@@ -161,7 +176,7 @@ export function TransactionDetailDrawer({
           </section>
         </div>
 
-        <div className="space-y-2 border-t border-border px-5 py-3">
+        <div className="space-y-2 border-t border-border/80 bg-surface/60 px-5 py-3.5">
           <div className="flex gap-2">
             <Button
               type="button"

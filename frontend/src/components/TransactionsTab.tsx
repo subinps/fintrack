@@ -338,7 +338,7 @@ export function TransactionsTab({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2.5">Ledger</p>
+          <p className="eyebrow mb-2">Ledger</p>
           <h1 className="text-display-sm">Journal</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">Double-entry ledger of every posted transaction.</p>
         </div>
@@ -353,21 +353,21 @@ export function TransactionsTab({
               Import statement
             </Link>
           </Button>
-          <Button size="sm" onClick={() => setOpen(true)}>
+          <Button size="sm" variant="cta" onClick={() => setOpen(true)}>
             <Plus className="h-4 w-4" />
             Add transaction
           </Button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 rounded-full border border-border bg-card/40 p-1 text-[12px] font-medium">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/80 bg-surface/90 p-1 text-[12px] font-medium shadow-xs">
         <button
           type="button"
           onClick={() => setView('ledger')}
           aria-pressed={view === 'ledger'}
           className={cn(
-            'rounded-full px-3 py-1.5 transition-colors',
-            view === 'ledger' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+            'rounded-full px-3.5 py-1.5 transition-all',
+            view === 'ledger' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
           )}
         >
           Ledger
@@ -377,8 +377,8 @@ export function TransactionsTab({
           onClick={() => setView('drafts')}
           aria-pressed={view === 'drafts'}
           className={cn(
-            'flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors',
-            view === 'drafts' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+            'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+            view === 'drafts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
           )}
         >
           Drafts
@@ -396,8 +396,8 @@ export function TransactionsTab({
           onClick={() => setView('receipts')}
           aria-pressed={view === 'receipts'}
           className={cn(
-            'flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors',
-            view === 'receipts' ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
+            'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+            view === 'receipts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
           )}
         >
           Receipts

@@ -7,7 +7,7 @@ import { prefersReducedMotion } from '@/lib/ui-prefs';
  * capsule with a gradient from full hue at the cap to a translucent foot so the
  * column reads as an instrument rather than a block.
  */
-export const BAR_RADIUS = 6;
+export const BAR_RADIUS = 8;
 export const BAR_MAX_SIZE = 24;
 
 /** JetBrains Mono has no rupee sign; Lexend next in the stack supplies it. */

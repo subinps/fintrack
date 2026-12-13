@@ -19,6 +19,7 @@ import type { Account } from '../hooks/useQueries';
 import { AccountBalanceHistoryDialog } from './AccountBalanceHistoryDialog';
 import { History } from 'lucide-react';
 
+import { AnimatedNumber } from '@/components/system/VessaPrimitives';
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { accountCategoryKind } from '@/lib/categories';
@@ -294,48 +295,64 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="glass-card border-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Liquid balance</CardTitle>
-            <Wallet className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="mono text-2xl font-bold tabular-nums">{formatINR(liquidTotal)}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Across {(accounts ?? []).filter((a: Account) => a.type === 'ASSET').length} accounts
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="glass-card border-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Owed on cards</CardTitle>
-            <CreditCard className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className={cn('mono text-2xl font-bold tabular-nums', cardOwed > 0 && 'text-expense')}>{formatINR(cardOwed)}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Net liquid {formatINR(liquidTotal - cardOwed)}</p>
-          </CardContent>
-        </Card>
-        <Card className="glass-card border-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">In, last 6 months</CardTitle>
-            <ArrowDownRight className="h-4 w-4 text-income" />
-          </CardHeader>
-          <CardContent>
-            <div className="mono text-2xl font-bold tabular-nums text-income">{formatINR(sixMonthIn, { compact: true })}</div>
-            <p className="mt-1 text-xs text-muted-foreground">{formatINR(Math.round(sixMonthIn / 6), { compact: true })} a month</p>
-          </CardContent>
-        </Card>
-        <Card className="glass-card border-0">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Out, last 6 months</CardTitle>
-            <ArrowUpRight className="h-4 w-4 text-expense" />
-          </CardHeader>
-          <CardContent>
-            <div className="mono text-2xl font-bold tabular-nums text-expense">{formatINR(sixMonthOut, { compact: true })}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Net {formatINR(sixMonthIn - sixMonthOut, { compact: true, signed: true })}</p>
-          </CardContent>
-        </Card>
+        <div className="vessa-kpi p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Liquid balance</p>
+              <div className="mono mt-2 text-2xl font-bold tabular-nums text-foreground">
+                <AnimatedNumber value={liquidTotal} format={(n) => formatINR(n)} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Across {(accounts ?? []).filter((a: Account) => a.type === 'ASSET').length} accounts
+              </p>
+            </div>
+            <span className="vessa-orb flex h-10 w-10 items-center justify-center text-white">
+              <Wallet className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+        <div className="vessa-kpi p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Owed on cards</p>
+              <div className={cn('mono mt-2 text-2xl font-bold tabular-nums', cardOwed > 0 ? 'text-expense' : 'text-foreground')}>
+                <AnimatedNumber value={cardOwed} format={(n) => formatINR(n)} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">Net liquid {formatINR(liquidTotal - cardOwed)}</p>
+            </div>
+            <span className="vessa-orb vessa-orb-amber flex h-10 w-10 items-center justify-center text-white">
+              <CreditCard className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+        <div className="vessa-kpi p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">In, last 6 months</p>
+              <div className="mono mt-2 text-2xl font-bold tabular-nums text-income">
+                <AnimatedNumber value={sixMonthIn} format={(n) => formatINR(n, { compact: true })} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">{formatINR(Math.round(sixMonthIn / 6), { compact: true })} a month</p>
+            </div>
+            <span className="vessa-orb vessa-orb-income flex h-10 w-10 items-center justify-center text-white">
+              <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
+        <div className="vessa-kpi p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Out, last 6 months</p>
+              <div className="mono mt-2 text-2xl font-bold tabular-nums text-expense">
+                <AnimatedNumber value={sixMonthOut} format={(n) => formatINR(n, { compact: true })} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">Net {formatINR(sixMonthIn - sixMonthOut, { compact: true, signed: true })}</p>
+            </div>
+            <span className="vessa-orb vessa-orb-expense flex h-10 w-10 items-center justify-center text-white">
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+        </div>
       </div>
 
       {sixMonthIn + sixMonthOut > 0 ? (
@@ -401,7 +418,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                 return (
                   <Card
                     key={type}
-                    className="cursor-pointer transition-all duration-300 hover:shadow-xl hover:scale-[1.02] glass-card border-0 group"
+                    className="vessa-card card-hover cursor-pointer group"
                     onClick={() => setSelectedType(type)}
                   >
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

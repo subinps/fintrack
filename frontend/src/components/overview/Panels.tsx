@@ -51,10 +51,26 @@ export function categoryIcon(name: string): LucideIcon {
 }
 
 const toneStyles = {
-  critical: { ring: 'border-destructive/25 bg-destructive/10 text-destructive', dot: 'critical' },
-  warning: { ring: 'border-warning/25 bg-warning/10 text-warning', dot: 'warning' },
-  positive: { ring: 'border-success/25 bg-success/10 text-success', dot: 'positive' },
-  neutral: { ring: 'border-border bg-surface text-muted-foreground', dot: 'neutral' },
+  critical: {
+    ring: 'border-destructive/30 bg-destructive/15 text-destructive',
+    row: 'vessa-tint-rose',
+    dot: 'critical',
+  },
+  warning: {
+    ring: 'border-warning/30 bg-warning/15 text-warning',
+    row: 'vessa-tint-amber',
+    dot: 'warning',
+  },
+  positive: {
+    ring: 'border-success/30 bg-success/15 text-success',
+    row: 'vessa-tint-emerald',
+    dot: 'positive',
+  },
+  neutral: {
+    ring: 'border-border bg-surface text-muted-foreground',
+    row: 'vessa-tint-primary',
+    dot: 'neutral',
+  },
 } as const;
 
 const signalIcons = {
@@ -82,7 +98,14 @@ export function SignalsCard({
         description="Computed from this month's ledger, ranked by urgency."
         action={
           <div className="flex items-center gap-1.5">
-            <span className="mono rounded-full border border-border bg-surface px-2 py-1 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+            <span
+              className={cn(
+                'mono rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em]',
+                urgent > 0
+                  ? 'border-destructive/30 bg-destructive/12 text-destructive'
+                  : 'border-success/25 bg-success/10 text-success',
+              )}
+            >
               {urgent} open
             </span>
             <InfoButton
@@ -104,29 +127,32 @@ export function SignalsCard({
           </p>
         </div>
       ) : (
-        <ul className="mt-4 divide-y divide-border/70">
+        <ul className="mt-4 space-y-2.5">
           {signals.map((signal) => {
             const style = toneStyles[signal.tone];
             const Icon = signalIcons[signal.icon];
             return (
-              <li key={signal.id} className="group py-3 first:pt-0 last:pb-0">
+              <li key={signal.id} className="group">
                 <button
                   type="button"
                   onClick={() => onNavigate(signal.action.tab)}
                   aria-label={`${signal.action.label}: ${signal.title}`}
-                  className="flex w-full gap-3 rounded-control text-left transition-colors duration-150 hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  className={cn(
+                    'flex w-full items-start gap-3 rounded-[16px] border p-3 text-left transition-all duration-150 hover:scale-[1.005] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+                    style.row,
+                  )}
                 >
-                  <span className={cn('mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-control border', style.ring)}>
+                  <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border', style.ring)}>
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
-                      <span className="mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{signal.tag}</span>
+                      <span className="mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{signal.tag}</span>
                       <ToneDot tone={signal.tone} />
                     </span>
-                    <span className="mt-0.5 block text-[13px] font-medium leading-snug text-foreground">{signal.title}</span>
+                    <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-foreground">{signal.title}</span>
                     <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">{signal.detail}</span>
-                    <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary transition-colors group-hover:text-primary-strong">
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-border/75 bg-card/90 px-2.5 py-0.5 text-[11px] font-semibold text-primary-strong transition-colors group-hover:border-primary/40">
                       {signal.action.label}
                       <ArrowRight className="h-3 w-3" aria-hidden="true" />
                     </span>

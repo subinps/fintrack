@@ -1091,11 +1091,11 @@ describe('local API: ticker search', () => {
         await startLocalSession('Alex');
         const accounts = ok<{ name: string }[]>(await call('get', '/accounts'));
         expect(accounts.map((a) => a.name)).toEqual([
-            'Cash',
             'Bank Account',
+            'Cash',
             'Food & Dining',
-            'Shopping & Bills',
             'Salary',
+            'Shopping & Bills',
         ]);
     });
 });

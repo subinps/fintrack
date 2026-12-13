@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
 import type { CashflowPoint, HealthScore } from '@/lib/finance';
-import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline, ToneDot } from './primitives';
+import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline } from './primitives';
 import { Money } from '@/components/system/Money';
 import { DatePicker } from '@/components/system/DatePicker';
 import { InfoButton } from '@/components/system/PageGuide';
 import { FIELD_HELP, PAGE_HELP } from '@/lib/page-help';
+import { MagneticWrapper } from '@/components/system/VessaPrimitives';
 
 export function PageHeader({
   rangeControl,
@@ -24,11 +25,12 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-5 pb-1 lg:flex-row lg:items-end lg:justify-between">
       <div className="max-w-2xl">
-        <p className="eyebrow flex items-center gap-2">
-          <ToneDot tone="positive" />
-          {greeting ? <span className="text-muted-foreground">{greeting}</span> : null}
-          {greeting ? <span aria-hidden="true">·</span> : null}
-          Net worth · this month
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/85 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-xs">
+            <span className="vessa-live-dot" aria-hidden="true" />
+            {greeting || 'Live ledger'}
+          </span>
+          <span className="eyebrow">Net worth · this month</span>
           <InfoButton
             label="Overview"
             summary="Your net worth, this month's cash flow and the signals that need a look — all read straight from the double-entry ledger."
@@ -36,29 +38,31 @@ export function PageHeader({
             tip={PAGE_HELP.overview.tip}
             shortcut="?"
           />
-        </p>
+        </div>
         <h1 className="mt-3 text-headline text-balance text-foreground">
           Your money, in one calm, honest view.
         </h1>
         <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-          Every double-entry ledger behind one clear number — assets, debts and this month's
+          Every double-entry ledger behind one clear number — assets, debts and this month&apos;s
           spending grouped by what they mean, so the next decision starts from evidence.
         </p>
       </div>
       <div className="flex items-center gap-2">
         {rangeControl}
         {customiseControl}
-        <Button
-          size="sm"
-          variant="cta"
-          onClick={onNewTransaction}
-          className="h-11 min-w-11 justify-center px-0 sm:h-8 sm:min-w-0 sm:px-3.5"
-          aria-label="New transaction"
-        >
-          <Plus className="h-4 w-4 sm:hidden" aria-hidden="true" />
-          <span className="hidden sm:inline">New transaction</span>
-          <ArrowUpRight className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
-        </Button>
+        <MagneticWrapper>
+          <Button
+            size="sm"
+            variant="cta"
+            onClick={onNewTransaction}
+            className="h-11 min-w-11 justify-center px-0 sm:h-9 sm:min-w-0 sm:px-4"
+            aria-label="New transaction"
+          >
+            <Plus className="h-4 w-4 sm:hidden" aria-hidden="true" />
+            <span className="hidden sm:inline">New transaction</span>
+            <ArrowUpRight className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
+          </Button>
+        </MagneticWrapper>
       </div>
     </header>
   );
@@ -98,13 +102,13 @@ export function NetWorthHero({
   const positiveAssets = Math.max(0, assets);
   const debtShare = positiveAssets + liabilities > 0 ? (liabilities / (positiveAssets + liabilities)) * 100 : 0;
   return (
-    <section className="glow-balance panel relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
-      <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
+    <section className="glow-balance vessa-kpi relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
+      <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-50" aria-hidden="true" />
       <div className="relative flex flex-1 flex-col justify-between gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-card/80">
-              <Landmark className="h-3 w-3 text-primary" aria-hidden="true" />
+          <div className="flex items-center gap-2.5">
+            <span className="vessa-orb flex h-8 w-8 items-center justify-center text-white">
+              <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <h2 id="net-worth-heading" className="eyebrow text-primary-strong">
               Net worth · every account
@@ -215,7 +219,7 @@ export function HealthCompass({
   onSelect?: (part: 'savings' | 'debt' | 'cash') => void;
 }) {
   return (
-    <section className="panel mt-4 flex flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
+    <section className="vessa-card mt-4 flex flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
       <SectionHeading
         eyebrow="Compass"
         title="Financial health"
@@ -282,32 +286,35 @@ export function PulseCard({
 }) {
   const meta = pulseMeta[tone];
   const Icon = meta.icon;
+  const orbClass =
+    tone === 'in'
+      ? 'vessa-orb vessa-orb-income'
+      : tone === 'out'
+        ? 'vessa-orb vessa-orb-expense'
+        : tone === 'save'
+          ? 'vessa-orb vessa-orb-amber'
+          : 'vessa-orb';
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="panel group relative overflow-hidden p-4 text-left transition-colors duration-200 hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className="vessa-kpi card-hover group relative flex flex-col justify-between overflow-hidden p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       aria-label={`${meta.label}: ${value}. Open the breakdown`}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              'flex h-7 w-7 items-center justify-center rounded-control border',
-              tone === 'out'
-                ? 'border-destructive/20 bg-destructive/10 text-destructive'
-                : 'border-primary/20 bg-primary-soft text-primary-strong'
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
-          <h3 className="text-[12px] font-medium text-muted-foreground">{meta.label}</h3>
+        <div>
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.11em] text-muted-foreground">{meta.label}</h3>
+          <p className="stat-value mt-2 text-stat text-foreground">{value}</p>
         </div>
-        <DeltaChip value={change} invert={meta.invert} />
+        <span className={cn(orbClass, 'flex h-9 w-9 items-center justify-center text-white')}>
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </span>
       </div>
-      <p className="stat-value mt-3 text-stat text-foreground">{value}</p>
-      <div className="mt-3 flex items-end justify-between gap-3">
-        <span className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{hint}</span>
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <DeltaChip value={change} invert={meta.invert} />
+          <span className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{hint}</span>
+        </div>
         <Sparkline
           values={series}
           tone={tone === 'out' ? 'warning' : tone === 'save' ? 'positive' : 'neutral'}

@@ -15,12 +15,16 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  HelpCircle,
   Landmark,
   LineChart,
   ListTree,
   LogOut,
   Repeat,
   Menu,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   PiggyBank,
   ReceiptText,
   Search,
@@ -45,11 +49,14 @@ import {
   WORKSPACE_PREFS_EVENT,
   isWebTabEnabled,
   readPrivacyMode,
+  readRailCollapsed,
   readWorkspacePrefs,
   requestOverviewCustomise,
   writePrivacyMode,
+  writeRailCollapsed,
   type WebWorkspacePrefs,
 } from '../lib/ui-prefs';
+import { RadialThemeToggle, VESSA_EASE } from '../components/system/VessaPrimitives';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -129,23 +136,25 @@ const navItems = navigation.flatMap((group) => group.items);
 
 const keyByTab = Object.fromEntries(Object.entries(JUMP_TABS).map(([key, id]) => [id, key]));
 
-function Brand() {
+function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex shrink-0 items-center gap-2.5">
-      <div className="relative flex h-9 w-9 items-center justify-center rounded-panel border border-primary/25 bg-primary-soft">
-        <svg viewBox="0 0 24 24" className="h-5 w-5 text-primary" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.25" opacity="0.5" />
+      <div className="vessa-orb flex h-9 w-9 items-center justify-center text-white">
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.35" opacity="0.7" />
           <path d="M15.8 8.2 13.2 13.2 8.2 15.8l2.6-5z" fill="currentColor" />
-          <circle cx="12" cy="12" r="1.4" fill="hsl(var(--card))" />
+          <circle cx="12" cy="12" r="1.4" fill="hsl(var(--primary-solid))" />
         </svg>
-        <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-chart-3" aria-hidden="true" />
+        <span className="vessa-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
       </div>
-      <div className="flex flex-col gap-1 whitespace-nowrap">
-        <span className="block text-[15px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground">FinTrack</span>
-        <span className="hidden font-mono text-[9px] uppercase leading-[1.4] tracking-[0.18em] text-muted-foreground sm:block">
-          Private ledger
-        </span>
-      </div>
+      {!compact && (
+        <div className="flex flex-col gap-0.5 whitespace-nowrap">
+          <span className="block text-[15px] font-bold leading-[1.2] tracking-[-0.025em] text-foreground">FinTrack</span>
+          <span className="hidden font-mono text-[9px] uppercase leading-[1.3] tracking-[0.18em] text-muted-foreground sm:block">
+            Private ledger
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -155,12 +164,14 @@ function NavButton({
   active,
   onSelect,
   compact = false,
+  collapsed = false,
   pillLayoutId,
 }: {
   item: (typeof navItems)[number];
   active: boolean;
   onSelect: (id: string) => void;
   compact?: boolean;
+  collapsed?: boolean;
   pillLayoutId?: string;
 }) {
   const Icon = item.icon;
@@ -169,27 +180,32 @@ function NavButton({
       type="button"
       onClick={() => onSelect(item.id)}
       aria-label={item.label}
+      title={collapsed ? item.label : undefined}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group relative flex w-full items-center gap-3 overflow-hidden rounded-control px-3 text-left transition-colors duration-150',
+        'group relative flex w-full items-center overflow-hidden rounded-full text-left transition-colors duration-150',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-        compact ? 'min-h-11 py-2.5' : 'min-h-10 py-2',
+        collapsed ? 'h-10 w-10 mx-auto justify-center px-0' : compact ? 'min-h-11 gap-3 px-3.5 py-2.5' : 'min-h-9 gap-2.5 px-3 py-1.5',
         active
           ? 'text-primary-strong'
-          : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground'
+          : 'text-muted-foreground hover:bg-surface-strong/75 hover:text-foreground'
       )}
     >
       {active ? (
         <motion.span
           layoutId={pillLayoutId}
           aria-hidden="true"
-          transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-          className="absolute inset-0 rounded-control bg-primary-soft shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]"
+          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+          className="absolute inset-0 rounded-full bg-primary-soft shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.24)]"
         />
       ) : null}
-      <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground/80 group-hover:text-foreground')} />
-      <span className="relative z-10 truncate text-[13px] font-medium">{item.label}</span>
-      {active && <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
+      <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground/85 group-hover:text-foreground')} />
+      {!collapsed && (
+        <>
+          <span className="relative z-10 truncate text-[13px] font-medium">{item.label}</span>
+          {active && <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
+        </>
+      )}
     </button>
   );
 }
@@ -210,6 +226,7 @@ export function Dashboard() {
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => readPrivacyMode());
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
   const [pendingTransaction, setPendingTransaction] = useState(false);
   const [entryReturnTab, setEntryReturnTab] = useState<string | null>(null);
   const activeTabRef = useRef(activeTab);
@@ -259,7 +276,16 @@ export function Dashboard() {
     key: keyByTab[item.id],
   }));
 
+  const activeGroup = visibleNavigation.find((group) => group.items.some((item) => item.id === activeTab)) ?? visibleNavigation[0];
   const activeItem = navItems.find((item) => item.id === activeTab) ?? navItems[0];
+
+  const toggleRail = () => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      writeRailCollapsed(next);
+      return next;
+    });
+  };
   const initials = (user?.name || user?.email || 'FT')
     .split(/[\s@.]+/)
     .filter(Boolean)
@@ -330,6 +356,18 @@ export function Dashboard() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+
+      if (
+        !typing &&
+        event.key === '[' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        toggleRail();
+        return;
+      }
 
       // Our two overlays toggle themselves shut; any other dialog swallows every shortcut.
       const otherDialog =
@@ -412,12 +450,16 @@ export function Dashboard() {
     </div>
   );
 
-  const sidebar = (compact = false) => (
+  const sidebar = (compact = false, collapsed = false) => (
     <LayoutGroup id={compact ? 'nav-mobile' : 'nav-desktop'}>
-      <nav aria-label="Primary" className="flex shrink-0 flex-col gap-5 pr-1">
+      <nav aria-label="Primary" className="flex shrink-0 flex-col gap-4">
         {visibleNavigation.map((group) => (
           <div key={group.group}>
-            <p className="eyebrow mb-2 px-3">{group.group}</p>
+            {!collapsed ? (
+              <p className="eyebrow mb-1.5 px-3 text-[10px]">{group.group}</p>
+            ) : (
+              <div className="mx-auto my-2 h-px w-6 bg-border/80" aria-hidden="true" />
+            )}
             <div className="space-y-0.5">
               {group.items.map((item) => (
                 <NavButton
@@ -426,6 +468,7 @@ export function Dashboard() {
                   active={activeTab === item.id}
                   onSelect={handleNavigate}
                   compact={compact}
+                  collapsed={collapsed}
                   pillLayoutId={compact ? 'nav-pill-mobile' : 'nav-pill-desktop'}
                 />
               ))}
@@ -436,70 +479,129 @@ export function Dashboard() {
     </LayoutGroup>
   );
 
+  const mobileDockItems = [
+    { id: 'overview', label: 'Overview', icon: Compass },
+    { id: 'transactions', label: 'Ledger', icon: ReceiptText },
+    { id: 'accounts', label: 'Accounts', icon: Landmark },
+    { id: 'budgets', label: 'Budgets', icon: Target },
+  ].filter((d) => isWebTabEnabled(d.id, workspacePrefs));
+
   return (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-screen bg-background">
+    <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-screen">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lifted focus:outline-none focus:ring-2 focus:ring-ring"
       >
         Skip to content
       </a>
-      <div className="lg:grid lg:grid-cols-[252px_minmax(0,1fr)] xl:grid-cols-[272px_minmax(0,1fr)]">
-        {/* Desktop rail */}
+      <div
+        className={cn(
+          'transition-[grid-template-columns] duration-300 ease-out lg:grid',
+          railCollapsed
+            ? 'lg:grid-cols-[84px_minmax(0,1fr)]'
+            : 'lg:grid-cols-[248px_minmax(0,1fr)]'
+        )}
+      >
+        {/* Vessa Floating 3-Pod Left Rail */}
         {isDesktop && (
-        <aside className="sticky top-0 flex h-screen flex-col gap-6 overflow-y-auto border-r border-border bg-card px-3 pb-4 pt-5">
-          <div className="px-2">
-            <Brand />
-          </div>
-          {sidebar()}
-          <div className="mt-auto space-y-3 border-t border-border pt-4">
-            <div className="rounded-panel border border-border bg-surface px-3 py-2.5">
-              <div className="flex items-center justify-between">
-                <span className="eyebrow">Session</span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-success">
-                  <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                  Active
-                </span>
+          <aside className="sticky top-0 flex h-screen flex-col gap-3 py-3 pl-3 sm:pl-4">
+            {/* Pod 1: Brand + Sliding Radial Theme Toggle */}
+            <div className={cn('vessa-pod flex flex-col gap-3 p-2.5', railCollapsed && 'items-center px-2')}>
+              <div className={cn('flex items-center', railCollapsed ? 'justify-center' : 'justify-between px-1')}>
+                <Brand compact={railCollapsed} />
+                {!railCollapsed && (
+                  <button
+                    type="button"
+                    onClick={toggleRail}
+                    title="Collapse sidebar ([)"
+                    aria-label="Collapse sidebar"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-strong hover:text-foreground"
+                  >
+                    <PanelLeftClose className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
-              <p className="mt-1.5 truncate text-[12px] font-medium text-foreground">{user?.name || 'Signed in'}</p>
-              <p className="truncate font-mono text-[10px] text-muted-foreground">{user?.email}</p>
+              <RadialThemeToggle compact={railCollapsed} />
             </div>
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setLogoutOpen(true)}
-                aria-label="Sign out"
-                className="ml-auto"
-              >
-                <LogOut className="h-4 w-4" />
-              </Button>
+
+            {/* Pod 2: Navigation */}
+            <div className="vessa-pod scrollbar-hide flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
+              {sidebar(false, railCollapsed)}
             </div>
-          </div>
-        </aside>
+
+            {/* Pod 3: Session & Quick Controls */}
+            <div className={cn('vessa-pod flex flex-col gap-2 p-2.5', railCollapsed && 'items-center px-2')}>
+              {!railCollapsed ? (
+                <div className="flex items-center justify-between rounded-[16px] border border-border/60 bg-surface/75 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[12px] font-semibold text-foreground">{user?.name || 'Signed in'}</p>
+                    <p className="truncate font-mono text-[10px] text-muted-foreground">{user?.email}</p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-success">
+                    <span className="vessa-live-dot h-1.5 w-1.5" aria-hidden="true" />
+                    Live
+                  </span>
+                </div>
+              ) : null}
+              <div className={cn('flex items-center gap-1', railCollapsed ? 'flex-col' : 'justify-between px-0.5')}>
+                {railCollapsed && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={toggleRail}
+                    title="Expand sidebar ([)"
+                    aria-label="Expand sidebar"
+                  >
+                    <PanelLeftOpen className="h-4 w-4" />
+                  </Button>
+                )}
+                <ThemeToggle />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setShortcutsOpen(true)}
+                  aria-label="Keyboard shortcuts"
+                  title="Shortcuts (?)"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setLogoutOpen(true)}
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </aside>
         )}
 
         <div className="flex min-h-screen min-w-0 flex-col">
-          {/* Top bar */}
-          <header className="sticky top-0 z-40 border-b border-border bg-background">
-            <div className="flex h-14 items-center gap-3 px-4 sm:px-6 lg:px-8">
+          {/* Vessa Floating Frosted Top Bar */}
+          <header className="vessa-topbar sticky top-2.5 z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
+            <div className="flex h-14 items-center gap-2.5 px-3 sm:px-4">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="icon-square lg:hidden" aria-label="Open navigation">
-                    <Menu className="h-5 w-5" />
+                  <Button variant="ghost" size="icon-sm" className="rounded-full lg:hidden" aria-label="Open navigation">
+                    <Menu className="h-4 w-4" />
                     <span className="sr-only">Open navigation</span>
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="left" className="flex w-[19rem] flex-col overflow-y-auto border-border bg-card px-3 pb-6 pt-5">
+                <SheetContent side="left" className="flex w-[19rem] flex-col overflow-y-auto border-border bg-card px-3 pb-6 pt-5 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:rounded-[26px]">
                   <SheetTitle className="sr-only">Navigation</SheetTitle>
                   {mobileNavOpen ? (
                     <>
-                      <div className="mb-5 flex items-center px-1">
+                      <div className="mb-4 flex items-center justify-between px-1">
                         <Brand />
                       </div>
+                      <div className="mb-4 px-1">
+                        <RadialThemeToggle />
+                      </div>
                       <aside aria-label="Primary" className="flex min-h-0 flex-1 flex-col">
-                        {sidebar(true)}
+                        {sidebar(true, false)}
                         <div className="mt-auto space-y-3 border-t border-border pt-4">
                           <div className="flex items-center gap-2 px-1">
                             <ThemeToggle />
@@ -517,7 +619,7 @@ export function Dashboard() {
 
               <div className="flex min-w-0 items-center gap-2 lg:hidden">
                 <Brand />
-                {mobileNavOpen ? null : (
+                {!mobileNavOpen && (
                   <>
                     <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-strong" />
                     <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
@@ -527,15 +629,45 @@ export function Dashboard() {
                 )}
               </div>
 
+              {/* Desktop contextual section breadcrumb + sub-nav pill track */}
               <div className="hidden min-w-0 items-center gap-2 lg:flex">
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Workspace</span>
-                <span aria-hidden="true" className="h-3 w-px bg-border-strong" />
-                <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-foreground">
-                  {activeItem.label}
+                <span className="rounded-full bg-surface px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                  {activeGroup?.group ?? 'Workspace'}
                 </span>
+                {activeGroup && activeGroup.items.length > 1 ? (
+                  <LayoutGroup id="vessa-top-subnav">
+                    <div className="scrollbar-hide hidden max-w-[420px] items-center gap-0.5 overflow-x-auto rounded-full border border-border/75 bg-surface/90 p-1 xl:flex">
+                      {activeGroup.items.map((sub) => {
+                        const subActive = sub.id === activeTab;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => handleNavigate(sub.id)}
+                            className={cn(
+                              'relative whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors',
+                              subActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {subActive && (
+                              <motion.span
+                                layoutId="vessa-top-subnav-pill"
+                                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                                className="absolute inset-0 rounded-full border border-border/80 bg-card shadow-xs"
+                              />
+                            )}
+                            <span className="relative z-10">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </LayoutGroup>
+                ) : (
+                  <span className="truncate text-[13px] font-semibold text-foreground">{activeItem.label}</span>
+                )}
               </div>
 
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -543,7 +675,7 @@ export function Dashboard() {
                   aria-label={privacyMode ? 'Show balances' : 'Hide balances'}
                   title={privacyMode ? 'Show balances' : 'Hide balances (Privacy mode)'}
                   onClick={() => writePrivacyMode(!privacyMode)}
-                  className={cn(privacyMode && 'bg-primary-soft text-primary-strong')}
+                  className={cn('rounded-full', privacyMode && 'bg-primary-soft text-primary-strong')}
                 >
                   {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </Button>
@@ -552,65 +684,61 @@ export function Dashboard() {
                   type="button"
                   onClick={openPalette}
                   aria-label="Search pages and actions"
-                  className="group hidden h-11 items-center gap-2 rounded-full border border-border bg-[hsl(var(--surface-header))] pl-3.5 pr-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:flex sm:w-52"
+                  className="group hidden h-9 items-center gap-2 rounded-full border border-border/80 bg-surface/90 pl-3 pr-1.5 text-left text-[12px] text-muted-foreground transition-colors duration-150 hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex sm:w-44 md:w-48"
                 >
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="truncate">Search workspace</span>
-                  <kbd className="mono ml-auto rounded-sm border border-border bg-surface px-1.5 py-0.5 text-[10px] text-muted-foreground group-hover:border-border-strong">
+                  <span className="truncate">Search</span>
+                  <kbd className="mono ml-auto rounded-full border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground group-hover:border-border-strong">
                     ⌘K
                   </kbd>
                 </button>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  className="icon-square sm:hidden"
+                  size="icon-sm"
+                  className="rounded-full sm:hidden"
                   aria-label="Search"
                   onClick={openPalette}
                 >
-                  <Search className="h-[18px] w-[18px]" />
+                  <Search className="h-4 w-4" />
                 </Button>
                 {isTablet && (
                   <Button
                     size="sm"
                     variant="cta"
-                    className="gap-1.5"
+                    className="h-9 gap-1.5 px-3.5 text-xs"
                     onClick={openNewTransaction}
                   >
-                    New transaction
+                    New entry
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden="true" />
                   </Button>
                 )}
                 <div className="hidden sm:block lg:hidden">
                   <ThemeToggle />
                 </div>
-                <div className="hidden items-center gap-2 rounded-full border border-border bg-card py-1 pl-1 pr-1 sm:flex lg:pr-3">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('profile')}
+                  title="Workspace & Profile settings"
+                  className="hidden items-center gap-2 rounded-full border border-border/80 bg-surface/90 py-1 pl-1 pr-2.5 text-left transition-colors hover:border-border-strong sm:flex"
+                >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-[10px] font-semibold uppercase leading-none text-primary-strong">
                     {initials || 'FT'}
                   </span>
-                  <span className="hidden max-w-[10rem] truncate text-[12px] font-medium leading-none text-foreground lg:block">
-                    {user?.name || user?.email}
+                  <span className="hidden max-w-[8rem] truncate text-[12px] font-medium leading-none text-foreground xl:block">
+                    {user?.name?.split(' ')[0] || user?.email?.split('@')[0]}
                   </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setLogoutOpen(true)}
-                    aria-label="Sign out"
-                    className="hidden lg:inline-flex"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
+                </button>
               </div>
             </div>
           </header>
 
           <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
-            <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <div className="mx-auto w-full max-w-[1260px] px-4 pb-24 pt-5 sm:px-6 md:pb-8 lg:px-8 lg:py-7">
               <motion.div
                 key={activeTab}
-                initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.992 }}
+                initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.994 }}
                 animate={reduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.24, ease: VESSA_EASE }}
               >
                 <Suspense fallback={<TabLoading />}>
                   <ErrorBoundary key={activeTab}>
@@ -691,15 +819,56 @@ export function Dashboard() {
           type="button"
           onClick={() => setAiDrawerOpen(true)}
           aria-label="Open FinTrack AI Assistant"
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary px-4 py-2.5 text-[13px] font-medium text-primary-foreground shadow-lifted transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary px-4 py-2.5 text-[13px] font-semibold text-primary-foreground shadow-lifted transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
         >
           <Bot className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">FinTrack AI</span>
         </button>
       ) : null}
 
+      {/* Vessa Mobile Floating Bottom Dock */}
+      {!isTablet && (
+        <nav
+          aria-label="Quick navigation"
+          className="vessa-pod fixed inset-x-3 bottom-3 z-40 flex items-center justify-around px-2 py-1.5 md:hidden"
+        >
+          {mobileDockItems.map((dock) => {
+            const DockIcon = dock.icon;
+            const dockActive = activeTab === dock.id;
+            return (
+              <button
+                key={dock.id}
+                type="button"
+                onClick={() => handleNavigate(dock.id)}
+                className={cn(
+                  'relative flex flex-col items-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium transition-colors',
+                  dockActive ? 'text-primary-strong' : 'text-muted-foreground',
+                )}
+              >
+                {dockActive && (
+                  <span className="absolute inset-0 rounded-full bg-primary-soft/80" aria-hidden="true" />
+                )}
+                <DockIcon className="relative z-10 h-4 w-4" />
+                <span className="relative z-10">{dock.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="flex flex-col items-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
+
       <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
-        <SheetContent side="right" className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-[460px]">
+        <SheetContent
+          side="right"
+          className="flex h-full w-full flex-col gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[460px] sm:rounded-[26px]"
+        >
           <SheetTitle className="sr-only">FinTrack AI Assistant</SheetTitle>
           <Suspense fallback={<TabLoading />}>
             <AiAgentWorkspace

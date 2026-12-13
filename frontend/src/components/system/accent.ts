@@ -4,6 +4,10 @@ export const PALETTE_STORAGE_KEY = 'fintrack.palette';
 
 export const ACCENTS = [
   { id: 'azure', label: 'Azure (default)' },
+  { id: 'copper', label: 'Copper (Vessa)' },
+  { id: 'cobalt', label: 'Cobalt' },
+  { id: 'ocean', label: 'Ocean' },
+  { id: 'pine', label: 'Pine' },
   { id: 'violet', label: 'Violet' },
   { id: 'cyan', label: 'Cyan' },
   { id: 'emerald', label: 'Emerald' },
