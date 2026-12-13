@@ -147,7 +147,13 @@ export function isFinScript(source: string): boolean {
 
 const STEP_BUDGET = 100_000;
 const MAX_DEPTH = 64;
+const MAX_EXPR_DEPTH = 64;
 const MAX_CALL_DEPTH = 32;
+const MAX_SOURCE_BYTES = 100_000;
+const MAX_STRING_LENGTH = 262_144;
+const MAX_ARRAY_LENGTH = 10_000;
+const MAX_WALL_MS = 2_000;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const FINSCRIPT_STEP_BUDGET = STEP_BUDGET;
 
 class FinError extends Error {
@@ -194,6 +200,9 @@ function isIdentChar(char: string): boolean {
 }
 
 function tokenise(source: string): Token[] {
+    if (Buffer.byteLength(source, 'utf8') > MAX_SOURCE_BYTES) {
+        throw new FinError(`Script exceeds maximum size limit of ${MAX_SOURCE_BYTES} bytes`, 1);
+    }
     const tokens: Token[] = [];
     const lines = source.split(/\r?\n/);
     let depth = 0; // inside brackets a newline is just whitespace, so calls can span lines
@@ -310,9 +319,11 @@ class Parser {
     private tokens: Token[];
     private pos = 0;
     private blockDepth = 0;
+    private exprDepth = 0;
 
-    constructor(tokens: Token[]) {
+    constructor(tokens: Token[], initialExprDepth = 0) {
         this.tokens = tokens;
+        this.exprDepth = initialExprDepth;
     }
 
     private peek(offset = 0): Token {
@@ -487,8 +498,21 @@ class Parser {
     }
 
     // Expressions, lowest to highest precedence: or, and, comparison, additive, multiplicative, unary, primary.
+    private enterExpr<T>(line: number, fn: () => T): T {
+        this.exprDepth += 1;
+        if (this.exprDepth > MAX_EXPR_DEPTH) {
+            this.exprDepth -= 1;
+            throw new FinError(`Expression is nested too deeply (limit ${MAX_EXPR_DEPTH})`, line);
+        }
+        try {
+            return fn();
+        } finally {
+            this.exprDepth -= 1;
+        }
+    }
+
     private parseExpr(): Expr {
-        return this.parseOr();
+        return this.enterExpr(this.peek().line, () => this.parseOr());
     }
 
     private parseOr(): Expr {
@@ -539,11 +563,11 @@ class Parser {
     private parseUnary(): Expr {
         if (this.peek().kind === 'keyword' && this.peek().value === 'not') {
             const token = this.next();
-            return { t: 'unary', op: 'not', operand: this.parseUnary(), line: token.line };
+            return this.enterExpr(token.line, () => ({ t: 'unary', op: 'not', operand: this.parseUnary(), line: token.line }));
         }
         if (this.peek().kind === 'op' && ['-', '+'].includes(this.peek().value)) {
             const op = this.next();
-            return { t: 'unary', op: op.value, operand: this.parseUnary(), line: op.line };
+            return this.enterExpr(op.line, () => ({ t: 'unary', op: op.value, operand: this.parseUnary(), line: op.line }));
         }
         return this.parsePostfix();
     }
@@ -648,11 +672,14 @@ class Parser {
         }
         if (token.kind === 'op' && token.value === '{') {
             this.next();
-            const entries: { key: string; value: Expr }[] = [];
-            this.skipNewlines();
-            while (!(this.peek().kind === 'op' && this.peek().value === '}')) {
-                const key = this.expect('ident').value;
-                this.expect('op', ':');
+                const entries: { key: string; value: Expr }[] = [];
+                this.skipNewlines();
+                while (!(this.peek().kind === 'op' && this.peek().value === '}')) {
+                    const key = this.expect('ident').value;
+                    if (FORBIDDEN_KEYS.has(key)) {
+                        throw new FinError(`Reserved property name "${key}" is not allowed`, this.peek().line);
+                    }
+                    this.expect('op', ':');
                 entries.push({ key, value: this.parseExpr() });
                 this.skipNewlines();
                 if (this.peek().kind === 'op' && this.peek().value === ',') {
@@ -696,7 +723,7 @@ class Parser {
                 }
                 if (inner) {
                     try {
-                        parts.push(new Parser(tokenise(inner)).parseSingleExpression());
+                        parts.push(new Parser(tokenise(inner), this.exprDepth + 1).parseSingleExpression());
                     } catch (error) {
                         const message = error instanceof FinError ? error.message : String(error);
                         throw new FinError(`Inside {...} of a string: ${message}`, line);
@@ -800,6 +827,8 @@ class Interpreter {
     private steps = 0;
     private depth = 0;
     private callDepth = 0;
+    private evalDepth = 0;
+    private readonly startedAt = Date.now();
     private readonly functions = new Map<string, { params: string[]; body: Stmt[]; line: number }>();
     readonly logs: string[] = [];
     readonly posts: FinScriptPost[] = [];
@@ -810,11 +839,28 @@ class Interpreter {
         private readonly globals: Scope
     ) {}
 
-    private tick(line: number): void {
-        this.steps += 1;
+    private tick(line: number, cost = 1): void {
+        this.steps += Math.max(1, Math.trunc(cost));
         if (this.steps > STEP_BUDGET) {
             throw new FinError(`Script exceeded its step budget of ${STEP_BUDGET} steps — check for a loop that never ends`, line);
         }
+        if (Date.now() - this.startedAt > MAX_WALL_MS) {
+            throw new FinError(`Script exceeded wall-clock time limit of ${MAX_WALL_MS}ms`, line);
+        }
+    }
+
+    private checkString(value: string, line: number): string {
+        if (value.length > MAX_STRING_LENGTH) {
+            throw new FinError(`Text exceeded maximum length limit of ${MAX_STRING_LENGTH} characters`, line);
+        }
+        return value;
+    }
+
+    private checkArray(value: Value[], line: number): Value[] {
+        if (value.length > MAX_ARRAY_LENGTH) {
+            throw new FinError(`List exceeded maximum length limit of ${MAX_ARRAY_LENGTH} items`, line);
+        }
+        return value;
     }
 
     run(statements: Stmt[]): void {
@@ -876,9 +922,18 @@ class Interpreter {
                 if (root !== 'vars') {
                     throw new FinError(`Only vars.<name> can be written, not ${root}.${rest.join('.')}`, statement.line);
                 }
+                if (FORBIDDEN_KEYS.has(rest[0])) {
+                    throw new FinError(`Reserved property name "${rest[0]}" cannot be modified`, statement.line);
+                }
                 const current = this.evaluate({ t: 'name', path: [root], line: statement.line }, scope);
                 if (!isPlainObject(current)) throw new FinError('vars is not a record', statement.line);
-                current[rest[0]] = this.evaluate(statement.value, scope);
+                const assignedValue = this.evaluate(statement.value, scope);
+                Object.defineProperty(current, rest[0], {
+                    value: assignedValue,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true,
+                });
                 return;
             }
             case 'if': {
@@ -974,9 +1029,10 @@ class Interpreter {
     }
 
     private readField(target: Value, field: string, line: number, label: string): Value {
+        if (FORBIDDEN_KEYS.has(field)) return null;
         if (Array.isArray(target) && field === 'length') return target.length;
         if (isPlainObject(target)) {
-            if (field in target) return target[field];
+            if (Object.prototype.hasOwnProperty.call(target, field)) return target[field];
             // A missing field reads as nothing, so `if a.targetDate` stays honest.
             return null;
         }
@@ -1197,12 +1253,29 @@ class Interpreter {
                 return this.stringify(first).toLowerCase();
             case 'trim':
                 return this.stringify(first).trim();
-            case 'split':
-                return this.stringify(first).split(this.stringify(args[1] ?? ' ')) as Value[];
-            case 'join':
-                return this.asList(first, line, 'join()').map((value) => this.stringify(value)).join(this.stringify(args[1] ?? ', '));
-            case 'replace':
-                return this.stringify(first).split(this.stringify(args[1] ?? '')).join(this.stringify(args[2] ?? ''));
+            case 'split': {
+                const text = this.stringify(first);
+                this.tick(line, 1 + Math.ceil(text.length / 20));
+                return this.checkArray(text.split(this.stringify(args[1] ?? ' ')) as Value[], line);
+            }
+            case 'join': {
+                const list = this.asList(first, line, 'join()');
+                this.tick(line, 1 + Math.ceil(list.length / 5));
+                const sep = this.stringify(args[1] ?? ', ');
+                let out = '';
+                for (let i = 0; i < list.length; i += 1) {
+                    if (i > 0) out = this.checkString(out + sep, line);
+                    out = this.checkString(out + this.stringify(list[i]), line);
+                }
+                return out;
+            }
+            case 'replace': {
+                const src = this.stringify(first);
+                const find = this.stringify(args[1] ?? '');
+                const repl = this.stringify(args[2] ?? '');
+                this.tick(line, 1 + Math.ceil(src.length / 20));
+                return this.checkString(src.split(find).join(repl), line);
+            }
             case 'startsWith':
                 return this.stringify(first).toLowerCase().startsWith(this.stringify(args[1] ?? '').toLowerCase());
             case 'endsWith':
@@ -1222,13 +1295,17 @@ class Interpreter {
                 if (isPlainObject(first)) return Object.keys(first).length;
                 throw new FinError(`${name}() needs text, a list or a record`, line);
             }
-            case 'sum':
-                return this.asList(first, line, 'sum()').reduce<number>(
+            case 'sum': {
+                const list = this.asList(first, line, 'sum()');
+                this.tick(line, 1 + Math.ceil(list.length / 5));
+                return list.reduce<number>(
                     (total, value) => total + this.requireNumber(value, line, 'sum()'),
                     0
                 );
+            }
             case 'avg': {
                 const list = this.asList(first, line, 'avg()');
+                this.tick(line, 1 + Math.ceil(list.length / 5));
                 if (!list.length) return 0;
                 return roundTo(
                     list.reduce<number>((total, value) => total + this.requireNumber(value, line, 'avg()'), 0) / list.length,
@@ -1238,6 +1315,7 @@ class Interpreter {
             case 'sumBy':
             case 'avgBy': {
                 const list = this.asList(first, line, `${name}()`);
+                this.tick(line, 1 + Math.ceil(list.length / 5));
                 const field = this.stringify(args[1] ?? '');
                 if (!list.length) return 0;
                 const total = list.reduce<number>(
@@ -1249,11 +1327,13 @@ class Interpreter {
             }
             case 'map': {
                 const list = this.asList(first, line, 'map()');
+                this.tick(line, 1 + Math.ceil(list.length / 5));
                 const field = this.stringify(args[1] ?? '');
                 return list.map((item) => this.readField(item, field, line, 'item'));
             }
             case 'where': {
                 const list = this.asList(first, line, 'where()');
+                this.tick(line, 1 + Math.ceil(list.length / 5));
                 const field = this.stringify(args[1] ?? '');
                 const wanted = args[2] ?? null;
                 return list.filter((item) => this.same(this.readField(item, field, line, 'item'), wanted));
@@ -1272,6 +1352,8 @@ class Interpreter {
             case 'reverse':
             case 'unique': {
                 const list = [...this.asList(first, line, `${name}()`)];
+                const factor = name === 'reverse' ? Math.ceil(list.length / 5) : Math.ceil((list.length * Math.log2(list.length + 1)) / 4);
+                this.tick(line, 1 + factor);
                 if (name === 'sort') list.sort((a, b) => this.compareValues(a, b));
                 if (name === 'reverse') list.reverse();
                 if (name === 'unique') {
@@ -1287,6 +1369,7 @@ class Interpreter {
             }
             case 'sortBy': {
                 const list = [...this.asList(first, line, 'sortBy()')];
+                this.tick(line, 1 + Math.ceil((list.length * Math.log2(list.length + 1)) / 4));
                 const field = this.stringify(args[1] ?? '');
                 list.sort((a, b) => this.compareValues(this.readField(a, field, line, 'item'), this.readField(b, field, line, 'item')));
                 return list;
@@ -1591,10 +1674,14 @@ class Interpreter {
                     return target.toLowerCase().startsWith(this.stringify(args[0] ?? '').toLowerCase());
                 case 'endsWith':
                     return target.toLowerCase().endsWith(this.stringify(args[0] ?? '').toLowerCase());
-                case 'split':
-                    return target.split(this.stringify(args[0] ?? ' ')) as Value[];
-                case 'replace':
-                    return target.split(this.stringify(args[0] ?? '')).join(this.stringify(args[1] ?? ''));
+                case 'split': {
+                    this.tick(line, 1 + Math.ceil(target.length / 20));
+                    return this.checkArray(target.split(this.stringify(args[0] ?? ' ')) as Value[], line);
+                }
+                case 'replace': {
+                    this.tick(line, 1 + Math.ceil(target.length / 20));
+                    return this.checkString(target.split(this.stringify(args[0] ?? '')).join(this.stringify(args[1] ?? '')), line);
+                }
                 case 'slice':
                     return target.slice(
                         this.requireNumber(args[0] ?? 0, line, 'slice()'),
@@ -1652,7 +1739,13 @@ class Interpreter {
     }
 
     private evaluate(expr: Expr, scope: Scope): Value {
-        switch (expr.t) {
+        this.evalDepth += 1;
+        if (this.evalDepth > MAX_EXPR_DEPTH * 2) {
+            this.evalDepth -= 1;
+            throw new FinError('Expression is nested too deeply', 'line' in expr ? expr.line : 1);
+        }
+        try {
+            switch (expr.t) {
             case 'num':
                 return expr.value;
             case 'str':
@@ -1661,7 +1754,7 @@ class Interpreter {
                 let out = '';
                 for (const part of expr.parts) {
                     const value = this.evaluate(part, scope);
-                    out += value === null ? '' : this.stringify(value);
+                    out = this.checkString(out + (value === null ? '' : this.stringify(value)), 'line' in part ? part.line : 1);
                 }
                 return out;
             }
@@ -1670,11 +1763,19 @@ class Interpreter {
             case 'null':
                 return null;
             case 'array':
-                return expr.items.map((item) => this.evaluate(item, scope));
+                return this.checkArray(expr.items.map((item) => this.evaluate(item, scope)), 1);
             case 'object': {
-                const record: { [key: string]: Value } = {};
+                const record: { [key: string]: Value } = Object.create(null);
                 for (const entry of expr.entries) {
-                    record[entry.key] = this.evaluate(entry.value, scope);
+                    if (FORBIDDEN_KEYS.has(entry.key)) {
+                        throw new FinError(`Reserved property name "${entry.key}" is not allowed`, 1);
+                    }
+                    Object.defineProperty(record, entry.key, {
+                        value: this.evaluate(entry.value, scope),
+                        writable: true,
+                        enumerable: true,
+                        configurable: true,
+                    });
                 }
                 return record;
             }
@@ -1707,7 +1808,7 @@ class Interpreter {
                     return target[index];
                 }
                 if (isPlainObject(target) && typeof index === 'string') {
-                    if (index in target) return target[index];
+                    if (!FORBIDDEN_KEYS.has(index) && Object.prototype.hasOwnProperty.call(target, index)) return target[index];
                     throw new FinError(`No field "${index}"`, expr.line);
                 }
                 throw new FinError('Only lists and records can be indexed with [ ]', expr.line);
@@ -1746,9 +1847,17 @@ class Interpreter {
                             if (!Array.isArray(left) || !Array.isArray(right)) {
                                 throw new FinError(`Cannot add ${this.typeName(left)} and ${this.typeName(right)}`, expr.line);
                             }
+                            if (left.length + right.length > MAX_ARRAY_LENGTH) {
+                                throw new FinError(`List exceeded maximum length limit of ${MAX_ARRAY_LENGTH} items`, expr.line);
+                            }
+                            this.tick(expr.line, 1 + Math.ceil((left.length + right.length) / 50));
                             return [...left, ...right];
                         }
-                        if (typeof left === 'string' || typeof right === 'string') return this.stringify(left) + this.stringify(right);
+                        if (typeof left === 'string' || typeof right === 'string') {
+                            const combined = this.stringify(left) + this.stringify(right);
+                            this.tick(expr.line, 1 + Math.ceil(combined.length / 1024));
+                            return this.checkString(combined, expr.line);
+                        }
                         return this.requireNumber(left, expr.line, 'The left side of +') + this.requireNumber(right, expr.line, 'The right side of +');
                     case '-':
                         return this.requireNumber(left, expr.line, 'The left side of -') - this.requireNumber(right, expr.line, 'The right side of -');
@@ -1788,7 +1897,20 @@ class Interpreter {
                 }
             }
         }
+        } finally {
+            this.evalDepth -= 1;
+        }
     }
+}
+
+function makeSafeRecord(input: Record<string, Value>): Record<string, Value> {
+    const out = Object.create(null) as Record<string, Value>;
+    for (const [k, v] of Object.entries(input)) {
+        if (!FORBIDDEN_KEYS.has(k)) {
+            Object.defineProperty(out, k, { value: v, writable: true, enumerable: true, configurable: true });
+        }
+    }
+    return out;
 }
 
 function makeGlobals(env: FinScriptEnv): Scope {
@@ -1802,9 +1924,9 @@ function makeGlobals(env: FinScriptEnv): Scope {
     values.set('accounts', env.accounts as unknown as Value);
     values.set('budgets', env.budgets as unknown as Value);
     values.set('transactions', env.transactions as unknown as Value);
-    values.set('event', { ...env.event, transaction: triggeredTx } as unknown as Value);
-    values.set('vars', { ...env.vars } as unknown as Value);
-    values.set('secrets', { ...env.secrets } as unknown as Value);
+    values.set('event', makeSafeRecord({ ...env.event, transaction: triggeredTx } as unknown as Record<string, Value>));
+    values.set('vars', makeSafeRecord(env.vars as unknown as Record<string, Value>));
+    values.set('secrets', makeSafeRecord(env.secrets as unknown as Record<string, Value>));
     if (env.goals) values.set('goals', env.goals as unknown as Value);
     if (env.loans) values.set('loans', env.loans as unknown as Value);
     if (env.cards) values.set('cards', env.cards as unknown as Value);

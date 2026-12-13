@@ -363,9 +363,11 @@ interface AutomationForRun {
 }
 
 /**
- * Runs one automation in a QuickJS sandbox: no file system, no network, 16 MB of
- * memory and a 5 second wall clock. Every write goes through LedgerService, so a
- * script cannot produce an unbalanced entry even if it tries.
+ * Executes one automation through the bounded `finScript` interpreter (no file
+ * system or network access; capped source size, nesting depth, string/array
+ * growth, step budget, and wall-clock time). Legacy JS scripts outside `#finScript`
+ * are also dispatched synchronously under host data helpers, and every write
+ * goes through LedgerService so a script cannot produce an unbalanced entry.
  */
 export async function runAutomation(options: RunOptions): Promise<RunResult> {
     const started = Date.now();

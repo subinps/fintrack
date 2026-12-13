@@ -574,4 +574,85 @@ describe('finScript: actions and whole-app data', () => {
             { account: 'Slice Savings Bank', amountPaise: -2000n },
         ]);
     });
+
+    it('isolates objects from JS prototype chain lookups and prototype pollution (SEC-09)', () => {
+        const result = runScript(
+            [
+                '#finScript',
+                'let o = { a: 1 }',
+                'assert(o.__proto__ == null)',
+                'assert(o.constructor == null)',
+                'assert(o.toString == null)',
+                'log(o.__proto__)',
+            ].join('\n'),
+        );
+        assert.equal(result.error, null);
+        assert.deepEqual(result.logs, ['nothing']);
+
+        const indexProto = runScript('#finScript\nlet o = { a: 1 }\nlet v = o["__proto__"]');
+        assert.ok(indexProto.error, 'indexing __proto__ on object should fail');
+
+        const mutateProto = runScript('#finScript\nlet v = { }\nvars.__proto__ = { polluted: 1 }');
+        assert.ok(mutateProto.error, 'mutating vars.__proto__ should be rejected');
+        assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    });
+
+    it('enforces string and array growth caps to prevent doubling OOM (SEC-09)', () => {
+        const strOom = runScript(
+            [
+                '#finScript',
+                'let s = "aaaaaaaaaaaaaaaa"',
+                'let i = 0',
+                'while i < 24',
+                '  s = s + s',
+                '  i = i + 1',
+                'end',
+            ].join('\n'),
+        );
+        assert.ok(strOom.error, 'expected string length cap error');
+        assert.match(strOom.error!, /long|length|memory|limit/i);
+
+        const arrOom = runScript(
+            [
+                '#finScript',
+                'let a = [1, 2, 3, 4]',
+                'let i = 0',
+                'while i < 16',
+                '  a = a + a',
+                '  i = i + 1',
+                'end',
+            ].join('\n'),
+        );
+        assert.ok(arrOom.error, 'expected array length cap error');
+        assert.match(arrOom.error!, /long|length|items|limit/i);
+    });
+
+    it('rejects deeply nested expressions and oversized sources without crashing the stack (SEC-09)', () => {
+        const nested = `${'('.repeat(3000)}1${')'.repeat(3000)}`;
+        const checked = checkFinScript(`#finScript\nlet x = ${nested}`);
+        assert.equal(checked.ok, false);
+        assert.match(checked.error, /deep|nest/i);
+        assert.doesNotMatch(checked.error, /Maximum call stack/i);
+
+        const oversized = `#finScript\nlet x = "${'a'.repeat(150_000)}"`;
+        const oversizedCheck = checkFinScript(oversized);
+        assert.equal(oversizedCheck.ok, false);
+        assert.match(oversizedCheck.error, /large|long|size|limit/i);
+    });
+
+    it('charges weighted step costs for expensive list operations like sort/unique (SEC-09)', () => {
+        const res = runScript(
+            [
+                '#finScript',
+                'let big = range(0, 5000)',
+                'let i = 0',
+                'while i < 200',
+                '  let s = sort(big)',
+                '  i = i + 1',
+                'end',
+            ].join('\n'),
+        );
+        assert.ok(res.error, 'repeated 5000-item sort should exceed step budget');
+        assert.match(res.error!, /budget|step|time/i);
+    });
 });
