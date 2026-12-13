@@ -116,19 +116,30 @@ export function daysBetween(from: Date, to: Date): number {
  * Net movement on an expense category: positive means money spent.
  * Expense accounts debit with positive amounts; asset/liability outflows are credits (negative).
  */
-async function spendInWindow(accountId: number | null, accountType: string | null, tag: string | null, window: PeriodWindow): Promise<bigint> {
+async function spendInWindow(
+    userId: string,
+    accountId: number | null,
+    accountType: string | null,
+    tag: string | null,
+    window: PeriodWindow
+): Promise<bigint> {
     if (!accountId && !tag) return 0n;
 
     const where: Prisma.TransactionSplitWhereInput = {
         transaction: {
+            userId,
             status: 'COMPLETED',
             deletedAt: null,
             date: { gte: window.start, lt: window.end },
             ...(tag ? { tags: { has: tag } } : {}),
         },
     };
-    if (accountId) where.accountId = accountId;
-    else where.account = { type: 'EXPENSE' };
+    if (accountId) {
+        where.accountId = accountId;
+        where.account = { userId };
+    } else {
+        where.account = { userId, type: 'EXPENSE' };
+    }
 
     const aggregate = await prisma.transactionSplit.aggregate({ where, _sum: { amount: true } });
     const sum = aggregate._sum.amount ?? 0n;
@@ -309,7 +320,7 @@ export async function computeBudgetStatus(
     }
     const spendEntries = [...spendTargets.entries()];
     const spendValues = await mapWithConcurrency(spendEntries, 6, ([, target]) =>
-        spendInWindow(target.accountId, target.accountType, target.tag, target.window)
+        spendInWindow(userId, target.accountId, target.accountType, target.tag, target.window)
     );
     const spendByKey = new Map(spendEntries.map(([key], index) => [key, spendValues[index]]));
     const spentFor = (item: BudgetItem, target: PeriodWindow): bigint =>
