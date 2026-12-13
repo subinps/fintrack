@@ -12,6 +12,7 @@ import { canonicalSubType } from '../lib/categories';
 import { recordSubType } from '../lib/category-store';
 import { openingBalanceAccount } from '../lib/opening-balance';
 import { strictLimiter } from '../lib/validation';
+import { compileSafeRegex } from '../lib/safe-regex';
 import { accountsTemplate } from '../services/report-files';
 
 const router = createAsyncRouter();
@@ -392,7 +393,10 @@ router.post('/rules', authenticateToken, async (req: AuthRequest, res) => {
         const parsed = ruleSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: 'Check the rule fields.', details: parsed.error.flatten() });
         await assertOwnedAccounts(req.user!.id, [parsed.data.accountId]);
-        if (parsed.data.matchType === 'REGEX') new RegExp(parsed.data.pattern);
+        if (parsed.data.matchType === 'REGEX') {
+            const compiled = compileSafeRegex(parsed.data.pattern);
+            if (!compiled.ok) return res.status(400).json({ error: compiled.error, code: 'UNSAFE_REGEX' });
+        }
         const rule = await prisma.importRule.create({
             data: { ...parsed.data, userId: req.user!.id },
             include: { account: { select: { id: true, name: true, type: true } } },
@@ -410,6 +414,12 @@ router.patch('/rules/:id', authenticateToken, async (req: AuthRequest, res) => {
         const parsed = ruleSchema.partial().safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: 'Check the rule fields.', details: parsed.error.flatten() });
         if (parsed.data.accountId) await assertOwnedAccounts(req.user!.id, [parsed.data.accountId]);
+        const effectiveType = parsed.data.matchType ?? existing.matchType;
+        const effectivePattern = parsed.data.pattern ?? existing.pattern;
+        if (effectiveType === 'REGEX') {
+            const compiled = compileSafeRegex(effectivePattern);
+            if (!compiled.ok) return res.status(400).json({ error: compiled.error, code: 'UNSAFE_REGEX' });
+        }
         const rule = await prisma.importRule.update({
             where: { id: existing.id },
             data: parsed.data,

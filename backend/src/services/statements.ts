@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
 import { loadSafeWorkbook, MAX_IMPORT_ROWS } from '../lib/safe-xlsx';
+import { compileSafeRegex, MAX_RULE_INPUT_LENGTH } from '../lib/safe-regex';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 
 /**
@@ -353,6 +354,20 @@ const daysApart = (left: string, right: string): number => {
 /** First active rule (lowest priority number wins) whose pattern matches the description. */
 export type ImportRuleMatcher = (description: string) => { ruleId: string; name: string; accountId: number; accountName: string } | null;
 
+function compileRuleMatcher(rule: { matchType: string; pattern: string }): (description: string, haystack: string) => boolean {
+    if (rule.matchType === 'EQUALS') {
+        const target = rule.pattern.toLowerCase().trim();
+        return (_description, haystack) => haystack.trim() === target;
+    }
+    if (rule.matchType === 'REGEX') {
+        const compiled = compileSafeRegex(rule.pattern);
+        if (!compiled.ok) return () => false;
+        return (description) => compiled.regex.test(description.slice(0, MAX_RULE_INPUT_LENGTH));
+    }
+    const needle = rule.pattern.toLowerCase();
+    return (_description, haystack) => haystack.includes(needle);
+}
+
 /**
  * Load the user's active rules once and return a synchronous matcher (BE-A11: the import loop
  * used to re-query every rule for every row).
@@ -363,19 +378,14 @@ export async function loadRuleMatcher(userId: string): Promise<ImportRuleMatcher
         orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
         include: { account: { select: { id: true, name: true } } },
     });
+    const compiled = rules.map((rule) => ({
+        rule,
+        matches: compileRuleMatcher(rule),
+    }));
     return (description: string) => {
         const haystack = description.toLowerCase();
-        for (const rule of rules) {
-            let hit = false;
-            if (rule.matchType === 'EQUALS') hit = haystack.trim() === rule.pattern.toLowerCase().trim();
-            else if (rule.matchType === 'REGEX') {
-                try {
-                    hit = new RegExp(rule.pattern, 'i').test(description);
-                } catch {
-                    hit = false;
-                }
-            } else hit = haystack.includes(rule.pattern.toLowerCase());
-            if (hit) {
+        for (const { rule, matches } of compiled) {
+            if (matches(description, haystack)) {
                 return { ruleId: rule.id, name: rule.name, accountId: rule.accountId, accountName: rule.account.name };
             }
         }
@@ -425,6 +435,11 @@ export async function annotateRows(
         }),
     ]);
 
+    const compiledRules = rules.map((candidate) => ({
+        candidate,
+        matches: compileRuleMatcher(candidate),
+    }));
+
     const annotated: PreviewRow[] = [];
     for (const row of rows) {
         if (row.error) {
@@ -452,13 +467,8 @@ export async function annotateRows(
 
         let rule: PreviewRow['rule'] = null;
         const haystack = row.description.toLowerCase();
-        for (const candidate of rules) {
-            const hit = candidate.matchType === 'EQUALS'
-                ? haystack.trim() === candidate.pattern.toLowerCase().trim()
-                : candidate.matchType === 'REGEX'
-                    ? (() => { try { return new RegExp(candidate.pattern, 'i').test(row.description); } catch { return false; } })()
-                    : haystack.includes(candidate.pattern.toLowerCase());
-            if (hit) {
+        for (const { candidate, matches } of compiledRules) {
+            if (matches(row.description, haystack)) {
                 rule = { ruleId: candidate.id, name: candidate.name, accountId: candidate.account.id, accountName: candidate.account.name };
                 break;
             }

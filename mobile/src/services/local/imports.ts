@@ -1,6 +1,7 @@
 import { Db, ImportRuleDoc, ImportViewDoc, money, mutate, nextId, nextKey, paise, load } from './store';
 import { ApiError, createAccount, postLines } from './ledger';
 import { canonicalSubType } from '../../lib/categories';
+import { compileSafeRegex, MAX_RULE_PATTERN_LENGTH, testSafeRegex } from '../../lib/safeRegex';
 
 export interface ParsedRow {
     index: number;
@@ -188,11 +189,7 @@ function ruleFor(data: Db, description: string) {
             const haystack = description.toLowerCase();
             if (rule.matchType === 'EQUALS') return haystack === rule.pattern.toLowerCase();
             if (rule.matchType === 'REGEX') {
-                try {
-                    return new RegExp(rule.pattern, 'i').test(description);
-                } catch {
-                    return false;
-                }
+                return testSafeRegex(rule.pattern, description);
             }
             return haystack.includes(rule.pattern.toLowerCase());
         });
@@ -324,11 +321,13 @@ export async function createImportRule(body: Record<string, unknown>) {
             priority: Number(body.priority ?? 0),
             active: body.active === undefined ? true : Boolean(body.active),
         };
+        if (rule.pattern.length > MAX_RULE_PATTERN_LENGTH) {
+            throw new ApiError(400, `Pattern cannot exceed ${MAX_RULE_PATTERN_LENGTH} characters`);
+        }
         if (rule.matchType === 'REGEX') {
-            try {
-                new RegExp(rule.pattern);
-            } catch {
-                throw new ApiError(400, 'That regular expression is not valid');
+            const compiled = compileSafeRegex(rule.pattern);
+            if (!compiled.ok) {
+                throw new ApiError(400, compiled.error);
             }
         }
         data.importRules.push(rule);
@@ -340,9 +339,20 @@ export async function updateImportRule(id: string, body: Record<string, unknown>
     return mutate((data) => {
         const rule = data.importRules.find((row) => row.id === id);
         if (!rule) throw new ApiError(404, 'Rule not found');
+        const nextPattern = body.pattern !== undefined ? String(body.pattern) : rule.pattern;
+        const nextType = body.matchType !== undefined ? (body.matchType as ImportRuleDoc['matchType']) : rule.matchType;
+        if (nextPattern.length > MAX_RULE_PATTERN_LENGTH) {
+            throw new ApiError(400, `Pattern cannot exceed ${MAX_RULE_PATTERN_LENGTH} characters`);
+        }
+        if (nextType === 'REGEX') {
+            const compiled = compileSafeRegex(nextPattern);
+            if (!compiled.ok) {
+                throw new ApiError(400, compiled.error);
+            }
+        }
         if (body.name !== undefined) rule.name = String(body.name);
-        if (body.pattern !== undefined) rule.pattern = String(body.pattern);
-        if (body.matchType !== undefined) rule.matchType = body.matchType as ImportRuleDoc['matchType'];
+        if (body.pattern !== undefined) rule.pattern = nextPattern;
+        if (body.matchType !== undefined) rule.matchType = nextType;
         if (body.accountId !== undefined) rule.accountId = Number(body.accountId);
         if (body.priority !== undefined) rule.priority = Number(body.priority);
         if (body.active !== undefined) rule.active = Boolean(body.active);
