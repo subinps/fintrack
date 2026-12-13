@@ -9,21 +9,51 @@
  * JetBrains Mono labels. Every value below is a token: no component adds its own hex.
  */
 .editorial {
-  /* Raw instrument palette, for the few places that need a named colour */
+  /* Light mode editorial palette — mirrors FinTrack's live background & accent tokens */
+  --ed-paper: var(--background);
+  --ed-paper-raised: var(--card);
+  --ed-paper-recessed: var(--surface);
+  --ed-ink: var(--foreground);
+  --ed-ink-soft: var(--muted-foreground);
+  --ed-rule: var(--border);
+  --ed-rule-strong: var(--border-strong);
+  --ed-accent: var(--primary);
+  --ed-accent-strong: var(--primary-solid);
+  --ed-accent-wash: var(--primary-soft);
+  --ed-signal: var(--income);
+  --ed-grid-line: 222 47% 8% / 0.045;
+  --ed-shadow: 0 1px 0 hsl(var(--foreground) / 0.04), 0 18px 40px -28px hsl(222 47% 8% / 0.14);
+
+  /* Two radii only: 8px controls, 14px plates */
+  --radius: 8px;
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --shadow-panel: var(--ed-shadow);
+  --shadow-lifted: 0 4px 16px -4px hsl(222 47% 8% / 0.12), 0 32px 64px -36px hsl(222 47% 8% / 0.22);
+
+  /* Code stays high-contrast dark terminal style in both light and dark modes */
+  --ed-code-bg: 220 24% 6%;
+  --ed-code-ink: 216 20% 90%;
+
+  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
+  font-feature-settings: 'ss01' 1;
+}
+
+.dark .editorial {
   --ed-paper: 220 20% 4%;          /* #080A0C the void */
   --ed-paper-raised: 216 19% 5.5%; /* #0B0D10 plate */
-  --ed-paper-recessed: 220 24% 3%;  /* #05070A */
+  --ed-paper-recessed: 220 24% 3%; /* #05070A */
   --ed-ink: 216 27% 92%;           /* #E6E9EE */
-  --ed-ink-soft: 215 20% 65%;      /* #94A3B8 — 7.9:1 on the plate */
+  --ed-ink-soft: 215 20% 65%;      /* #94A3B8 */
   --ed-rule: 220 14% 14%;          /* #1E222A hairline */
   --ed-rule-strong: 220 12% 22%;   /* #313642 */
-  --ed-accent: 208 88% 52%;        /* #1A8CF0 the signal */
-  --ed-accent-strong: 208 80% 38%;  /* #135FA9 — 6.4:1 under a white label */
-  --ed-accent-wash: 210 62% 10%;   /* #0A1A2A lit wash */
-  --ed-signal: 158 65% 58%;        /* #4ED8A0 value */
+  --ed-grid-line: 0 0% 100% / 0.03;
   --ed-shadow: 0 1px 0 hsl(0 0% 100% / 0.04), 0 18px 40px -30px hsl(0 0% 0% / 0.9);
+  --ed-code-bg: 220 24% 3.5%;
+  --ed-code-ink: 216 20% 88%;
 
-  /* The app's token names, re-pointed at the instrument canvas */
   --background: var(--ed-paper);
   --foreground: var(--ed-ink);
   --card: var(--ed-paper-raised);
@@ -33,62 +63,14 @@
   --surface: var(--ed-paper-recessed);
   --surface-strong: 220 16% 9%;
   --surface-header: 220 18% 6%;
-
-  --primary: var(--ed-accent);
-  --primary-foreground: 0 0% 100%;
-  --primary-soft: var(--ed-accent-wash);
-  --primary-strong: 207 89% 73%;
-  --primary-solid: var(--ed-accent-strong);
-
-  --secondary: 220 16% 9%;
-  --secondary-foreground: var(--ed-ink);
+  --border: var(--ed-rule);
+  --border-strong: var(--ed-rule-strong);
+  --input: var(--ed-rule-strong);
   --muted: 220 16% 8%;
   --muted-foreground: var(--ed-ink-soft);
   --accent: 220 16% 11%;
   --accent-foreground: var(--ed-ink);
-
-  --border: var(--ed-rule);
-  --border-strong: var(--ed-rule-strong);
-  --input: var(--ed-rule-strong);
-  --ring: var(--ed-accent);
-  --grid-line: 220 14% 11%;
-
-  /* Meaning, told the way the dashboard tells it */
-  --income: 158 64% 52%;           /* #34D399 */
-  --income-foreground: 160 100% 6%;
-  --expense: 351 94% 71%;          /* #FB7185 */
-  --expense-foreground: 350 100% 8%;
-  --assets: 198 93% 60%;
-  --liabilities: 43 96% 56%;
-  --equity: 255 92% 76%;
-  --investments: 188 86% 53%;
-  --savings: 83 78% 55%;
-  --info: 198 93% 60%;
-  --warning: 43 96% 56%;
-  --warning-foreground: 43 100% 8%;
-  --success: var(--income);
-  --success-foreground: 160 100% 6%;
-  --destructive: var(--expense);
-  --destructive-foreground: 350 100% 8%;
-
-  /* Two radii only: 8px controls, 14px plates */
-  --radius: 8px;
-  --radius-control: 8px;
-  --radius-panel: 14px;
-  --shadow-panel: var(--ed-shadow);
   --shadow-lifted: 0 2px 8px -2px hsl(0 0% 0% / 0.7), 0 40px 80px -44px hsl(0 0% 0% / 1);
-
-  /* Code sits on the recessed fill, like an instrument readout */
-  --ed-code-bg: 220 24% 3.5%;
-  --ed-code-ink: 216 20% 88%;
-
-  /* JetBrains Mono has no rupee sign in any subset; Lexend carries U+20B9 in
-     its latin-ext face, so it sits in the stack as the money fallback. */
-  font-family: 'Lexend Variable', ui-sans-serif, system-ui, sans-serif;
-  color: hsl(var(--foreground));
-  background: hsl(var(--background));
-  font-feature-settings: 'ss01' 1;
-  color-scheme: dark;
 }
 
 .editorial {
@@ -131,13 +113,13 @@
   line-height: 1.02;
   letter-spacing: -0.04em;
   text-wrap: balance;
-  color: hsl(0 0% 100%);
+  color: hsl(var(--ed-ink));
 }
 
 .ed-display em,
 .ed-h2 em {
   font-style: normal;
-  color: hsl(var(--ed-signal));
+  color: hsl(var(--ed-accent));
 }
 
 .ed-h2 {
@@ -147,7 +129,7 @@
   line-height: 1.1;
   letter-spacing: -0.032em;
   text-wrap: balance;
-  color: hsl(0 0% 100%);
+  color: hsl(var(--ed-ink));
 }
 
 .ed-h3 {
@@ -197,9 +179,9 @@
   font-size: 0.84em;
   padding: 0.1em 0.36em;
   border-radius: 5px;
-  background: hsl(0 0% 100% / 0.06);
+  background: hsl(var(--foreground) / 0.06);
   color: hsl(var(--ed-ink));
-  border: 1px solid hsl(0 0% 100% / 0.07);
+  border: 1px solid hsl(var(--foreground) / 0.09);
   white-space: nowrap;
 }
 
@@ -315,7 +297,7 @@
 .ed-plate {
   background:
     linear-gradient(hsl(var(--ed-paper-raised)), hsl(var(--ed-paper-raised))) padding-box,
-    linear-gradient(165deg, hsl(0 0% 100% / 0.1), hsl(0 0% 100% / 0.02) 40%, hsl(0 0% 100% / 0) 70%) border-box;
+    linear-gradient(165deg, hsl(var(--foreground) / 0.12), hsl(var(--foreground) / 0.03) 40%, hsl(var(--foreground) / 0) 70%) border-box;
   border: 1px solid transparent;
   border-radius: var(--radius-panel);
   box-shadow: var(--ed-shadow);
@@ -332,16 +314,16 @@
   font-size: 0.6875rem;
   letter-spacing: 0.04em;
   color: hsl(var(--ed-ink-soft));
-  background: hsl(0 0% 100% / 0.03);
+  background: hsl(var(--foreground) / 0.035);
 }
 
-/* The hero arena: a 64px instrument grid under a soft signal glow */
+/* The hero arena: a 64px instrument grid under a soft accent glow */
 .ed-arena {
   background-color: hsl(var(--ed-paper));
   background-image:
-    radial-gradient(90% 70% at 50% 0%, hsl(var(--ed-accent) / 0.13), transparent 62%),
-    linear-gradient(to right, hsl(0 0% 100% / 0.028) 1px, transparent 1px),
-    linear-gradient(to bottom, hsl(0 0% 100% / 0.028) 1px, transparent 1px);
+    radial-gradient(90% 70% at 50% 0%, hsl(var(--ed-accent) / 0.14), transparent 62%),
+    linear-gradient(to right, hsl(var(--ed-grid-line)) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--ed-grid-line)) 1px, transparent 1px);
   background-size: auto, 64px 64px, 64px 64px;
   background-position: center top, center top, center top;
 }

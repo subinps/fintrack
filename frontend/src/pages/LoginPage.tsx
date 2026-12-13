@@ -227,12 +227,12 @@ export function LoginPage() {
 
                     {/* Dynamic Hero Panel (Left on Sign in, Right on Create account) */}
                     <section
-                        className={`relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex xl:p-12 ${
+                        className={`relative hidden flex-col justify-between overflow-hidden p-10 text-primary-foreground lg:flex xl:p-12 ${
                             isLogin ? 'lg:order-1' : 'lg:order-2'
                         }`}
                         style={{
                             background:
-                                'linear-gradient(145deg, hsl(212 92% 54%) 0%, hsl(208 86% 44%) 48%, hsl(226 78% 34%) 100%)',
+                                'linear-gradient(145deg, color-mix(in srgb, hsl(var(--primary)) 82%, white 18%) 0%, hsl(var(--primary-solid)) 48%, color-mix(in srgb, hsl(var(--primary-solid)) 56%, black 44%) 100%)',
                         }}
                     >
                         {/* Organic curved seam blending into form panel */}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { cn } from '@/lib/utils';
 
 const NAV = [
@@ -84,7 +85,7 @@ export function EditorialShell({
         Skip to content
       </a>
 
-      <header className="relative z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.82)] backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.86)] backdrop-blur-xl">
         <div className={cn('flex h-16 items-center justify-between gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
           <Wordmark />
 
@@ -98,7 +99,7 @@ export function EditorialShell({
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'relative rounded-[8px] px-3 py-2 text-[13.5px] transition-colors',
-                    active ? 'text-foreground' : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground'
+                    active ? 'text-foreground font-medium' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
                   )}
                 >
                   {item.label}
@@ -115,16 +116,17 @@ export function EditorialShell({
               href={REPO}
               target="_blank"
               rel="noreferrer"
-              className="ml-1 inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground"
+              className="ml-1 inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
             >
               GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </nav>
 
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link
               to={user ? '/' : '/login'}
-              className="inline-flex h-9 items-center rounded-[8px] bg-primary-solid px-3.5 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
+              className="inline-flex h-9 items-center rounded-[8px] bg-primary-solid px-3.5 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
             >
               {user ? 'Open dashboard' : 'Sign in'}
             </Link>
@@ -134,7 +136,7 @@ export function EditorialShell({
               aria-expanded={open}
               aria-controls="editorial-menu"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="flex h-11 w-11 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] text-foreground transition-colors hover:bg-white/[0.07]"
+              className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-foreground transition-colors hover:bg-foreground/[0.07] md:hidden"
             >
               {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -151,7 +153,7 @@ export function EditorialShell({
                 <Link
                   key={item.to}
                   to={item.to}
-                  className="border-b border-[hsl(var(--ed-rule)/0.6)] py-3.5 text-[15px] text-foreground last:border-0 md:rounded-[8px] md:border-0 md:px-3 md:py-2 md:text-[13.5px] md:text-muted-foreground md:transition-colors md:hover:bg-white/[0.04] md:hover:text-foreground"
+                  className="border-b border-[hsl(var(--ed-rule)/0.6)] py-3.5 text-[15px] text-foreground last:border-0 md:rounded-[8px] md:border-0 md:px-3 md:py-2 md:text-[13.5px] md:text-muted-foreground md:transition-colors md:hover:bg-foreground/[0.04] md:hover:text-foreground"
                 >
                   {item.label}
                 </Link>
@@ -160,7 +162,7 @@ export function EditorialShell({
                 href={REPO}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground md:rounded-[8px] md:px-3 md:py-2 md:text-[13.5px] md:transition-colors md:hover:bg-white/[0.04] md:hover:text-foreground"
+                className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground md:rounded-[8px] md:px-3 md:py-2 md:text-[13.5px] md:transition-colors md:hover:bg-foreground/[0.04] md:hover:text-foreground"
               >
                 GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
@@ -213,7 +215,7 @@ export function EditorialShell({
               <ul className="mt-3 space-y-2 text-[13.5px]">
                 {[
                   { label: 'Sign in', to: '/login' },
-                  { label: 'Create an account', to: '/login' },
+                  { label: 'Create an account', to: '/login?mode=register' },
                   { label: 'Privacy', to: '/privacy' },
                   { label: 'Terms', to: '/terms' },
                 ].map((link) => (

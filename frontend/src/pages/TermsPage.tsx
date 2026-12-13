@@ -1,102 +1,93 @@
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, BarChart2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Shield } from 'lucide-react';
+import { EditorialShell } from '@/components/editorial/EditorialShell';
+import { DocSection, DocShell } from '@/components/editorial/DocShell';
+
+const SECTIONS = [
+  { id: 'acceptance', label: 'Acceptance of terms', group: 'Agreement' },
+  { id: 'license', label: 'Personal use & source', group: 'Agreement' },
+  { id: 'ownership', label: 'Your data & ledger', group: 'Ownership' },
+  { id: 'disclaimer', label: 'Disclaimer & liability', group: 'Legal' },
+  { id: 'updates', label: 'Changes & governing law', group: 'Legal' },
+];
 
 export function TermsPage() {
-    const navigate = useNavigate();
+  return (
+    <EditorialShell>
+      <DocShell
+        eyebrow="Legal · Terms"
+        title={
+          <>
+            Terms of <em>service.</em>
+          </>
+        }
+        lede="Plain rules governing how FinTrack may be used on the hosted instance or self-hosted deployments."
+        meta={
+          <>
+            <span className="ed-chip">Updated January 22, 2026</span>
+            <span className="ed-chip">Personal finance ledger</span>
+          </>
+        }
+        sections={SECTIONS}
+      >
+        <DocSection id="acceptance" title="1. Acceptance of terms" kicker="Agreement">
+          <p className="ed-prose">
+            By accessing or using FinTrack on any hosted web, API, or mobile client, you agree to these Terms of Service
+            and applicable laws. If you do not agree with any provision here, discontinue using the hosted service.
+          </p>
+        </DocSection>
 
-    return (
-        <div className="min-h-screen bg-background">
-            {/* Header */}
-            <header className="fixed top-0 w-full border-b bg-background/80 backdrop-blur-sm z-50">
-                <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-                    <div className="flex items-center space-x-2 cursor-pointer" onClick={() => navigate('/')}>
-                        <div className="h-8 w-8 bg-primary rounded-lg flex items-center justify-center">
-                            <BarChart2 className="h-5 w-5 text-primary-foreground" />
-                        </div>
-                        <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-primary/60">
-                            FinTrack
-                        </span>
-                    </div>
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
-                        <ArrowLeft className="mr-2 h-4 w-4" /> Back to Home
-                    </Button>
-                </div>
-            </header>
+        <DocSection id="license" title="2. Personal use & hosted access" kicker="Agreement">
+          <p className="ed-prose">
+            You are granted a personal, non-exclusive license to track your accounts, budgets, investments, and shared
+            group expenses through FinTrack. Open-source distributions remain governed by the repository MIT license.
+          </p>
+          <ul className="ed-prose list-disc space-y-2 pl-5">
+            <li>Do not probe, disrupt, or overload shared hosted API infrastructure or bypass authentication checks.</li>
+            <li>Keep your credentials, refresh tokens, and scoped MCP / API keys confidential.</li>
+            <li>Third-party AI keys (BYOK) are billed and governed under the provider you connect.</li>
+          </ul>
+        </DocSection>
 
-            <main className="pt-32 pb-20 px-4">
-                <div className="container mx-auto max-w-3xl">
-                    <h1 className="text-4xl font-bold mb-8">Terms of Service</h1>
-                    <div className="prose prose-slate dark:prose-invert max-w-none space-y-6 text-muted-foreground">
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">1. Acceptance of Terms</h2>
-                            <p>
-                                By accessing and using FinTrack, you agree to be bound by these Terms of Service and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing this site.
-                            </p>
-                        </section>
+        <DocSection id="ownership" title="3. Your ledger & data ownership" kicker="Ownership">
+          <p className="ed-prose">
+            All financial records, transactions, attachments, and scripts you enter remain yours. You may export your
+            data at any time or permanently delete your account from Profile &rarr; Account Settings.
+          </p>
+        </DocSection>
 
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">2. Use License</h2>
-                            <p>
-                                Permission is granted to temporarily use FinTrack for personal, non-commercial transitory viewing and financial tracking only. This is the grant of a license, not a transfer of title, and under this license you may not:
-                            </p>
-                            <ul className="list-disc pl-6 mt-2 space-y-2">
-                                <li>Modify or copy the materials;</li>
-                                <li>Use the materials for any commercial purpose;</li>
-                                <li>Attempt to decompile or reverse engineer any software contained in FinTrack;</li>
-                                <li>Remove any copyright or other proprietary notations from the materials.</li>
-                            </ul>
-                        </section>
+        <DocSection id="disclaimer" title="4. Warranty disclaimer & liability" kicker="Legal">
+          <p className="ed-prose">
+            FinTrack is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis for personal bookkeeping
+            and informational tracking, without financial, tax, or investment advice warranties.
+          </p>
+          <p className="ed-prose">
+            To the fullest extent permitted by law, FinTrack and its contributors are not liable for indirect,
+            incidental, or consequential losses resulting from use or unavailability of the software.
+          </p>
+        </DocSection>
 
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">3. Disclaimer</h2>
-                            <p>
-                                The materials on FinTrack are provided on an 'as is' basis. FinTrack makes no warranties, expressed or implied, and hereby disclaims and negates all other warranties including, without limitation, implied warranties or conditions of merchantability, fitness for a particular purpose, or non-infringement of intellectual property or other violation of rights.
-                            </p>
-                            <p className="mt-2">
-                                Furthermore, FinTrack does not warrant or make any representations concerning the accuracy, likely results, or reliability of the use of the materials on its website or otherwise relating to such materials or on any sites linked to this site.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">4. Limitations</h2>
-                            <p>
-                                In no event shall FinTrack or its suppliers be liable for any damages (including, without limitation, damages for loss of data or profit, or due to business interruption) arising out of the use or inability to use FinTrack, even if FinTrack or a FinTrack authorized representative has been notified orally or in writing of the possibility of such damage.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">5. Accuracy of Materials</h2>
-                            <p>
-                                The materials appearing on FinTrack could include technical, typographical, or photographic errors. FinTrack does not warrant that any of the materials on its website are accurate, complete or current. FinTrack may make changes to the materials contained on its website at any time without notice.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">6. Links</h2>
-                            <p>
-                                FinTrack has not reviewed all of the sites linked to its website and is not responsible for the contents of any such linked site. The inclusion of any link does not imply endorsement by FinTrack of the site. Use of any such linked website is at the user's own risk.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">7. Modifications</h2>
-                            <p>
-                                FinTrack may revise these terms of service for its website at any time without notice. By using this website you are agreeing to be bound by the then current version of these terms of service.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">8. Governing Law</h2>
-                            <p>
-                                These terms and conditions are governed by and construed in accordance with the laws and you irrevocably submit to the exclusive jurisdiction of the courts in that State or location.
-                            </p>
-                        </section>
-
-                        <p className="text-sm mt-12">Last updated: January 22, 2026</p>
-                    </div>
-                </div>
-            </main>
-        </div>
-    );
+        <DocSection id="updates" title="5. Modifications & governing law" kicker="Legal">
+          <p className="ed-prose">
+            These terms may be revised as features evolve; the effective date appears at the top of this page. Continued
+            use after revisions take effect constitutes acceptance of the updated terms.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-[hsl(var(--ed-rule))] pt-5">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-[8px] bg-primary-solid px-4 text-[13px] font-medium text-white transition-colors hover:bg-primary-solid/90"
+            >
+              <Shield className="h-3.5 w-3.5" aria-hidden="true" /> Read privacy policy
+            </Link>
+            <Link
+              to="/landing"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent))]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to overview
+            </Link>
+          </div>
+        </DocSection>
+      </DocShell>
+    </EditorialShell>
+  );
 }

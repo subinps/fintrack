@@ -37,6 +37,7 @@ import api, { getApiBaseUrl, setApiBaseUrl } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../src/services/googleAuth';
 import { selectionHaptic } from '../../src/lib/haptics';
+import { FloatingSphereOrb } from '../../src/features/auth/LiquidOrbStage';
 
 interface Slide {
   id: string;
@@ -405,6 +406,22 @@ export default function WelcomeScreen() {
         start={{ x: 0.1, y: 0 }}
         end={{ x: 0.9, y: 0.65 }}
         style={StyleSheet.absoluteFill}
+      />
+
+      <FloatingSphereOrb
+        size={140}
+        variant="subtle"
+        color={slideAccent}
+        durationMs={3800}
+        style={{ position: 'absolute', top: insets.top + 48, right: -38, opacity: dark ? 0.42 : 0.34 }}
+      />
+      <FloatingSphereOrb
+        size={64}
+        variant="subtle"
+        color={slideAccent}
+        delayMs={600}
+        durationMs={3200}
+        style={{ position: 'absolute', bottom: insets.bottom + 185, left: -18, opacity: dark ? 0.36 : 0.28 }}
       />
 
       {/* Top brand bar */}

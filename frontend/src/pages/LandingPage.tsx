@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Github, Phone, Shield, Terminal } from 'lucide-react';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { CodeBlock } from '@/components/editorial/CodeBlock';
+import { FloatingOrb } from '@/components/auth/LiquidAuthStage';
 import {
   BudgetSpecimen,
   Frame,
@@ -286,14 +288,14 @@ function Hero() {
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
               to="/landing#modules"
-              className="group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
+              className="group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
             >
               Explore the modules
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <Link
               to="/api-docs"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
             >
               API reference
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -315,11 +317,24 @@ function Hero() {
         </div>
 
         <div className="relative">
+          <FloatingOrb
+            size={150}
+            variant="subtle"
+            duration={7.8}
+            className="-right-12 -top-10 opacity-45"
+          />
+          <FloatingOrb
+            size={62}
+            variant="subtle"
+            delay={0.7}
+            duration={6.2}
+            className="-left-6 bottom-6 opacity-40"
+          />
           <Frame
             title="Journal · just posted"
             meta="entry 9182"
             caption="An illustrative ledger: one dinner, three sides, an entry that balances to zero."
-            className="ed-rise"
+            className="ed-rise relative z-10"
           >
             <JournalSpecimen />
           </Frame>
@@ -380,8 +395,8 @@ function Doctrine() {
             decoding="async"
             className="aspect-[4/3] w-full object-cover [filter:grayscale(1)_contrast(1.1)_brightness(0.78)]"
           />
-          <div className="pointer-events-none absolute inset-0 bg-[hsl(208_88%_52%)] opacity-35 mix-blend-color" />
-          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,hsl(220_20%_4%/0.15),transparent_35%,hsl(220_20%_4%/0.85))]" />
+          <div className="pointer-events-none absolute inset-0 bg-primary opacity-35 mix-blend-color" />
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,hsl(var(--background)/0.15),transparent_35%,hsl(var(--background)/0.85))]" />
         </div>
         <figcaption className="mt-2.5 max-w-[46ch] text-[12px] leading-relaxed text-muted-foreground">
           Ledgers have kept books since 1494 because the method, not the software, is what survives. <span aria-hidden="true" className="text-[hsl(var(--ed-rule-strong))]">·</span>{' '}
@@ -426,6 +441,7 @@ function Showcase() {
   const [selected, setSelected] = useState<ShowcaseId>('overview');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const { hash } = useLocation();
+  const reduceMotion = useReducedMotion();
   const current = useMemo(() => SHOWCASE.find((item) => item.id === selected) ?? SHOWCASE[0], [selected]);
   const currentIndex = SHOWCASE.findIndex((item) => item.id === selected);
 
@@ -488,8 +504,8 @@ function Showcase() {
                     'relative block w-full border-b border-[hsl(var(--ed-rule))] px-3 py-4 text-left transition-colors',
                     'before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:rounded-full before:transition-colors',
                     active
-                      ? 'bg-white/[0.05] before:bg-[hsl(var(--ed-accent))]'
-                      : 'before:bg-transparent hover:bg-white/[0.025]'
+                      ? 'bg-foreground/[0.05] before:bg-[hsl(var(--ed-accent))]'
+                      : 'before:bg-transparent hover:bg-foreground/[0.025]'
                   )}
                 >
                   <span className="flex items-baseline gap-3">
@@ -530,9 +546,19 @@ function Showcase() {
               <p className="ed-label text-[10px]">Answers</p>
               <p className="font-mono text-[11px] text-foreground">{current.figure}</p>
             </div>
-            <Frame title={current.frame.title} meta={current.frame.meta} caption={current.caption}>
-              {current.specimen}
-            </Frame>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={current.id}
+                initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Frame title={current.frame.title} meta={current.frame.meta} caption={current.caption}>
+                  {current.specimen}
+                </Frame>
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
 
@@ -658,13 +684,13 @@ function Automations() {
           <div className="mt-6 flex flex-wrap gap-3">
             <Link
               to="/finscript"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
             >
               <Braces className="h-4 w-4" aria-hidden="true" /> Read the manual
             </Link>
             <Link
               to="/finscript#sandbox"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
             >
               <Terminal className="h-4 w-4" aria-hidden="true" /> Try the sandbox
             </Link>
@@ -854,7 +880,7 @@ function Trust() {
             href="https://github.com/subinps/fintrack"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
           >
             <Github className="h-4 w-4" aria-hidden="true" /> Read the source
           </a>
@@ -900,13 +926,13 @@ function Closing() {
         <div className="flex flex-col gap-3 sm:flex-row lg:justify-end">
           <Link
             to="/login"
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-[hsl(208_80%_33%)]"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
           >
             Sign in to FinTrack <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
             to="/api-docs"
-            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-white/[0.03] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-white/[0.06]"
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
           >
             Read the API <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
           </Link>

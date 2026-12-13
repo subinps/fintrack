@@ -149,11 +149,11 @@ export function FloatingOrb({
         height: size,
         background:
           variant === 'hero'
-            ? 'radial-gradient(circle at 30% 26%, rgba(255,255,255,0.72) 0%, hsl(204 96% 64% / 0.92) 22%, hsl(212 88% 45% / 0.96) 58%, hsl(228 84% 20% / 0.98) 100%)'
-            : 'radial-gradient(circle at 32% 28%, hsl(204 96% 80% / 0.85) 0%, hsl(var(--primary) / 0.72) 48%, hsl(224 80% 34% / 0.82) 100%)',
+            ? 'radial-gradient(circle at 30% 26%, rgba(255,255,255,0.78) 0%, color-mix(in srgb, hsl(var(--primary)) 65%, white 35%) 22%, hsl(var(--primary-solid)) 58%, color-mix(in srgb, hsl(var(--primary-solid)) 42%, black 58%) 100%)'
+            : 'radial-gradient(circle at 32% 28%, color-mix(in srgb, hsl(var(--primary)) 45%, white 55%) 0%, hsl(var(--primary) / 0.72) 50%, color-mix(in srgb, hsl(var(--primary-solid)) 55%, black 45%) 100%)',
         boxShadow:
           variant === 'hero'
-            ? 'inset 0 2px 6px rgba(255,255,255,0.48), 0 24px 48px -14px rgba(5, 18, 56, 0.55)'
+            ? 'inset 0 2px 6px rgba(255,255,255,0.48), 0 24px 48px -14px hsl(var(--primary-solid) / 0.55)'
             : 'inset 0 1px 4px rgba(255,255,255,0.45), 0 14px 28px -12px hsl(var(--primary) / 0.45)',
       }}
       animate={
@@ -253,9 +253,9 @@ export function LiquidWaveCurtain({
     >
       <defs>
         <linearGradient id="fintrack-liquid-sweep" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="hsl(212, 92%, 54%)" />
-          <stop offset="52%" stopColor="hsl(208, 86%, 45%)" />
-          <stop offset="100%" stopColor="hsl(226, 78%, 35%)" />
+          <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, hsl(var(--primary)) 82%, white 18%)' }} />
+          <stop offset="52%" style={{ stopColor: 'hsl(var(--primary-solid))' }} />
+          <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, hsl(var(--primary-solid)) 56%, black 44%)' }} />
         </linearGradient>
       </defs>
       <path d={pathD} fill="url(#fintrack-liquid-sweep)" />

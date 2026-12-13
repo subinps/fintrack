@@ -1511,7 +1511,7 @@ end`}
               </Link>
               <Link
                 to="/api-docs"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-[hsl(var(--ed-ink))] px-5 text-[13.5px] font-medium text-[hsl(var(--ed-paper))] transition-colors hover:bg-[hsl(var(--ed-accent-strong))]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[13.5px] font-medium text-white transition-colors hover:bg-primary-solid/90"
               >
                 <Code2 className="h-4 w-4" aria-hidden="true" /> API reference
               </Link>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { ArrowUp, ListFilter, Search, X } from 'lucide-react';
+import { FloatingOrb } from '@/components/auth/LiquidAuthStage';
 import { cn } from '@/lib/utils';
 
 export type DocSectionHeading = { id: string; label: string; group?: string };
@@ -62,8 +63,21 @@ export function DocShell({
 
   return (
     <>
-      <section className="border-b border-[hsl(var(--ed-rule))]">
-        <div className="ed-shell py-12 md:py-16">
+      <section className="ed-arena relative overflow-hidden border-b border-[hsl(var(--ed-rule))]">
+        <FloatingOrb
+          size={180}
+          variant="subtle"
+          duration={8.2}
+          className="right-6 -bottom-16 opacity-35"
+        />
+        <FloatingOrb
+          size={58}
+          variant="subtle"
+          delay={0.8}
+          duration={6.4}
+          className="right-52 top-8 opacity-45"
+        />
+        <div className="ed-shell relative z-10 py-12 md:py-16">
           <p className="ed-eyebrow">{eyebrow}</p>
           <h1 className="ed-display mt-3 max-w-[20ch] text-[clamp(2.2rem,1.5rem+2.6vw,3.6rem)]">{title}</h1>
           <div className="ed-lede mt-5 text-[clamp(1rem,0.95rem+0.3vw,1.125rem)]">{lede}</div>
@@ -71,18 +85,50 @@ export function DocShell({
         </div>
       </section>
 
+      {/* Mobile horizontal section jump strip */}
+      <div className="sticky top-16 z-30 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] backdrop-blur-md lg:hidden">
+        <div className="ed-shell flex items-center gap-2 overflow-x-auto py-2.5">
+          <ListFilter className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {sections.map((section) => (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              onClick={() => setActive(section.id)}
+              className={cn(
+                'shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors',
+                active === section.id
+                  ? 'border-[hsl(var(--ed-accent))] bg-[hsl(var(--ed-accent-wash))] font-medium text-[hsl(var(--ed-accent))]'
+                  : 'border-[hsl(var(--ed-rule))] text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {section.label}
+            </a>
+          ))}
+        </div>
+      </div>
+
       <div className="ed-shell">
         <div className="grid gap-10 py-10 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-14 lg:py-14">
-          <aside aria-label="Sections" className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-10">
+          <aside aria-label="Sections" className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-10">
             <label className="relative block">
               <span className="sr-only">Filter sections</span>
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Filter sections"
-                className="h-9 w-full rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] pl-8 pr-2 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:border-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[hsl(var(--ed-accent))]"
+                placeholder="Filter sections…"
+                className="h-9 w-full rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] pl-8 pr-7 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:border-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[hsl(var(--ed-accent))]"
               />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear filter"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
             </label>
 
             <nav aria-label="On this page" className="mt-5">
@@ -116,6 +162,14 @@ export function DocShell({
                 </div>
               ))}
             </nav>
+
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule))] px-2.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-foreground"
+            >
+              <ArrowUp className="h-3 w-3" aria-hidden="true" /> Top
+            </button>
           </aside>
 
           <div className="min-w-0">{children}</div>

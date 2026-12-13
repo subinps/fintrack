@@ -1,110 +1,101 @@
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, BarChart2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, FileText } from 'lucide-react';
+import { EditorialShell } from '@/components/editorial/EditorialShell';
+import { DocSection, DocShell } from '@/components/editorial/DocShell';
+
+const SECTIONS = [
+  { id: 'collected', label: 'Information collected', group: 'Data' },
+  { id: 'usage', label: 'How data is used', group: 'Data' },
+  { id: 'security', label: 'Encryption & keys', group: 'Security' },
+  { id: 'sharing', label: 'Third parties & AI BYOK', group: 'Security' },
+  { id: 'choices', label: 'Export & deletion', group: 'Control' },
+  { id: 'contact', label: 'Contact', group: 'Control' },
+];
 
 export function PrivacyPage() {
-    const navigate = useNavigate();
+  return (
+    <EditorialShell>
+      <DocShell
+        eyebrow="Legal · Privacy"
+        title={
+          <>
+            Privacy <em>policy.</em>
+          </>
+        }
+        lede="How FinTrack stores your ledger, hashes credentials, syncs AI BYOK keys, and lets you export or erase everything."
+        meta={
+          <>
+            <span className="ed-chip">Updated January 22, 2026</span>
+            <span className="ed-chip">No third-party analytics</span>
+          </>
+        }
+        sections={SECTIONS}
+      >
+        <DocSection id="collected" title="1. Information we collect" kicker="Data">
+          <p className="ed-prose">
+            FinTrack collects only the data you enter to operate your ledger and synchronize across devices:
+          </p>
+          <ul className="ed-prose list-disc space-y-2 pl-5">
+            <li>Account identifiers such as your name and email address (or Google OAuth subject if linked).</li>
+            <li>Accounts, transactions, splits, budgets, investments, attachments, and preferences you create.</li>
+            <li>Encrypted AI provider API keys and memories when you enable synced BYOK AI assistance.</li>
+          </ul>
+        </DocSection>
 
-    return (
-        <div className="min-h-screen bg-background">
-            {/* Header */}
-            <header className="fixed top-0 w-full border-b bg-background/80 backdrop-blur-sm z-50">
-                <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-                    <div className="flex items-center space-x-2 cursor-pointer" onClick={() => navigate('/')}>
-                        <div className="h-8 w-8 bg-primary rounded-lg flex items-center justify-center">
-                            <BarChart2 className="h-5 w-5 text-primary-foreground" />
-                        </div>
-                        <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-primary/60">
-                            FinTrack
-                        </span>
-                    </div>
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
-                        <ArrowLeft className="mr-2 h-4 w-4" /> Back to Home
-                    </Button>
-                </div>
-            </header>
+        <DocSection id="usage" title="2. How your information is used" kicker="Data">
+          <p className="ed-prose">
+            Your records are used exclusively to compute your balances, reports, reminders, and automations, and to
+            deliver account security emails (verification, password resets, and session alerts). FinTrack does not run
+            third-party advertising trackers or sell user data.
+          </p>
+        </DocSection>
 
-            <main className="pt-32 pb-20 px-4">
-                <div className="container mx-auto max-w-3xl">
-                    <h1 className="text-4xl font-bold mb-8">Privacy Policy</h1>
-                    <div className="prose prose-slate dark:prose-invert max-w-none space-y-6 text-muted-foreground">
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">1. Information We Collect</h2>
-                            <p>
-                                We collect information you provide directly to us when you create an account, use our services, or communicate with us. This may include:
-                            </p>
-                            <ul className="list-disc pl-6 mt-2 space-y-2">
-                                <li>Name and email address;</li>
-                                <li>Financial transaction data you manually enter or import;</li>
-                                <li>Account preferences and settings;</li>
-                                <li>Communications with our support team.</li>
-                            </ul>
-                        </section>
+        <DocSection id="security" title="3. Security & encryption" kicker="Security">
+          <p className="ed-prose">
+            Passwords are hashed with bcrypt, refresh tokens are stored hashed and rotated per session, and synced BYOK
+            AI keys are encrypted at rest with per-user AES-GCM secrets before hitting the database.
+          </p>
+        </DocSection>
 
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">2. How We Use Your Information</h2>
-                            <p>
-                                We use the information we collect to:
-                            </p>
-                            <ul className="list-disc pl-6 mt-2 space-y-2">
-                                <li>Provide, maintain, and improve our services;</li>
-                                <li>Process transactions and send related information;</li>
-                                <li>Send you technical notices, updates, and support messages;</li>
-                                <li>Monitor and analyze trends, usage, and activities in connection with our services;</li>
-                            </ul>
-                        </section>
+        <DocSection id="sharing" title="4. Third-party providers & AI BYOK" kicker="Security">
+          <p className="ed-prose">
+            We do not share your personal ledger with third parties except when you explicitly direct FinTrack to call an
+            external integration (for example, your chosen AI provider when sending a chat turn/receipt or market-price
+            lookups), or where legally required.
+          </p>
+        </DocSection>
 
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">3. Data Security</h2>
-                            <p>
-                                We take reasonable measures to help protect information about you from loss, theft, misuse and unauthorized access, disclosure, alteration and destruction.
-                            </p>
-                        </section>
+        <DocSection id="choices" title="5. Export, retention & deletion" kicker="Control">
+          <p className="ed-prose">
+            You can export your ledger data or delete your account at any time inside FinTrack. Mobile users may also
+            run completely offline with an on-device SQLite database without creating a hosted account.
+          </p>
+        </DocSection>
 
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">4. Data Sharing</h2>
-                            <p>
-                                We do not share your personal information with third parties except as described in this policy:
-                            </p>
-                            <ul className="list-disc pl-6 mt-2 space-y-2">
-                                <li>With your consent or at your direction;</li>
-                                <li>With vendors, consultants, and other service providers who need access to such information to carry out work on our behalf;</li>
-                                <li>In response to a request for information if we believe disclosure is in accordance with, or required by, any applicable law or legal process.</li>
-                            </ul>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">5. Your Choices</h2>
-                            <p>
-                                You may update, correct, or delete information about you at any time by logging into your online account or by contacting us. If you wish to delete your account, please contact us, but note that we may retain certain information as required by law or for legitimate business purposes.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">6. Cookies</h2>
-                            <p>
-                                Most web browsers are set to accept cookies by default. If you prefer, you can usually choose to set your browser to remove or reject browser cookies. Please note that if you choose to remove or reject cookies, this could affect the availability and functionality of our services.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">7. Changes to this Policy</h2>
-                            <p>
-                                We may change this privacy policy from time to time. If we make changes, we will notify you by revising the date at the top of the policy and, in some cases, we may provide you with additional notice.
-                            </p>
-                        </section>
-
-                        <section>
-                            <h2 className="text-2xl font-semibold text-foreground mb-4">8. Contact Us</h2>
-                            <p>
-                                If you have any questions about this privacy policy, please contact us at mail@subinps.in
-                            </p>
-                        </section>
-
-                        <p className="text-sm mt-12">Last updated: January 22, 2026</p>
-                    </div>
-                </div>
-            </main>
-        </div>
-    );
+        <DocSection id="contact" title="6. Contact" kicker="Control">
+          <p className="ed-prose">
+            Questions about privacy or data handling can be sent to{' '}
+            <a href="mailto:mail@subinps.in" className="ed-link">
+              mail@subinps.in
+            </a>
+            .
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-[hsl(var(--ed-rule))] pt-5">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-[8px] bg-primary-solid px-4 text-[13px] font-medium text-white transition-colors hover:bg-primary-solid/90"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Read terms of service
+            </Link>
+            <Link
+              to="/landing"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent))]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to overview
+            </Link>
+          </div>
+        </DocSection>
+      </DocShell>
+    </EditorialShell>
+  );
 }

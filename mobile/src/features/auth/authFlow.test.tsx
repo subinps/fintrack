@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SnackbarProvider, ThemeProvider } from '../../design-system';
 import { AuthFlowScreen } from './AuthFlowScreen';
+import { deriveThemeLiquidPalette } from './LiquidOrbStage';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -122,5 +123,17 @@ describe('AuthFlowScreen liquid transition & auth forms', () => {
     await waitFor(() => {
       expect(utils.getByText('Welcome back')).toBeTruthy();
     });
+  });
+
+  it('derives distinct 3D orb & gradient palettes matching any FinTrack theme accent', () => {
+    const rose = deriveThemeLiquidPalette('#e11d48');
+    const azure = deriveThemeLiquidPalette('hsl(208, 85%, 43%)');
+    const emerald = deriveThemeLiquidPalette('hsl(158, 74%, 27%)');
+
+    expect(rose.mid).toBe('#e11d48');
+    expect(rose.mid).not.toBe(azure.mid);
+    expect(emerald.mid).not.toBe(azure.mid);
+    expect(rose.highlight).toMatch(/^#[0-9a-f]{6}$/);
+    expect(rose.deep).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

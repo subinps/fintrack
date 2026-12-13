@@ -20,23 +20,73 @@ import { radius, space } from '../../design-system/tokens';
 
 export type AuthMode = 'login' | 'register';
 
+function parseCssColorRgb(input: string): [number, number, number] {
+  const s = (input || '').trim();
+  const hexMatch = /^#?([0-9a-f]{6})$/i.exec(s);
+  if (hexMatch) {
+    const n = parseInt(hexMatch[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const hslMatch = /^hsla?\(\s*([0-9.]+)[,\s]+([0-9.]+)%[,\s]+([0-9.]+)%/i.exec(s);
+  if (hslMatch) {
+    const h = ((Number(hslMatch[1]) % 360) + 360) % 360;
+    const sat = Math.min(1, Math.max(0, Number(hslMatch[2]) / 100));
+    const lig = Math.min(1, Math.max(0, Number(hslMatch[3]) / 100));
+    const c = (1 - Math.abs(2 * lig - 1)) * sat;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = lig - c / 2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  return [17, 112, 204];
+}
+
+function mixToHex(a: [number, number, number], b: [number, number, number], t: number): string {
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clampByte(a[0] + (b[0] - a[0]) * t);
+  const g = clampByte(a[1] + (b[1] - a[1]) * t);
+  const bl = clampByte(a[2] + (b[2] - a[2]) * t);
+  return `#${[r, g, bl].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export function deriveThemeLiquidPalette(baseColor: string) {
+  const baseRgb = parseCssColorRgb(baseColor);
+  return {
+    bright: mixToHex(baseRgb, [255, 255, 255], 0.24),
+    highlight: mixToHex(baseRgb, [255, 255, 255], 0.56),
+    mid: mixToHex(baseRgb, baseRgb, 0),
+    deep: mixToHex(baseRgb, [8, 12, 26], 0.48),
+  };
+}
+
 /**
- * 3D-shaded floating gradient sphere matching the liquid orb visual language.
+ * 3D-shaded floating gradient sphere matching FinTrack's live theme accent.
  */
 export function FloatingSphereOrb({
   size,
   style,
   variant = 'hero',
+  color,
   delayMs = 0,
   durationMs = 3600,
 }: {
   size: number;
   style?: object;
   variant?: 'hero' | 'subtle';
+  color?: string;
   delayMs?: number;
   durationMs?: number;
 }) {
-  const { reduceMotion } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const palette = deriveThemeLiquidPalette(color || colors.primarySolid || colors.primary);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const gradId = `fintrack_orb_${variant}_${uid}`;
   const floatY = useSharedValue(0);
@@ -80,9 +130,9 @@ export function FloatingSphereOrb({
     transform: [{ translateY: floatY.value }, { scale: pulse.value }],
   }));
 
-  const highlightStop = variant === 'hero' ? '#BCE4FF' : '#93C5FD';
-  const midStop = variant === 'hero' ? '#228BE6' : '#3B82F6';
-  const edgeStop = variant === 'hero' ? '#0C317A' : '#1E3A8A';
+  const highlightStop = variant === 'hero' ? palette.highlight : palette.bright;
+  const midStop = palette.mid;
+  const edgeStop = palette.deep;
 
   return (
     <Animated.View
@@ -123,13 +173,14 @@ export function LiquidAuthHeroHeader({
   onSwitchMode?: () => void;
 }) {
   const { colors, reduceMotion } = useTheme();
+  const palette = deriveThemeLiquidPalette(colors.primarySolid || colors.primary);
   const insets = useSafeAreaInsets();
   const isLogin = mode === 'login';
 
   return (
     <View style={styles.heroWrap}>
       <LinearGradient
-        colors={['#2592F5', colors.primarySolid || '#1170CC', '#163B94']}
+        colors={[palette.bright, palette.mid, palette.deep]}
         start={isLogin ? { x: 0, y: 0 } : { x: 1, y: 0 }}
         end={isLogin ? { x: 1, y: 1 } : { x: 0, y: 1 }}
         style={[
@@ -259,7 +310,8 @@ export function LiquidWaveOverlay({
   onMidpoint: () => void;
   onComplete: () => void;
 }) {
-  const { reduceMotion } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const palette = deriveThemeLiquidPalette(colors.primarySolid || colors.primary);
   const { width } = useWindowDimensions();
   const curtainW = Math.max(420, Math.round(width * 1.55));
   const translateX = useSharedValue(-curtainW);
@@ -328,9 +380,9 @@ export function LiquidWaveOverlay({
         <Svg width="100%" height="100%" viewBox="0 0 140 100" preserveAspectRatio="none">
           <Defs>
             <SvgLinearGradient id="mobile_liquid_wave_grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <Stop offset="0%" stopColor="#2694FA" />
-              <Stop offset="50%" stopColor="#1170CC" />
-              <Stop offset="100%" stopColor="#153992" />
+              <Stop offset="0%" stopColor={palette.bright} />
+              <Stop offset="50%" stopColor={palette.mid} />
+              <Stop offset="100%" stopColor={palette.deep} />
             </SvgLinearGradient>
           </Defs>
           <Path
