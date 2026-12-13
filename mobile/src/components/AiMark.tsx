@@ -7,7 +7,7 @@ export interface AiMarkProps {
 }
 
 /**
- * Signature geometric Fynd Money AI emblem (4-point prism star + orbital ledger arc).
+ * Signature geometric fynd.money AI emblem (4-point prism star + orbital ledger arc).
  */
 export function AiMark({ size = 20, color = '#FFFFFF' }: AiMarkProps) {
   return (

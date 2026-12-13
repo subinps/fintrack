@@ -32,7 +32,7 @@ export function Wordmark({ small = false }: { small?: boolean }) {
     <Link
       to="/landing"
       className="group flex items-center gap-2.5 rounded-[8px] py-1 pr-1 focus-visible:outline-none"
-      aria-label="Fynd Money home"
+      aria-label="fynd.money home"
     >
       <Mark />
       <span className="flex flex-col gap-0.5">
@@ -42,7 +42,7 @@ export function Wordmark({ small = false }: { small?: boolean }) {
             small ? 'text-[15px]' : 'text-[16px]'
           )}
         >
-          Fynd.money
+          fynd.money
         </span>
         <span className="hidden font-mono text-[9px] uppercase leading-[1.2] tracking-[0.16em] text-muted-foreground sm:block">
           Finds where your money went
@@ -240,8 +240,8 @@ export function EditorialShell({
           </div>
 
           <div className="mt-10 flex flex-col gap-2 border-t border-[hsl(var(--ed-rule))] pt-5 text-[12px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <span>© {new Date().getFullYear()} Fynd.money · Fynd Money finds where your money went</span>
-            <span className="ed-num text-[11px]">v1.0 · find.money</span>
+            <span>© {new Date().getFullYear()} fynd.money · finds where your money went</span>
+            <span className="ed-num text-[11px]">v1.0 · fynd.money</span>
           </div>
         </div>
       </footer>

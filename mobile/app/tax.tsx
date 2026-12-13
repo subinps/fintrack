@@ -52,7 +52,7 @@ export default function TaxScreen() {
         <EmptyState
           icon="document-text-outline"
           title="Nothing to file yet"
-          body="Add your income and expenses and Fynd Money will estimate your tax picture automatically."
+          body="Add your income and expenses and fynd.money will estimate your tax picture automatically."
           actionLabel="Add transaction"
           onAction={() => router.push('/add-transaction')}
         />

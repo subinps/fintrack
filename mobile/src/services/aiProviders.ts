@@ -133,7 +133,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     keyPortalLabel: 'Open Anthropic Console',
     howToGetKey: [
       'Sign in to console.anthropic.com -> API Keys.',
-      'Tap "Create Key", name it Fynd Money, and copy it.',
+      'Tap "Create Key", name it fynd.money, and copy it.',
       'Paste the sk-ant-… key below.',
     ],
     hint: 'Uses Anthropic Messages API.',
@@ -521,7 +521,7 @@ export async function pushAiSettingsToServer(): Promise<void> {
   }
 }
 
-/** Pull encrypted AI settings from the Fynd Money server into local SecureStore (or seed server on first sync). */
+/** Pull encrypted AI settings from the fynd.money server into local SecureStore (or seed server on first sync). */
 export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
   try {
     if (!(await isSyncSupported())) return { synced: false };

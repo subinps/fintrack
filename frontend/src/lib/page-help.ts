@@ -1,5 +1,5 @@
 /**
- * Per-screen and per-feature guidance kept synchronized with Fynd Money's actual
+ * Per-screen and per-feature guidance kept synchronized with fynd.money's actual
  * accounting, splits, budgeting, MCP OAuth, and account-deletion behaviour.
  */
 export type PageHelp = {
@@ -51,15 +51,15 @@ export const PAGE_HELP = {
     steps: [
       'A goal holds a target amount and optional target date.',
       'Linking a savings or asset account derives progress directly from its real balance — contributing creates a real transfer rather than duplicate numbers.',
-      'Unlinked goals track standalone contributions for savings held outside Fynd Money.',
+      'Unlinked goals track standalone contributions for savings held outside fynd.money.',
     ],
     tip: 'Setting a target date calculates the required monthly savings pace automatically.',
   },
   'ai-agent': {
-    title: 'In-House Fynd Money AI Agent',
+    title: 'In-House fynd.money AI Agent',
     steps: [
       'Choose any supported AI provider (Google Gemini, OpenAI, Anthropic Claude, or any OpenAI-compatible URL like OpenRouter, Groq, DeepSeek, or local Ollama) and paste your own API key.',
-      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth — it calls Fynd Money’s live MCP tools directly.',
+      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth — it calls fynd.money’s live MCP tools directly.',
       'Keep "Ask for approval card first" enabled to review every write action before it creates a Draft or posts to your books.',
     ],
     tip: 'Your API key is kept only in browser storage and is wiped automatically when you sign out or delete your account.',
@@ -179,7 +179,7 @@ export const PAGE_HELP = {
       'Cross-net settlement simplifies indirect chains (e.g. A -> B and B -> C becomes A -> C and B -> C) and posts balanced GL counterparty adjustments.',
       'Deleting a group removes only the group container; already-posted ledger entries remain untouched in every member’s books.',
     ],
-    tip: 'Inviting an unregistered email sends them an invite to join Fynd Money first; once registered, the group invite appears automatically.',
+    tip: 'Inviting an unregistered email sends them an invite to join fynd.money first; once registered, the group invite appears automatically.',
   },
   insights: {
     title: 'How insights work',
@@ -203,7 +203,7 @@ export const FIELD_HELP = {
   myPostingAccount: {
     label: 'My posting account',
     summary: 'Your personal bank, wallet, or card account used to book your share in this group. Auto-post skips any member who has not set one, and always lets each person pick the right Expense, Asset, Liability, or Income category account per item.',
-    example: 'If you pick "HDFC Savings" here and Alice pays ₹900 for dinner (₹300 your share), Fynd Money uses HDFC Savings / Person Receivable while asking you which Expense category (e.g. Food) to debit.',
+    example: 'If you pick "HDFC Savings" here and Alice pays ₹900 for dinner (₹300 your share), fynd.money uses HDFC Savings / Person Receivable while asking you which Expense category (e.g. Food) to debit.',
   },
   postingMode: {
     label: 'Posting & approval rules',
@@ -211,7 +211,7 @@ export const FIELD_HELP = {
     steps: [
       'Draft: Everyone posts their own share manually from the group screen when ready.',
       'Auto post: Posts immediately if you added the entry (or for other members when a category account applies cleanly); otherwise prompts them to pick the right category account.',
-      'Approve first: Holds every entry as Pending until every active Fynd Money member approves it.',
+      'Approve first: Holds every entry as Pending until every active fynd.money member approves it.',
     ],
   },
   crossNet: {
@@ -248,7 +248,7 @@ export const FIELD_HELP = {
   },
   accountDeletion: {
     label: 'Delete account safely',
-    summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches — while transferring shared groups you own with other Fynd Money users and disconnecting your profile so others keep their shared history.',
+    summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches — while transferring shared groups you own with other fynd.money users and disconnecting your profile so others keep their shared history.',
   },
   netWorthCalc: {
     label: 'Net worth',

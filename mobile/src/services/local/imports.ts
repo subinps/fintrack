@@ -444,7 +444,7 @@ export async function importAccounts(upload: unknown) {
     if (/\.xlsx?$/i.test(file.name)) {
         throw new ApiError(
             400,
-            'Offline local mode imports CSV spreadsheets — export as CSV or use a Fynd Money server for .xlsx.',
+            'Offline local mode imports CSV spreadsheets — export as CSV or use a fynd.money server for .xlsx.',
         );
     }
     const lines = file.text

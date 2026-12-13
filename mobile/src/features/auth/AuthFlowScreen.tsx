@@ -558,14 +558,14 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
               </View>
               <Text variant="caption" tone="muted" style={{ flex: 1 }}>
                 I agree to the{' '}
-                <Text variant="caption" color={colors.primaryStrong} onPress={() => Linking.openURL('https://find.money/terms')}>
+                <Text variant="caption" color={colors.primaryStrong} onPress={() => Linking.openURL('https://fynd.money/terms')}>
                   terms
                 </Text>{' '}
                 and{' '}
                 <Text
                   variant="caption"
                   color={colors.primaryStrong}
-                  onPress={() => Linking.openURL('https://find.money/privacy')}
+                  onPress={() => Linking.openURL('https://fynd.money/privacy')}
                 >
                   privacy policy
                 </Text>
@@ -627,7 +627,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       <Dialog
         visible={showSettings}
         title="Server settings"
-        message="Point the app at your Fynd Money API. Leave the default for the hosted server."
+        message="Point the app at your fynd.money API. Leave the default for the hosted server."
         icon="settings-outline"
         onClose={() => setShowSettings(false)}
         actions={[

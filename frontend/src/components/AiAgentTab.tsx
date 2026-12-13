@@ -755,7 +755,7 @@ function ActionApprovalCard({
       {resolved ? (
         <span className="inline-flex items-center gap-1 text-success">
           <Check className="h-3.5 w-3.5" />
-          {selectedAccount ? `Saved using ${selectedAccount}` : 'Saved to Fynd Money'}
+          {selectedAccount ? `Saved using ${selectedAccount}` : 'Saved to fynd.money'}
         </span>
       ) : skipped ? (
         <span className="text-muted-foreground">Skipped</span>
@@ -1238,7 +1238,7 @@ export function AiAgentWorkspace({
         toast.success(
           rememberDefaultAccount
             ? `Saved & remembered ${rememberDefaultAccount} as default`
-            : 'Saved to Fynd Money',
+            : 'Saved to fynd.money',
         );
       }
       setMessages((prev) =>
@@ -1343,7 +1343,7 @@ export function AiAgentWorkspace({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-[14px] font-bold tracking-tight text-foreground">
-                {isConfigured ? activePreset?.label : 'Fynd Money AI'}
+                {isConfigured ? activePreset?.label : 'fynd.money AI'}
               </span>
               {isConfigured && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em] text-success">
@@ -1378,7 +1378,7 @@ export function AiAgentWorkspace({
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Open full Fynd Money AI view"
+              aria-label="Open full fynd.money AI view"
               title="Open full view"
               onClick={onExpandToTab}
             >
@@ -1524,7 +1524,7 @@ export function AiAgentWorkspace({
                 <div>
                   <h2 className="text-[15px] font-semibold text-foreground">AI Provider Setup (BYOK)</h2>
                   <p className="text-[11.5px] text-muted-foreground">
-                    Synced encrypted to your Fynd Money account across Web &amp; Mobile
+                    Synced encrypted to your fynd.money account across Web &amp; Mobile
                   </p>
                 </div>
               </div>
@@ -1990,7 +1990,7 @@ export function AiAgentWorkspace({
                           <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
                             <AiAssistantMark className="h-3.5 w-3.5" />
                           </span>
-                          Fynd Money AI
+                          fynd.money AI
                         </span>
                         <button
                           type="button"
@@ -2272,7 +2272,7 @@ export function AiAgentTab() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-[22px] font-semibold tracking-tight text-foreground">Fynd Money AI</h1>
+            <h1 className="text-[22px] font-semibold tracking-tight text-foreground">fynd.money AI</h1>
             <PageHelpButton pageKey="ai-agent" />
           </div>
           <p className="text-[13px] text-muted-foreground">

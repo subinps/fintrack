@@ -86,7 +86,7 @@ export const headlessNotificationHandler = async (data: any) => {
       fullData: notification,
     });
 
-    // 3. Automatically process with Fynd Money Agentic AI & MCP tools when configured
+    // 3. Automatically process with fynd.money Agentic AI & MCP tools when configured
     const [autoProcess, parserInfo] = await Promise.all([
       getAutoProcessNotificationsEnabled(),
       getActiveAiParserInfo(),
@@ -111,7 +111,7 @@ export const headlessNotificationHandler = async (data: any) => {
               body:
                 res.accountProposalCount > 0
                   ? 'Tap to approve suggested accounts and review your drafted alerts in Drafts.'
-                  : 'Fynd Money AI drafted your alert using your accounts. Tap to review and approve.',
+                  : 'fynd.money AI drafted your alert using your accounts. Tap to review and approve.',
               data: {
                 route: '/(tabs)/transactions?view=drafts',
                 url: '/(tabs)/transactions?view=drafts',
@@ -137,7 +137,7 @@ export const headlessNotificationHandler = async (data: any) => {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Transaction Alert Captured',
-        body: 'Tap to let Fynd Money AI draft and file this alert.',
+        body: 'Tap to let fynd.money AI draft and file this alert.',
         data: { route: '/automation', url: '/automation' },
       },
       trigger: null,

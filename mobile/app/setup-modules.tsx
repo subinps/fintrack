@@ -499,7 +499,7 @@ export default function SetupModulesScreen() {
     return (
       <Screen
         title="Feature modules"
-        eyebrow="Simplify Fynd Money"
+        eyebrow="Simplify fynd.money"
         subtitle="Turn off modules you do not need right now without losing any data."
       >
         <StaggerView index={0}>
@@ -592,10 +592,10 @@ export default function SetupModulesScreen() {
     features: {
       title: 'Pick your features',
       eyebrow: 'Step 3 of 5 · Modules',
-      subtitle: 'Keep Fynd Money calm and simple by enabling only the tools you actually use.',
+      subtitle: 'Keep fynd.money calm and simple by enabling only the tools you actually use.',
     },
     ai: {
-      title: 'Enable Fynd Money AI',
+      title: 'Enable fynd.money AI',
       eyebrow: 'Step 4 of 5 · Assistant',
       subtitle: 'Optional: bring your own API key for AI chat and alert drafting.',
     },
@@ -906,7 +906,7 @@ export default function SetupModulesScreen() {
                   onChange={(next) => void handleSelectAiProvider(next)}
                   icon="sparkles-outline"
                   sheetTitle="Choose AI Provider"
-                  sheetDescription="Select which AI service Fynd Money should use."
+                  sheetDescription="Select which AI service fynd.money should use."
                 />
 
                 <View style={{ gap: space.sm }}>
@@ -1076,7 +1076,7 @@ export default function SetupModulesScreen() {
         ) : (
           <>
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="Start screen" hint="Where Fynd Money opens when you launch it" />
+              <SectionHeader title="Start screen" hint="Where fynd.money opens when you launch it" />
               <View style={{ gap: space.sm }}>
                 {START_TABS.filter((entry) => entry.id !== 'plan' || draft.budgets).map((entry, idx) => {
                   const meta = START_TAB_META[entry.id];
@@ -1186,7 +1186,7 @@ export default function SetupModulesScreen() {
             label={
               isLastStep
                 ? isInitialSetup
-                  ? 'Finish & open Fynd Money'
+                  ? 'Finish & open fynd.money'
                   : 'Save preferences'
                 : 'Next step'
             }

@@ -62,7 +62,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
             }
 
             const result = await LocalAuthentication.authenticateAsync({
-                promptMessage: 'Unlock Fynd Money',
+                promptMessage: 'Unlock fynd.money',
                 fallbackLabel: 'Use Passcode',
                 disableDeviceFallback: false,
             });
@@ -90,7 +90,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                     <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
                         <Ionicons name="lock-closed" size={40} color={colors.primaryStrong} />
                     </View>
-                    <Text variant="h2">Fynd Money is locked</Text>
+                    <Text variant="h2">fynd.money is locked</Text>
                     <Text variant="body" tone="muted" style={{ textAlign: 'center', marginBottom: 12 }}>
                         Unlock to get back to your ledger. Balances stay hidden until you do.
                     </Text>

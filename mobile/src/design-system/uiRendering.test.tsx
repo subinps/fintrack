@@ -836,8 +836,8 @@ describe('UI rendering and native interaction components', () => {
     } as any);
     try {
       const { getByRole } = wrap(<FloatingAiButton />);
-      await waitFor(() => expect(getByRole('button', { name: 'Ask Fynd Money AI' })).toBeTruthy());
-      fireEvent.press(getByRole('button', { name: 'Ask Fynd Money AI' }));
+      await waitFor(() => expect(getByRole('button', { name: 'Ask fynd.money AI' })).toBeTruthy());
+      fireEvent.press(getByRole('button', { name: 'Ask fynd.money AI' }));
       expect(mockPush).toHaveBeenCalledWith('/ai-agent');
     } finally {
       authSpy.mockRestore();

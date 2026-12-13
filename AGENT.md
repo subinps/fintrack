@@ -1,12 +1,12 @@
 # AGENT.md
 
-Orientation for a coding agent working on Fynd Money. Read this before changing code; it says how the app is put together, which invariants you must not break, where each feature lives, and how to prove a change works.
+Orientation for a coding agent working on fynd.money. Read this before changing code; it says how the app is put together, which invariants you must not break, where each feature lives, and how to prove a change works.
 
 User-facing setup, configuration and API reference are in [README.md](README.md). Design and UI rules are in [.mlai/CONVENTIONS.md](.mlai/CONVENTIONS.md); read it before touching the frontend, because it is stricter than this file.
 
 ## What the app is
 
-Fynd Money is a single-user personal finance app with three parts:
+fynd.money is a single-user personal finance app with three parts:
 
 - `backend/` — Express + Prisma + PostgreSQL. Owns every rule about money. Also hosts an MCP server at `POST /mcp`.
 - `frontend/` — React 18 + Vite dashboard, 18 panels.

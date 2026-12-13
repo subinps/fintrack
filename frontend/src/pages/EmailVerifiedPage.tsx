@@ -12,7 +12,7 @@ export function EmailVerifiedPage() {
         verified: {
             badge: 'Email verified',
             title: 'Your email is verified',
-            description: 'Your Fynd Money account is active and ready. Sign in to start tracking across web and mobile.',
+            description: 'Your fynd.money account is active and ready. Sign in to start tracking across web and mobile.',
             tone: 'primary' as const,
             Icon: CheckCircle2,
         },
@@ -40,7 +40,7 @@ export function EmailVerifiedPage() {
     }[status] ?? {
         badge: 'Email verified',
         title: 'Your email is verified',
-        description: 'Your Fynd Money account is active and ready. Sign in to start tracking across web and mobile.',
+        description: 'Your fynd.money account is active and ready. Sign in to start tracking across web and mobile.',
         tone: 'primary' as const,
         Icon: CheckCircle2,
     };
@@ -67,7 +67,7 @@ export function EmailVerifiedPage() {
                         <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
                             <BarChart3 className="h-3.5 w-3.5 text-primary" />
                         </span>
-                        <span className="text-sm font-semibold tracking-[-0.02em]">Fynd Money</span>
+                        <span className="text-sm font-semibold tracking-[-0.02em]">fynd.money</span>
                     </Link>
                     <span className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] ${toneBox}`}>
                         {view.badge}

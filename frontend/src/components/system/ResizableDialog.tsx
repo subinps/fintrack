@@ -79,7 +79,7 @@ export interface ResizableDialogProps {
 }
 
 /**
- * The one dialog shell for Fynd Money: fits its content by default, can be resized
+ * The one dialog shell for fynd.money: fits its content by default, can be resized
  * from the edge handles (mouse, touch or arrow keys), maximised, reset, and it
  * remembers the size per id. On a phone it becomes a full-screen sheet with no
  * handles, because dragging corners on a phone is not a thing people do.

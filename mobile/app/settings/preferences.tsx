@@ -69,7 +69,7 @@ export default function PreferencesSettingsScreen() {
             value={startTab}
             options={startTabOptions}
             sheetTitle="Default start screen"
-            sheetDescription="Which tab opens first when launching Fynd Money."
+            sheetDescription="Which tab opens first when launching fynd.money."
             onChange={(val) => setStartTab(val)}
           />
 

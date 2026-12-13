@@ -125,7 +125,7 @@ describe('email templates & verification result pages', () => {
 
         const rich = renderAuthEmail({
             badge: 'Create password',
-            title: 'Create your Fynd Money password',
+            title: 'Create your fynd.money password',
             greeting: 'Hi Subin,',
             paragraphs: ['Line one.\nLine two.'],
             buttonText: 'Create Password',

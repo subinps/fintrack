@@ -300,7 +300,7 @@ export default function DataBackupSettingsScreen() {
       <View style={{ gap: space.sm }}>
         <SectionHeader
           title="JSON backups"
-          hint="Save or restore your full Fynd Money ledger"
+          hint="Save or restore your full fynd.money ledger"
           icon="archive-outline"
           iconTone={colors.info}
         />
@@ -317,7 +317,7 @@ export default function DataBackupSettingsScreen() {
           />
           <ListItem
             title="Import JSON backup"
-            subtitle="Restore from a Fynd Money backup"
+            subtitle="Restore from a fynd.money backup"
             icon="cloud-upload-outline"
             iconTone={colors.info}
             chevron

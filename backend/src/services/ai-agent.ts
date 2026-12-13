@@ -151,7 +151,7 @@ const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
     {
         name: 'save_memory',
         description:
-            'Save a persistent user preference or rule to Fynd Money AI memories (for example, default paying account or category preference when nothing is specified).',
+            'Save a persistent user preference or rule to fynd.money AI memories (for example, default paying account or category preference when nothing is specified).',
         access: 'read',
         inputSchema: {
             type: 'object',
@@ -227,7 +227,7 @@ async function withUserMcpClient<T>(
     const syntheticToken: AuthenticatedToken = {
         id: 'in-house-agent',
         userId: params.userId,
-        name: 'Fynd Money AI Agent',
+        name: 'fynd.money AI Agent',
         scopes: ['read', 'write:transactions'],
         writeMode: params.writeMode ?? 'DRAFT',
         accountAllowList: [],
@@ -298,7 +298,7 @@ export async function executeUserMcpTool(params: {
         async ({ client, tools }) => {
             const match = tools.find((item) => item.name === params.tool);
             if (!match) {
-                throw new Error(`Unknown Fynd Money tool "${params.tool}".`);
+                throw new Error(`Unknown fynd.money tool "${params.tool}".`);
             }
             const raw = (await client.callTool({
                 name: params.tool,
@@ -325,7 +325,7 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
             ? 'Write tools require user confirmation in the UI: still emit the exact write tool call so the app renders an interactive review card.'
             : writeMode === 'DIRECT'
               ? 'Write tools post directly to the user ledger.'
-              : 'Write tools create DRAFT transactions for review in Fynd Money.';
+              : 'Write tools create DRAFT transactions for review in fynd.money.';
 
     const memorySection =
         memories.length > 0
@@ -336,7 +336,7 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
             : 'SAVED USER MEMORIES: None saved yet.';
 
     return [
-        'You are Fynd Money AI, a helpful personal finance assistant connected to the user’s Fynd Money ledger.',
+        'You are fynd.money AI, a helpful personal finance assistant connected to the user’s fynd.money ledger.',
         `Today is ${today}. Amounts in write tool inputs are rupees; JSON responses use paise strings unless noted.`,
         writeBehavior,
         memorySection,

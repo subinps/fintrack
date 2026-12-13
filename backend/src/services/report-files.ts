@@ -76,7 +76,7 @@ const styleHeaderRow = (row: ExcelJS.Row) => {
 /** A report as an .xlsx: title block, one banded block per statement section. */
 export async function reportWorkbook(sheet: ReportSheet, rows?: TableRows): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Fynd Money';
+    workbook.creator = 'fynd.money';
     workbook.created = new Date();
     const page = workbook.addWorksheet(sheet.title.slice(0, 31) || 'Report', {
         views: [{ state: 'frozen', ySplit: 3 }],
@@ -194,7 +194,7 @@ export async function accountsTemplate(userId: string): Promise<Buffer> {
     const kinds = [...new Set([...IMPORT_KINDS, ...categories.map((category) => category.name)])];
 
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Fynd Money';
+    workbook.creator = 'fynd.money';
     workbook.created = new Date();
 
     const sheet = workbook.addWorksheet('Accounts', {

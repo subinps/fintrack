@@ -888,7 +888,7 @@ export function EntryScreen({
           ) : (
             <AppBarAction
               icon="sparkles-outline"
-              label="Record with Fynd Money AI"
+              label="Record with fynd.money AI"
               onPress={() => router.replace('/ai-agent')}
             />
           )

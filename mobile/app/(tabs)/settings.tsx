@@ -85,7 +85,7 @@ function SettingsScreenContent() {
       [
         {
           id: 'ai',
-          label: 'Fynd Money AI',
+          label: 'fynd.money AI',
           icon: 'sparkles-outline' as const,
           tone: colors.equity,
           route: '/ai-agent',
@@ -290,7 +290,7 @@ function SettingsScreenContent() {
             />
             <Card padding={0}>
               <ListItem
-                title="Fynd Money AI assistant"
+                title="fynd.money AI assistant"
                 subtitle="Record entries naturally, check budgets & manage AI memories"
                 icon="chatbubbles-outline"
                 iconTone={colors.equity}

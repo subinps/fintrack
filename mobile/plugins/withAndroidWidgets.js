@@ -60,7 +60,7 @@ internal object FyndWidgetStore {
       monthIn = json.optString("monthIn", "₹0"),
       monthOut = json.optString("monthOut", "₹0"),
       safeToSpend = json.optString("safeToSpend", "₹0"),
-      safeSubtitle = json.optString("safeSubtitle", "Open Fynd Money to sync"),
+      safeSubtitle = json.optString("safeSubtitle", "Open fynd.money to sync"),
       splitsNet = json.optString("splitsNet", "₹0"),
       splitsStatus = json.optString("splitsStatus", "All settled"),
       updatedLabel = json.optString("updatedLabel", "Tap to open")
@@ -295,7 +295,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:text="FYND MONEY · NET WORTH"
+      android:text="fynd.money · NET WORTH"
       android:textColor="#93A3BC"
       android:textSize="10sp"
       android:textStyle="bold"
@@ -590,9 +590,9 @@ module.exports = function withAndroidWidgets(config) {
   config = withStringsXml(config, (modConfig) => {
     const strings = modConfig.modResults.resources.string || [];
     const entries = [
-      ['fynd_widget_balance_label', 'Fynd Money · Net Worth & Cashflow'],
-      ['fynd_widget_quick_actions_label', 'Fynd Money · Quick Actions'],
-      ['fynd_widget_pulse_label', 'Fynd Money · Safe to Spend & Groups'],
+      ['fynd_widget_balance_label', 'fynd.money · Net Worth & Cashflow'],
+      ['fynd_widget_quick_actions_label', 'fynd.money · Quick Actions'],
+      ['fynd_widget_pulse_label', 'fynd.money · Safe to Spend & Groups'],
     ];
     for (const [name, value] of entries) {
       const existing = strings.find((item) => item.$ && item.$.name === name);

@@ -1,7 +1,7 @@
 {
   "name": "fynd-backend",
   "version": "1.0.0",
-  "description": "Backend for Fynd Money (fynd.money)",
+  "description": "Backend for fynd.money (fynd.money)",
   "main": "dist/index.js",
   "scripts": {
     "start": "node dist/index.js",

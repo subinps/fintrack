@@ -1,4 +1,4 @@
-# Changelog — Fynd.money
+# Changelog — fynd.money
 
 ## Unreleased — people balances are per group
 
@@ -274,7 +274,7 @@
   `/api/reports/pnl` with `income`/`expenses`/`totalIncome`/`netProfit`), plus `export`, `categories`,
   `budgets/set-limit`, `recurring/:id/run`, `tax/advance`, `user-data/*` and the approve verb. Every
   documented endpoint now answers on the server.
-- **The public guide is the site root.** `/` sent a signed-out visitor to the sign-in form, so the product guide could only be reached from a "What Fynd Money does" link on the login page and every check that started at the host name found a login screen. `/` now renders the guide for visitors and the dashboard for a signed-in session; `/login` is the way in.
+- **The public guide is the site root.** `/` sent a signed-out visitor to the sign-in form, so the product guide could only be reached from a "What fynd.money does" link on the login page and every check that started at the host name found a login screen. `/` now renders the guide for visitors and the dashboard for a signed-in session; `/login` is the way in.
 - **The header menu works at every width.** The menu button and its panel were phone-only, so on a desktop the header had no control a scripted check (or a keyboard user reaching the page at a wide viewport) could open. The button is now always present, and at `md` and up the panel opens as a right-aligned card under the header.
 - **`/finscript` overflowed sideways on phones.** The editorial prose rule set `white-space: nowrap` on
   inline `code`, so the 88-character chained-query sample in the data-modules section could not wrap and

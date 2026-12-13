@@ -22,7 +22,7 @@ export function PrivacyPage() {
             Privacy <em>policy.</em>
           </>
         }
-        lede="How Fynd Money stores your ledger, hashes credentials, syncs AI BYOK keys, and lets you export or erase everything."
+        lede="How fynd.money stores your ledger, hashes credentials, syncs AI BYOK keys, and lets you export or erase everything."
         meta={
           <>
             <span className="ed-chip">Updated January 22, 2026</span>
@@ -33,7 +33,7 @@ export function PrivacyPage() {
       >
         <DocSection id="collected" title="1. Information we collect" kicker="Data">
           <p className="ed-prose">
-            Fynd Money collects only the data you enter to operate your ledger and synchronize across devices:
+            fynd.money collects only the data you enter to operate your ledger and synchronize across devices:
           </p>
           <ul className="ed-prose list-disc space-y-2 pl-5">
             <li>Account identifiers such as your name and email address (or Google OAuth subject if linked).</li>
@@ -45,7 +45,7 @@ export function PrivacyPage() {
         <DocSection id="usage" title="2. How your information is used" kicker="Data">
           <p className="ed-prose">
             Your records are used exclusively to compute your balances, reports, reminders, and automations, and to
-            deliver account security emails (verification, password resets, and session alerts). Fynd Money does not run
+            deliver account security emails (verification, password resets, and session alerts). fynd.money does not run
             third-party advertising trackers or sell user data.
           </p>
         </DocSection>
@@ -59,7 +59,7 @@ export function PrivacyPage() {
 
         <DocSection id="sharing" title="4. Third-party providers & AI BYOK" kicker="Security">
           <p className="ed-prose">
-            We do not share your personal ledger with third parties except when you explicitly direct Fynd Money to call an
+            We do not share your personal ledger with third parties except when you explicitly direct fynd.money to call an
             external integration (for example, your chosen AI provider when sending a chat turn/receipt or market-price
             lookups), or where legally required.
           </p>
@@ -67,7 +67,7 @@ export function PrivacyPage() {
 
         <DocSection id="choices" title="5. Export, retention & deletion" kicker="Control">
           <p className="ed-prose">
-            You can export your ledger data or delete your account at any time inside Fynd Money. Mobile users may also
+            You can export your ledger data or delete your account at any time inside fynd.money. Mobile users may also
             run completely offline with an on-device SQLite database without creating a hosted account.
           </p>
         </DocSection>
@@ -75,8 +75,8 @@ export function PrivacyPage() {
         <DocSection id="contact" title="6. Contact" kicker="Control">
           <p className="ed-prose">
             Questions about privacy or data handling can be sent to{' '}
-            <a href="mailto:mail@find.money" className="ed-link">
-              mail@find.money
+            <a href="mailto:mail@fynd.money" className="ed-link">
+              mail@fynd.money
             </a>
             .
           </p>

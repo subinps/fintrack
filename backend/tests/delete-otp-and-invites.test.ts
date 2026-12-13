@@ -121,7 +121,7 @@ describe('updateMember email correction & selective historical sharing', () => {
         prisma.$transaction = origTransaction;
     });
 
-    it('re-links member to corrected Fynd Money user, invites them, and toggles shareForBooks per expense', async () => {
+    it('re-links member to corrected fynd.money user, invites them, and toggles shareForBooks per expense', async () => {
         const updatedShares: { id: string; shareForBooks: boolean; transactionId?: null }[] = [];
         let memberUpdateData: any = null;
         let createdNotification: any = null;

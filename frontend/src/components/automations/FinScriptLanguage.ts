@@ -306,7 +306,7 @@ export const FINSCRIPT_FUNCTIONS: FunctionDoc[] = [
     name: 'notify',
     signature: 'notify(title, message)',
     snippet: 'notify("${1:Automation notice}", "${2:Completed successfully}")',
-    description: 'Send a Fynd Money inbox and push notification (max 20 per run).',
+    description: 'Send a fynd.money inbox and push notification (max 20 per run).',
     returns: 'null',
     category: 'Actions',
   },

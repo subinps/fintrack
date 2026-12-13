@@ -184,7 +184,7 @@ export const WEB_MODULES_META: readonly {
   },
   {
     id: 'ai',
-    label: 'Fynd Money AI & MCP',
+    label: 'fynd.money AI & MCP',
     description: 'In-house AI chat assistant, BYOK keys and MCP connections',
     tabIds: ['ai-agent', 'connect-ai'],
   },

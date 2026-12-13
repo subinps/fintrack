@@ -68,7 +68,7 @@ export function deriveThemeLiquidPalette(baseColor: string) {
 }
 
 /**
- * 3D-shaded floating gradient sphere matching Fynd Money's live theme accent.
+ * 3D-shaded floating gradient sphere matching fynd.money's live theme accent.
  */
 export function FloatingSphereOrb({
   size,
@@ -227,7 +227,7 @@ export function LiquidAuthHeroHeader({
             <View style={styles.brandBadge}>
               <Ionicons name="wallet" size={15} color="#FFFFFF" />
               <Text variant="label" color="#FFFFFF">
-                Fynd.money
+                fynd.money
               </Text>
             </View>
           )}

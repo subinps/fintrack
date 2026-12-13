@@ -1,4 +1,4 @@
-# Fynd.money
+# fynd.money
 
 A double-entry personal finance app: a React web dashboard, an Expo mobile app, and an Express + Postgres API that also speaks MCP so an AI assistant can read your money and propose entries.
 
@@ -15,7 +15,7 @@ A double-entry personal finance app: a React web dashboard, an Expo mobile app, 
 
 ## What it is
 
-Fynd Money is not a spreadsheet with a UI. Every transaction is a set of **signed ledger splits** that must sum to zero, so a balance can always be derived from the entries that produced it. That single rule is what makes reconciliation, trial balances, loan schedules and the AI tools trustworthy: none of them read a stored balance they cannot rebuild.
+fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signed ledger splits** that must sum to zero, so a balance can always be derived from the entries that produced it. That single rule is what makes reconciliation, trial balances, loan schedules and the AI tools trustworthy: none of them read a stored balance they cannot rebuild.
 
 You get:
 
@@ -167,7 +167,7 @@ Five variables are required. The process exits with `CRITICAL: Missing required 
 | `APP_URL` | no | Origin for email links: `<APP_URL>/api/auth/verify`, `<APP_URL>/reset-password`. Use the origin that serves both, which in dev is the Vite server |
 | `FRONTEND_URL` | no | Allowed CORS origin. Without it only `http://localhost:5173` is accepted |
 | `SMTP_PORT` | no | Defaults to `465` (implicit TLS); use `587` or `1025` with a local catcher |
-| `SMTP_FROM` | no | From header, for example `Fynd Money <noreply@example.com>` |
+| `SMTP_FROM` | no | From header, for example `fynd.money <noreply@example.com>` |
 | `TRUST_PROXY` | no | Proxy hops to trust for `X-Forwarded-For`; `1` behind nginx, `0` when exposed directly |
 | `RUN_MIGRATIONS_ON_BOOT` | no | `true` applies pending migrations at start; production runs them as a release step instead |
 | `RUN_WORKER_INLINE` | no | `true` runs the pg-boss worker inside the API process; set `false` when scaling out |
@@ -301,7 +301,7 @@ Tokens carry a prefix (`ft_pat_`) and a **write mode**. The default is `DRAFT`: 
 
 Write (30): `quick_add_expense`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_recurring`, `update_recurring`, `pause_recurring`, `resume_recurring`, `delete_recurring`, `run_recurring_now`, `create_budget`, `update_budget`, `set_budget_lines`, `set_budget_limit`, `delete_budget`, `create_goal`, `update_goal`, `delete_goal`, `contribute_to_goal`, `schedule_goal_contribution`, `cancel_goal_contribution`, `create_account`, `update_account`, `transfer_between_accounts`, `create_category`, `record_investment_trade`, `set_investment_price`, `create_shared_group`, `add_shared_expense`, `record_split_settlement`.
 
-Every call is written to an MCP audit log with the token, tool, arguments, outcome and IP. A missing or invalid token returns `{"code":-32001,"message":"Missing or invalid Fynd Money token. Create one in Settings › Connect AI."}`. Tokens are revoked from the same screen.
+Every call is written to an MCP audit log with the token, tool, arguments, outcome and IP. A missing or invalid token returns `{"code":-32001,"message":"Missing or invalid fynd.money token. Create one in Settings › Connect AI."}`. Tokens are revoked from the same screen.
 
 The panel shows the read and write tool counts and generates a copy-ready client config. For the exact schemas, call `tools/list` from your client; the server is the source of truth.
 

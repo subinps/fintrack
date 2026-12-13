@@ -117,7 +117,7 @@ function isMobileDeviceLabel(device?: string | null): boolean {
     lower.includes('ipad') ||
     lower.includes('ios') ||
     lower.includes('expo') ||
-    lower.includes('fynd money app') ||
+    lower.includes('fynd.money app') ||
     lower.includes('pixel') ||
     lower.includes('samsung') ||
     lower.includes('oneplus') ||
@@ -760,7 +760,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                     Workspace & Active Modules
                   </CardTitle>
                   <CardDescription>
-                    Hide features you don&apos;t use to keep your sidebar, search, and Fynd Money workspace clean and focused.
+                    Hide features you don&apos;t use to keep your sidebar, search, and fynd.money workspace clean and focused.
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -835,7 +835,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
               <CardContent className="space-y-3">
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface/60 p-3.5">
                   <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-foreground">Floating Fynd Money AI button</p>
+                    <p className="text-sm font-medium text-foreground">Floating fynd.money AI button</p>
                     <p className="text-xs text-muted-foreground">
                       Show quick-open AI drawer button in the bottom-right corner across pages.
                     </p>
@@ -868,7 +868,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-base font-semibold">
                   <LayoutDashboard className="h-4 w-4 text-primary" />
-                  Where Fynd Money opens
+                  Where fynd.money opens
                 </CardTitle>
                 <CardDescription>Default landing screen after sign-in.</CardDescription>
               </CardHeader>
@@ -879,7 +879,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                   { id: 'income-expense', label: 'Income & Expenses', hint: 'Cash in vs out' },
                   { id: 'budgets', label: 'Budgets', hint: 'Monthly targets' },
                   { id: 'shared', label: 'Shared Splits', hint: 'Groups & settlements' },
-                  { id: 'ai-agent', label: 'Fynd Money AI', hint: 'Chat & memories' },
+                  { id: 'ai-agent', label: 'fynd.money AI', hint: 'Chat & memories' },
                 ].map((option) => {
                   const selected = landing === option.id;
                   return (
@@ -916,7 +916,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                 <KeyRound className="h-4 w-4 text-primary" />
                 Sign-in & Authentication
               </CardTitle>
-              <CardDescription>Manage how you unlock your Fynd Money books.</CardDescription>
+              <CardDescription>Manage how you unlock your fynd.money books.</CardDescription>
             </CardHeader>
             <CardContent className="divide-y divide-border/70">
               <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
@@ -1411,7 +1411,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                     {importing ? 'Importing backup...' : 'Import JSON backup'}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Adds accounts and transactions from a Fynd Money JSON export.
+                    Adds accounts and transactions from a fynd.money JSON export.
                   </p>
                 </div>
               </button>
@@ -1506,7 +1506,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
       <AlertDialog open={Boolean(pendingImportFile)} onOpenChange={(open) => !open && setPendingImportFile(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Import Fynd Money backup?</AlertDialogTitle>
+            <AlertDialogTitle>Import fynd.money backup?</AlertDialogTitle>
             <AlertDialogDescription>
               Importing <span className="font-medium text-foreground">{pendingImportFile?.name}</span> will create new
               accounts and transactions without checking for duplicates.

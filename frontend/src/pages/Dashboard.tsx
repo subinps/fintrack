@@ -124,7 +124,7 @@ const navigation = [
   {
     group: 'Account',
     items: [
-      { id: 'ai-agent', label: 'Fynd Money AI', icon: AiAssistantMark, hint: 'In-house assistant with BYOK' },
+      { id: 'ai-agent', label: 'fynd.money AI', icon: AiAssistantMark, hint: 'In-house assistant with BYOK' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
       { id: 'profile', label: 'Settings', icon: UserRound, hint: 'Workspace, appearance, security & data' },
     ],
@@ -148,7 +148,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
       </div>
       {!compact && (
         <div className="flex flex-col gap-0.5 whitespace-nowrap">
-          <span className="block text-[15px] font-bold leading-[1.2] tracking-[-0.025em] text-foreground">Fynd Money</span>
+          <span className="block text-[15px] font-bold leading-[1.2] tracking-[-0.025em] text-foreground">fynd.money</span>
           <span className="hidden font-mono text-[9px] uppercase leading-[1.3] tracking-[0.18em] text-muted-foreground sm:block">
             Private ledger
           </span>
@@ -779,7 +779,7 @@ export function Dashboard() {
           <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
             <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 sm:flex-row sm:gap-2">
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
-                Fynd Money · Self-hosted ledger
+                fynd.money · Self-hosted ledger
               </span>
               <div className="flex items-center gap-4">
                 <button
@@ -817,13 +817,13 @@ export function Dashboard() {
         <button
           type="button"
           onClick={() => setAiDrawerOpen(true)}
-          aria-label="Open Fynd Money AI Assistant"
+          aria-label="Open fynd.money AI Assistant"
           className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-card/90 py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-foreground shadow-lifted backdrop-blur-xl transition-all hover:scale-[1.03] hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
         >
           <span className="ft-orb flex h-8 w-8 items-center justify-center text-white">
             <AiAssistantMark className="h-4 w-4" />
           </span>
-          <span className="hidden sm:inline">Ask Fynd Money</span>
+          <span className="hidden sm:inline">Ask fynd.money</span>
         </button>
       ) : null}
 
@@ -870,7 +870,7 @@ export function Dashboard() {
           side="right"
           className="flex h-full w-full flex-col gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[460px] sm:rounded-[26px]"
         >
-          <SheetTitle className="sr-only">Fynd Money AI Assistant</SheetTitle>
+          <SheetTitle className="sr-only">fynd.money AI Assistant</SheetTitle>
           <Suspense fallback={<TabLoading />}>
             <AiAgentWorkspace
               key={user?.id ?? 'anon'}
@@ -887,7 +887,7 @@ export function Dashboard() {
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Sign out of Fynd Money?</AlertDialogTitle>
+            <AlertDialogTitle>Sign out of fynd.money?</AlertDialogTitle>
             <AlertDialogDescription>
               You will be returned to the sign-in screen. Your ledger stays on your server.
             </AlertDialogDescription>

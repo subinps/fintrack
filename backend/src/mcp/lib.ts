@@ -113,7 +113,7 @@ export async function defaultCashAccount(userId: string) {
         where: { userId, type: 'ASSET', subType: { in: liquidSubTypes() } },
         orderBy: { name: 'asc' },
     });
-    if (!account) throw new Error('No bank or cash account exists yet. Create one in Fynd Money first.');
+    if (!account) throw new Error('No bank or cash account exists yet. Create one in fynd.money first.');
     return account;
 }
 

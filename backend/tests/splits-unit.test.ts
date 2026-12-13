@@ -512,7 +512,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         ]);
     });
 
-    it('invites unregistered emails to join Fynd Money first, then promotes to group INVITED upon account claim', async () => {
+    it('invites unregistered emails to join fynd.money first, then promotes to group INVITED upon account claim', async () => {
         const createdMembers: any[] = [];
         const updatedMembers: any[] = [];
         const notifications: any[] = [];

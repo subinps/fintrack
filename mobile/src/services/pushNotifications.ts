@@ -233,7 +233,7 @@ export async function triggerLocalTestNotification(): Promise<void> {
   await ensureNotificationChannelsAsync();
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'Fynd Money Notifications Active',
+      title: 'fynd.money Notifications Active',
       body: 'You will be notified for upcoming bills, recurring payments, and split activity.',
       sound: 'default',
       data: { type: 'TEST_PUSH', route: '/notifications' },
@@ -336,7 +336,7 @@ export async function toggleDailySpendReminder(enable: boolean): Promise<boolean
     identifier: DAILY_DIGEST_ID,
     content: {
       title: 'Daily Expense Check-in',
-      body: 'Take a moment to log today’s cash or card expenses in Fynd Money.',
+      body: 'Take a moment to log today’s cash or card expenses in fynd.money.',
       sound: 'default',
       data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
       ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),

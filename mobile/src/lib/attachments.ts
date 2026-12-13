@@ -220,7 +220,7 @@ export async function captureReceiptPhoto(): Promise<{
           files: [],
           rejectedReason: canAskAgain
             ? 'Camera permission is needed to take a receipt photo.'
-            : 'Camera permission is blocked. Enable Camera for Fynd Money in your device Settings.',
+            : 'Camera permission is blocked. Enable Camera for fynd.money in your device Settings.',
         };
       }
 

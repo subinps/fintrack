@@ -144,14 +144,14 @@ function renderConsentPage(opts: {
             <span>Continue with Google</span>
           </button>
           <div class="divider"><span>or sign in with password</span></div>`
-        : `<p class="hint">Using Google Sign-In? Add a password in <strong>Fynd Money Settings &rarr; Security</strong> to authorize password login.</p>`;
+        : `<p class="hint">Using Google Sign-In? Add a password in <strong>fynd.money Settings &rarr; Security</strong> to authorize password login.</p>`;
 
     return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Connect ${escapeHtml(opts.clientName)} to Fynd Money</title>
+<title>Connect ${escapeHtml(opts.clientName)} to fynd.money</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -204,9 +204,9 @@ function renderConsentPage(opts: {
 </head>
 <body>
   <main class="card">
-    <div class="eyebrow">Fynd Money MCP OAuth</div>
+    <div class="eyebrow">fynd.money MCP OAuth</div>
     <h1>Authorize ${escapeHtml(opts.clientName)}</h1>
-    <p class="sub">Sign in with your Fynd Money account to grant <strong>${escapeHtml(opts.clientName)}</strong> (${escapeHtml(opts.redirectHost)}) access to your ledger. Review or revoke access anytime under Connect AI.</p>
+    <p class="sub">Sign in with your fynd.money account to grant <strong>${escapeHtml(opts.clientName)}</strong> (${escapeHtml(opts.redirectHost)}) access to your ledger. Review or revoke access anytime under Connect AI.</p>
     ${errorHtml}
     <form method="POST" action="${escapeHtml(actionBase)}/authorize/confirm">
       <input type="hidden" name="request_token" value="${escapeHtml(opts.requestToken)}" />
@@ -225,7 +225,7 @@ function renderConsentPage(opts: {
         <legend>When AI writes transactions</legend>
         <label class="opt">
           <input type="radio" name="write_mode" value="DRAFT" ${draftChecked} />
-          <span>Save as drafts (recommended)<small>You approve entries inside Fynd Money before they post</small></span>
+          <span>Save as drafts (recommended)<small>You approve entries inside fynd.money before they post</small></span>
         </label>
         <label class="opt">
           <input type="radio" name="write_mode" value="DIRECT" ${directChecked} />
@@ -233,7 +233,7 @@ function renderConsentPage(opts: {
         </label>
       </fieldset>
       ${googleButtonHtml}
-      <label class="field" for="email">Fynd Money email</label>
+      <label class="field" for="email">fynd.money email</label>
       <input id="email" name="email" type="email" required autocomplete="email" value="${escapeHtml(opts.email ?? '')}" />
       <label class="field" for="password">Password</label>
       <input id="password" name="password" type="password" required autocomplete="current-password" />
@@ -549,7 +549,7 @@ export function buildMcpOAuthRouter(): express.Router {
             authorization_servers: [origin],
             scopes_supported: [...SUPPORTED_SCOPES],
             bearer_methods_supported: ['header'],
-            resource_name: 'Fynd Money Ledger',
+            resource_name: 'fynd.money Ledger',
         });
     };
 
@@ -635,7 +635,7 @@ export function buildMcpOAuthRouter(): express.Router {
                     defaultScope: parsed.data.access_scope,
                     defaultWriteMode: parsed.data.write_mode,
                     actionBase: req.baseUrl,
-                    error: 'Google Sign-In is not configured on this server. Sign in with your Fynd Money email & password.',
+                    error: 'Google Sign-In is not configured on this server. Sign in with your fynd.money email & password.',
                 })
             );
         }
@@ -736,7 +736,7 @@ export function buildMcpOAuthRouter(): express.Router {
                     defaultScope: ctx.accessScope,
                     defaultWriteMode: ctx.writeMode,
                     actionBase: req.baseUrl,
-                    error: 'Fynd Money account not found for this Google profile.',
+                    error: 'fynd.money account not found for this Google profile.',
                 })
             );
         }
@@ -790,7 +790,7 @@ export function buildMcpOAuthRouter(): express.Router {
                     email,
                     error: isGoogleSignInConfigured()
                         ? 'This account uses Google Sign-In without a password. Tap Continue with Google above.'
-                        : 'This account uses Google Sign-In and does not have a password yet. Create a password in Fynd Money Settings → Security.',
+                        : 'This account uses Google Sign-In and does not have a password yet. Create a password in fynd.money Settings → Security.',
                 })
             );
         }
@@ -805,7 +805,7 @@ export function buildMcpOAuthRouter(): express.Router {
                     defaultWriteMode: parsed.data.write_mode,
                     actionBase: req.baseUrl,
                     email,
-                    error: 'Invalid Fynd Money email or password.',
+                    error: 'Invalid fynd.money email or password.',
                 })
             );
         }

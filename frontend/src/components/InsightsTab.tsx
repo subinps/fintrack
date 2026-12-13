@@ -98,7 +98,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
             </span>
             <h2 className="text-lg font-semibold text-foreground">Two months of entries unlock insights</h2>
             <p className="max-w-md text-sm text-muted-foreground">
-              Add this month’s income and a few expenses, and Fynd Money starts comparing, spotting drift and estimating runway.
+              Add this month’s income and a few expenses, and fynd.money starts comparing, spotting drift and estimating runway.
             </p>
             <Button size="sm" onClick={() => onNavigate?.('transactions')}>
               Add an entry

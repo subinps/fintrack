@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Fynd Money",
+    "name": "fynd.money",
     "slug": "fynd-money",
     "version": "1.0.0",
     "scheme": ["fyndmoney"],
@@ -74,7 +74,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow Fynd Money to take receipt photos.",
+          "cameraPermission": "Allow fynd.money to take receipt photos.",
           "photosPermission": false,
           "microphonePermission": false
         }

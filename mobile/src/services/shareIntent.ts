@@ -112,12 +112,12 @@ export function buildSharedTransactionPrompt(payload: SharedIntentPayload): stri
 
   if (imageCount > 0) {
     return imageCount === 1
-      ? 'I shared this UPI / payment screenshot directly to Fynd Money. Extract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Ask a quick question only if something essential is missing.'
-      : `I shared ${imageCount} payment screenshots directly to Fynd Money. Extract the details and prepare draft transactions, asking a quick question if anything is unclear.`;
+      ? 'I shared this UPI / payment screenshot directly to fynd.money. Extract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Ask a quick question only if something essential is missing.'
+      : `I shared ${imageCount} payment screenshots directly to fynd.money. Extract the details and prepare draft transactions, asking a quick question if anything is unclear.`;
   }
 
   return (
-    `I shared this text directly to Fynd Money:\n"${sharedText}"\n\n` +
+    `I shared this text directly to fynd.money:\n"${sharedText}"\n\n` +
     'Process this text: extract any transaction(s) (expense, income, refund, or transfer — amount, merchant/description, paying/receiving account, date, and category) and draft them. Ask a short question only if anything essential is unclear.'
   );
 }

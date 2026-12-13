@@ -99,7 +99,7 @@ export default function AutomationHubScreen() {
       return;
     }
     setProcessing(true);
-    setProgressLabel('Starting Fynd Money AI agent…');
+    setProgressLabel('Starting fynd.money AI agent…');
     try {
       const activeAi = await getActiveAiParserInfo();
       setParserInfo(activeAi);
@@ -289,7 +289,7 @@ export default function AutomationHubScreen() {
             <EmptyState
               icon="sparkles-outline"
               title="Queue is clear"
-              body="Captured payment alerts automatically run through Fynd Money AI using your ledger tools and appear as Drafts in Activity."
+              body="Captured payment alerts automatically run through fynd.money AI using your ledger tools and appear as Drafts in Activity."
               actionLabel={totalDraftsReady > 0 ? `Review Drafts (${totalDraftsReady})` : 'Open Drafts'}
               onAction={() => router.push('/(tabs)/transactions?view=drafts')}
             />

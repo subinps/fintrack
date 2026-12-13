@@ -138,7 +138,7 @@ export const INITIAL_AI_MESSAGES: AiChatItem[] = [
     id: 'welcome',
     role: 'assistant',
     content:
-      'Ask Fynd Money AI to record expenses, check safe-to-spend, or summarize your books using your connected API key.',
+      'Ask fynd.money AI to record expenses, check safe-to-spend, or summarize your books using your connected API key.',
   },
 ];
 

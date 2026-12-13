@@ -278,7 +278,7 @@ describe('MCP OAuth consent, password submit, CSP & Google Sign-In', () => {
         assert.equal(pwFail.status, 401);
         assert.match(await pwFail.text(), /Continue with Google/i);
 
-        // Clicking Continue with Google preserves scope + writeMode and redirects into Fynd Money Google OAuth
+        // Clicking Continue with Google preserves scope + writeMode and redirects into fynd.money Google OAuth
         const googleStart = await fetch(`${baseUrl}/authorize/google`, {
             method: 'POST',
             redirect: 'manual',

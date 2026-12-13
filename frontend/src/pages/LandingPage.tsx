@@ -276,9 +276,9 @@ function Hero() {
             </span>
             <span className="ed-label text-[10px]">v1.0</span>
           </div>
-          <p className="ed-eyebrow mt-4">Fynd.money · product guide · API · MCP</p>
+          <p className="ed-eyebrow mt-4">fynd.money · product guide · API · MCP</p>
           <h1 className="ed-display mt-4 text-foreground">
-            Fynd Money finds <em>where your money went.</em>
+            fynd.money finds <em>where your money went.</em>
           </h1>
           <p className="ed-lede mt-6">
             One double-entry ledger core for accounts, budgets, goals, loans, cards and shared splits. Walk the
@@ -409,7 +409,7 @@ function Doctrine() {
         <h2 className="ed-h2 mt-3 text-foreground">A total is a claim. A posting is a fact.</h2>
         <div className="ed-prose mt-5">
           <p>
-            Most finance apps store totals and hope they stay true. Fynd Money stores postings — a date, an account, a
+            Most finance apps store totals and hope they stay true. fynd.money stores postings — a date, an account, a
             side — and derives every figure on screen from them. Change how a month is read and the numbers change;
             nothing is nudged to fit a chart.
           </p>
@@ -725,7 +725,7 @@ function Assistant() {
             <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your ledger, on the other side of the protocol.</h2>
             <div className="ed-prose mt-5">
               <p>
-                Fynd Money speaks MCP. One key gives Claude, Cursor or any MCP client a scoped view of your money:
+                fynd.money speaks MCP. One key gives Claude, Cursor or any MCP client a scoped view of your money:
                 <strong> 68 tools</strong> for reading balances, posting entries, moving budgets and asking about a month.
               </p>
               <p>
@@ -920,7 +920,7 @@ function Closing() {
             Start with <em>one entry.</em>
           </h2>
           <p className="ed-lede mt-4 text-[15px]">
-            Fynd Money finds where your money went. Sign in, add an account, post one entry — everything else reads from that row.
+            fynd.money finds where your money went. Sign in, add an account, post one entry — everything else reads from that row.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row lg:justify-end">
@@ -928,7 +928,7 @@ function Closing() {
             to="/login"
             className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
           >
-            Sign in to Fynd Money <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            Sign in to fynd.money <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
             to="/api-docs"

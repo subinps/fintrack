@@ -156,13 +156,13 @@ export default function ConnectAiScreen() {
     return (
       <Screen title="Connect AI" eyebrow="In-house & MCP access">
         <Card padding={space.lg} style={{ gap: space.sm }}>
-          <Text variant="title">In-House Fynd Money AI works offline</Text>
+          <Text variant="title">In-House fynd.money AI works offline</Text>
           <Text variant="body" tone="muted">
             Bring your own API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to record transactions and query your local ledger directly from this phone.
           </Text>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button
-              label="Open Fynd Money AI"
+              label="Open fynd.money AI"
               icon="sparkles-outline"
               onPress={() => router.push('/ai-agent')}
               style={{ flex: 1 }}
@@ -179,7 +179,7 @@ export default function ConnectAiScreen() {
         <NeedsServer
           feature="External MCP access"
           title="External MCP clients need a server address"
-          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect — use the in-house Fynd Money AI above instead."
+          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect — use the in-house fynd.money AI above instead."
           offlineNotes={[
             'Everything you record, plan and report on still works without a server.',
             'Automation and In-House AI run directly on your device ledger.',
@@ -209,13 +209,13 @@ export default function ConnectAiScreen() {
       }
     >
       <Card padding={space.lg} style={{ gap: space.sm }}>
-        <Text variant="title">In-House Fynd Money AI</Text>
+        <Text variant="title">In-House fynd.money AI</Text>
         <Text variant="body" tone="muted">
-          Chat with Fynd Money directly using Gemini, OpenAI, Claude, any OpenAI-compatible key, or an offline local model to record entries via MCP tools.
+          Chat with fynd.money directly using Gemini, OpenAI, Claude, any OpenAI-compatible key, or an offline local model to record entries via MCP tools.
         </Text>
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           <Button
-            label="Open Fynd Money AI"
+            label="Open fynd.money AI"
             icon="sparkles-outline"
             onPress={() => router.push('/ai-agent')}
             style={{ flex: 1 }}

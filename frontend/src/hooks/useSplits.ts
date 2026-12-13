@@ -260,7 +260,7 @@ export function useInviteByEmail() {
     onSuccess: (data) => {
       invalidate(queryClient);
       if (data.inviteStatus === 'fynd_invite_sent') {
-        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join Fynd Money first — group invite sends automatically once they join.`);
+        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join fynd.money first — group invite sends automatically once they join.`);
       } else {
         toast.success(`Invitation sent to ${data.invitedEmail ?? 'member'}`);
       }
@@ -407,7 +407,7 @@ export function useUpdateSplitMember() {
       if (data.linkedUserFound && data.invitedEmail) {
         toast.success(`Saved & sent group invite to ${data.invitedEmail}`);
       } else if (data.joinInviteSent && data.invitedEmail) {
-        toast.success(`Saved & invited ${data.invitedEmail} to join Fynd Money first`);
+        toast.success(`Saved & invited ${data.invitedEmail} to join fynd.money first`);
       } else {
         toast.success('Member updated');
       }

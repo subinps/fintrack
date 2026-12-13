@@ -310,7 +310,7 @@ export default function CloudEngineSettingsScreen() {
   );
 
   return (
-    <Screen title="AI Provider & Models" eyebrow="Fynd Money AI">
+    <Screen title="AI Provider & Models" eyebrow="fynd.money AI">
       <Card padding={space.lg} style={{ gap: space.md }}>
         <View style={styles.sectionHeaderRow}>
           <View style={styles.providerTitleRow}>

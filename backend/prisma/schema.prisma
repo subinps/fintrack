@@ -738,7 +738,7 @@ model SplitMember {
   email     String?
   /// The owner of the ledger — their share can be posted to a real account
   isMe      Boolean  @default(false)
-  /// The Fynd Money user behind this member once an invite is accepted.
+  /// The fynd.money user behind this member once an invite is accepted.
   userId    String?
   link      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   status    SplitMemberStatus @default(ACTIVE)

@@ -118,7 +118,7 @@ export const MODULE_PRESETS: readonly {
   {
     id: 'full',
     label: 'Everything',
-    hint: 'All Fynd Money modules enabled',
+    hint: 'All fynd.money modules enabled',
     modules: {
       budgets: true,
       investments: true,

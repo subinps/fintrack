@@ -1601,7 +1601,7 @@ export default function SplitGroupScreen() {
         visible={memberSheet}
         onClose={() => setMemberSheet(false)}
         title="Add a person"
-        description="Fynd Money users get a group invite right away; new emails receive a Fynd Money signup invite first, then receive the group invite."
+        description="fynd.money users get a group invite right away; new emails receive a fynd.money signup invite first, then receive the group invite."
         footer={
           <Button
             label={busy ? 'Adding…' : 'Add person'}
@@ -2168,7 +2168,7 @@ export default function SplitGroupScreen() {
         visible={editMemberTarget !== null}
         onClose={() => setEditMemberTarget(null)}
         title="Edit member details"
-        description="Update name or fix their email. If the email belongs to a Fynd Money user, an invitation goes to them."
+        description="Update name or fix their email. If the email belongs to a fynd.money user, an invitation goes to them."
         footer={
           editMemberTarget ? (
             <Button
@@ -2236,7 +2236,7 @@ export default function SplitGroupScreen() {
                 placeholder="Member name"
               />
               <TextField
-                label="Email (Fynd Money invite)"
+                label="Email (fynd.money invite)"
                 value={editMemberEmail}
                 onChangeText={setEditMemberEmail}
                 placeholder="friend@example.com"

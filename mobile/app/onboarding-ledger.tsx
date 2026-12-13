@@ -585,7 +585,7 @@ export default function LedgerOnboardingScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(fileUri, {
           mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          dialogTitle: 'Fynd Money Accounts Excel Template',
+          dialogTitle: 'fynd.money Accounts Excel Template',
         });
       } else {
         snackbar.show({ message: 'Downloaded fynd-accounts-template.xlsx' });
@@ -1429,7 +1429,7 @@ export default function LedgerOnboardingScreen() {
                 <Text variant="caption" tone="muted">
                   {importSummary && importSummary.createdCount > 0
                     ? `${importSummary.createdCount} accounts imported from your spreadsheet.`
-                    : 'No rows queued here — you can launch Fynd Money now and add accounts anytime.'}
+                    : 'No rows queued here — you can launch fynd.money now and add accounts anytime.'}
                 </Text>
               )}
             </Card>
@@ -1512,7 +1512,7 @@ export default function LedgerOnboardingScreen() {
             options={bankTypeOptions}
             onChange={setBankTypeDraft}
             sheetTitle="Choose account type"
-            sheetDescription="Select how this account tracks money in Fynd Money."
+            sheetDescription="Select how this account tracks money in fynd.money."
           />
           <TextField
             label={
@@ -1535,7 +1535,7 @@ export default function LedgerOnboardingScreen() {
         visible={ledgerSheetOpen}
         onClose={() => setLedgerSheetOpen(false)}
         title="Create custom ledger"
-        description="Choose any Fynd Money ledger group (Expense, Income, Asset, Liability, or Equity) and category."
+        description="Choose any fynd.money ledger group (Expense, Income, Asset, Liability, or Equity) and category."
         footer={
           <View style={styles.sheetFooter}>
             <Button

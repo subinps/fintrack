@@ -1,5 +1,5 @@
 /**
- * finScript — the Fynd Money automation language.
+ * finScript — the fynd.money automation language.
  *
  * One statement per line, English keywords, no JavaScript. The parser builds a
  * small tree and the interpreter walks it; there is no eval surface, no

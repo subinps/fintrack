@@ -146,7 +146,7 @@ export function CrashFallback({
               fullWidth
               onPress={() => {
                 void Share.share({
-                  title: `Fynd Money ${Platform.OS} crash`,
+                  title: `fynd.money ${Platform.OS} crash`,
                   message: fullText,
                 });
               }}

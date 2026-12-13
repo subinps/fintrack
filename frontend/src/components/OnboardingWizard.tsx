@@ -1094,7 +1094,7 @@ export function OnboardingWizard({
               }}
             >
               <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-              {importSummary ? 'Done & launch Fynd Money' : 'Finish for now'}
+              {importSummary ? 'Done & launch fynd.money' : 'Finish for now'}
             </Button>
           ) : currentStep.id === 'review' ? (
             <Button type="button" variant="cta" size="sm" disabled={saving} onClick={() => void handleFinish()}>

@@ -104,9 +104,9 @@ export function getClientDeviceName(): string | null {
     }
 
     if (hardware && !/sdk_gphone|generic|unknown/i.test(hardware)) {
-        return `${hardware} · ${osLabel} (Fynd Money App)`.slice(0, 80);
+        return `${hardware} · ${osLabel} (fynd.money App)`.slice(0, 80);
     }
-    return `${osLabel} (Fynd Money App)`.slice(0, 80);
+    return `${osLabel} (fynd.money App)`.slice(0, 80);
 }
 
 export const setTokens = async (accessToken: string, refreshToken: string) => {

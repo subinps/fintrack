@@ -18,7 +18,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://find.money/api"
+        "EXPO_PUBLIC_API_URL": "https://fynd.money/api"
       }
     },
     "production": {

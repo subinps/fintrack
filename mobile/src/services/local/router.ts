@@ -70,13 +70,13 @@ get('/auth/sessions', () => [
     },
 ]);
 const noPassword = (): never => {
-    throw new ApiError(501, 'Passwords are managed by a Fynd Money server. This device has no password to change.');
+    throw new ApiError(501, 'Passwords are managed by a fynd.money server. This device has no password to change.');
 };
 post('/auth/change-password', noPassword);
 post('/auth/forgot-password', noPassword);
 post('/auth/resend-verification', noPassword);
 const oneDevice = (): never => {
-    throw new ApiError(501, 'This device is your only session in local mode. Signing other devices out needs a Fynd Money server.');
+    throw new ApiError(501, 'This device is your only session in local mode. Signing other devices out needs a fynd.money server.');
 };
 del('/auth/sessions/[^/]+', oneDevice);
 del('/auth/sessions/others', oneDevice);

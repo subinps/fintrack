@@ -148,11 +148,11 @@ router.post('/register', authLimiter, async (req, res) => {
 
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Confirm your email address to activate your Fynd Money account.',
+            preheader: 'Confirm your email address to activate your fynd.money account.',
             title: 'Verify your email address',
             greeting: `Hi ${name},`,
             paragraphs: [
-                'Thanks for getting started with Fynd Money. Confirm your email address below to activate your account and sync your ledger across devices.',
+                'Thanks for getting started with fynd.money. Confirm your email address below to activate your account and sync your ledger across devices.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
@@ -161,7 +161,7 @@ router.post('/register', authLimiter, async (req, res) => {
 
         // A mail outage must not undo a successful sign-up: the user can resend later.
         // The queue retries delivery; a failure here never fails the request.
-        await queueEmail(email, 'Verify your Fynd Money email address', emailHtml);
+        await queueEmail(email, 'Verify your fynd.money email address', emailHtml);
 
 
         res.status(201).json({
@@ -559,18 +559,18 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
 
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Here is your new Fynd Money email verification link.',
+            preheader: 'Here is your new fynd.money email verification link.',
             title: 'Verify your email address',
             greeting: `Hi ${user.name},`,
             paragraphs: [
-                'You requested a fresh verification link for your Fynd Money account. Click the button below to confirm your email address.',
+                'You requested a fresh verification link for your fynd.money account. Click the button below to confirm your email address.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
             expiryNotice: 'This verification link expires in 24 hours.',
         });
 
-        await queueEmail(user.email, 'Verify your Fynd Money email address', emailHtml);
+        await queueEmail(user.email, 'Verify your fynd.money email address', emailHtml);
 
         res.json({ message: 'Verification email sent' });
     } catch (error) {
@@ -672,18 +672,18 @@ router.post('/verify/resend', express.urlencoded({ extended: false }), authLimit
         const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Here is your new Fynd Money email verification link.',
+            preheader: 'Here is your new fynd.money email verification link.',
             title: 'Verify your email address',
             greeting: `Hi ${user.name},`,
             paragraphs: [
-                'Here is the fresh verification link you requested. Click below to confirm your email address and activate your Fynd Money account.',
+                'Here is the fresh verification link you requested. Click below to confirm your email address and activate your fynd.money account.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
             expiryNotice: 'This verification link expires in 24 hours.',
         });
 
-        await queueEmail(user.email, 'Verify your Fynd Money email address', emailHtml);
+        await queueEmail(user.email, 'Verify your fynd.money email address', emailHtml);
 
         return res.status(200).type('html').send(
             renderVerificationResultPage({ status: 'resent', loginUrl })
@@ -938,25 +938,25 @@ async function sendActionOtpEmail(
     const emailHtml = renderAuthEmail({
         badge: isDelete ? 'Account deletion' : 'Data reset',
         preheader: isDelete
-            ? `Your Fynd Money account deletion code is ${code}.`
-            : `Your Fynd Money data reset code is ${code}.`,
+            ? `Your fynd.money account deletion code is ${code}.`
+            : `Your fynd.money data reset code is ${code}.`,
         title: isDelete ? 'Confirm account deletion' : 'Confirm data reset',
         greeting: `Hi ${user.name},`,
         paragraphs: [
             isDelete
-                ? 'We received a request to permanently delete your Fynd Money account and erase all financial data.'
-                : 'We received a request to reset all financial data in your Fynd Money workspace.',
+                ? 'We received a request to permanently delete your fynd.money account and erase all financial data.'
+                : 'We received a request to reset all financial data in your fynd.money workspace.',
             `Verification code: ${code}`,
             isDelete
-                ? 'Enter this 6-digit code in Fynd Money to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
-                : 'Enter this 6-digit code in Fynd Money to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
+                ? 'Enter this 6-digit code in fynd.money to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
+                : 'Enter this 6-digit code in fynd.money to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
         ],
         expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
         securityNote:
             'If you did not request this action, ignore this email and consider changing your password or revoking unrecognized sessions.',
     });
 
-    const subject = isDelete ? `Fynd Money deletion code: ${code}` : `Fynd Money data reset code: ${code}`;
+    const subject = isDelete ? `fynd.money deletion code: ${code}` : `fynd.money data reset code: ${code}`;
     const delivery = await sendMailDetailed(user.email, subject, emailHtml);
     if (!delivery.ok) {
         const hint = user.hasPassword
@@ -1121,18 +1121,18 @@ router.post('/request-password-setup', authLimiter, async (req, res) => {
             const setupLink = `${webOrigin(req)}/reset-password?token=${resetToken}&mode=setup`;
             const emailHtml = renderAuthEmail({
                 badge: 'Create password',
-                preheader: 'Create a Fynd Money password to sign in with email alongside Google.',
-                title: 'Create your Fynd Money password',
+                preheader: 'Create a fynd.money password to sign in with email alongside Google.',
+                title: 'Create your fynd.money password',
                 greeting: `Hi ${user.name},`,
                 paragraphs: [
-                    'Your Fynd Money account currently signs in with Google. Use the button below to create a password so you can also sign in directly with your email and password.',
+                    'Your fynd.money account currently signs in with Google. Use the button below to create a password so you can also sign in directly with your email and password.',
                 ],
                 buttonText: 'Create Password',
                 buttonUrl: setupLink,
                 expiryNotice: 'This setup link expires in 1 hour and works once.',
             });
 
-            await queueEmail(user.email, 'Create your Fynd Money password', emailHtml);
+            await queueEmail(user.email, 'Create your fynd.money password', emailHtml);
         }
 
         return res.json({
@@ -1170,11 +1170,11 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
             isSetup
                 ? {
                     badge: 'Create password',
-                    preheader: 'Create a Fynd Money password to enable email sign-in.',
-                    title: 'Create your Fynd Money password',
+                    preheader: 'Create a fynd.money password to enable email sign-in.',
+                    title: 'Create your fynd.money password',
                     greeting: `Hi ${user.name},`,
                     paragraphs: [
-                        'Your Fynd Money account is linked to Google Sign-In and does not have a password yet. Click below to create a password so you can also sign in with email.',
+                        'Your fynd.money account is linked to Google Sign-In and does not have a password yet. Click below to create a password so you can also sign in with email.',
                     ],
                     buttonText: 'Create Password',
                     buttonUrl: resetLink,
@@ -1182,11 +1182,11 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
                 }
                 : {
                     badge: 'Password reset',
-                    preheader: 'Reset your Fynd Money password.',
+                    preheader: 'Reset your fynd.money password.',
                     title: 'Reset your password',
                     greeting: `Hi ${user.name},`,
                     paragraphs: [
-                        'We received a request to reset the password for your Fynd Money account. Choose a new password using the button below.',
+                        'We received a request to reset the password for your fynd.money account. Choose a new password using the button below.',
                     ],
                     buttonText: 'Reset Password',
                     buttonUrl: resetLink,
@@ -1196,7 +1196,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
 
         await queueEmail(
             user.email,
-            isSetup ? 'Create your Fynd Money password' : 'Reset your Fynd Money password',
+            isSetup ? 'Create your fynd.money password' : 'Reset your fynd.money password',
             emailHtml,
         );
 

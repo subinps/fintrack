@@ -17,7 +17,7 @@ on:
       apiUrl:
         type: string
         description: "EXPO_PUBLIC_API_URL baked into the JS bundle"
-        default: "https://find.money/api"
+        default: "https://fynd.money/api"
       platform:
         type: choice
         description: "Target platform"
@@ -71,7 +71,7 @@ jobs:
 
       - name: Publish OTA update
         env:
-          EXPO_PUBLIC_API_URL: ${{ inputs.apiUrl || 'https://find.money/api' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.apiUrl || 'https://fynd.money/api' }}
           OTA_CHANNEL: ${{ inputs.channel || 'production' }}
           OTA_PLATFORM: ${{ inputs.platform || 'android' }}
           OTA_MESSAGE: ${{ inputs.message }}

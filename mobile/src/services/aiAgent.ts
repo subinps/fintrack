@@ -498,7 +498,7 @@ async function runDirectCloudLoop(params: {
     {
       role: 'system',
       content: [
-        `You are Fynd Money AI connected to the user's ${params.offline ? 'offline local SQLite' : 'cloud'} ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
+        `You are fynd.money AI connected to the user's ${params.offline ? 'offline local SQLite' : 'cloud'} ledger. Today is ${new Date().toISOString().slice(0, 10)}.`,
         'Amounts in tool inputs are rupees. Always call list_accounts before preparing a transaction.',
         buildMemoryBlock(workingMemories),
         'SMART MATCHING RULE: Match merchants and keywords semantically to real accounts from list_accounts (e.g. "zomato order 400" matches Food, Zomato, Dining, Dinner, or Restaurants category).',
@@ -785,7 +785,7 @@ export async function runMobileAgentTurn(
     if (preset.requiresApiKey && !config.apiKey) {
       throw new Error(`Add your ${preset.label} API key in AI Settings.`);
     }
-    onStatus?.(`Asking ${preset.shortLabel} & checking Fynd Money tools…`);
+    onStatus?.(`Asking ${preset.shortLabel} & checking fynd.money tools…`);
     const res = await api.post<{ data: MobileAgentTurnResult }>('/ai/agent', {
       provider: config.provider,
       apiKey: config.apiKey,

@@ -7,7 +7,7 @@ import * as splits from './local/splits';
 export const LOCAL_TOOL_DEFINITIONS: AgentToolDef[] = [
   {
     name: 'list_accounts',
-    description: 'List active local Fynd Money accounts (id, name, type, balance in paise). Call this before recording transactions.',
+    description: 'List active local fynd.money accounts (id, name, type, balance in paise). Call this before recording transactions.',
     access: 'read',
     inputSchema: {
       type: 'object',
