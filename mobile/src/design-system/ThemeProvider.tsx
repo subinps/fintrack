@@ -28,6 +28,7 @@ import {
   ThemeName,
   elevation,
 } from './tokens';
+import { ensureFontPresetLoaded } from './fontLoader';
 import { setHapticsEnabled as syncHapticsFlag } from '../lib/haptics';
 import {
   defaultOverviewLayout,
@@ -189,6 +190,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [accent, setAccentState] = useState<AccentId>('copper');
   const [fontPreset, setFontPresetState] = useState<FontPreset>('poppins');
+  const [fontRevision, setFontRevision] = useState(0);
   const [textSize, setTextSizeState] = useState<TextSizePreset>('standard');
   const [density, setDensityState] = useState<DensityMode>('comfortable');
   const [hapticsEnabled, setHapticsEnabledState] = useState(true);
@@ -260,7 +262,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
       if (isAccent(storedAccent)) setAccentState(storedAccent);
-      if (isFontPreset(storedFont)) setFontPresetState(storedFont);
+      if (isFontPreset(storedFont)) {
+        void ensureFontPresetLoaded(storedFont)
+          .then(() => {
+            if (!alive) return;
+            setFontPresetState(storedFont);
+            setFontRevision((v) => v + 1);
+          })
+          .catch(() => {
+            if (alive) setFontPresetState(storedFont);
+          });
+      }
       if (isTextSize(storedTextSize)) setTextSizeState(storedTextSize);
       if (isDensity(storedDensity)) setDensityState(storedDensity);
       if (storedHaptics === '0') setHapticsEnabledState(false);
@@ -318,8 +330,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setFontPreset = useCallback((next: FontPreset) => {
-    setFontPresetState(next);
     void storage.setItemAsync(FONT_KEY, next);
+    void ensureFontPresetLoaded(next)
+      .then(() => {
+        setFontPresetState(next);
+        setFontRevision((v) => v + 1);
+      })
+      .catch(() => {
+        setFontPresetState(next);
+      });
   }, []);
 
   const setTextSize = useCallback((next: TextSizePreset) => {
@@ -463,7 +482,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 
   const colors = useMemo(() => applyAccent(COLORS[theme], accent, theme), [theme, accent]);
-  const fonts = useMemo(() => resolveFontSet(fontPreset), [fontPreset]);
+  const fonts = useMemo(() => ({ ...resolveFontSet(fontPreset) }), [fontPreset, fontRevision]);
   const textScale = useMemo(
     () => TEXT_SIZE_OPTIONS.find((item) => item.id === textSize)?.scale ?? 1,
     [textSize],

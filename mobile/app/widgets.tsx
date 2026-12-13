@@ -32,7 +32,7 @@ export default function HomeWidgetsScreen() {
   const { colors, privacy, currency, locale } = useTheme();
 
   const accounts = useGetAccounts();
-  const transactions = useTransactionFeed({ limit: 150 });
+  const transactions = useTransactionFeed({ limit: 200 });
   const safeToSpend = useSafeToSpend();
   const splitGroups = useSplitGroups();
 

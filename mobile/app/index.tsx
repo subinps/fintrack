@@ -52,7 +52,6 @@ export default function IndexScreen() {
     }
 
     let alive = true;
-    const startedAt = Date.now();
 
     const finish = (
       target:
@@ -64,11 +63,7 @@ export default function IndexScreen() {
         | '/auth/welcome'
         | '/auth/login',
     ) => {
-      const elapsed = Date.now() - startedAt;
-      const minWait = reduceMotion ? 0 : Math.max(0, 480 - elapsed);
-      setTimeout(() => {
-        if (alive) router.replace(target);
-      }, minWait);
+      if (alive) router.replace(target);
     };
 
     const checkAuth = async () => {

@@ -1,44 +1,11 @@
 import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
-import {
-  Poppins_400Regular,
-  Poppins_500Medium,
-  Poppins_600SemiBold,
-  Poppins_700Bold,
-} from '@expo-google-fonts/poppins';
-import {
-  DMSans_400Regular,
-  DMSans_500Medium,
-  DMSans_600SemiBold,
-  DMSans_700Bold,
-} from '@expo-google-fonts/dm-sans';
-import {
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  PlusJakartaSans_700Bold,
-} from '@expo-google-fonts/plus-jakarta-sans';
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from '@expo-google-fonts/inter';
-import {
-  Lexend_400Regular,
-  Lexend_500Medium,
-  Lexend_600SemiBold,
-  Lexend_700Bold,
-} from '@expo-google-fonts/lexend';
-import {
-  JetBrainsMono_500Medium,
-  JetBrainsMono_600SemiBold,
-} from '@expo-google-fonts/jetbrains-mono';
+import { STARTUP_FONTS } from '../src/design-system/fontLoader';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { AlertProvider } from '../src/context/AlertContext';
 import { FloatingAiButton } from '../src/components/FloatingAiButton';
@@ -52,6 +19,7 @@ import {
 } from '../src/services/pushNotifications';
 import {
   buildWidgetSnapshot,
+  getHomeWidgetStatus,
   hasNativeWidgetSupport,
   syncHomeWidgets,
 } from '../src/services/widgets';
@@ -202,7 +170,8 @@ function PushNotificationBridge() {
 function WidgetBridgeSyncInner() {
   const { privacy, currency, locale } = useTheme();
   const accounts = useGetAccounts();
-  const transactions = useTransactionFeed({ limit: 150 });
+  // Unify limit=200 with (tabs)/index so Overview & Widget sync share one React Query entry.
+  const transactions = useTransactionFeed({ limit: 200 });
   const safeToSpend = useSafeToSpend();
   const splitGroups = useSplitGroups();
 
@@ -230,10 +199,35 @@ function WidgetBridgeSyncInner() {
   return null;
 }
 
+function WidgetBridgeCheck() {
+  const [hasPinnedWidgets, setHasPinnedWidgets] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const refreshStatus = () => {
+      void getHomeWidgetStatus().then((status) => {
+        if (!alive) return;
+        setHasPinnedWidgets(status.balanceCount + status.quickActionsCount + status.pulseCount > 0);
+      });
+    };
+    refreshStatus();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshStatus();
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+
+  if (!hasPinnedWidgets) return null;
+  return <WidgetBridgeSyncInner />;
+}
+
 function WidgetBridgeSync() {
   const { token, isLocalMode } = useAuth();
   if (!(token || isLocalMode) || !hasNativeWidgetSupport()) return null;
-  return <WidgetBridgeSyncInner />;
+  return <WidgetBridgeCheck />;
 }
 
 function AutomationBridgeInner() {
@@ -418,30 +412,7 @@ function Shell() {
 
 export default function RootLayout() {
   const scheme = useColorScheme();
-  const [fontsLoaded] = useFonts({
-    Poppins_400Regular,
-    Poppins_500Medium,
-    Poppins_600SemiBold,
-    Poppins_700Bold,
-    DMSans_400Regular,
-    DMSans_500Medium,
-    DMSans_600SemiBold,
-    DMSans_700Bold,
-    PlusJakartaSans_400Regular,
-    PlusJakartaSans_500Medium,
-    PlusJakartaSans_600SemiBold,
-    PlusJakartaSans_700Bold,
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
-    Lexend_400Regular,
-    Lexend_500Medium,
-    Lexend_600SemiBold,
-    Lexend_700Bold,
-    JetBrainsMono_500Medium,
-    JetBrainsMono_600SemiBold,
-  });
+  const [fontsLoaded] = useFonts(STARTUP_FONTS);
 
   if (!fontsLoaded) {
     return <View style={{ flex: 1, backgroundColor: COLORS[scheme === 'light' ? 'light' : 'dark'].background }} />;
