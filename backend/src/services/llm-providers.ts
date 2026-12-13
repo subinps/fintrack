@@ -1,9 +1,10 @@
-export type LlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+export type LlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'openai_compatible';
 
 export interface LlmProviderConfig {
     provider: LlmProviderId;
     apiKey?: string;
     model?: string;
+    visionModel?: string;
     baseUrl?: string;
 }
 
@@ -20,9 +21,15 @@ export interface AgentToolCall {
     arguments: Record<string, unknown>;
 }
 
+export interface AgentImageAttachment {
+    mimeType: string;
+    base64: string;
+}
+
 export interface AgentChatMessage {
     role: 'system' | 'user' | 'assistant' | 'tool';
     content: string;
+    images?: AgentImageAttachment[];
     toolCallId?: string;
     toolName?: string;
     toolCalls?: AgentToolCall[];
@@ -35,16 +42,30 @@ export interface LlmTurnResult {
     model: string;
 }
 
+export interface ProviderModelInfo {
+    id: string;
+    label: string;
+    description?: string;
+    supportsImage: boolean;
+    supportsTools: boolean;
+    isFree?: boolean;
+    isPreset?: boolean;
+}
+
 export type FetchLike = typeof fetch;
 
 export interface ProviderPreset {
     id: LlmProviderId;
     label: string;
+    shortLabel?: string;
     defaultModel: string;
+    defaultVisionModel: string;
     suggestedModels: string[];
     requiresApiKey: boolean;
     supportsBaseUrl: boolean;
     defaultBaseUrl?: string;
+    keyUrl?: string;
+    keyPortalLabel?: string;
     hint: string;
 }
 
@@ -52,39 +73,79 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     {
         id: 'gemini',
         label: 'Google Gemini',
+        shortLabel: 'Gemini',
         defaultModel: 'gemini-2.5-flash',
-        suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+        defaultVisionModel: 'gemini-2.5-flash',
+        suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
         requiresApiKey: true,
         supportsBaseUrl: false,
-        hint: 'Fast tool calling with Google AI Studio keys.',
+        keyUrl: 'https://aistudio.google.com/apikey',
+        keyPortalLabel: 'Get Gemini API key',
+        hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
+    },
+    {
+        id: 'openrouter',
+        label: 'OpenRouter',
+        shortLabel: 'OpenRouter',
+        defaultModel: 'google/gemini-2.5-flash',
+        defaultVisionModel: 'google/gemini-2.5-flash',
+        suggestedModels: [
+            'google/gemini-2.5-flash',
+            'google/gemini-2.5-pro',
+            'openai/gpt-4.1-mini',
+            'anthropic/claude-sonnet-4',
+            'deepseek/deepseek-chat-v3-0324',
+            'openrouter/free',
+        ],
+        requiresApiKey: true,
+        supportsBaseUrl: false,
+        defaultBaseUrl: 'https://openrouter.ai/api/v1',
+        keyUrl: 'https://openrouter.ai/keys',
+        keyPortalLabel: 'Get OpenRouter key',
+        hint: 'One API key for Gemini, Claude, GPT, DeepSeek & free models with live catalog discovery.',
     },
     {
         id: 'openai',
         label: 'OpenAI',
-        defaultModel: 'gpt-4o-mini',
-        suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+        shortLabel: 'OpenAI',
+        defaultModel: 'gpt-4.1-mini',
+        defaultVisionModel: 'gpt-4.1-mini',
+        suggestedModels: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'],
         requiresApiKey: true,
         supportsBaseUrl: false,
-        hint: 'OpenAI Chat Completions with native tool calling.',
+        keyUrl: 'https://platform.openai.com/api-keys',
+        keyPortalLabel: 'OpenAI API keys',
+        hint: 'OpenAI Chat Completions with native tool calling & vision.',
     },
     {
         id: 'anthropic',
         label: 'Anthropic Claude',
+        shortLabel: 'Claude',
         defaultModel: 'claude-sonnet-4-20250514',
-        suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
+        defaultVisionModel: 'claude-sonnet-4-20250514',
+        suggestedModels: [
+            'claude-sonnet-4-20250514',
+            'claude-opus-4-20250514',
+            'claude-3-7-sonnet-latest',
+            'claude-3-5-haiku-latest',
+        ],
         requiresApiKey: true,
         supportsBaseUrl: false,
-        hint: 'Claude Messages API with native tool use.',
+        keyUrl: 'https://console.anthropic.com/settings/keys',
+        keyPortalLabel: 'Anthropic Console',
+        hint: 'Claude Messages API with native tool use & vision.',
     },
     {
         id: 'openai_compatible',
-        label: 'Custom / OpenAI-Compatible',
+        label: 'Custom / Self-Hosted',
+        shortLabel: 'Custom API',
         defaultModel: 'llama-3.3-70b-versatile',
-        suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'qwen2.5:7b'],
+        defaultVisionModel: 'llama-3.2-90b-vision-preview',
+        suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'deepseek-reasoner', 'qwen2.5:7b'],
         requiresApiKey: false,
         supportsBaseUrl: true,
-        defaultBaseUrl: 'https://openrouter.ai/api/v1',
-        hint: 'Works with OpenRouter, Groq, DeepSeek, Together, Mistral, LM Studio, or Ollama.',
+        defaultBaseUrl: 'https://api.groq.com/openai/v1',
+        hint: 'Groq, DeepSeek, Together, Mistral, LM Studio, or local Ollama endpoints.',
     },
 ];
 
@@ -118,19 +179,14 @@ export function validateProviderBaseUrl(rawUrl: string): string {
 
 /**
  * Gemini's functionDeclaration parameter schema accepts a subset of OpenAPI 3.0.
- * Strip JSON-Schema keywords like $schema / additionalProperties and normalize nullable arrays.
  */
 export function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
     if (!node || typeof node !== 'object' || Array.isArray(node)) {
         return { type: 'object', properties: {} };
     }
-    const input = node as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-
-    for (const [key, value] of Object.entries(input)) {
-        if (key === '$schema' || key === 'additionalProperties' || key === 'default' || key === 'exclusiveMinimum' || key === 'exclusiveMaximum') {
-            continue;
-        }
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+        if (key === '$schema' || key === 'additionalProperties' || key === 'default') continue;
         if (key === 'type' && Array.isArray(value)) {
             const nonNull = value.filter((item) => item !== 'null');
             out.type = typeof nonNull[0] === 'string' ? nonNull[0] : 'string';
@@ -179,6 +235,27 @@ function safeParseArgs(raw: unknown): Record<string, unknown> {
     return {};
 }
 
+function normalizeImageMimeType(raw?: string): string {
+    const clean = (raw || '').trim().toLowerCase();
+    if (clean === 'image/png' || clean === 'image/webp' || clean === 'image/gif' || clean === 'image/jpeg') {
+        return clean;
+    }
+    if (clean === 'image/jpg') return 'image/jpeg';
+    return 'image/jpeg';
+}
+
+function isImageUnsupportedError(message: string): boolean {
+    const lower = message.toLowerCase();
+    return (
+        lower.includes('support image') ||
+        lower.includes('image input') ||
+        lower.includes('multimodal') ||
+        lower.includes('does not accept image') ||
+        lower.includes('vision is not supported') ||
+        lower.includes('image_url')
+    );
+}
+
 async function readErrorBody(response: Response): Promise<string> {
     const raw = await response.text().catch(() => '');
     if (!raw) return `HTTP ${response.status}`;
@@ -191,6 +268,100 @@ async function readErrorBody(response: Response): Promise<string> {
         // Fall back to trimmed text
     }
     return raw.slice(0, 260);
+}
+
+interface OpenRouterCachedEntry {
+    id: string;
+    name: string;
+    supportsImage: boolean;
+    supportsTools: boolean;
+    isFree: boolean;
+}
+
+let openRouterCache: { at: number; items: OpenRouterCachedEntry[] } | null = null;
+
+async function fetchOpenRouterCatalog(fetchImpl: FetchLike = fetch): Promise<OpenRouterCachedEntry[]> {
+    if (openRouterCache && Date.now() - openRouterCache.at < 10 * 60 * 1000) {
+        return openRouterCache.items;
+    }
+    const res = await fetchImpl('https://openrouter.ai/api/v1/models');
+    if (!res.ok) throw new Error(await readErrorBody(res));
+    const json = (await res.json()) as {
+        data?: Array<{
+            id?: string;
+            name?: string;
+            architecture?: { input_modalities?: unknown; modality?: string };
+            supported_parameters?: unknown;
+            pricing?: { prompt?: string | number };
+        }>;
+    };
+    const items: OpenRouterCachedEntry[] = (json.data ?? [])
+        .filter((m): m is NonNullable<typeof m> & { id: string } => Boolean(m?.id))
+        .map((m) => {
+            const modalities = Array.isArray(m.architecture?.input_modalities)
+                ? m.architecture!.input_modalities.map(String)
+                : [];
+            const modalityStr = String(m.architecture?.modality ?? '').toLowerCase();
+            const paramsList = Array.isArray(m.supported_parameters) ? m.supported_parameters.map(String) : [];
+            const promptPrice = Number(m.pricing?.prompt ?? '1');
+            const supportsImage =
+                modalities.length > 0 || modalityStr
+                    ? modalities.includes('image') || modalityStr.includes('image')
+                    : inferModelSupportsImage('openrouter', m.id);
+            const supportsTools = paramsList.length > 0 ? paramsList.includes('tools') : true;
+            const isFree =
+                m.id.endsWith(':free') ||
+                m.id === 'openrouter/free' ||
+                (Number.isFinite(promptPrice) && promptPrice === 0);
+            return {
+                id: m.id,
+                name: m.name?.trim() || m.id,
+                supportsImage,
+                supportsTools,
+                isFree,
+            };
+        });
+    if (items.length > 0) {
+        openRouterCache = { at: Date.now(), items };
+    }
+    return items;
+}
+
+async function fetchOpenRouterVisionFallbacks(
+    preferFree: boolean,
+    needsTools: boolean,
+    excludeModel: string,
+    fetchImpl: FetchLike,
+): Promise<string[]> {
+    const fallbacks = ['google/gemini-2.5-flash', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini'];
+    try {
+        const items = await fetchOpenRouterCatalog(fetchImpl);
+        const candidates = items.filter(
+            (m) =>
+                m.supportsImage &&
+                m.id !== excludeModel &&
+                m.id !== 'openrouter/free' &&
+                (!needsTools || m.supportsTools) &&
+                (!preferFree || m.isFree),
+        );
+        const ids = candidates.slice(0, 6).map((m) => m.id);
+        return ids.length > 0 ? ids : fallbacks.filter((id) => id !== excludeModel);
+    } catch {
+        return fallbacks.filter((id) => id !== excludeModel);
+    }
+}
+
+function inferModelSupportsImage(provider: LlmProviderId, modelId: string): boolean {
+    const lower = modelId.toLowerCase();
+    if (provider === 'gemini') {
+        return /gemini|gemma-3/.test(lower) && !/embedding|aqa/.test(lower);
+    }
+    if (provider === 'anthropic') {
+        return /claude-3|claude-sonnet-4|claude-opus-4|claude-haiku-4|claude-3-5|claude-3-7/.test(lower);
+    }
+    return /(gpt-4o|gpt-4\.1|gpt-5|chatgpt-4o|o1|o3|o4|gemini|claude-3|claude-sonnet-4|claude-opus-4|llama-3\.2-11b|llama-3\.2-90b|llama-4|pixtral|qwen.*vl|gemma-3|llava|vision|-vl)/.test(
+        lower,
+    );
 }
 
 async function callGeminiTurn(
@@ -210,7 +381,22 @@ async function callGeminiTurn(
     for (const msg of messages) {
         if (msg.role === 'system') continue;
         if (msg.role === 'user') {
-            contents.push({ role: 'user', parts: [{ text: msg.content }] });
+            const parts: Array<Record<string, unknown>> = [];
+            for (const img of msg.images ?? []) {
+                if (!img.base64) continue;
+                parts.push({
+                    inlineData: {
+                        mimeType: normalizeImageMimeType(img.mimeType),
+                        data: img.base64,
+                    },
+                });
+            }
+            parts.push({
+                text:
+                    msg.content.trim() ||
+                    'Inspect this receipt/image and extract any transaction details or ask clarifying questions.',
+            });
+            contents.push({ role: 'user', parts });
         } else if (msg.role === 'assistant') {
             const parts: Array<Record<string, unknown>> = [];
             if (msg.content) parts.push({ text: msg.content });
@@ -311,7 +497,7 @@ async function callGeminiTurn(
 }
 
 async function callOpenAiCompatibleTurn(
-    provider: 'openai' | 'openai_compatible',
+    provider: 'openai' | 'openrouter' | 'openai_compatible',
     baseUrl: string,
     apiKey: string,
     model: string,
@@ -341,29 +527,31 @@ async function callOpenAiCompatibleTurn(
                 content: msg.content,
             };
         }
+        if (msg.role === 'user' && msg.images?.length) {
+            const parts: Array<Record<string, unknown>> = [
+                {
+                    type: 'text',
+                    text:
+                        msg.content.trim() ||
+                        'Inspect this receipt/image and extract any transaction details or ask clarifying questions.',
+                },
+            ];
+            for (const img of msg.images) {
+                if (!img.base64) continue;
+                parts.push({
+                    type: 'image_url',
+                    image_url: { url: `data:${normalizeImageMimeType(img.mimeType)};base64,${img.base64}` },
+                });
+            }
+            return { role: 'user', content: parts };
+        }
         return {
             role: msg.role,
             content: msg.content,
         };
     });
 
-    const body: Record<string, unknown> = {
-        model,
-        messages: mappedMessages,
-        temperature: 0.2,
-    };
-    if (tools.length > 0) {
-        body.tools = tools.map((tool) => ({
-            type: 'function',
-            function: {
-                name: tool.name,
-                description: tool.description,
-                parameters: tool.inputSchema,
-            },
-        }));
-        body.tool_choice = 'auto';
-    }
-
+    const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
     };
@@ -372,30 +560,81 @@ async function callOpenAiCompatibleTurn(
     }
 
     const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
-    const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-    });
 
-    if (!response.ok) {
-        const label = provider === 'openai' ? 'OpenAI' : 'Custom provider';
-        throw new Error(`${label} error: ${await readErrorBody(response)}`);
-    }
-
-    const payload = (await response.json()) as {
-        choices?: Array<{
-            message?: {
-                content?: string | null;
-                tool_calls?: Array<{
-                    id?: string;
-                    function?: { name?: string; arguments?: string };
-                }>;
-            };
-        }>;
+    const invoke = async (targetModel: string) => {
+        const body: Record<string, unknown> = {
+            model: targetModel,
+            messages: mappedMessages,
+            temperature: 0.2,
+        };
+        if (tools.length > 0) {
+            body.tools = tools.map((tool) => ({
+                type: 'function',
+                function: {
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.inputSchema,
+                },
+            }));
+            body.tool_choice = 'auto';
+        }
+        const response = await fetchImpl(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(body),
+        });
+        if (!response.ok) {
+            return { ok: false as const, error: await readErrorBody(response) };
+        }
+        const payload = (await response.json()) as {
+            choices?: Array<{
+                message?: {
+                    content?: string | null;
+                    tool_calls?: Array<{
+                        id?: string;
+                        function?: { name?: string; arguments?: string };
+                    }>;
+                };
+            }>;
+        };
+        return { ok: true as const, payload, model: targetModel };
     };
 
-    const message = payload.choices?.[0]?.message;
+    let attempt = await invoke(model);
+    if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
+        const isOpenRouter = provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai');
+        if (isOpenRouter) {
+            const preferFree = model.includes(':free') || model === 'openrouter/free';
+            const candidates = await fetchOpenRouterVisionFallbacks(
+                preferFree,
+                tools.length > 0,
+                model,
+                fetchImpl,
+            );
+            for (const candidate of candidates) {
+                const retry = await invoke(candidate);
+                if (retry.ok) {
+                    attempt = retry;
+                    break;
+                }
+            }
+        }
+        if (!attempt.ok) {
+            throw new Error(
+                `Model "${model}" does not support image input. Choose a vision-capable model (such as Gemini 2.5 Flash, GPT-4.1 mini, Claude, or OpenRouter google/gemini-2.5-flash) in AI Setup.`,
+            );
+        }
+    } else if (!attempt.ok) {
+        const label =
+            provider === 'openai'
+                ? 'OpenAI'
+                : provider === 'openrouter'
+                  ? 'OpenRouter'
+                  : 'Custom provider';
+        throw new Error(`${label} error: ${attempt.error}`);
+    }
+
+    const message = attempt.payload.choices?.[0]?.message;
     const toolCalls: AgentToolCall[] = (message?.tool_calls ?? [])
         .filter((call) => Boolean(call.function?.name))
         .map((call, idx) => ({
@@ -408,7 +647,7 @@ async function callOpenAiCompatibleTurn(
         text: (message?.content ?? '').trim(),
         toolCalls,
         provider,
-        model,
+        model: attempt.model,
     };
 }
 
@@ -429,7 +668,29 @@ async function callAnthropicTurn(
     for (const msg of messages) {
         if (msg.role === 'system') continue;
         if (msg.role === 'user') {
-            mappedMessages.push({ role: 'user', content: msg.content });
+            if (msg.images?.length) {
+                const blocks: Array<Record<string, unknown>> = [];
+                for (const img of msg.images) {
+                    if (!img.base64) continue;
+                    blocks.push({
+                        type: 'image',
+                        source: {
+                            type: 'base64',
+                            media_type: normalizeImageMimeType(img.mimeType),
+                            data: img.base64,
+                        },
+                    });
+                }
+                blocks.push({
+                    type: 'text',
+                    text:
+                        msg.content.trim() ||
+                        'Inspect this receipt/image and extract any transaction details or ask clarifying questions.',
+                });
+                mappedMessages.push({ role: 'user', content: blocks });
+            } else {
+                mappedMessages.push({ role: 'user', content: msg.content });
+            }
         } else if (msg.role === 'assistant') {
             const blocks: Array<Record<string, unknown>> = [];
             if (msg.content) blocks.push({ type: 'text', text: msg.content });
@@ -524,7 +785,10 @@ export async function callProviderTurn(params: {
 }): Promise<LlmTurnResult> {
     const { config, messages, tools = [], fetchImpl = fetch } = params;
     const preset = getProviderPreset(config.provider);
-    const model = (config.model || preset.defaultModel).trim();
+    const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
+    const chosenModel = hasImages
+        ? (config.visionModel || config.model || preset.defaultVisionModel || preset.defaultModel).trim()
+        : (config.model || preset.defaultModel).trim();
     const apiKey = (config.apiKey ?? '').trim();
 
     if (preset.requiresApiKey && !apiKey) {
@@ -532,17 +796,169 @@ export async function callProviderTurn(params: {
     }
 
     if (config.provider === 'gemini') {
-        return callGeminiTurn(apiKey, model, messages, tools, fetchImpl);
+        return callGeminiTurn(apiKey, chosenModel, messages, tools, fetchImpl);
     }
 
     if (config.provider === 'anthropic') {
-        return callAnthropicTurn(apiKey, model, messages, tools, fetchImpl);
+        return callAnthropicTurn(apiKey, chosenModel, messages, tools, fetchImpl);
     }
 
     if (config.provider === 'openai') {
-        return callOpenAiCompatibleTurn('openai', 'https://api.openai.com/v1', apiKey, model, messages, tools, fetchImpl);
+        return callOpenAiCompatibleTurn('openai', 'https://api.openai.com/v1', apiKey, chosenModel, messages, tools, fetchImpl);
+    }
+
+    if (config.provider === 'openrouter') {
+        return callOpenAiCompatibleTurn('openrouter', 'https://openrouter.ai/api/v1', apiKey, chosenModel, messages, tools, fetchImpl);
     }
 
     const baseUrl = validateProviderBaseUrl(config.baseUrl || preset.defaultBaseUrl || '');
-    return callOpenAiCompatibleTurn('openai_compatible', baseUrl, apiKey, model, messages, tools, fetchImpl);
+    return callOpenAiCompatibleTurn('openai_compatible', baseUrl, apiKey, chosenModel, messages, tools, fetchImpl);
+}
+
+export async function listAvailableProviderModels(params: {
+    provider: LlmProviderId;
+    apiKey?: string;
+    baseUrl?: string;
+    fetchImpl?: FetchLike;
+}): Promise<{ models: ProviderModelInfo[]; source: 'live' | 'preset'; error?: string }> {
+    const { provider, fetchImpl = fetch } = params;
+    const preset = getProviderPreset(provider);
+    const apiKey = (params.apiKey ?? '').trim();
+
+    const presetItems: ProviderModelInfo[] = preset.suggestedModels.map((id, idx) => ({
+        id,
+        label: id,
+        description: idx === 0 ? 'Recommended' : 'Preset model',
+        supportsImage: inferModelSupportsImage(provider, id),
+        supportsTools: true,
+        isFree: id.endsWith(':free') || id === 'openrouter/free',
+        isPreset: true,
+    }));
+    const presetSet = new Set(preset.suggestedModels);
+
+    const merge = (live: ProviderModelInfo[]): ProviderModelInfo[] => {
+        const map = new Map<string, ProviderModelInfo>();
+        for (const item of presetItems) map.set(item.id, item);
+        for (const item of live) {
+            const prev = map.get(item.id);
+            map.set(item.id, prev ? { ...item, isPreset: prev.isPreset } : item);
+        }
+        return Array.from(map.values()).sort((a, b) => {
+            if (Boolean(a.isPreset) !== Boolean(b.isPreset)) return a.isPreset ? -1 : 1;
+            if (a.supportsImage !== b.supportsImage) return a.supportsImage ? -1 : 1;
+            return a.id.localeCompare(b.id);
+        });
+    };
+
+    try {
+        if (provider === 'gemini') {
+            if (!apiKey) return { models: presetItems, source: 'preset' };
+            const res = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models', {
+                headers: { 'x-goog-api-key': apiKey },
+            });
+            if (!res.ok) throw new Error(await readErrorBody(res));
+            const json = (await res.json()) as {
+                models?: Array<{
+                    name?: string;
+                    displayName?: string;
+                    supportedGenerationMethods?: string[];
+                }>;
+            };
+            const live: ProviderModelInfo[] = (json.models ?? [])
+                .filter((m) => Boolean(m.name) && (m.supportedGenerationMethods ?? []).includes('generateContent'))
+                .map((m) => {
+                    const id = String(m.name).replace(/^models\//, '');
+                    return {
+                        id,
+                        label: m.displayName?.trim() || id,
+                        description: m.displayName?.trim() && m.displayName !== id ? id : undefined,
+                        supportsImage: inferModelSupportsImage('gemini', id),
+                        supportsTools: true,
+                        isPreset: presetSet.has(id),
+                    };
+                })
+                .filter((m) => !/embedding|imagen|veo|aqa/i.test(m.id));
+            return { models: merge(live), source: 'live' };
+        }
+
+        if (provider === 'anthropic') {
+            if (!apiKey) return { models: presetItems, source: 'preset' };
+            const res = await fetchImpl('https://api.anthropic.com/v1/models', {
+                headers: {
+                    'x-api-key': apiKey,
+                    'anthropic-version': '2023-06-01',
+                },
+            });
+            if (!res.ok) throw new Error(await readErrorBody(res));
+            const json = (await res.json()) as {
+                data?: Array<{ id?: string; display_name?: string }>;
+            };
+            const live: ProviderModelInfo[] = (json.data ?? [])
+                .filter((m): m is { id: string; display_name?: string } => Boolean(m.id))
+                .map((m) => ({
+                    id: m.id,
+                    label: m.display_name?.trim() || m.id,
+                    description: m.display_name?.trim() && m.display_name !== m.id ? m.id : undefined,
+                    supportsImage: inferModelSupportsImage('anthropic', m.id),
+                    supportsTools: true,
+                    isPreset: presetSet.has(m.id),
+                }));
+            return { models: merge(live), source: 'live' };
+        }
+
+        if (provider === 'openrouter') {
+            const entries = await fetchOpenRouterCatalog(fetchImpl);
+            const live: ProviderModelInfo[] = entries.map((m) => ({
+                id: m.id,
+                label: m.name,
+                description: m.name !== m.id ? m.id : undefined,
+                supportsImage: m.supportsImage,
+                supportsTools: m.supportsTools,
+                isFree: m.isFree,
+                isPreset: presetSet.has(m.id),
+            }));
+            return { models: merge(live), source: 'live' };
+        }
+
+        const base =
+            provider === 'openai'
+                ? 'https://api.openai.com/v1'
+                : validateProviderBaseUrl(params.baseUrl || preset.defaultBaseUrl || '');
+        if (provider === 'openai' && !apiKey) {
+            return { models: presetItems, source: 'preset' };
+        }
+
+        const root = base.replace(/\/chat\/completions$/, '');
+        const headers: Record<string, string> = {};
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+        const res = await fetchImpl(`${root}/models`, { headers });
+        if (!res.ok) throw new Error(await readErrorBody(res));
+        const json = (await res.json()) as {
+            data?: Array<{ id?: string; name?: string }>;
+        };
+        const live: ProviderModelInfo[] = (json.data ?? [])
+            .filter((m): m is { id: string; name?: string } => Boolean(m?.id))
+            .filter((m) =>
+                provider === 'openai'
+                    ? /^(gpt-|o1|o3|o4|chatgpt-)/i.test(m.id) &&
+                      !/(realtime|audio|tts|whisper|embedding|dall-e|moderation|transcribe)/i.test(m.id)
+                    : true,
+            )
+            .map((m) => ({
+                id: m.id,
+                label: m.name?.trim() || m.id,
+                description: m.name?.trim() && m.name !== m.id ? m.id : undefined,
+                supportsImage: inferModelSupportsImage(provider, m.id),
+                supportsTools: true,
+                isFree: m.id.endsWith(':free'),
+                isPreset: presetSet.has(m.id),
+            }));
+        return { models: merge(live), source: 'live' };
+    } catch (error) {
+        return {
+            models: presetItems,
+            source: 'preset',
+            error: error instanceof Error ? error.message : 'Could not fetch live models',
+        };
+    }
 }

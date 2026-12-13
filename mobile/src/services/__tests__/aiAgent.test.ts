@@ -75,7 +75,17 @@ describe('Mobile AI agent & BYOK providers', () => {
     const oa = await getProviderCredentials('openai');
     expect(oa.apiKey).toBe('sk-openai-1');
     expect(oa.model).toBe('gpt-4.1-mini');
-    expect(oa.visionModel).toBe('gpt-4o-mini');
+    expect(oa.visionModel).toBe('gpt-4.1-mini');
+
+    await saveProviderCredentials('openrouter', {
+      apiKey: 'sk-or-1',
+      model: 'google/gemini-2.5-flash',
+      visionModel: 'google/gemini-2.5-flash',
+    });
+    const orCreds = await getProviderCredentials('openrouter');
+    expect(orCreds.apiKey).toBe('sk-or-1');
+    expect(orCreds.model).toBe('google/gemini-2.5-flash');
+    expect(orCreds.visionModel).toBe('google/gemini-2.5-flash');
   });
 
   it('executes local SQLite ledger tools for offline FinTrack AI', async () => {

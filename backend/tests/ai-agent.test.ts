@@ -231,3 +231,36 @@ test('encryptSecrets and decryptSecrets roundtrip preserves multi-provider AI se
     const decrypted = decryptSecrets(encryptedSecrets, secretsIv) as unknown as typeof payload;
     assert.deepEqual(decrypted, payload);
 });
+
+test('callProviderTurn routes first-class openrouter requests and prefers visionModel for image turns', async () => {
+    let seenUrl = '';
+    let seenBody: Record<string, unknown> | null = null;
+    const result = await callProviderTurn({
+        config: {
+            provider: 'openrouter',
+            apiKey: 'or-key',
+            model: 'deepseek/deepseek-chat-v3-0324',
+            visionModel: 'google/gemini-2.5-flash',
+        },
+        messages: [
+            {
+                role: 'user',
+                content: 'Scan this bill',
+                images: [{ mimeType: 'image/jpeg', base64: 'ZmFrZV9pbWFnZQ==' }],
+            },
+        ],
+        fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+            seenUrl = String(url);
+            seenBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+            return new Response(
+                JSON.stringify({ choices: [{ message: { content: 'Looks like ₹250 cafe receipt.' } }] }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+        }) as typeof fetch,
+    });
+
+    assert.equal(seenUrl, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(seenBody?.['model'], 'google/gemini-2.5-flash');
+    assert.equal(result.provider, 'openrouter');
+    assert.equal(result.model, 'google/gemini-2.5-flash');
+});

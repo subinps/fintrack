@@ -6,17 +6,24 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  ImagePlus,
   KeyRound,
   Loader2,
   Maximize2,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -27,6 +34,7 @@ import { cn } from '@/lib/utils';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { AiAssistantMark } from '@/components/system/SurfacePrimitives';
 import { ChatMarkdown } from './ChatMarkdown';
+import { useAuth } from '../context/AuthContext';
 import {
   useAddAccount,
   useAddCategory,
@@ -55,11 +63,13 @@ import {
   useAiProviders,
   useAiTools,
   useExecuteAiTool,
+  useListAiModels,
   useRunAiAgent,
   useSaveSyncedAiSettings,
   useSyncedAiSettings,
   useTestAiProvider,
   type AiChatItem,
+  type AiImageAttachment,
   type AiWriteMode,
   type AiWritePolicy,
   type ExecutedToolTrace,
@@ -67,7 +77,47 @@ import {
   type StoredAiAgentConfig,
   type SuggestedAccountSpec,
   type WebLlmProviderId,
+  type WebProviderModelInfo,
 } from '../hooks/useAiAgent';
+
+const CUSTOM_HOST_PRESETS = [
+  { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
+  { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
+  { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  { label: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
+] as const;
+
+async function encodeReceiptImageFile(file: File): Promise<AiImageAttachment> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read image'));
+      el.src = objectUrl;
+    });
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 800) * scale));
+    const height = Math.max(1, Math.round((img.height || 800) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable');
+    ctx.drawImage(img, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const base64 = dataUrl.split(',')[1] ?? '';
+    return {
+      mimeType: 'image/jpeg',
+      base64,
+      dataUrl,
+      name: file.name,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 const QUICK_PROMPTS = [
   'Record ₹240 coffee expense',
@@ -754,6 +804,7 @@ export function AiAgentWorkspace({
   const addCategory = useAddCategory();
   const approveTx = useApproveTransaction();
   const testProvider = useTestAiProvider();
+  const listModelsMutation = useListAiModels();
   const runAgent = useRunAiAgent();
   const executeTool = useExecuteAiTool();
 
@@ -763,11 +814,19 @@ export function AiAgentWorkspace({
   const [defaultMemAccount, setDefaultMemAccount] = useState('');
   const [messages, setMessages] = useState<AiChatItem[]>(() => loadAiThread());
   const [draft, setDraft] = useState('');
+  const [pendingImages, setPendingImages] = useState<AiImageAttachment[]>([]);
   const [liveStatus, setLiveStatus] = useState('Understanding your request…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [modelPickerTarget, setModelPickerTarget] = useState<'text' | 'vision' | null>(null);
+  const [modelSearch, setModelSearch] = useState('');
+  const [modelFilter, setModelFilter] = useState<'ALL' | 'VISION' | 'FREE'>('ALL');
+  const [fetchedModels, setFetchedModels] = useState<WebProviderModelInfo[]>([]);
+  const [modelSource, setModelSource] = useState<'live' | 'preset'>('preset');
   const bottomRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   const handleCopyMessage = async (msgId: string, content: string) => {
     try {
@@ -780,7 +839,7 @@ export function AiAgentWorkspace({
   };
   const hydratedSyncRef = useRef(false);
 
-  const providers = providersQuery.data ?? [];
+  const providers = useMemo(() => providersQuery.data ?? [], [providersQuery.data]);
   const activePreset = useMemo(
     () => providers.find((item) => item.id === config.provider) ?? providers[0],
     [providers, config.provider],
@@ -794,9 +853,74 @@ export function AiAgentWorkspace({
   const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
     const entry = initial.entries[initial.provider];
-    const configured = initial.provider === 'openai_compatible' ? Boolean(entry.baseUrl.trim()) : Boolean(entry.apiKey.trim());
+    const configured = initial.provider === 'openai_compatible' ? Boolean(entry?.baseUrl?.trim()) : Boolean(entry?.apiKey?.trim());
     return configured ? 'chat' : 'setup';
   });
+
+  const handleFetchModels = async (
+    targetProvider: WebLlmProviderId = config.provider,
+    overrideKey?: string,
+    overrideBaseUrl?: string,
+    notify = false,
+  ) => {
+    const entry = config.entries[targetProvider];
+    try {
+      const res = await listModelsMutation.mutateAsync({
+        provider: targetProvider,
+        apiKey: overrideKey ?? entry?.apiKey,
+        baseUrl: overrideBaseUrl ?? entry?.baseUrl,
+      });
+      setFetchedModels(res.models);
+      setModelSource(res.source);
+      if (notify) {
+        if (res.source === 'live') {
+          toast.success(`Loaded ${res.models.length} live models`);
+        } else if (res.error) {
+          toast.info(`Using curated models (${res.error})`);
+        }
+      }
+    } catch (error) {
+      if (notify) {
+        toast.error(error instanceof Error ? error.message : 'Could not fetch live models');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (view !== 'setup') return;
+    setModelPickerTarget(null);
+    setModelSearch('');
+    void handleFetchModels(config.provider, activeEntry?.apiKey, activeEntry?.baseUrl, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, config.provider]);
+
+  const catalogModels = useMemo<WebProviderModelInfo[]>(() => {
+    if (fetchedModels.length > 0) return fetchedModels;
+    return (activePreset?.suggestedModels ?? []).map((id, idx) => ({
+      id,
+      label: id,
+      description: idx === 0 ? 'Recommended' : 'Preset model',
+      supportsImage: true,
+      supportsTools: true,
+      isFree: id.endsWith(':free') || id === 'openrouter/free',
+      isPreset: true,
+    }));
+  }, [fetchedModels, activePreset]);
+
+  const filteredCatalogModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    return catalogModels.filter((m) => {
+      if (modelFilter === 'VISION' && !m.supportsImage) return false;
+      if (modelFilter === 'FREE' && !m.isFree) return false;
+      if (modelPickerTarget === 'vision' && !m.supportsImage && !q) return false;
+      if (!q) return true;
+      return (
+        m.id.toLowerCase().includes(q) ||
+        m.label.toLowerCase().includes(q) ||
+        (m.description?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [catalogModels, modelSearch, modelFilter, modelPickerTarget]);
 
   const paymentAccounts = useMemo(
     () =>
@@ -825,14 +949,17 @@ export function AiAgentWorkspace({
     hydratedSyncRef.current = true;
 
     if (remote) {
+      const mergedEntries = { ...config.entries };
+      (Object.keys(mergedEntries) as WebLlmProviderId[]).forEach((key) => {
+        if (remote.entries?.[key]) {
+          mergedEntries[key] = { ...mergedEntries[key], ...remote.entries[key] };
+        }
+      });
       const nextConfig: StoredAiAgentConfig = {
-        provider: remote.provider,
+        provider: remote.provider && remote.provider in mergedEntries ? remote.provider : config.provider,
         writePolicy: remote.writePolicy,
         writeMode: remote.writeMode,
-        entries: {
-          ...config.entries,
-          ...remote.entries,
-        },
+        entries: mergedEntries,
       };
       setConfig(nextConfig);
       saveStoredAiConfig(nextConfig);
@@ -936,30 +1063,69 @@ export function AiAgentWorkspace({
     syncSettingsToServer(config, next);
   };
 
+  const handlePickImageFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const picked = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 3 - pendingImages.length);
+    if (picked.length === 0) {
+      toast.error('Select a valid image (PNG, JPG, WebP)');
+      return;
+    }
+    try {
+      const encoded = await Promise.all(picked.map(encodeReceiptImageFile));
+      setPendingImages((prev) => [...prev, ...encoded].slice(0, 3));
+    } catch {
+      toast.error('Could not process that image');
+    }
+  };
+
   const handleSend = async (overrideText?: string) => {
     const prompt = (overrideText ?? draft).trim();
-    if (!prompt || runAgent.isPending) return;
+    const attached = overrideText ? [] : pendingImages;
+    if ((!prompt && attached.length === 0) || runAgent.isPending) return;
     if (!isConfigured) {
       setView('setup');
       toast.error('Set up your AI API key first.');
       return;
     }
 
-    const userItem: AiChatItem = { id: `u_${Date.now()}`, role: 'user', content: prompt };
+    const userItem: AiChatItem = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      content: prompt || 'Inspect this receipt image and extract transaction details.',
+      ...(attached.length > 0 ? { images: attached } : {}),
+    };
     const nextThread = [...messages, userItem];
     setMessages(nextThread);
-    if (!overrideText) setDraft('');
-    setLiveStatus(`Asking ${activePreset?.label ?? 'AI'}…`);
+    if (!overrideText) {
+      setDraft('');
+      setPendingImages([]);
+    }
+    setLiveStatus(
+      attached.length > 0
+        ? `Scanning receipt with ${activeEntry.visionModel || activePreset?.defaultVisionModel || activeEntry.model}…`
+        : `Asking ${activePreset?.label ?? 'AI'}…`,
+    );
 
     try {
       const result = await runAgent.mutateAsync({
         provider: config.provider,
         apiKey: activeEntry.apiKey,
         model: activeEntry.model,
+        visionModel: activeEntry.visionModel || activePreset?.defaultVisionModel || activeEntry.model,
         baseUrl: activeEntry.baseUrl,
         messages: nextThread
           .filter((item) => item.id !== 'welcome')
-          .map((item) => ({ role: item.role, content: item.content })),
+          .map((item) => ({
+            role: item.role,
+            content: item.content,
+            ...(item.images?.some((img) => Boolean(img.base64))
+              ? {
+                  images: item.images
+                    .filter((img) => Boolean(img.base64))
+                    .map((img) => ({ mimeType: img.mimeType, base64: img.base64 })),
+                }
+              : {}),
+          })),
         memories,
         writePolicy: config.writePolicy,
         writeMode: config.writeMode,
@@ -1303,95 +1469,349 @@ export function AiAgentWorkspace({
         </div>
       ) : view === 'setup' ? (
         <div className="flex-1 overflow-y-auto p-5">
-          <div className="mx-auto max-w-md space-y-4">
-            <div className="flex items-center justify-between gap-2">
+          <div className="mx-auto max-w-xl space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-primary" />
-                <h2 className="text-[15px] font-semibold text-foreground">AI Provider (BYOK)</h2>
+                <div>
+                  <h2 className="text-[15px] font-semibold text-foreground">AI Provider Setup (BYOK)</h2>
+                  <p className="text-[11.5px] text-muted-foreground">
+                    Synced encrypted to your FinTrack account across Web &amp; Mobile
+                  </p>
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-muted-foreground">
-                <ShieldCheck className="h-3 w-3 text-primary" />
-                Synced & encrypted
+              <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[11px] font-medium text-success">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Encrypted sync
               </span>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor={compact ? 'ai-provider-drawer' : 'ai-provider'}>Provider</Label>
-              <Select
-                value={config.provider}
-                onValueChange={(value) =>
-                  setConfig((prev) => ({ ...prev, provider: value as WebLlmProviderId }))
-                }
-              >
-                <SelectTrigger id={compact ? 'ai-provider-drawer' : 'ai-provider'}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {providers.map((preset) => (
-                    <SelectItem key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            {/* Provider Selector Cards */}
+            <div className="space-y-2">
+              <Label className="text-xs text-muted-foreground">Choose provider</Label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {providers.map((preset) => {
+                  const selected = config.provider === preset.id;
+                  const entry = config.entries[preset.id];
+                  const ready = preset.requiresApiKey
+                    ? Boolean(entry?.apiKey?.trim())
+                    : Boolean(entry?.baseUrl?.trim());
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setConfig((prev) => ({ ...prev, provider: preset.id }))
+                      }
+                      className={cn(
+                        'flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all',
+                        selected
+                          ? 'border-primary bg-primary-soft/55 ring-2 ring-primary/20'
+                          : 'border-border bg-surface hover:border-border-strong',
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="truncate text-[12.5px] font-semibold text-foreground">
+                          {preset.shortLabel || preset.label}
+                        </span>
+                        <span
+                          className={cn(
+                            'h-2 w-2 shrink-0 rounded-full',
+                            ready ? 'bg-success' : 'bg-muted-foreground/30',
+                          )}
+                          title={ready ? 'Configured' : 'Needs key'}
+                        />
+                      </div>
+                      <span className="line-clamp-1 font-mono text-[10.5px] text-muted-foreground">
+                        {entry?.model || preset.defaultModel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
               {activePreset ? (
-                <p className="text-[12px] text-muted-foreground">{activePreset.hint}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/65 px-3 py-2">
+                  <p className="text-[11.5px] text-muted-foreground">{activePreset.hint}</p>
+                  {activePreset.keyUrl ? (
+                    <a
+                      href={activePreset.keyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold text-primary hover:underline"
+                    >
+                      {activePreset.keyPortalLabel || 'Get API key'}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : null}
+                </div>
               ) : null}
             </div>
 
             {activePreset?.supportsBaseUrl ? (
-              <div className="space-y-1.5">
-                <Label htmlFor={compact ? 'ai-base-url-drawer' : 'ai-base-url'}>Base URL</Label>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <Label htmlFor={compact ? 'ai-base-url-drawer' : 'ai-base-url'}>Base URL</Label>
+                  <div className="flex flex-wrap gap-1">
+                    {CUSTOM_HOST_PRESETS.map((host) => (
+                      <button
+                        key={host.label}
+                        type="button"
+                        onClick={() => {
+                          updateActiveEntry({ baseUrl: host.baseUrl });
+                          void handleFetchModels(config.provider, activeEntry.apiKey, host.baseUrl, true);
+                        }}
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                          activeEntry.baseUrl.trim().replace(/\/+$/, '') === host.baseUrl
+                            ? 'border-primary bg-primary-soft text-primary-strong'
+                            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {host.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <Input
                   id={compact ? 'ai-base-url-drawer' : 'ai-base-url'}
                   value={activeEntry.baseUrl}
                   onChange={(e) => updateActiveEntry({ baseUrl: e.target.value })}
-                  placeholder="https://openrouter.ai/api/v1"
+                  placeholder="https://api.groq.com/openai/v1"
                 />
               </div>
             ) : null}
 
             <div className="space-y-1.5">
               <Label htmlFor={compact ? 'ai-api-key-drawer' : 'ai-api-key'}>
-                API Key {activePreset?.requiresApiKey ? '' : '(optional for local endpoints)'}
+                {activePreset?.shortLabel || activePreset?.label} API Key{' '}
+                {activePreset?.requiresApiKey ? '' : '(optional for local endpoints)'}
               </Label>
-              <Input
-                id={compact ? 'ai-api-key-drawer' : 'ai-api-key'}
-                type="password"
-                value={activeEntry.apiKey}
-                onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
-                placeholder="Paste your provider API key"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Stored in this browser only and cleared when you sign out.
-              </p>
+              <div className="relative flex items-center">
+                <Input
+                  id={compact ? 'ai-api-key-drawer' : 'ai-api-key'}
+                  type={showApiKey ? 'text' : 'password'}
+                  value={activeEntry.apiKey}
+                  onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
+                  placeholder="Paste your provider API key"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey((prev) => !prev)}
+                  aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                  className="absolute right-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor={compact ? 'ai-model-drawer' : 'ai-model'}>Model</Label>
-              <Input
-                id={compact ? 'ai-model-drawer' : 'ai-model'}
-                value={activeEntry.model}
-                onChange={(e) => updateActiveEntry({ model: e.target.value })}
-                placeholder={activePreset?.defaultModel}
-              />
+            {/* Dual Model Pickers: Text & Receipt/Image Vision */}
+            <div className="space-y-3 rounded-xl border border-border bg-surface/50 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[12.5px] font-semibold text-foreground">Models (Text &amp; Vision)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Source:{' '}
+                    <span className="font-medium text-foreground">
+                      {modelSource === 'live' ? `Live API (${catalogModels.length})` : 'Curated presets'}
+                    </span>
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-[11px]"
+                  disabled={listModelsMutation.isPending}
+                  onClick={() =>
+                    void handleFetchModels(config.provider, activeEntry.apiKey, activeEntry.baseUrl, true)
+                  }
+                >
+                  {listModelsMutation.isPending ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  Fetch live models
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor={compact ? 'ai-model-drawer' : 'ai-model'} className="text-[11.5px]">
+                      Text &amp; Tools Model
+                    </Label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelFilter('ALL');
+                        setModelPickerTarget((prev) => (prev === 'text' ? null : 'text'));
+                      }}
+                      className="text-[11px] font-medium text-primary hover:underline"
+                    >
+                      {modelPickerTarget === 'text' ? 'Close list' : 'Browse'}
+                    </button>
+                  </div>
+                  <Input
+                    id={compact ? 'ai-model-drawer' : 'ai-model'}
+                    value={activeEntry.model}
+                    onChange={(e) => updateActiveEntry({ model: e.target.value })}
+                    placeholder={activePreset?.defaultModel}
+                    className="h-8 font-mono text-[12px]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor={compact ? 'ai-vision-model-drawer' : 'ai-vision-model'} className="text-[11.5px]">
+                      Receipt / Image Model
+                    </Label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelFilter('VISION');
+                        setModelPickerTarget((prev) => (prev === 'vision' ? null : 'vision'));
+                      }}
+                      className="text-[11px] font-medium text-primary hover:underline"
+                    >
+                      {modelPickerTarget === 'vision' ? 'Close list' : 'Browse Vision'}
+                    </button>
+                  </div>
+                  <Input
+                    id={compact ? 'ai-vision-model-drawer' : 'ai-vision-model'}
+                    value={activeEntry.visionModel || ''}
+                    onChange={(e) => updateActiveEntry({ visionModel: e.target.value })}
+                    placeholder={activePreset?.defaultVisionModel || activePreset?.defaultModel}
+                    className="h-8 font-mono text-[12px]"
+                  />
+                </div>
+              </div>
+
+              {/* Quick Suggested Pills */}
               {activePreset?.suggestedModels.length ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-1.5">
                   {activePreset.suggestedModels.map((candidate) => (
                     <button
                       key={candidate}
                       type="button"
-                      onClick={() => updateActiveEntry({ model: candidate })}
+                      onClick={() =>
+                        updateActiveEntry(
+                          modelPickerTarget === 'vision'
+                            ? { visionModel: candidate }
+                            : { model: candidate },
+                        )
+                      }
                       className={cn(
-                        'rounded-full border px-2.5 py-0.5 text-[11px] transition-colors',
-                        activeEntry.model === candidate
-                          ? 'border-primary bg-primary-soft text-primary-strong'
-                          : 'border-border bg-surface text-muted-foreground hover:text-foreground',
+                        'rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors',
+                        (modelPickerTarget === 'vision' ? activeEntry.visionModel : activeEntry.model) === candidate
+                          ? 'border-primary bg-primary-soft text-primary-strong font-semibold'
+                          : 'border-border bg-card text-muted-foreground hover:text-foreground',
                       )}
                     >
                       {candidate}
                     </button>
                   ))}
+                </div>
+              ) : null}
+
+              {/* Interactive Searchable Live Model Picker */}
+              {modelPickerTarget ? (
+                <div className="space-y-2 rounded-xl border border-border bg-card p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-foreground">
+                      Select {modelPickerTarget === 'vision' ? 'Receipt / Vision' : 'Text & Tools'} model
+                    </span>
+                    <div className="flex gap-1">
+                      {(['ALL', 'VISION', 'FREE'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setModelFilter(f)}
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-medium',
+                            modelFilter === f
+                              ? 'bg-primary text-primary-foreground'
+                              : 'bg-surface text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {f === 'ALL' ? 'All' : f === 'VISION' ? 'Vision' : 'Free'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input
+                      value={modelSearch}
+                      onChange={(e) => setModelSearch(e.target.value)}
+                      placeholder="Search model ID or name…"
+                      className="h-7.5 pl-8 text-[12px]"
+                    />
+                  </div>
+
+                  <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
+                    {filteredCatalogModels.slice(0, 80).map((m) => {
+                      const activeId =
+                        modelPickerTarget === 'vision' ? activeEntry.visionModel : activeEntry.model;
+                      const picked = activeId === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (modelPickerTarget === 'vision') {
+                              updateActiveEntry({ visionModel: m.id });
+                            } else {
+                              updateActiveEntry({
+                                model: m.id,
+                                ...(m.supportsImage && !activeEntry.visionModel
+                                  ? { visionModel: m.id }
+                                  : {}),
+                              });
+                            }
+                            setModelPickerTarget(null);
+                          }}
+                          className={cn(
+                            'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors',
+                            picked
+                              ? 'bg-primary-soft/75 text-primary-strong'
+                              : 'hover:bg-surface',
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-medium text-foreground">
+                              {m.label}
+                            </p>
+                            {m.description ? (
+                              <p className="truncate font-mono text-[10px] text-muted-foreground">
+                                {m.description}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {m.supportsImage ? (
+                              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[9.5px] font-medium text-primary">
+                                Vision
+                              </span>
+                            ) : null}
+                            {m.isFree ? (
+                              <span className="rounded bg-success/15 px-1.5 py-0.5 text-[9.5px] font-medium text-success">
+                                Free
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {filteredCatalogModels.length === 0 ? (
+                      <p className="py-3 text-center text-[11.5px] text-muted-foreground">
+                        No models matched "{modelSearch}".
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -1532,6 +1952,28 @@ export function AiAgentWorkspace({
                       </div>
                     )}
                     <div className={!isUser ? 'pl-8' : undefined}>
+                      {item.images && item.images.length > 0 ? (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {item.images.map((img, i) =>
+                            img.dataUrl || img.base64 ? (
+                              <img
+                                key={i}
+                                src={img.dataUrl || `data:${img.mimeType};base64,${img.base64}`}
+                                alt={img.name || 'Receipt upload'}
+                                className="h-24 w-24 rounded-xl border border-border/80 object-cover"
+                              />
+                            ) : (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/60 px-2 py-1 text-[11px] text-muted-foreground"
+                              >
+                                <ImagePlus className="h-3 w-3" />
+                                {img.name || 'Receipt image'}
+                              </span>
+                            ),
+                          )}
+                        </div>
+                      ) : null}
                       <ChatMarkdown content={item.content} />
                     </div>
 
@@ -1663,24 +2105,84 @@ export function AiAgentWorkspace({
           </div>
 
           <div className="border-t border-border/75 bg-card/80 p-3 sm:px-5 sm:py-3.5">
+            {pendingImages.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {pendingImages.map((img, idx) => (
+                  <div
+                    key={`${img.name ?? 'img'}-${idx}`}
+                    className="relative flex items-center gap-2 rounded-xl border border-border bg-surface p-1.5 pr-7"
+                  >
+                    {img.dataUrl ? (
+                      <img
+                        src={img.dataUrl}
+                        alt={img.name || 'Attachment'}
+                        className="h-10 w-10 rounded-lg object-cover"
+                      />
+                    ) : null}
+                    <span className="max-w-[120px] truncate text-[11px] text-foreground">
+                      {img.name || 'Receipt photo'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPendingImages((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove attachment"
+                      className="absolute right-1.5 top-1.5 rounded-full bg-surface-strong p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                void handlePickImageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="flex items-end gap-2 rounded-[22px] border border-border/85 bg-card p-1.5 pl-3.5 shadow-xs transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-ring/20"
+              className="flex items-end gap-2 rounded-[22px] border border-border/85 bg-card p-1.5 pl-2 shadow-xs transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-ring/20"
             >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Upload receipt or bill image"
+                title="Upload receipt or bill image"
+                disabled={runAgent.isPending || pendingImages.length >= 3}
+                onClick={() => imageInputRef.current?.click()}
+                className="h-9 w-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              >
+                <ImagePlus className="h-4 w-4" />
+              </Button>
               <textarea
                 rows={1}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onPaste={(e) => {
+                  const files = e.clipboardData?.files;
+                  if (files && Array.from(files).some((f) => f.type.startsWith('image/'))) {
+                    void handlePickImageFiles(files);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if (draft.trim() && !runAgent.isPending) void handleSend();
+                    if ((draft.trim() || pendingImages.length > 0) && !runAgent.isPending) {
+                      void handleSend();
+                    }
                   }
                 }}
-                placeholder="Record ₹350 lunch or ask about your money…"
+                placeholder="Record ₹350 lunch, paste/upload a receipt, or ask…"
                 disabled={runAgent.isPending}
                 className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[13.5px] leading-snug text-foreground outline-none placeholder:text-muted-foreground/70 disabled:opacity-50"
               />
@@ -1689,7 +2191,7 @@ export function AiAgentWorkspace({
                 size="icon"
                 variant="cta"
                 aria-label="Send message"
-                disabled={!draft.trim() || runAgent.isPending}
+                disabled={(!draft.trim() && pendingImages.length === 0) || runAgent.isPending}
                 className="h-9 w-9 shrink-0 rounded-full"
               >
                 <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
@@ -1697,7 +2199,8 @@ export function AiAgentWorkspace({
             </form>
             {!compact && (
               <p className="mt-1.5 px-1 text-[10.5px] text-muted-foreground">
-                Press <kbd className="font-mono">Enter</kbd> to send · <kbd className="font-mono">Shift + Enter</kbd> for a new line
+                Upload or paste receipt photos · Press <kbd className="font-mono">Enter</kbd> to send ·{' '}
+                <kbd className="font-mono">Shift + Enter</kbd> for a new line
               </p>
             )}
           </div>
@@ -1708,6 +2211,7 @@ export function AiAgentWorkspace({
 }
 
 export function AiAgentTab() {
+  const { user } = useAuth();
   const toolsQuery = useAiTools();
 
   return (
@@ -1728,7 +2232,7 @@ export function AiAgentTab() {
         </div>
       </div>
 
-      <AiAgentWorkspace />
+      <AiAgentWorkspace key={user?.id ?? 'anon'} />
     </div>
   );
 }

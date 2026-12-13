@@ -2,6 +2,7 @@ import {
   callCloudProviderDirect,
   getProviderCredentials,
   saveProviderCredentials,
+  type CloudProviderId,
 } from './aiProviders';
 
 export const parseSMSWithGemini = async (smsBody: string, apiKey: string, accountNames: string[] = []) => {
@@ -17,7 +18,7 @@ export const processBatchNotifications = async (
   apiKey: string,
   accountNames: string[] = [],
   providerOverride?: {
-    provider: 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+    provider: CloudProviderId;
     model?: string;
     baseUrl?: string;
   },

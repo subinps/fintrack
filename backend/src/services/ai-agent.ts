@@ -6,6 +6,7 @@ import type { AuthenticatedToken, WriteMode } from './tokens';
 import {
     callProviderTurn,
     type AgentChatMessage,
+    type AgentImageAttachment,
     type AgentToolDefinition,
     type FetchLike,
     type LlmProviderConfig,
@@ -422,7 +423,7 @@ function buildSuggestCreateAction(
 export async function runInHouseAgentTurn(params: {
     userId: string;
     config: LlmProviderConfig;
-    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>;
     memories?: string[];
     writePolicy?: WritePolicy;
     writeMode?: WriteMode;
@@ -467,7 +468,11 @@ export async function runInHouseAgentTurn(params: {
                     role: 'system',
                     content: `${buildAgentSystemPrompt(writePolicy, writeMode, memories)}${autonomousHint}`,
                 },
-                ...params.messages.map((msg) => ({ role: msg.role, content: msg.content })),
+                ...params.messages.map((msg) => ({
+                    role: msg.role,
+                    content: msg.content,
+                    ...(msg.images?.length ? { images: msg.images } : {}),
+                })),
             ];
 
             let lastProvider = params.config.provider;

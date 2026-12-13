@@ -6,6 +6,7 @@ import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessio
 import { clearClientSessionAndCache } from '../lib/clearCache';
 import { readLocalProfile, startLocalSession } from '../services/local/session';
 import { unregisterPushTokenAsync } from '../services/pushNotifications';
+import { ALL_AI_SECURE_KEYS, syncAiSettingsFromServer } from '../services/aiProviders';
 
 export interface SignOutOptions {
   /** Wipe local database, cached files, and account-level device preferences. */
@@ -138,6 +139,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signIn = async (accessToken: string, refreshToken: string, newUser: any) => {
+    try {
+      const prevRaw = await SecureStore.getItemAsync('user');
+      const prevUser = prevRaw ? (JSON.parse(prevRaw) as { id?: string }) : null;
+      if (!prevUser?.id || prevUser.id !== newUser?.id) {
+        queryClient.clear();
+        await Promise.allSettled(ALL_AI_SECURE_KEYS.map((key) => SecureStore.deleteItemAsync(key)));
+      }
+    } catch {
+      queryClient.clear();
+    }
     setToken(accessToken);
     setUser(newUser);
     setIsLocalMode(false);
@@ -145,6 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setTokens(accessToken, refreshToken);
     await SecureStore.setItemAsync('user', JSON.stringify(newUser));
     await SecureStore.setItemAsync('app_mode', 'server');
+    void syncAiSettingsFromServer().catch(() => undefined);
   };
 
   const enterLocalMode = async (name: string) => {
@@ -174,7 +186,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore logout errors
     }
 
-    await clearClientSessionAndCache(queryClient, { wipePreferences: clearCache });
+    const wasLocal = token === 'local-token';
+    await clearClientSessionAndCache(queryClient, {
+      wipePreferences: clearCache,
+      clearAiSecrets: clearCache || !wasLocal,
+    });
     delete api.defaults.headers.common['Authorization'];
     setToken(null);
     setUser(null);

@@ -4,7 +4,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
 import { decryptSecrets, encryptSecrets } from '../services/automation';
-import { callProviderTurn, PROVIDER_PRESETS } from '../services/llm-providers';
+import { callProviderTurn, listAvailableProviderModels, PROVIDER_PRESETS } from '../services/llm-providers';
 import {
     executeUserMcpTool,
     listUserMcpTools,
@@ -15,13 +15,19 @@ import {
 const router = Router();
 router.use(authenticateToken);
 
-const providerEnum = z.enum(['gemini', 'openai', 'anthropic', 'openai_compatible']);
+const providerEnum = z.enum(['gemini', 'openai', 'anthropic', 'openrouter', 'openai_compatible']);
 
 const providerConfigSchema = z.object({
     provider: providerEnum,
     apiKey: z.string().trim().max(500).optional(),
     model: z.string().trim().max(120).optional(),
+    visionModel: z.string().trim().max(120).optional(),
     baseUrl: z.string().trim().max(400).optional(),
+});
+
+const agentImageSchema = z.object({
+    mimeType: z.string().trim().min(1).max(60),
+    base64: z.string().min(1).max(8_000_000),
 });
 
 const agentSchema = providerConfigSchema.extend({
@@ -29,8 +35,12 @@ const agentSchema = providerConfigSchema.extend({
         .array(
             z.object({
                 role: z.enum(['user', 'assistant']),
-                content: z.string().trim().min(1).max(12_000),
-            }),
+                content: z.string().trim().max(12_000),
+                images: z.array(agentImageSchema).max(3).optional(),
+            }).refine(
+                (msg) => msg.content.length > 0 || (msg.images?.length ?? 0) > 0,
+                'Message must include text or an attached image.',
+            ),
         )
         .min(1)
         .max(40),
@@ -73,13 +83,20 @@ const syncedAiSettingsSchema = z.object({
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     entries: z.object({
-        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', baseUrl: '' }),
-        openai: providerEntrySchema.default({ apiKey: '', model: 'gpt-4o-mini', baseUrl: '' }),
-        anthropic: providerEntrySchema.default({ apiKey: '', model: 'claude-sonnet-4-20250514', baseUrl: '' }),
+        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' }),
+        openrouter: providerEntrySchema.default({
+            apiKey: '',
+            model: 'google/gemini-2.5-flash',
+            visionModel: 'google/gemini-2.5-flash',
+            baseUrl: 'https://openrouter.ai/api/v1',
+        }),
+        openai: providerEntrySchema.default({ apiKey: '', model: 'gpt-4.1-mini', visionModel: 'gpt-4.1-mini', baseUrl: '' }),
+        anthropic: providerEntrySchema.default({ apiKey: '', model: 'claude-sonnet-4-20250514', visionModel: 'claude-sonnet-4-20250514', baseUrl: '' }),
         openai_compatible: providerEntrySchema.default({
             apiKey: '',
             model: 'llama-3.3-70b-versatile',
-            baseUrl: 'https://openrouter.ai/api/v1',
+            visionModel: 'llama-3.2-90b-vision-preview',
+            baseUrl: 'https://api.groq.com/openai/v1',
         }),
     }),
     memories: z.array(z.string().trim().min(1).max(300)).max(40).default([]),
@@ -139,6 +156,22 @@ router.get('/providers', readLimiter, (_req, res) => {
     res.json({ data: PROVIDER_PRESETS });
 });
 
+router.post('/models', readLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(providerConfigSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    try {
+        const result = await listAvailableProviderModels({
+            provider: parsed.data.provider,
+            apiKey: parsed.data.apiKey,
+            baseUrl: parsed.data.baseUrl,
+        });
+        res.json({ data: result });
+    } catch (error) {
+        res.status(400).json({ error: error instanceof Error ? error.message : 'Could not fetch models' });
+    }
+});
+
 router.get('/tools', readLimiter, async (req: AuthRequest, res) => {
     try {
         const tools = await listUserMcpTools(req.user!.id);
@@ -181,6 +214,7 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
                 provider: parsed.data.provider,
                 apiKey: parsed.data.apiKey,
                 model: parsed.data.model,
+                visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,
             },
             messages: parsed.data.messages,
@@ -218,6 +252,7 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
                 provider: parsed.data.provider,
                 apiKey: parsed.data.apiKey,
                 model: parsed.data.model,
+                visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,
             },
             messages: parsed.data.messages,
@@ -267,6 +302,7 @@ router.post('/parse-notifications', writeLimiter, async (req: AuthRequest, res) 
                 provider: parsed.data.provider,
                 apiKey: parsed.data.apiKey,
                 model: parsed.data.model,
+                visionModel: parsed.data.visionModel,
                 baseUrl: parsed.data.baseUrl,
             },
             notifications: parsed.data.notifications,

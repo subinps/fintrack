@@ -22,18 +22,33 @@ const ACCOUNT_CACHE_KEYS = [
  */
 export async function clearClientSessionAndCache(
   queryClient: QueryClient,
-  options: { wipePreferences?: boolean } = {}
+  options: { wipePreferences?: boolean; clearAiSecrets?: boolean } = {}
 ): Promise<void> {
-  const { wipePreferences = false } = options;
+  const { wipePreferences = false, clearAiSecrets = true } = options;
 
   queryClient.clear();
   await clearTokens().catch(() => undefined);
 
+  const keysToDelete: string[] = [...SESSION_KEYS];
+  if (clearAiSecrets && !wipePreferences) {
+    keysToDelete.push(...ALL_AI_SECURE_KEYS);
+  }
+
   await Promise.allSettled(
-    SESSION_KEYS.map((key) => SecureStore.deleteItemAsync(key))
+    keysToDelete.map((key) => SecureStore.deleteItemAsync(key))
   );
 
   if (!wipePreferences) {
+    if (clearAiSecrets && Platform.OS === 'web') {
+      try {
+        const storage = (globalThis as { localStorage?: Storage }).localStorage;
+        storage?.removeItem('fintrack_ai_agent_config');
+        storage?.removeItem('fintrack_ai_memories');
+        (globalThis as { sessionStorage?: Storage }).sessionStorage?.removeItem('fintrack_ai_thread');
+      } catch {
+        // Ignore browser storage errors
+      }
+    }
     return;
   }
 

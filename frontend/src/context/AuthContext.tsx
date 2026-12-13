@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api, { setTokens, clearTokens, getAccessToken, hasSessionHint } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import { clearStoredAiState } from '../hooks/useAiAgent';
+
+const LAST_USER_ID_KEY = 'fintrack:last_user_id';
 
 interface LogoutOptions {
     clearLocalCache?: boolean;
@@ -46,7 +49,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
         }
         clearTokens();
+        clearStoredAiState();
         queryClient.clear();
+        try {
+            localStorage.removeItem(LAST_USER_ID_KEY);
+        } catch {
+            // Ignore storage errors
+        }
         if (clearLocalCache) {
             try {
                 for (let i = localStorage.length - 1; i >= 0; i -= 1) {
@@ -80,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setUser(me.data);
             } catch {
                 clearTokens();
+                clearStoredAiState();
             } finally {
                 setIsLoading(false);
             }
@@ -90,6 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         const handleLogout = () => {
+            clearStoredAiState();
+            queryClient.clear();
             setUser(null);
         };
 
@@ -98,6 +110,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []);
 
     const login = (accessToken: string, refreshToken: string | undefined, user: User) => {
+        try {
+            const prevUserId = localStorage.getItem(LAST_USER_ID_KEY);
+            if (!prevUserId || prevUserId !== user.id) {
+                clearStoredAiState();
+                queryClient.clear();
+            }
+            localStorage.setItem(LAST_USER_ID_KEY, user.id);
+        } catch {
+            clearStoredAiState();
+            queryClient.clear();
+        }
         setTokens(accessToken, refreshToken);
         setUser(user);
     };

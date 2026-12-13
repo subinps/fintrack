@@ -873,6 +873,7 @@ export function Dashboard() {
           <SheetTitle className="sr-only">FinTrack AI Assistant</SheetTitle>
           <Suspense fallback={<TabLoading />}>
             <AiAgentWorkspace
+              key={user?.id ?? 'anon'}
               compact
               onExpandToTab={() => {
                 setAiDrawerOpen(false);

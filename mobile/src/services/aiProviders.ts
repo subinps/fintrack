@@ -1,7 +1,7 @@
 import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
-export type CloudProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+export type CloudProviderId = 'gemini' | 'openrouter' | 'openai' | 'anthropic' | 'openai_compatible';
 export type AiEngineId = CloudProviderId;
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
 export type AiWriteMode = 'DRAFT' | 'DIRECT';
@@ -29,7 +29,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     shortLabel: 'Gemini',
     defaultModel: 'gemini-2.5-flash',
     defaultVisionModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
     requiresApiKey: true,
     supportsBaseUrl: false,
     keyUrl: 'https://aistudio.google.com/apikey',
@@ -42,12 +42,38 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     hint: 'Fast, generous free tier via Google AI Studio.',
   },
   {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    shortLabel: 'OpenRouter',
+    defaultModel: 'google/gemini-2.5-flash',
+    defaultVisionModel: 'google/gemini-2.5-flash',
+    suggestedModels: [
+      'google/gemini-2.5-flash',
+      'google/gemini-2.5-pro',
+      'openai/gpt-4.1-mini',
+      'anthropic/claude-sonnet-4',
+      'deepseek/deepseek-chat-v3-0324',
+      'openrouter/free',
+    ],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/keys',
+    keyPortalLabel: 'Get OpenRouter key',
+    howToGetKey: [
+      'Sign in at openrouter.ai and open Keys.',
+      'Create a key and paste it below — no Base URL setup needed.',
+      'Pick a text model and a vision model (e.g. google/gemini-2.5-flash) from the live list.',
+    ],
+    hint: 'Gemini, Claude, GPT, DeepSeek & free models with one key.',
+  },
+  {
     id: 'openai',
     label: 'OpenAI',
     shortLabel: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
-    defaultVisionModel: 'gpt-4o-mini',
-    suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    defaultModel: 'gpt-4.1-mini',
+    defaultVisionModel: 'gpt-4.1-mini',
+    suggestedModels: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'],
     requiresApiKey: true,
     supportsBaseUrl: false,
     keyUrl: 'https://platform.openai.com/api-keys',
@@ -65,7 +91,12 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     shortLabel: 'Claude',
     defaultModel: 'claude-sonnet-4-20250514',
     defaultVisionModel: 'claude-sonnet-4-20250514',
-    suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
+    suggestedModels: [
+      'claude-sonnet-4-20250514',
+      'claude-opus-4-20250514',
+      'claude-3-7-sonnet-latest',
+      'claude-3-5-haiku-latest',
+    ],
     requiresApiKey: true,
     supportsBaseUrl: false,
     keyUrl: 'https://console.anthropic.com/settings/keys',
@@ -81,27 +112,25 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     id: 'openai_compatible',
     label: 'Custom / OpenAI-Compatible',
     shortLabel: 'Custom API',
-    defaultModel: 'google/gemini-2.5-flash',
-    defaultVisionModel: 'google/gemini-2.5-flash',
+    defaultModel: 'llama-3.3-70b-versatile',
+    defaultVisionModel: 'llama-3.2-90b-vision-preview',
     suggestedModels: [
-      'google/gemini-2.5-flash',
-      'google/gemini-2.0-flash-001',
-      'openai/gpt-4o-mini',
-      'openrouter/free',
       'llama-3.3-70b-versatile',
       'deepseek-chat',
+      'deepseek-reasoner',
+      'qwen2.5:7b',
     ],
     requiresApiKey: false,
     supportsBaseUrl: true,
-    defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    keyUrl: 'https://openrouter.ai/keys',
-    keyPortalLabel: 'Get OpenRouter key',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+    keyPortalLabel: 'Get Groq / Host key',
     howToGetKey: [
-      'Choose any OpenAI-compatible host (OpenRouter, Groq, DeepSeek, Together).',
-      'Copy the Base URL (ending in /v1) and API key from your provider dashboard.',
-      'For receipt image uploads, pick a vision model like google/gemini-2.5-flash.',
+      'Choose any OpenAI-compatible host (Groq, DeepSeek, Together, Ollama).',
+      'Copy the Base URL (ending in /v1) and API key from your host.',
+      'Tap Fetch models to load all available text & vision models.',
     ],
-    hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, or self-hosted.',
+    hint: 'Groq, DeepSeek, Together, Mistral, LM Studio, or Ollama.',
   },
 ];
 
@@ -174,7 +203,7 @@ export const ALL_AI_SECURE_KEYS = [
   WRITE_MODE_KEY,
   MEMORIES_KEY,
   LEGACY_GEMINI_KEY,
-  ...(['gemini', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
+  ...(['gemini', 'openrouter', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
     modelForProvider(p),
     visionModelForProvider(p),
@@ -272,6 +301,7 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   const candidate = saved === 'local' ? savedCloud : saved;
   if (
     candidate === 'gemini' ||
+    candidate === 'openrouter' ||
     candidate === 'openai' ||
     candidate === 'anthropic' ||
     candidate === 'openai_compatible'
@@ -405,6 +435,7 @@ export interface SyncedAiSettingsPayload {
 
 const CLOUD_PROVIDERS: readonly CloudProviderId[] = [
   'gemini',
+  'openrouter',
   'openai',
   'anthropic',
   'openai_compatible',
@@ -418,12 +449,13 @@ async function isSyncSupported(): Promise<boolean> {
 }
 
 async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
-  const [provider, prefs, memories, gemini, openai, anthropic, openaiCompatible] =
+  const [provider, prefs, memories, gemini, openrouter, openai, anthropic, openaiCompatible] =
     await Promise.all([
       getActiveAiEngine(),
       getAiAgentPreferences(),
       getAiMemories(),
       getProviderCredentials('gemini'),
+      getProviderCredentials('openrouter'),
       getProviderCredentials('openai'),
       getProviderCredentials('anthropic'),
       getProviderCredentials('openai_compatible'),
@@ -435,6 +467,7 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     writeMode: prefs.writeMode,
     entries: {
       gemini,
+      openrouter,
       openai,
       anthropic,
       openai_compatible: openaiCompatible,
@@ -867,7 +900,9 @@ export async function callCloudProviderDirect(params: {
   const base =
     params.provider === 'openai'
       ? 'https://api.openai.com/v1'
-      : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+      : params.provider === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
   if (!base) {
     throw new Error('Enter a valid Base URL for your OpenAI-compatible provider.');
   }
@@ -1102,7 +1137,9 @@ export async function listProviderModels(params: {
     const base =
       params.provider === 'openai'
         ? 'https://api.openai.com/v1'
-        : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+        : params.provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1'
+          : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
     if (!base) return { models: presetItems, source: 'preset' };
     const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
     if (params.provider === 'openai' && !apiKey) {

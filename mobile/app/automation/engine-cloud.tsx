@@ -46,6 +46,7 @@ const HOST_PRESETS = [
 
 const PROVIDER_ICON: Record<CloudProviderId, keyof typeof Ionicons.glyphMap> = {
   gemini: 'sparkles',
+  openrouter: 'git-branch',
   openai: 'flash',
   anthropic: 'chatbubbles',
   openai_compatible: 'server',

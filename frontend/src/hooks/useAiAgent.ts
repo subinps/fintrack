@@ -1,19 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getAccessToken } from '../lib/api';
 
-export type WebLlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openai_compatible';
+export type WebLlmProviderId = 'gemini' | 'openrouter' | 'openai' | 'anthropic' | 'openai_compatible';
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
 export type AiWriteMode = 'DRAFT' | 'DIRECT';
 
 export interface WebProviderPreset {
   id: WebLlmProviderId;
   label: string;
+  shortLabel?: string;
   defaultModel: string;
+  defaultVisionModel?: string;
   suggestedModels: string[];
   requiresApiKey: boolean;
   supportsBaseUrl: boolean;
   defaultBaseUrl?: string;
+  keyUrl?: string;
+  keyPortalLabel?: string;
   hint: string;
+}
+
+export interface WebProviderModelInfo {
+  id: string;
+  label: string;
+  description?: string;
+  supportsImage: boolean;
+  supportsTools: boolean;
+  isFree?: boolean;
+  isPreset?: boolean;
+}
+
+export interface AiImageAttachment {
+  mimeType: string;
+  base64: string;
+  dataUrl?: string;
+  name?: string;
 }
 
 export interface WebAiToolDef {
@@ -73,6 +94,7 @@ export interface AiAgentTurnResponse {
 export interface StoredProviderEntry {
   apiKey: string;
   model: string;
+  visionModel: string;
   baseUrl: string;
 }
 
@@ -96,6 +118,7 @@ export interface AiChatItem {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  images?: AiImageAttachment[];
   executedTools?: ExecutedToolTrace[];
   pendingActions?: PendingWriteAction[];
   memoryOperations?: MemoryMutation[];
@@ -126,7 +149,15 @@ export function loadAiThread(): AiChatItem[] {
 
 export function saveAiThread(items: AiChatItem[]): void {
   try {
-    sessionStorage.setItem(THREAD_STORAGE_KEY, JSON.stringify(items.slice(-40)));
+    const compact = items.slice(-40).map((item) =>
+      item.images?.length
+        ? {
+            ...item,
+            images: item.images.map((img) => ({ mimeType: img.mimeType, base64: '', name: img.name })),
+          }
+        : item,
+    );
+    sessionStorage.setItem(THREAD_STORAGE_KEY, JSON.stringify(compact));
   } catch {
     // ignore storage errors
   }
@@ -180,39 +211,79 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
   {
     id: 'gemini',
     label: 'Google Gemini',
+    shortLabel: 'Gemini',
     defaultModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    defaultVisionModel: 'gemini-2.5-flash',
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
     requiresApiKey: true,
     supportsBaseUrl: false,
-    hint: 'Fast tool calling with Google AI Studio keys.',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get Gemini API key',
+    hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    shortLabel: 'OpenRouter',
+    defaultModel: 'google/gemini-2.5-flash',
+    defaultVisionModel: 'google/gemini-2.5-flash',
+    suggestedModels: [
+      'google/gemini-2.5-flash',
+      'google/gemini-2.5-pro',
+      'openai/gpt-4.1-mini',
+      'anthropic/claude-sonnet-4',
+      'deepseek/deepseek-chat-v3-0324',
+      'openrouter/free',
+    ],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/keys',
+    keyPortalLabel: 'Get OpenRouter key',
+    hint: 'Access Gemini, Claude, GPT, DeepSeek & free models with one OpenRouter key.',
   },
   {
     id: 'openai',
     label: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
-    suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    shortLabel: 'OpenAI',
+    defaultModel: 'gpt-4.1-mini',
+    defaultVisionModel: 'gpt-4.1-mini',
+    suggestedModels: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'o4-mini'],
     requiresApiKey: true,
     supportsBaseUrl: false,
-    hint: 'OpenAI Chat Completions with native tool calling.',
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keyPortalLabel: 'OpenAI API keys',
+    hint: 'OpenAI Chat Completions with native tool calling & vision.',
   },
   {
     id: 'anthropic',
     label: 'Anthropic Claude',
+    shortLabel: 'Claude',
     defaultModel: 'claude-sonnet-4-20250514',
-    suggestedModels: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-latest'],
+    defaultVisionModel: 'claude-sonnet-4-20250514',
+    suggestedModels: [
+      'claude-sonnet-4-20250514',
+      'claude-opus-4-20250514',
+      'claude-3-7-sonnet-latest',
+      'claude-3-5-haiku-latest',
+    ],
     requiresApiKey: true,
     supportsBaseUrl: false,
-    hint: 'Claude Messages API with native tool use.',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+    keyPortalLabel: 'Anthropic Console',
+    hint: 'Claude Messages API with native tool use & vision.',
   },
   {
     id: 'openai_compatible',
-    label: 'Custom / OpenAI-Compatible',
+    label: 'Custom / Self-Hosted',
+    shortLabel: 'Custom API',
     defaultModel: 'llama-3.3-70b-versatile',
-    suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'qwen2.5:7b'],
+    defaultVisionModel: 'llama-3.2-90b-vision-preview',
+    suggestedModels: ['llama-3.3-70b-versatile', 'deepseek-chat', 'deepseek-reasoner', 'qwen2.5:7b'],
     requiresApiKey: false,
     supportsBaseUrl: true,
-    defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    hint: 'OpenRouter, Groq, DeepSeek, Together, Mistral, LM Studio, or Ollama.',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    hint: 'Groq, DeepSeek, Together, Mistral, LM Studio, or local Ollama endpoints.',
   },
 ];
 
@@ -222,13 +293,35 @@ export function defaultStoredAiConfig(): StoredAiAgentConfig {
     writePolicy: 'CONFIRM',
     writeMode: 'DRAFT',
     entries: {
-      gemini: { apiKey: '', model: 'gemini-2.5-flash', baseUrl: '' },
-      openai: { apiKey: '', model: 'gpt-4o-mini', baseUrl: '' },
-      anthropic: { apiKey: '', model: 'claude-sonnet-4-20250514', baseUrl: '' },
+      gemini: {
+        apiKey: '',
+        model: 'gemini-2.5-flash',
+        visionModel: 'gemini-2.5-flash',
+        baseUrl: '',
+      },
+      openrouter: {
+        apiKey: '',
+        model: 'google/gemini-2.5-flash',
+        visionModel: 'google/gemini-2.5-flash',
+        baseUrl: 'https://openrouter.ai/api/v1',
+      },
+      openai: {
+        apiKey: '',
+        model: 'gpt-4.1-mini',
+        visionModel: 'gpt-4.1-mini',
+        baseUrl: '',
+      },
+      anthropic: {
+        apiKey: '',
+        model: 'claude-sonnet-4-20250514',
+        visionModel: 'claude-sonnet-4-20250514',
+        baseUrl: '',
+      },
       openai_compatible: {
         apiKey: '',
         model: 'llama-3.3-70b-versatile',
-        baseUrl: 'https://openrouter.ai/api/v1',
+        visionModel: 'llama-3.2-90b-vision-preview',
+        baseUrl: 'https://api.groq.com/openai/v1',
       },
     },
   };
@@ -248,6 +341,7 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
       writeMode: parsed.writeMode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
       entries: {
         gemini: { ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) },
+        openrouter: { ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) },
         openai: { ...base.entries.openai, ...(parsed.entries?.openai ?? {}) },
         anthropic: { ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) },
         openai_compatible: {
@@ -266,6 +360,16 @@ export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+export function clearStoredAiState(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(MEMORIES_STORAGE_KEY);
+    sessionStorage.removeItem(THREAD_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -333,6 +437,21 @@ function invalidateLedgerCaches(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ['mcp', 'audit'] });
 }
 
+export function useListAiModels() {
+  return useMutation({
+    mutationFn: async (input: {
+      provider: WebLlmProviderId;
+      apiKey?: string;
+      baseUrl?: string;
+    }) => {
+      const res = await api.post<{
+        data: { models: WebProviderModelInfo[]; source: 'live' | 'preset'; error?: string };
+      }>('/ai/models', input);
+      return res.data.data;
+    },
+  });
+}
+
 export function useTestAiProvider() {
   return useMutation({
     mutationFn: async (input: {
@@ -354,8 +473,13 @@ export interface RunAiAgentInput {
   provider: WebLlmProviderId;
   apiKey?: string;
   model?: string;
+  visionModel?: string;
   baseUrl?: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    images?: Array<{ mimeType: string; base64: string }>;
+  }>;
   memories?: string[];
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
@@ -395,7 +519,7 @@ export function useRunAiAgent() {
       let buffer = '';
       let finalResult: AiAgentTurnResponse | null = null;
 
-      while (true) {
+      for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
