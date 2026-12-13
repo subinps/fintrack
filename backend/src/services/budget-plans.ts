@@ -87,11 +87,12 @@ export function daysBetween(from: Date, to: Date): number {
  * For an expense account that is money spent; for an asset or investment account it is
  * money paid in; for a liability it is the repayment. Income accounts sum negative.
  */
-export async function spendInWindow(accountId: number, window: PlanWindow): Promise<bigint> {
+export async function spendInWindow(userId: string, accountId: number, window: PlanWindow): Promise<bigint> {
     const aggregate = await prisma.transactionSplit.aggregate({
         where: {
             accountId,
-            transaction: { status: 'COMPLETED', deletedAt: null, date: { gte: window.start, lt: window.end } },
+            account: { userId },
+            transaction: { userId, status: 'COMPLETED', deletedAt: null, date: { gte: window.start, lt: window.end } },
         },
         _sum: { amount: true },
     });
@@ -322,7 +323,7 @@ export async function computePlanStatus(
     const daysLeft = Math.max(0, totalDays - elapsedDays);
 
     const lineAccountIds = [...new Set(plan.lines.flatMap((line) => line.accountIds ?? []))];
-    const currentSpendEntries = await Promise.all(lineAccountIds.map((accountId) => spendInWindow(accountId, window)));
+    const currentSpendEntries = await Promise.all(lineAccountIds.map((accountId) => spendInWindow(userId, accountId, window)));
     const spendByAccount = new Map(lineAccountIds.map((accountId, i) => [accountId, currentSpendEntries[i]]));
 
     const rolloverLines = plan.lines.filter((line) => line.rollover && (line.accountIds?.length ?? 0) > 0);
@@ -330,7 +331,7 @@ export async function computePlanStatus(
     if (rolloverLines.length > 0) {
         const priorWindows = previousMonthWindows(now, zone, plan.anchorMonth);
         const spentIn = async (accountIds: number[], target: PlanWindow): Promise<bigint> => {
-            const amounts = await Promise.all(accountIds.map((accountId) => spendInWindow(accountId, target)));
+            const amounts = await Promise.all(accountIds.map((accountId) => spendInWindow(userId, accountId, target)));
             return amounts.reduce((sum, amount) => sum + amount, 0n);
         };
         const priorKeys = new Map<string, { accountIds: number[]; window: PlanWindow }>();

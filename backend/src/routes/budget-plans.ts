@@ -181,7 +181,7 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
     });
-    const spendEntries = await Promise.all(accounts.map((account) => spendInWindow(account.id, window)));
+    const spendEntries = await Promise.all(accounts.map((account) => spendInWindow(req.user!.id, account.id, window)));
     const planLines = await prisma.budgetLine.findMany({
         where: { plan: { userId: req.user!.id, deletedAt: null } },
         select: { accountIds: true },
@@ -275,6 +275,9 @@ router.patch('/:id/lines/:lineId', writeLimiter, async (req: AuthRequest, res) =
     const line = plan.lines.find((entry) => entry.id === req.params.lineId);
     if (!line) return res.status(404).json({ error: 'Line not found', code: 'LINE_NOT_FOUND' });
     const data = parsed.data;
+    if ((data.accountIds?.length ?? 0) > 0 && !(await assertAccountsOwned(req.user!.id, [{ accountIds: data.accountIds }]))) {
+        return badRequest(res, 'The account does not belong to you', 'ACCOUNT_NOT_FOUND');
+    }
     const updated = await prisma.budgetLine.update({
         where: { id: line.id },
         data: {
