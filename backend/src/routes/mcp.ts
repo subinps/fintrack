@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { issueToken } from '../services/tokens';
+import { resolveApiOrigin, resolveRequestOrigin } from '../lib/request-origin';
 import { mcpToolCatalog } from '../mcp/server';
 
 const router = createAsyncRouter();
@@ -71,35 +72,9 @@ function publicSnippet(url: string, token: string) {
     };
 }
 
-const HOST_PATTERN = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::\d{1,5})?$/i;
-
-function safeHost(value: string | undefined): string | null {
-    if (!value) return null;
-    const host = value.split(',')[0].trim().toLowerCase();
-    return HOST_PATTERN.test(host) ? host : null;
-}
-
-function forwardedHttps(req: Pick<AuthRequest, 'headers' | 'protocol'>): boolean {
-    if (req.protocol === 'https') return true;
-    const protoHeader = String(req.headers['x-forwarded-proto'] ?? '')
-        .split(',')[0]
-        .trim()
-        .toLowerCase();
-    if (protoHeader === 'https') return true;
-    const sslHeader = String(req.headers['x-forwarded-ssl'] ?? '').trim().toLowerCase();
-    if (sslHeader === 'on') return true;
-    const cfVisitor = String(req.headers['cf-visitor'] ?? '');
-    if (cfVisitor.includes('"https"')) return true;
-    return false;
-}
-
 export function requestOrigin(req: Pick<AuthRequest, 'headers' | 'get' | 'protocol'>) {
-    if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '');
-    // Only forward headers that pass a strict host check, so an injected
-    // X-Forwarded-Host cannot land an attacker's URL in the setup snippet.
-    const host = safeHost(String(req.headers['x-forwarded-host'] ?? '')) ?? safeHost(req.get('host')) ?? 'localhost:3005';
-    const proto = forwardedHttps(req) ? 'https' : 'http';
-    return `${proto}://${host}`;
+    if (process.env.PUBLIC_URL?.trim()) return process.env.PUBLIC_URL.trim().replace(/\/+$/, '');
+    return resolveRequestOrigin(req) || resolveApiOrigin(req);
 }
 
 router.get('/tokens', readLimiter, async (req: AuthRequest, res) => {

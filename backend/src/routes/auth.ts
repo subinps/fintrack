@@ -18,6 +18,7 @@ import {
 import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
+import { resolveApiOrigin, resolveRequestOrigin, resolveWebOrigin } from '../lib/request-origin';
 import { deleteUserAccount } from '../lib/delete-user-account';
 import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
@@ -86,27 +87,17 @@ const readRefreshToken = (req: express.Request): string | undefined => {
     return fromCookie || fromBody;
 };
 
-/** The origin this API was reached on, so a preview or LAN deployment can receive the callback. */
+/** Resolves the public origin safely via centralized allowlist/proxy rules. */
 function requestOrigin(req: express.Request): string | null {
-    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
-    const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
-    const host = forwardedHost || req.get('host');
-    if (!host) return null;
-    try {
-        return new URL(`${forwardedProto || req.protocol}://${host}`).origin;
-    } catch {
-        return null;
-    }
+    return resolveRequestOrigin(req);
 }
 
 function apiOrigin(req: express.Request): string {
-    const raw = process.env.PUBLIC_URL || process.env.APP_URL || requestOrigin(req) || 'http://localhost:3005';
-    return raw.replace(/\/+$/, '');
+    return resolveApiOrigin(req);
 }
 
 function webOrigin(req: express.Request): string {
-    const raw = process.env.FRONTEND_URL || process.env.APP_URL || requestOrigin(req) || 'http://localhost:5173';
-    return raw.replace(/\/+$/, '');
+    return resolveWebOrigin(req);
 }
 
 // Register
@@ -339,7 +330,7 @@ function googleCallbackUri(req: express.Request): string {
     const base =
         process.env.PUBLIC_URL ||
         (reqHostIsLocal && fallbackApp ? fallbackApp : reqOrigin) ||
-        `${req.protocol}://${req.get('host')}`;
+        resolveApiOrigin(req);
     return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
 }
 

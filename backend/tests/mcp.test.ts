@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { accountBalance, api, chartOfAccounts, createUser, prisma, postTransactionViaApi, startServer, stopServer, type TestUser, BASE_URL } from './harness';
+import { accountBalance, api, chartOfAccounts, createUser, env as harnessEnv, prisma, postTransactionViaApi, startServer, stopServer, type TestUser, BASE_URL } from './harness';
 
 let user: TestUser;
 let other: TestUser;
@@ -48,6 +48,8 @@ async function createToken(body: Record<string, unknown> = {}): Promise<{ token:
 }
 
 before(async () => {
+    harnessEnv.PUBLIC_URL = '';
+    harnessEnv.ALLOWED_HOSTS = 'ledger.example.com,mcp.example.com';
     await startServer();
     user = await createUser('mcp');
     await chartOfAccounts(user);
@@ -56,6 +58,8 @@ before(async () => {
 });
 
 after(async () => {
+    delete harnessEnv.PUBLIC_URL;
+    delete harnessEnv.ALLOWED_HOSTS;
     await stopServer();
 });
 

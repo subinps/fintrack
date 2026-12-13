@@ -64,6 +64,16 @@ export function validateRuntimeEnv(options?: { requireSmtpInProd?: boolean }): E
         }
     }
 
+    if (isProd) {
+        const hasCanonicalOrigin = Boolean(process.env.PUBLIC_URL?.trim() || process.env.APP_URL?.trim() || process.env.FRONTEND_URL?.trim());
+        const hasAllowedHosts = Boolean(process.env.ALLOWED_HOSTS?.trim());
+        if (!hasCanonicalOrigin && !hasAllowedHosts) {
+            warnings.push(
+                'None of PUBLIC_URL, APP_URL, FRONTEND_URL, or ALLOWED_HOSTS is set in production; request origin resolution will fall back to localhost defaults instead of trusting unallowlisted Host / X-Forwarded-Host headers.',
+            );
+        }
+    }
+
     if (options?.requireSmtpInProd !== false) {
         const missingSmtp = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'].filter((key) => !process.env[key]);
         if (missingSmtp.length > 0) {
