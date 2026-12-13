@@ -29,9 +29,9 @@ describe('auth email normalization & linking helpers', () => {
     });
 
     it('normalizes email case and Gmail dot aliases while preserving +tags and non-Gmail dots', () => {
-        assert.equal(normalizeEmail('  Subin.PS@Gmail.COM '), 'subin.ps@gmail.com');
-        assert.equal(canonicalGmailLocal('Subin.P.S@gmail.com'), 'subinps');
-        assert.equal(canonicalGmailLocal('subin.ps+fynd@googlemail.com'), 'subinps+fynd');
+        assert.equal(normalizeEmail('  Alex.Mercer@Gmail.COM '), 'alex.mercer@gmail.com');
+        assert.equal(canonicalGmailLocal('Alex.M.E@gmail.com'), 'alexme');
+        assert.equal(canonicalGmailLocal('alex.mercer+fynd@googlemail.com'), 'alexmercer+fynd');
         assert.equal(canonicalGmailLocal('first.last@company.com'), null);
     });
 
@@ -40,8 +40,8 @@ describe('auth email normalization & linking helpers', () => {
         let updatedData: Record<string, unknown> | null = null;
         const existingUser = {
             id: 'user-1',
-            email: 'subin@example.com',
-            name: 'Subin',
+            email: 'alex@example.com',
+            name: 'Alex',
             password: 'bcrypt-hash-from-signup',
             hasPassword: true,
             googleId: null,
@@ -61,7 +61,7 @@ describe('auth email normalization & linking helpers', () => {
             return { ...existingUser, ...args.data };
         }) as unknown as typeof prisma.user.update;
 
-        const linked = await findOrCreateGoogleUser('Subin@example.com', 'Subin', 'google-sub-123');
+        const linked = await findOrCreateGoogleUser('Alex@example.com', 'Alex', 'google-sub-123');
         assert.equal(createCalled, false);
         assert.equal(linked.id, 'user-1');
         assert.equal(linked.hasPassword, true);
@@ -115,7 +115,7 @@ describe('email templates & verification result pages', () => {
     it('renders structured auth emails without escaping <br> tags into raw entities and blocks unsafe URLs', () => {
         const html = getHtmlEmail(
             'Verify <script>alert(1)</script>',
-            'Hi Subin,<br><br>Click below to verify.',
+            'Hi Alex,<br><br>Click below to verify.',
             'Verify',
             'javascript:alert(1)',
         );
@@ -126,7 +126,7 @@ describe('email templates & verification result pages', () => {
         const rich = renderAuthEmail({
             badge: 'Create password',
             title: 'Create your fynd.money password',
-            greeting: 'Hi Subin,',
+            greeting: 'Hi Alex,',
             paragraphs: ['Line one.\nLine two.'],
             buttonText: 'Create Password',
             buttonUrl: 'https://fynd.example/reset-password?token=abc&mode=setup',

@@ -15,9 +15,9 @@ describe('delete account email OTP', () => {
     const secret = 'test-secret-key-at-least-32-chars-long';
 
     it('verifies a valid 6-digit OTP once and prevents replay', () => {
-        const challenge = generateDeleteAccountOtpChallenge('user-1', 'subin@example.com', secret);
+        const challenge = generateDeleteAccountOtpChallenge('user-1', 'alice@example.com', secret);
         assert.match(challenge.code, /^\d{6}$/);
-        assert.equal(challenge.maskedEmail, 'su***@example.com');
+        assert.equal(challenge.maskedEmail, 'al***@example.com');
 
         verifyDeleteAccountOtpChallenge('user-1', challenge.code, challenge.challengeToken, secret);
 

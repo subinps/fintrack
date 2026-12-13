@@ -32,7 +32,12 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
+
+# Local agent tooling
+.agents/
 
 # typescript
 *.tsbuildinfo

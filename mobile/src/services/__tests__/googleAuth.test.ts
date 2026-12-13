@@ -59,12 +59,12 @@ describe('mobile googleAuth custom server URL & attachment helpers', () => {
       data: {
         accessToken: 'acc-1',
         refreshToken: 'ref-1',
-        user: { id: 'u-1', name: 'Subin', email: 'subin@example.com' },
+        user: { id: 'u-1', name: 'Alex', email: 'alex@example.com' },
       },
     });
 
     const session = await signInWithGoogleBrowser();
-    expect(session.user.email).toBe('subin@example.com');
+    expect(session.user.email).toBe('alex@example.com');
     expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(
       'https://finance.example.com/api/auth/google/start?redirect=fyndmoney%3A%2F%2Fauth%2Fgoogle',
       'fyndmoney://auth/google',
