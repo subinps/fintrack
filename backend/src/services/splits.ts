@@ -1279,6 +1279,23 @@ export async function respondToInvite(userId: string, groupId: string, accept: b
     return { joined: true as const, unpostedSharedCount, group: await groupDetail(userId, groupId) };
 }
 
+export async function peekInviteByToken(token: string): Promise<{
+    status: 'pending' | 'accepted' | 'already_accepted' | 'declined' | 'expired' | 'invalid';
+    groupName?: string;
+    groupId?: string;
+}> {
+    const payload = verifySplitInviteToken(token);
+    if (!payload) return { status: 'invalid' };
+    const member = await prisma.splitMember.findFirst({
+        where: { id: payload.memberId, groupId: payload.groupId, userId: payload.userId },
+        include: { group: { select: { id: true, name: true } } },
+    });
+    if (!member) return { status: 'invalid' };
+    if (member.status === 'ACTIVE') return { status: 'already_accepted', groupName: member.group.name, groupId: member.groupId };
+    if (member.status === 'DECLINED') return { status: 'declined', groupName: member.group.name, groupId: member.groupId };
+    return { status: 'pending', groupName: member.group.name, groupId: member.groupId };
+}
+
 export async function respondToInviteByToken(token: string, accept: boolean): Promise<{
     status: 'accepted' | 'already_accepted' | 'declined' | 'expired' | 'invalid';
     groupName?: string;
@@ -2255,10 +2272,18 @@ export async function addExpense(
 
     let shares: { memberId: string; amountPaise: bigint }[];
     if (input.shares && input.shares.length > 0) {
+        const seenMembers = new Set<string>();
         for (const share of input.shares) {
             if (!memberIds.has(share.memberId)) {
                 throw new LedgerError(400, 'UNKNOWN_MEMBER', 'A share belongs to someone outside this group');
             }
+            if (share.amountPaise < 0n) {
+                throw new LedgerError(400, 'NEGATIVE_SHARE', 'Shares cannot be negative');
+            }
+            if (seenMembers.has(share.memberId)) {
+                throw new LedgerError(400, 'DUPLICATE_MEMBER', 'Each member can appear at most once in shares');
+            }
+            seenMembers.add(share.memberId);
         }
         const total = input.shares.reduce((sum, share) => sum + share.amountPaise, 0n);
         if (total !== input.amountPaise) {
@@ -2270,9 +2295,9 @@ export async function addExpense(
         }
         shares = input.shares;
     } else {
-        const participants = (input.memberIds?.length ? input.memberIds : members.map((m) => m.id)).filter((id) =>
+        const participants = [...new Set((input.memberIds?.length ? input.memberIds : members.map((m) => m.id)).filter((id) =>
             memberIds.has(id)
-        );
+        ))];
         if (participants.length === 0) {
             throw new LedgerError(400, 'NO_PARTICIPANTS', 'Pick at least one person to split with');
         }
@@ -2399,20 +2424,25 @@ export async function addExpense(
 export async function deleteExpense(userId: string, groupId: string, expenseId: string) {
     const group = await accessibleGroup(userId, groupId);
     const me = await myMember(groupId, userId);
-    const expense = await prisma.splitExpense.findFirst({ where: { id: expenseId, groupId } });
-    if (!expense) throw new LedgerError(404, 'EXPENSE_NOT_FOUND', 'That expense is not in this group');
-    if (group.userId !== userId && expense.paidById !== me.id) {
-        throw new LedgerError(403, 'NOT_ALLOWED', 'Only the owner or whoever paid can delete this expense');
-    }
-    const postedShare = await prisma.splitShare.findFirst({ where: { expenseId, transactionId: { not: null } } });
-    if (expense.transactionId != null || postedShare) {
-        throw new LedgerError(
-            409,
-            'EXPENSE_POSTED',
-            'A share of this is already in a ledger — delete that transaction first'
-        );
-    }
-    await prisma.splitExpense.delete({ where: { id: expenseId } });
+    await prisma.$transaction(async (tx) => {
+        if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === 'function') {
+            await tx.$queryRaw`SELECT id FROM "SplitExpense" WHERE id = ${expenseId} AND "groupId" = ${groupId} FOR UPDATE`;
+        }
+        const expense = await tx.splitExpense.findFirst({ where: { id: expenseId, groupId } });
+        if (!expense) throw new LedgerError(404, 'EXPENSE_NOT_FOUND', 'That expense is not in this group');
+        if (group.userId !== userId && expense.paidById !== me.id) {
+            throw new LedgerError(403, 'NOT_ALLOWED', 'Only the owner or whoever paid can delete this expense');
+        }
+        const postedShare = await tx.splitShare.findFirst({ where: { expenseId, transactionId: { not: null } } });
+        if (expense.transactionId != null || postedShare) {
+            throw new LedgerError(
+                409,
+                'EXPENSE_POSTED',
+                'A share of this is already in a ledger — delete that transaction first'
+            );
+        }
+        await tx.splitExpense.delete({ where: { id: expenseId } });
+    });
     return groupDetail(userId, groupId);
 }
 
@@ -2633,57 +2663,70 @@ async function applyCrossNetInternal(
     groupId: string,
     opts: { postCaller?: boolean } = {}
 ): Promise<string | null> {
-    const group = await prisma.splitGroup.findFirst({
-        where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
-        include: {
-            user: { select: { name: true } },
-            members: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } },
-            expenses: { where: { status: 'APPROVED' }, include: { shares: true } },
-            settlements: true,
-            adjustments: { include: { legs: true } },
-        },
-    });
-    if (!group || !group.crossNetEnabled) return null;
-
-    const displayName = (m: { name: string; isMe: boolean }) => (m.isMe && m.name === 'You' ? group.user.name : m.name);
-    const memberInfo = group.members.map((m) => ({ id: m.id, name: displayName(m) }));
-    const memberMap = new Map(memberInfo.map((m) => [m.id, m]));
-    const plan = computeCrossNetPlan(memberInfo, group.expenses, group.settlements, group.adjustments);
-    if (!plan.needsAdjustment || plan.legs.length === 0) return null;
-
-    const callerMember =
-        group.members.find((m) => m.userId === userId) ??
-        (group.userId === userId ? group.members.find((m) => m.isMe) : undefined);
-
-    const hopSummary =
-        plan.hops.length > 0
-            ? plan.hops
-                  .slice(0, 3)
-                  .map((h) => `${h.fromName} → ${h.toName} via ${h.viaName} (${formatInrMinor(BigInt(h.amountPaise))})`)
-                  .join(', ')
-            : `Consolidated ${plan.directTransfers.length} direct balances into ${plan.netTransfers.length} net transfers`;
-    const fullExplanation = plan.explanation.join('\n');
-
-    const involvedMemberIds = [...new Set(plan.legs.map((l) => l.memberId))];
-    const createdAdj = await prisma.splitAdjustment.create({
-        data: {
-            groupId,
-            createdById: callerMember?.id ?? null,
-            note: hopSummary,
-            hopsJson: plan.hops as any,
-            explanation: fullExplanation,
-            legs: {
-                create: plan.legs.map((l) => ({
-                    memberId: l.memberId,
-                    counterMemberId: l.counterMemberId,
-                    deltaPaise: l.deltaPaise,
-                })),
+    const createdState = await prisma.$transaction(async (tx) => {
+        const db =
+            tx && typeof tx === 'object' && 'splitGroup' in tx && 'splitAdjustment' in tx
+                ? tx
+                : prisma;
+        if (typeof (tx as { $queryRaw?: unknown })?.$queryRaw === 'function') {
+            await tx.$queryRaw`SELECT id FROM "SplitGroup" WHERE id = ${groupId} FOR UPDATE`;
+        }
+        const group = await db.splitGroup.findFirst({
+            where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+            include: {
+                user: { select: { name: true } },
+                members: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } },
+                expenses: { where: { status: 'APPROVED' }, include: { shares: true } },
+                settlements: true,
+                adjustments: { include: { legs: true } },
             },
-            entries: {
-                create: involvedMemberIds.map((memberId) => ({ memberId })),
+        });
+        if (!group || !group.crossNetEnabled) return null;
+
+        const displayName = (m: { name: string; isMe: boolean }) => (m.isMe && m.name === 'You' ? group.user.name : m.name);
+        const memberInfo = group.members.map((m) => ({ id: m.id, name: displayName(m) }));
+        const memberMap = new Map(memberInfo.map((m) => [m.id, m]));
+        const plan = computeCrossNetPlan(memberInfo, group.expenses, group.settlements, group.adjustments);
+        if (!plan.needsAdjustment || plan.legs.length === 0) return null;
+
+        const callerMember =
+            group.members.find((m) => m.userId === userId) ??
+            (group.userId === userId ? group.members.find((m) => m.isMe) : undefined);
+
+        const hopSummary =
+            plan.hops.length > 0
+                ? plan.hops
+                      .slice(0, 3)
+                      .map((h) => `${h.fromName} → ${h.toName} via ${h.viaName} (${formatInrMinor(BigInt(h.amountPaise))})`)
+                      .join(', ')
+                : `Consolidated ${plan.directTransfers.length} direct balances into ${plan.netTransfers.length} net transfers`;
+        const fullExplanation = plan.explanation.join('\n');
+
+        const involvedMemberIds = [...new Set(plan.legs.map((l) => l.memberId))];
+        const createdAdj = await db.splitAdjustment.create({
+            data: {
+                groupId,
+                createdById: callerMember?.id ?? null,
+                note: hopSummary,
+                hopsJson: plan.hops as any,
+                explanation: fullExplanation,
+                legs: {
+                    create: plan.legs.map((l) => ({
+                        memberId: l.memberId,
+                        counterMemberId: l.counterMemberId,
+                        deltaPaise: l.deltaPaise,
+                    })),
+                },
+                entries: {
+                    create: involvedMemberIds.map((memberId) => ({ memberId })),
+                },
             },
-        },
+        });
+        return { group, plan, memberMap, createdAdj };
     });
+
+    if (!createdState) return null;
+    const { group, plan, memberMap, createdAdj } = createdState;
 
     for (const member of group.members) {
         const mUserId = member.userId ?? (member.isMe ? group.userId : null);
@@ -3081,30 +3124,40 @@ export async function respondToExpense(
 ) {
     await accessibleGroup(userId, groupId);
     const member = await myMember(groupId, userId);
-    const expense = await prisma.splitExpense.findFirst({
-        where: { id: expenseId, groupId },
-        include: { approvals: true },
+
+    const decisionOutcome = await prisma.$transaction(async (tx) => {
+        if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === 'function') {
+            await tx.$queryRaw`SELECT id FROM "SplitExpense" WHERE id = ${expenseId} AND "groupId" = ${groupId} FOR UPDATE`;
+        }
+        const expense = await tx.splitExpense.findFirst({
+            where: { id: expenseId, groupId },
+            include: { approvals: true },
+        });
+        if (!expense) throw new LedgerError(404, 'EXPENSE_NOT_FOUND', 'That expense is not in this group');
+        if (expense.status !== 'PENDING') {
+            throw new LedgerError(409, 'NOT_PENDING', 'This expense has already been decided');
+        }
+        const mine = expense.approvals.find((approval) => approval.memberId === member.id);
+        if (!mine) throw new LedgerError(403, 'NOT_AN_APPROVER', 'You do not approve expenses in this group');
+
+        await tx.splitApproval.update({
+            where: { id: mine.id },
+            data: { status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', respondedAt: new Date() },
+        });
+
+        const approvals = await tx.splitApproval.findMany({ where: { expenseId } });
+        const rejected = approvals.some((approval) => approval.status === 'REJECTED');
+        const approved = approvals.every((approval) => approval.status === 'APPROVED');
+
+        if (rejected) {
+            await tx.splitExpense.update({ where: { id: expenseId }, data: { status: 'REJECTED' } });
+        } else if (approved) {
+            await tx.splitExpense.update({ where: { id: expenseId }, data: { status: 'APPROVED' } });
+        }
+        return { description: expense.description, rejected, approved };
     });
-    if (!expense) throw new LedgerError(404, 'EXPENSE_NOT_FOUND', 'That expense is not in this group');
-    if (expense.status !== 'PENDING') {
-        throw new LedgerError(409, 'NOT_PENDING', 'This expense has already been decided');
-    }
-    const mine = expense.approvals.find((approval) => approval.memberId === member.id);
-    if (!mine) throw new LedgerError(403, 'NOT_AN_APPROVER', 'You do not approve expenses in this group');
 
-    await prisma.splitApproval.update({
-        where: { id: mine.id },
-        data: { status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', respondedAt: new Date() },
-    });
-
-    const approvals = await prisma.splitApproval.findMany({ where: { expenseId } });
-    const rejected = approvals.some((approval) => approval.status === 'REJECTED');
-    const approved = approvals.every((approval) => approval.status === 'APPROVED');
-
-    if (rejected) {
-        await prisma.splitExpense.update({ where: { id: expenseId }, data: { status: 'REJECTED' } });
-    } else if (approved) {
-        await prisma.splitExpense.update({ where: { id: expenseId }, data: { status: 'APPROVED' } });
+    if (decisionOutcome.approved) {
         await autoPost(groupId, expenseId);
     }
 
@@ -3112,11 +3165,11 @@ export async function respondToExpense(
         where: { id: groupId },
         select: { userId: true, name: true },
     });
-    if (group && rejected) {
+    if (group && decisionOutcome.rejected) {
         await createNotification({
             userId: group.userId,
             type: 'split_approval_rejected',
-            title: `${expense.description} was rejected`,
+            title: `${decisionOutcome.description} was rejected`,
             body: `${member.name} rejected the shared expense in ${group.name}; nothing was posted.`,
             href: '/?tab=shared',
         }).catch(() => undefined);

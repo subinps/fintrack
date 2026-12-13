@@ -250,6 +250,9 @@ export async function updateTransaction(input: UpdateTransactionInput) {
     }
 
     const run = async (client: Db) => {
+        if (typeof (client as { $queryRaw?: unknown }).$queryRaw === 'function') {
+            await client.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${input.id} AND "userId" = ${input.userId} FOR UPDATE`;
+        }
         const existing = await client.transaction.findFirst({
             where: { id: input.id, userId: input.userId },
             include: withSplits,

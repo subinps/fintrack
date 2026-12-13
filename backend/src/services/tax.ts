@@ -179,6 +179,10 @@ export async function taxSummary(userId: string): Promise<TaxSummary> {
 
 export async function saveCashPosition(userId: string) {
     const ids = await cashAccounts(userId);
-    const splits = await prisma.transactionSplit.findMany({ where: { accountId: { in: ids } }, select: { amount: true } });
-    return formatPaise(splits.reduce((sum, split) => sum + split.amount, 0n));
+    if (ids.length === 0) return formatPaise(0n);
+    const agg = await prisma.transactionSplit.aggregate({
+        where: { accountId: { in: ids }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+        _sum: { amount: true },
+    });
+    return formatPaise(agg._sum.amount ?? 0n);
 }

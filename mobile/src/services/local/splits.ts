@@ -465,8 +465,18 @@ export async function addExpense(groupId: string, body: Record<string, unknown>)
 
         let shareRows: { memberId: string; amountPaise: number }[];
         if (customShares && customShares.length > 0) {
-            if (customShares.some((share) => !members.some((member) => member.id === share.memberId))) {
-                throw new ApiError(400, 'A person sharing this is not in the group');
+            const seenShareMembers = new Set<string>();
+            for (const share of customShares) {
+                if (!members.some((member) => member.id === share.memberId)) {
+                    throw new ApiError(400, 'A person sharing this is not in the group');
+                }
+                if (money(share.amountPaise) < 0) {
+                    throw new ApiError(400, 'Shares cannot be negative');
+                }
+                if (seenShareMembers.has(share.memberId)) {
+                    throw new ApiError(400, 'Each member can appear at most once in shares');
+                }
+                seenShareMembers.add(share.memberId);
             }
             const total = customShares.reduce((sum, share) => sum + money(share.amountPaise), 0);
             if (total !== amount) {
@@ -474,11 +484,12 @@ export async function addExpense(groupId: string, body: Record<string, unknown>)
             }
             shareRows = customShares.map((share) => ({ memberId: share.memberId, amountPaise: money(share.amountPaise) }));
         } else {
-            if (memberIds.some((id) => !members.some((member) => member.id === id))) {
+            const uniqueMemberIds = [...new Set(memberIds)];
+            if (uniqueMemberIds.some((id) => !members.some((member) => member.id === id))) {
                 throw new ApiError(400, 'A person sharing this is not in the group');
             }
-            const amounts = splitEvenly(amount, memberIds.length);
-            shareRows = memberIds.map((memberId, index) => ({ memberId, amountPaise: amounts[index] }));
+            const amounts = splitEvenly(amount, uniqueMemberIds.length);
+            shareRows = uniqueMemberIds.map((memberId, index) => ({ memberId, amountPaise: amounts[index] }));
         }
 
         let resolvedEntryType: 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME' =

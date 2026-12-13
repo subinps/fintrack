@@ -448,3 +448,62 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
 </body>
 </html>`;
 };
+
+export interface InviteConfirmPageOptions {
+    action: 'accept' | 'decline';
+    token: string;
+    groupName?: string;
+    webUrl: string;
+}
+
+export const renderInviteConfirmPage = (options: InviteConfirmPageOptions): string => {
+    const safeWebUrl = safeHttpUrl(options.webUrl) || '/';
+    const safeGroup = options.groupName ? escapeHtml(options.groupName) : 'this shared group';
+    const safeToken = escapeHtml(options.token);
+    const isAccept = options.action === 'accept';
+    const title = isAccept ? `Join ${safeGroup}?` : `Decline invite to ${safeGroup}?`;
+    const badge = isAccept ? 'Shared group invite' : 'Decline invitation';
+    const description = isAccept
+        ? 'Confirm below to join this shared split group in fynd.money.'
+        : 'Confirm below if you want to decline this shared group invitation.';
+    const buttonText = isAccept ? `Confirm & Join ${safeGroup}` : `Confirm Decline`;
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title} · fynd.money</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px 16px; background:radial-gradient(circle at 50% 0%, rgba(16,185,129,0.12), transparent 55%), #070a09; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+    .card { width:100%; max-width:440px; background:#0e1412; border:1px solid #1e2925; border-radius:18px; padding:34px 28px 28px; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,0.45); }
+    .brand { display:inline-flex; align-items:center; gap:8px; font-size:14px; font-weight:700; color:#e2e8f0; margin-bottom:24px; }
+    .badge { display:inline-block; padding:4px 11px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase; color:#34d399; background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.35); margin-bottom:14px; }
+    h1 { margin:0 0 10px; font-size:22px; font-weight:700; color:#f8fafc; }
+    p { margin:0 0 24px; font-size:14px; line-height:1.6; color:#94a3b8; }
+    .actions { display:flex; flex-direction:column; gap:10px; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; height:44px; border-radius:10px; font-size:14px; font-weight:600; text-decoration:none; border:1px solid transparent; cursor:pointer; font-family:inherit; }
+    .btn-primary { background:#10b981; color:#052e16; }
+    .btn-secondary { background:#141d1a; color:#e2e8f0; border-color:#24332d; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">${EMAIL_MARK_SVG}fynd.money</div>
+    <div class="badge">${badge}</div>
+    <h1>${title}</h1>
+    <p>${description}</p>
+    <div class="actions">
+      <form method="POST" action="/api/splits/invites/respond-link">
+        <input type="hidden" name="token" value="${safeToken}">
+        <input type="hidden" name="action" value="${options.action}">
+        <button type="submit" class="btn btn-primary">${buttonText}</button>
+      </form>
+      <a href="${safeWebUrl}" class="btn btn-secondary">Cancel and return to fynd.money</a>
+    </div>
+  </main>
+</body>
+</html>`;
+};

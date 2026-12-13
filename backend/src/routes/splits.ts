@@ -1,8 +1,8 @@
-import { Router } from 'express';
+import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { renderInviteResultPage } from '../lib/email';
+import { renderInviteConfirmPage, renderInviteResultPage } from '../lib/email';
 import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
 import { badRequest, isoDateSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import {
@@ -18,6 +18,7 @@ import {
     inviteByEmail,
     listGroups,
     listInvites,
+    peekInviteByToken,
     postAdjustmentToBooks,
     postMyShare,
     postSettlementToBooks,
@@ -36,23 +37,29 @@ import { LedgerError } from '../services/ledger';
 
 const router = createAsyncRouter();
 
-// Email invitation acceptance / decline links (signed token, clicked directly from mail clients)
+// Email invitation acceptance / decline links: GET renders a read-only confirmation
+// page (preventing mail security pre-fetchers from mutating membership) and POST commits it.
 router.get('/invites/accept', async (req, res) => {
     const webUrl = `${resolveWebOrigin(req)}/?tab=shared`;
     try {
         const token = typeof req.query.token === 'string' ? req.query.token : '';
-        const outcome = await respondToInviteByToken(token, true);
-        const statusCode = outcome.status === 'invalid' || outcome.status === 'expired' ? 400 : 200;
-        return res.status(statusCode).type('html').send(
-            renderInviteResultPage({
-                status: outcome.status,
-                groupName: outcome.groupName,
-                webUrl: outcome.groupId ? `${resolveWebOrigin(req)}/?tab=shared` : webUrl,
-                mobileAppUrl: outcome.groupId ? `fyndmoney://splits/${outcome.groupId}` : 'fyndmoney://splits',
-            }),
+        const peek = await peekInviteByToken(token);
+        if (peek.status !== 'pending') {
+            const statusCode = peek.status === 'invalid' || peek.status === 'expired' ? 400 : 200;
+            return res.status(statusCode).type('html').send(
+                renderInviteResultPage({
+                    status: peek.status,
+                    groupName: peek.groupName,
+                    webUrl,
+                    mobileAppUrl: peek.groupId ? `fyndmoney://splits/${peek.groupId}` : 'fyndmoney://splits',
+                }),
+            );
+        }
+        return res.status(200).type('html').send(
+            renderInviteConfirmPage({ action: 'accept', token, groupName: peek.groupName, webUrl }),
         );
     } catch (error) {
-        console.error('[splits] invite accept error:', error);
+        console.error('[splits] invite accept preview error:', error);
         return res.status(500).type('html').send(
             renderInviteResultPage({ status: 'invalid', webUrl }),
         );
@@ -63,17 +70,45 @@ router.get('/invites/decline', async (req, res) => {
     const webUrl = `${resolveWebOrigin(req)}/?tab=shared`;
     try {
         const token = typeof req.query.token === 'string' ? req.query.token : '';
-        const outcome = await respondToInviteByToken(token, false);
+        const peek = await peekInviteByToken(token);
+        if (peek.status !== 'pending') {
+            const statusCode = peek.status === 'invalid' || peek.status === 'expired' ? 400 : 200;
+            return res.status(statusCode).type('html').send(
+                renderInviteResultPage({
+                    status: peek.status,
+                    groupName: peek.groupName,
+                    webUrl,
+                }),
+            );
+        }
+        return res.status(200).type('html').send(
+            renderInviteConfirmPage({ action: 'decline', token, groupName: peek.groupName, webUrl }),
+        );
+    } catch (error) {
+        console.error('[splits] invite decline preview error:', error);
+        return res.status(500).type('html').send(
+            renderInviteResultPage({ status: 'invalid', webUrl }),
+        );
+    }
+});
+
+router.post('/invites/respond-link', express.urlencoded({ extended: false }), async (req, res) => {
+    const webUrl = `${resolveWebOrigin(req)}/?tab=shared`;
+    try {
+        const token = typeof req.body?.token === 'string' ? req.body.token : '';
+        const accept = req.body?.action !== 'decline';
+        const outcome = await respondToInviteByToken(token, accept);
         const statusCode = outcome.status === 'invalid' || outcome.status === 'expired' ? 400 : 200;
         return res.status(statusCode).type('html').send(
             renderInviteResultPage({
                 status: outcome.status,
                 groupName: outcome.groupName,
                 webUrl,
+                mobileAppUrl: outcome.groupId ? `fyndmoney://splits/${outcome.groupId}` : 'fyndmoney://splits',
             }),
         );
     } catch (error) {
-        console.error('[splits] invite decline error:', error);
+        console.error('[splits] invite respond-link error:', error);
         return res.status(500).type('html').send(
             renderInviteResultPage({ status: 'invalid', webUrl }),
         );

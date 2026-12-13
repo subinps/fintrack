@@ -630,18 +630,24 @@ export async function updatePlan(userId: string, id: string, patch: PlanInput & 
     if (patch.period === 'CUSTOM' && !patch.customEnd && plan.customEnd == null) {
         throw new LedgerError(400, 'VALIDATION_ERROR', 'A custom plan needs an end date');
     }
-    const updated = await prisma.budgetPlan.update({
-        where: { id: plan.id },
-        data: {
-            name: patch.name,
-            period: patch.period,
-            mode: patch.mode,
-            rolloverDefault: patch.rolloverDefault,
-            anchorMonth: patch.anchorMonth,
-            customStart: patch.customStart,
-            customEnd: patch.customEnd,
-            version: { increment: 1 },
-        },
+    const updated = await prisma.$transaction(async (tx) => {
+        const res = await tx.budgetPlan.updateMany({
+            where: { id: plan.id, deletedAt: null, version: patch.version ?? plan.version },
+            data: {
+                name: patch.name,
+                period: patch.period,
+                mode: patch.mode,
+                rolloverDefault: patch.rolloverDefault,
+                anchorMonth: patch.anchorMonth,
+                customStart: patch.customStart,
+                customEnd: patch.customEnd,
+                version: { increment: 1 },
+            },
+        });
+        if (res.count !== 1) {
+            throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
+        }
+        return tx.budgetPlan.findUniqueOrThrow({ where: { id: plan.id } });
     });
     emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
     return updated;
@@ -676,6 +682,13 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
 
     const idMap = new Map<string, string>();
     await prisma.$transaction(async (tx) => {
+        const bumped = await tx.budgetPlan.updateMany({
+            where: { id: plan.id, deletedAt: null, version: version ?? plan.version },
+            data: { version: { increment: 1 } },
+        });
+        if (bumped.count !== 1) {
+            throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
+        }
         await tx.budgetLine.deleteMany({ where: { planId: plan.id } });
         for (const node of nodes) {
             const parentId = node.parentId ? (idMap.get(node.parentId) ?? null) : null;
@@ -695,7 +708,6 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
             });
             if (node.id) idMap.set(node.id, created.id);
         }
-        await tx.budgetPlan.update({ where: { id: plan.id }, data: { version: { increment: 1 } } });
     });
     emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });
 

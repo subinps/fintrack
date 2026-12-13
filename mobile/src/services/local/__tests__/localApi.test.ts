@@ -1098,4 +1098,37 @@ describe('local API: ticker search', () => {
             'Shopping & Bills',
         ]);
     });
+
+    it('rejects negative and duplicate member shares in local split expenses (SEC-15)', async () => {
+        useTestBackend();
+        await startLocalSession('Alex');
+        const created = ok<{ data: { id: string; members: { id: string }[] } }>(
+            await call('post', '/splits/groups', {
+                name: 'Trip',
+                members: [{ name: 'Sam' }],
+            }),
+        );
+        const [m1, m2] = created.data.members;
+        const negRes = await call('post', `/splits/groups/${created.data.id}/expenses`, {
+            description: 'Exploit',
+            amountPaise: '10000',
+            paidById: m1.id,
+            shares: [
+                { memberId: m1.id, amountPaise: '-5000' },
+                { memberId: m2.id, amountPaise: '15000' },
+            ],
+        });
+        expect(negRes.status).toBe(400);
+
+        const dupRes = await call('post', `/splits/groups/${created.data.id}/expenses`, {
+            description: 'Dup Exploit',
+            amountPaise: '10000',
+            paidById: m1.id,
+            shares: [
+                { memberId: m1.id, amountPaise: '5000' },
+                { memberId: m1.id, amountPaise: '5000' },
+            ],
+        });
+        expect(dupRes.status).toBe(400);
+    });
 });

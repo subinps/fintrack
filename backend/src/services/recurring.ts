@@ -409,6 +409,7 @@ export async function resolveTemplate(
             let target = (balance * BigInt(Math.round(formula.percent * 100))) / 10_000n;
             if (target < 0n) target = -target;
             target = clampToBounds(target, formula.minPaise, formula.maxPaise);
+            signedTotal = target;
             if (target > 0n) lines = scaleLinesToTotal(lines, target);
         }
     }
@@ -501,7 +502,10 @@ export async function processRecurringRule(
         }
 
         const toPost = work.filter((date) => !skip.includes(date));
-        for (const rawDate of toPost) {
+        const supportsSavepoints = typeof (client as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function';
+        let triggeredCount = 0;
+        for (let occIdx = 0; occIdx < toPost.length; occIdx += 1) {
+            const rawDate = toPost[occIdx];
             const adjusted = applyWeekendPolicy(rawDate, rule.weekendPolicy as WeekendPolicy);
             const dueDate = adjusted.getTime() > today.getTime() ? today : adjusted;
             const existing = await client.recurringOccurrence.findUnique({
@@ -509,6 +513,8 @@ export async function processRecurringRule(
             });
             if (existing) continue;
 
+            const savepoint = `recurring_occ_${occIdx}`;
+            if (supportsSavepoints) await client.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
             try {
                 const { template, lines, requiresAmount, totalPaise } = await resolveTemplate(rule, rule.userId, client, today, {
                     dueDate,
@@ -519,6 +525,7 @@ export async function processRecurringRule(
                         create: { ruleId: rule.id, dueDate, status: 'SKIPPED', note: 'Nothing to post: the formula worked out to zero' },
                         update: { status: 'SKIPPED', note: 'Nothing to post: the formula worked out to zero' },
                     });
+                    if (supportsSavepoints) await client.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
                     outcome.skipped += 1;
                     continue;
                 }
@@ -547,15 +554,18 @@ export async function processRecurringRule(
                         note: requiresAmount ? 'Amount to be confirmed' : null,
                     },
                 });
+                if (supportsSavepoints) await client.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
                 postedTransactions.push({ userId: rule.userId, transactionId: transaction.id, status });
-            if (draft) {
-                outcome.pending += 1;
-                notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: true });
-            } else {
-                outcome.posted += 1;
-                notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: false });
-            }
+                triggeredCount += 1;
+                if (draft) {
+                    outcome.pending += 1;
+                    notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: true });
+                } else {
+                    outcome.posted += 1;
+                    notifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, transactionId: transaction.id, draft: false });
+                }
             } catch (error) {
+                if (supportsSavepoints) await client.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`);
                 outcome.failed += 1;
                 logger.error({ err: error, ruleId: rule.id, dueDate }, 'recurring occurrence failed');
                 await client.recurringOccurrence.upsert({
@@ -568,14 +578,14 @@ export async function processRecurringRule(
 
         const lastProcessed = work[work.length - 1];
         const next = nextDueAfter(rule, lastProcessed);
-        const exhausted = rule.maxRuns !== null && rule.runCount + toPost.length >= rule.maxRuns;
+        const exhausted = rule.maxRuns !== null && rule.runCount + triggeredCount >= rule.maxRuns;
         const active = Boolean(next) && !exhausted && (!rule.endDate || next!.getTime() <= startOfUtcDay(rule.endDate).getTime());
         await client.recurringRule.update({
             where: { id: rule.id },
             data: {
                 nextRunAt: next ?? lastProcessed,
                 isActive: active,
-                runCount: { increment: toPost.length - outcome.failed },
+                runCount: { increment: triggeredCount },
                 lastRunAt: new Date(),
             },
         });
