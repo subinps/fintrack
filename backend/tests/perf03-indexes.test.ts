@@ -64,12 +64,22 @@ describe('PERF-03 database indexes & squashed baseline migration', () => {
         assert.equal(hasCols('SplitCounterAccount', '"userId", "groupId"'), false, 'Redundant SplitCounterAccount(userId, groupId) index still exists');
     });
 
-    it('keeps Prisma migrations squashed into a single clean init baseline', () => {
+    it('keeps Prisma migrations squashed into a single clean init baseline with DB balance trigger and case-insensitive account uniqueness', async () => {
         const migrationsDir = path.resolve(process.cwd(), 'prisma/migrations');
         const dirs = fs
             .readdirSync(migrationsDir, { withFileTypes: true })
             .filter((d) => d.isDirectory())
             .map((d) => d.name);
         assert.deepEqual(dirs, ['00000000000000_init']);
+
+        const uniqueIdx = (await prisma.$queryRawUnsafe(
+            `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'Account_userId_lower_name_type_key'`,
+        )) as Array<{ indexname: string }>;
+        assert.equal(uniqueIdx.length, 1);
+
+        const triggers = (await prisma.$queryRawUnsafe(
+            `SELECT tgname FROM pg_trigger WHERE tgname = 'transaction_splits_balanced' AND NOT tgisinternal`,
+        )) as Array<{ tgname: string }>;
+        assert.equal(triggers.length, 1);
     });
 });

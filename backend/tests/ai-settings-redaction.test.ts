@@ -8,6 +8,7 @@ import { prisma } from '../src/lib/prisma';
 
 describe('SEC-13 backend AI settings redaction & server-side key resolution', () => {
     const savedJwt = process.env.JWT_SECRET;
+    const savedEnc = process.env.ENCRYPTION_KEY;
     const origFindUnique = prisma.user.findUnique;
     const origUpdate = prisma.user.update;
     let server: http.Server;
@@ -20,6 +21,7 @@ describe('SEC-13 backend AI settings redaction & server-side key resolution', ()
 
     before(async () => {
         process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long-sec13';
+        process.env.ENCRYPTION_KEY = 'test-encryption-key-at-least-32-chars-sec13';
         token = jwt.sign({ id: 'user-sec13', email: 'sec13@example.com' }, process.env.JWT_SECRET, { expiresIn: '5m' });
         const app = express();
         app.use(express.json());
@@ -41,6 +43,8 @@ describe('SEC-13 backend AI settings redaction & server-side key resolution', ()
     after(async () => {
         if (savedJwt === undefined) delete process.env.JWT_SECRET;
         else process.env.JWT_SECRET = savedJwt;
+        if (savedEnc === undefined) delete process.env.ENCRYPTION_KEY;
+        else process.env.ENCRYPTION_KEY = savedEnc;
         await new Promise<void>((resolve) => server.close(() => resolve()));
     });
 

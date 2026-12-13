@@ -1154,3 +1154,32 @@ ALTER TABLE "SplitAdjustmentLeg" ADD CONSTRAINT "SplitAdjustmentLeg_adjustmentId
 -- AddForeignKey
 ALTER TABLE "SplitAdjustmentEntry" ADD CONSTRAINT "SplitAdjustmentEntry_adjustmentId_fkey" FOREIGN KEY ("adjustmentId") REFERENCES "SplitAdjustment"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+
+-- Account names are unique per user, case-insensitively, within a type.
+CREATE UNIQUE INDEX "Account_userId_lower_name_type_key" ON "Account" ("userId", lower(name), type);
+
+-- Every transaction's splits always sum to zero, enforced at COMMIT.
+CREATE OR REPLACE FUNCTION "fynd_transaction_splits_balanced"() RETURNS trigger AS $$
+DECLARE
+  tx_id INTEGER;
+  total NUMERIC;
+  split_count INTEGER;
+BEGIN
+  tx_id := COALESCE(NEW."transactionId", OLD."transactionId");
+  IF tx_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+  SELECT COALESCE(SUM("amount"), 0), COUNT(*) INTO total, split_count
+  FROM "TransactionSplit" WHERE "transactionId" = tx_id;
+  IF split_count > 0 AND total <> 0 THEN
+    RAISE EXCEPTION 'Transaction % is unbalanced: splits sum to % paise', tx_id, total
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER "transaction_splits_balanced"
+  AFTER INSERT OR UPDATE OR DELETE ON "TransactionSplit"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION "fynd_transaction_splits_balanced"();

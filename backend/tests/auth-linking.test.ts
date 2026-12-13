@@ -14,6 +14,7 @@ import {
 } from '../src/lib/email';
 
 describe('auth email normalization & linking helpers', () => {
+    const origAllowSignup = process.env.ALLOW_SIGNUP;
     const originalFindFirst = prisma.user.findFirst;
     const originalFindUnique = prisma.user.findUnique;
     const originalCreate = prisma.user.create;
@@ -21,6 +22,8 @@ describe('auth email normalization & linking helpers', () => {
     const originalQueryRaw = prisma.$queryRaw;
 
     afterEach(() => {
+        if (origAllowSignup === undefined) delete process.env.ALLOW_SIGNUP;
+        else process.env.ALLOW_SIGNUP = origAllowSignup;
         prisma.user.findFirst = originalFindFirst;
         prisma.user.findUnique = originalFindUnique;
         prisma.user.create = originalCreate;
@@ -76,6 +79,7 @@ describe('auth email normalization & linking helpers', () => {
     });
 
     it('creates brand-new Google users with hasPassword=false so email auth asks them to set a password', async () => {
+        process.env.ALLOW_SIGNUP = 'open';
         let createdData: Record<string, unknown> | null = null;
 
         prisma.user.findUnique = (async () => null) as unknown as typeof prisma.user.findUnique;
