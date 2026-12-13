@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { Db, load, mutate, nextId } from './store';
+import { Db, load, mutate, nextId, openEncryptedNativeDb, takeMigratedLegacyTable } from './store';
 import { defaultCategories } from './ledger';
 import { canonicalSubType } from '../../lib/categories';
 
@@ -7,14 +7,15 @@ interface LegacyRow {
     [key: string]: unknown;
 }
 
-function legacyDb() {
-    const sqlite = require('expo-sqlite');
-    return sqlite.openDatabaseSync('fynd_money.db');
-}
+const LEGACY_TABLE_ALLOWLIST = new Set(['accounts', 'transactions', 'transaction_splits', 'categories', 'settings']);
 
 async function readLegacy(table: string): Promise<LegacyRow[]> {
+    if (!LEGACY_TABLE_ALLOWLIST.has(table)) return [];
+    const preMigrated = takeMigratedLegacyTable(table);
+    if (preMigrated) return preMigrated as LegacyRow[];
     try {
-        return (await legacyDb().getAllAsync(`SELECT * FROM ${table}`)) as LegacyRow[];
+        const db = await openEncryptedNativeDb();
+        return (await db.getAllAsync(`SELECT * FROM ${table}`)) as LegacyRow[];
     } catch {
         return [];
     }

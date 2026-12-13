@@ -73,7 +73,12 @@
       "expo-local-authentication",
       "expo-notifications",
       "./plugins/withAndroidNotificationListener",
-      "expo-sqlite",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
       [
         "expo-image-picker",
         {

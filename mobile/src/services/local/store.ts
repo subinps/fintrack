@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { canonicalSubType, findCategoryDef, slugify } from '../../lib/categories';
+import * as SecureStore from '../../lib/secureStore';
 
 /**
  * The local (no server) data store.
@@ -332,6 +333,10 @@ export interface Db {
 
 export const SCHEMA_VERSION = 1;
 const ROOT_KEY = 'fynd.local.v1';
+const DB_NAME = 'fynd_money.db';
+const SQLCIPHER_KEY_STORE_NAME = 'fynd_sqlcipher_key_v1';
+const HEX_KEY_RE = /^[0-9a-f]{64}$/i;
+const LEGACY_V0_TABLES = ['accounts', 'transactions', 'transaction_splits', 'categories', 'settings'] as const;
 
 /** Old local ledgers stored category names and kept a copy per screen; fold them
  *  onto the canonical key so a feature has exactly one row to match. */
@@ -397,19 +402,132 @@ let writeChain: Promise<void> = Promise.resolve();
 
 type Kb = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 
+interface NativeSqliteHandle {
+    execAsync(source: string): Promise<void>;
+    getFirstAsync<T = Record<string, unknown>>(source: string, params?: unknown[]): Promise<T | null>;
+    getAllAsync<T = Record<string, unknown>>(source: string, params?: unknown[]): Promise<T[]>;
+    runAsync(source: string, params?: unknown[]): Promise<unknown>;
+    closeAsync(): Promise<void>;
+}
+
 let kb: Kb | null = null;
+let nativeDbPromise: Promise<NativeSqliteHandle> | null = null;
+let migratedLegacyTables = new Map<string, Record<string, unknown>[]>();
+
+export function takeMigratedLegacyTable(table: string): Record<string, unknown>[] | null {
+    const rows = migratedLegacyTables.get(table);
+    if (!rows) return null;
+    migratedLegacyTables.delete(table);
+    return rows;
+}
+
+function generateRandomHexKey(): string {
+    const bytes = new Uint8Array(32);
+    const cryptoApi = (globalThis as { crypto?: { getRandomValues?: (arr: Uint8Array) => Uint8Array } }).crypto;
+    if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+        throw new Error('CSPRNG unavailable for local database encryption');
+    }
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function getOrCreateSqlCipherHexKey(): Promise<string> {
+    const existing = await SecureStore.getItemAsync(SQLCIPHER_KEY_STORE_NAME);
+    if (existing && HEX_KEY_RE.test(existing)) {
+        return existing.toLowerCase();
+    }
+    const created = generateRandomHexKey();
+    await SecureStore.setItemAsync(SQLCIPHER_KEY_STORE_NAME, created);
+    return created;
+}
+
+async function applySqlCipherKey(database: NativeSqliteHandle, hexKey: string): Promise<void> {
+    if (!HEX_KEY_RE.test(hexKey)) {
+        throw new Error('Invalid SQLCipher hex key format');
+    }
+    await database.execAsync(`PRAGMA key = "x'${hexKey}'";`);
+}
+
+async function migratePlaintextDatabase(
+    sqlite: {
+        openDatabaseAsync(name: string): Promise<NativeSqliteHandle>;
+        deleteDatabaseAsync(name: string): Promise<void>;
+    },
+    hexKey: string,
+): Promise<NativeSqliteHandle> {
+    let rawRootValue: string | null = null;
+    const legacySnapshot = new Map<string, Record<string, unknown>[]>();
+    const legacy = await sqlite.openDatabaseAsync(DB_NAME);
+    try {
+        const rootRow = await legacy.getFirstAsync<{ value?: string }>(
+            'SELECT value FROM local_store WHERE key = ?',
+            [ROOT_KEY],
+        ).catch(() => null);
+        if (rootRow?.value) {
+            rawRootValue = rootRow.value;
+        } else {
+            for (const table of LEGACY_V0_TABLES) {
+                const rows = await legacy.getAllAsync(`SELECT * FROM ${table}`).catch(() => []);
+                if (rows.length > 0) legacySnapshot.set(table, rows);
+            }
+        }
+    } finally {
+        await legacy.closeAsync().catch(() => undefined);
+    }
+
+    await sqlite.deleteDatabaseAsync(DB_NAME);
+
+    const encrypted = await sqlite.openDatabaseAsync(DB_NAME);
+    await applySqlCipherKey(encrypted, hexKey);
+    await encrypted.getFirstAsync('SELECT count(*) AS cnt FROM sqlite_master;');
+    await encrypted.execAsync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
+    if (rawRootValue !== null) {
+        await encrypted.runAsync('INSERT OR REPLACE INTO local_store (key, value) VALUES (?, ?)', [
+            ROOT_KEY,
+            rawRootValue,
+        ]);
+    }
+    if (legacySnapshot.size > 0) {
+        migratedLegacyTables = legacySnapshot;
+    }
+    return encrypted;
+}
+
+export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
+    if (nativeDbPromise) return nativeDbPromise;
+    nativeDbPromise = (async () => {
+        const sqlite = require('expo-sqlite') as {
+            openDatabaseAsync(name: string): Promise<NativeSqliteHandle>;
+            deleteDatabaseAsync(name: string): Promise<void>;
+        };
+        const hexKey = await getOrCreateSqlCipherHexKey();
+        const database = await sqlite.openDatabaseAsync(DB_NAME);
+        await applySqlCipherKey(database, hexKey);
+        try {
+            await database.getFirstAsync('SELECT count(*) AS cnt FROM sqlite_master;');
+            await database.execAsync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
+            return database;
+        } catch {
+            await database.closeAsync().catch(() => undefined);
+            return migratePlaintextDatabase(sqlite, hexKey);
+        }
+    })();
+    nativeDbPromise.catch(() => {
+        nativeDbPromise = null;
+    });
+    return nativeDbPromise;
+}
 
 function nativeKb(): Kb {
     // Required lazily: the web bundle has no expo-sqlite implementation.
-    const sqlite = require('expo-sqlite');
-    const database = sqlite.openDatabaseSync('fynd_money.db');
-    database.execSync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
     return {
         async getItem(key: string) {
-            const row = await database.getFirstAsync('SELECT value FROM local_store WHERE key = ?', [key]);
+            const database = await openEncryptedNativeDb();
+            const row = await database.getFirstAsync<{ value?: string }>('SELECT value FROM local_store WHERE key = ?', [key]);
             return row?.value ?? null;
         },
         async setItem(key: string, value: string) {
+            const database = await openEncryptedNativeDb();
             await database.runAsync('INSERT OR REPLACE INTO local_store (key, value) VALUES (?, ?)', [key, value]);
         },
     };
@@ -449,14 +567,17 @@ export function useTestBackend(initial?: Partial<Db>): void {
 
 export function replaceBackend(next: Kb | null): void {
     kb = next;
+    nativeDbPromise = null;
+    migratedLegacyTables.clear();
     memory = null;
     loading = null;
 }
 
-/** Wipe all cached local-mode data (memory, SQLite/localStorage, pending writes). */
+/** Wipe all cached local-mode data (memory, encrypted SQLite/localStorage, key, pending writes). */
 export async function wipeLocalStore(): Promise<void> {
     memory = null;
     loading = null;
+    migratedLegacyTables.clear();
     await writeChain.catch(() => undefined);
     if (Platform.OS === 'web') {
         try {
@@ -466,11 +587,21 @@ export async function wipeLocalStore(): Promise<void> {
         }
         return;
     }
+    const existingPromise = nativeDbPromise;
+    nativeDbPromise = null;
+    kb = null;
     try {
-        const sqlite = require('expo-sqlite');
-        const database = sqlite.openDatabaseSync('fynd_money.db');
-        await database.runAsync('DELETE FROM local_store WHERE key = ?', [ROOT_KEY]);
+        if (existingPromise) {
+            const opened = await existingPromise.catch(() => null);
+            await opened?.closeAsync().catch(() => undefined);
+        }
+        const sqlite = require('expo-sqlite') as {
+            deleteDatabaseAsync(name: string): Promise<void>;
+        };
+        await sqlite.deleteDatabaseAsync(DB_NAME);
+        await SecureStore.deleteItemAsync(SQLCIPHER_KEY_STORE_NAME);
     } catch {
+        await SecureStore.deleteItemAsync(SQLCIPHER_KEY_STORE_NAME).catch(() => undefined);
         await storeBackend().setItem(ROOT_KEY, JSON.stringify(emptyDb())).catch(() => undefined);
     }
 }
