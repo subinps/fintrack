@@ -278,6 +278,13 @@ post('/reconciliation/[^/]+/complete', ({ params, body: input }) => finance.comp
 post('/reconciliation/[^/]+/undo', ({ params, body: input }) => finance.undoReconcile(Number(params[1]), input));
 
 // --- imports ---------------------------------------------------------------
+post('/import/accounts', async ({ body: input }) => {
+    const request = body(input);
+    const form = input instanceof FormData ? input : null;
+    const upload = form ? form.get('file') : request.file ?? request;
+    return imports.importAccounts(upload);
+});
+
 post('/import/preview', async ({ body: input }) => {
     const request = body(input);
     const form = input instanceof FormData ? input : null;

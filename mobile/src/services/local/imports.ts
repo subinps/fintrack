@@ -1,5 +1,6 @@
 import { Db, ImportRuleDoc, ImportViewDoc, money, mutate, nextId, nextKey, paise, load } from './store';
-import { ApiError, postLines } from './ledger';
+import { ApiError, createAccount, postLines } from './ledger';
+import { canonicalSubType } from '../../lib/categories';
 
 export interface ParsedRow {
     index: number;
@@ -421,4 +422,121 @@ export async function deleteImportView(id: string) {
 
 export function totalOf(rows: ParsedRow[]) {
     return rows.reduce((sum, row) => sum + row.amountPaise, 0);
+}
+
+const ACCOUNT_GROUP_WORDS: Record<string, 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE' | 'EQUITY'> = {
+    asset: 'ASSET',
+    assets: 'ASSET',
+    liability: 'LIABILITY',
+    liabilities: 'LIABILITY',
+    debt: 'LIABILITY',
+    income: 'INCOME',
+    revenue: 'INCOME',
+    expense: 'EXPENSE',
+    expenses: 'EXPENSE',
+    equity: 'EQUITY',
+};
+
+const normHeader = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+
+export async function importAccounts(upload: unknown) {
+    const file = await readUpload(upload);
+    if (/\.xlsx?$/i.test(file.name)) {
+        throw new ApiError(
+            400,
+            'Offline local mode imports CSV spreadsheets — export as CSV or use a FinTrack server for .xlsx.',
+        );
+    }
+    const lines = file.text
+        .replace(/^\uFEFF/, '')
+        .split(/\r\n|\n|\r/)
+        .filter((line) => line.trim().length > 0);
+    if (lines.length < 2) {
+        throw new ApiError(400, 'Add a header row and at least one account row to the CSV file.');
+    }
+
+    const delimiter = detectDelimiter(lines[0]);
+    const headerIdx = lines.slice(0, 10).findIndex((line) => {
+        const cols = splitCsvLine(line, delimiter).map(normHeader);
+        return (
+            cols.some((c) => ['name', 'account', 'account name', 'ledger', 'title'].includes(c)) &&
+            cols.some((c) => ['group', 'account group', 'type', 'kind', 'nature'].includes(c))
+        );
+    });
+    if (headerIdx === -1) {
+        throw new ApiError(400, 'Could not find "Name" and "Group" columns. Download the starter CSV template to check column names.');
+    }
+
+    const headers = splitCsvLine(lines[headerIdx], delimiter).map(normHeader);
+    const findCol = (aliases: string[]) => headers.findIndex((h) => aliases.includes(h));
+
+    const nameCol = findCol(['name', 'account', 'account name', 'ledger', 'title']);
+    let groupCol = findCol(['group', 'account group', 'kind', 'nature']);
+    const typeCol = findCol(['type', 'sub type', 'subtype', 'category']);
+    if (groupCol === -1) groupCol = typeCol;
+    const subTypeCol = groupCol === typeCol ? -1 : typeCol;
+    const balanceCol = findCol(['opening balance', 'opening', 'balance']);
+    const symbolCol = findCol(['symbol', 'ticker']);
+    const unitsCol = findCol(['units', 'quantity', 'qty']);
+
+    const db = await load();
+    const existingKeys = new Set(db.accounts.map((a) => `${a.name.trim().toLowerCase()}|${a.type}`));
+
+    const created: { id: number; name: string; type: string; subType: string | null }[] = [];
+    const skipped: { row: number; name: string; reason: string }[] = [];
+    const errors: { row: number; message: string }[] = [];
+    const dataRows = lines.slice(headerIdx + 1);
+
+    for (let i = 0; i < dataRows.length; i += 1) {
+        const rowNum = headerIdx + i + 2;
+        const cells = splitCsvLine(dataRows[i], delimiter);
+        const name = String(cells[nameCol] ?? '').trim();
+        const rawGroup = String(cells[groupCol] ?? '').trim().toLowerCase();
+        if (!name && !rawGroup) continue;
+        if (!name) {
+            errors.push({ row: rowNum, message: 'Missing account name' });
+            continue;
+        }
+        const group = ACCOUNT_GROUP_WORDS[rawGroup];
+        if (!group) {
+            errors.push({
+                row: rowNum,
+                message: `Unknown group "${cells[groupCol] ?? ''}". Use Asset, Liability, Income, Expense or Equity.`,
+            });
+            continue;
+        }
+
+        const dedupKey = `${name.toLowerCase()}|${group}`;
+        if (existingKeys.has(dedupKey)) {
+            skipped.push({ row: rowNum, name, reason: 'Already exists' });
+            continue;
+        }
+
+        const rawSub = subTypeCol >= 0 ? String(cells[subTypeCol] ?? '').trim() : '';
+        const subType = canonicalSubType(group, rawSub) ?? undefined;
+        const rawBal = balanceCol >= 0 ? String(cells[balanceCol] ?? '').replace(/[₹,\s]/g, '').trim() : '';
+        const balanceNum = rawBal ? Math.abs(Number(rawBal)) : 0;
+        const symbol = symbolCol >= 0 ? String(cells[symbolCol] ?? '').trim().toUpperCase() || undefined : undefined;
+        const rawUnits = unitsCol >= 0 ? Number(String(cells[unitsCol] ?? '').replace(/,/g, '').trim()) : NaN;
+        const units = Number.isFinite(rawUnits) && rawUnits > 0 ? rawUnits : undefined;
+
+        const account = await createAccount({
+            name,
+            type: group,
+            subType,
+            openingBalance: Number.isFinite(balanceNum) && balanceNum > 0 ? String(balanceNum) : undefined,
+            symbol,
+            units,
+        });
+        existingKeys.add(dedupKey);
+        created.push({ id: account.id, name: account.name, type: account.type, subType: account.subType });
+    }
+
+    return {
+        source: 'CSV',
+        created,
+        skipped,
+        errors,
+        total: dataRows.length,
+    };
 }

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,6 +39,7 @@ import {
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space, radius } from '../../src/design-system/tokens';
 import { SourceBadge } from '../../src/components/SourceBadge';
+import { readLedgerOnboarded } from '../../src/features/onboarding/starterData';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
@@ -156,6 +157,21 @@ function HomeScreenContent() {
   const heroLoading = accounts.isLoading || (timeline.isLoading && points.isLoading);
   const hasAccounts = accountsList.length > 0;
   const error = accounts.error || transactions.error;
+
+  const onboardingCheckedRef = useRef(false);
+  useEffect(() => {
+    if (onboardingCheckedRef.current || !accounts.isFetched || accounts.error || hasAccounts) return;
+    onboardingCheckedRef.current = true;
+    let active = true;
+    void readLedgerOnboarded().then((done) => {
+      if (active && !done) {
+        router.push('/onboarding-ledger');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [accounts.isFetched, accounts.error, hasAccounts, router]);
   const compact = screenWidth < 360;
   const hiddenSet = useMemo(() => new Set(overviewLayout.hidden), [overviewLayout.hidden]);
   const visibleOrder = useMemo(
@@ -352,13 +368,19 @@ function HomeScreenContent() {
       </View>
 
       {!hasAccounts && !accounts.isLoading ? (
-        <Card>
+        <Card style={{ gap: space.sm }}>
           <EmptyState
             icon="wallet-outline"
-            title="Add your first account"
-            body="Add the account you spend from. Budgets, net worth and reports build on it."
-            actionLabel="Add account"
-            onAction={() => router.push('/add-account')}
+            title="Set up your accounts & ledgers"
+            body="Start with a starter template, add bank balances, pick suggested categories, or import Excel/CSV."
+            actionLabel="Guided setup & templates"
+            onAction={() => router.push('/onboarding-ledger?fromSettings=1')}
+          />
+          <Button
+            label="Add single account manually"
+            variant="ghost"
+            size="sm"
+            onPress={() => router.push('/add-account')}
           />
         </Card>
       ) : null}

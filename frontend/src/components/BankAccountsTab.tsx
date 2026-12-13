@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetTransactionPage } from '../hooks/useQueries';
 import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
-import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import { formatINR, monthLabel } from '../lib/finance';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -21,6 +21,7 @@ import { History } from 'lucide-react';
 
 import { AnimatedNumber } from '@/components/system/SurfacePrimitives';
 import { LedgerViewDialog } from './LedgerViewDialog';
+import { OnboardingWizard } from './OnboardingWizard';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { accountCategoryKind } from '@/lib/categories';
 import {
@@ -38,6 +39,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
   const editAccount = useEditAccount();
   const deleteAccount = useDeleteAccount();
   const [open, setOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [formData, setFormData] = useState({
@@ -210,13 +212,18 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
           </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Every liquid account, balance and card, in one place.</p>
         </div>
-        <Dialog open={open} onOpenChange={handleDialogClose}>
-          <DialogTrigger asChild>
-            <Button size="sm">
-              <Plus className="h-4 w-4" />
-              Add account
-            </Button>
-          </DialogTrigger>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setOnboardingOpen(true)}>
+            <FileSpreadsheet className="h-4 w-4" />
+            Guided setup &amp; Excel
+          </Button>
+          <Dialog open={open} onOpenChange={handleDialogClose}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="h-4 w-4" />
+                Add account
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{editMode ? 'Edit Account' : 'Add New Account'}</DialogTitle>
@@ -291,7 +298,8 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
               </DialogFooter>
             </form>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -539,11 +547,17 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Building2 className="h-12 w-12 text-muted-foreground mb-4" />
             <p className="text-lg font-medium mb-2">No accounts yet</p>
-            <p className="text-sm text-muted-foreground mb-4">Add your first bank account to start tracking</p>
-            <Button onClick={() => setOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Account
-            </Button>
+            <p className="text-sm text-muted-foreground mb-4">Add your first bank account, use starter templates, or import from Excel</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button variant="cta" onClick={() => setOnboardingOpen(true)}>
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+                Guided setup &amp; templates
+              </Button>
+              <Button variant="outline" onClick={() => setOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Add Account
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -563,6 +577,8 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
         accountName={ledgerDialog.accountName}
         onAccountChange={(id: number, name: string) => setLedgerDialog({ open: true, accountId: id, accountName: name })}
       />
+
+      <OnboardingWizard open={onboardingOpen} onOpenChange={setOnboardingOpen} />
     </div>
   );
 }

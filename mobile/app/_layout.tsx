@@ -315,6 +315,7 @@ function Shell() {
           <Stack.Screen name="settings/data-backup" />
           <Stack.Screen name="settings/mcp-audit" />
           <Stack.Screen name="setup-modules" options={fadeBottomOptions} />
+          <Stack.Screen name="onboarding-ledger" options={fadeBottomOptions} />
           <Stack.Screen name="customize-navigation" options={fadeBottomOptions} />
           <Stack.Screen name="customize/modules" />
           <Stack.Screen name="customize/tabs" />

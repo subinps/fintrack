@@ -34,6 +34,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AppearanceSettings } from '@/components/system/AppearanceSettings';
+import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
@@ -154,6 +155,7 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
   const [density, setDensityState] = useState<DensityMode>(() => readDensityPreference());
   const [textSize, setTextSizeState] = useState<TextSizeMode>(() => readTextSizePreference());
   const [privacyMode, setPrivacyModeState] = useState<boolean>(() => readPrivacyMode());
+  const [setupWizardOpen, setSetupWizardOpen] = useState(false);
 
   useEffect(() => {
     const onWorkspace = (event: Event) => {
@@ -1321,6 +1323,15 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
                     size="sm"
                     variant="outline"
                     className="gap-1.5"
+                    onClick={() => setSetupWizardOpen(true)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Guided ledger setup &amp; templates
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
                     onClick={() => {
                       requestOverviewCustomise();
                       onOpenOverview?.();
@@ -1642,6 +1653,8 @@ export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } =
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <OnboardingWizard open={setupWizardOpen} onOpenChange={setSetupWizardOpen} />
     </div>
   );
 }

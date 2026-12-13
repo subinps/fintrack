@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  Button,
   Card,
   EmptyState,
   ErrorState,
@@ -156,13 +157,22 @@ function AccountsScreenContent() {
         ) : isLoading ? (
           <SkeletonList rows={5} />
         ) : (
-          <EmptyState
-            icon="wallet-outline"
-            title="No accounts yet"
-            body="Add a bank account, card or cash pot and your balances start here."
-            actionLabel="Add an account"
-            onAction={() => router.push('/add-account')}
-          />
+          <View style={{ gap: space.sm }}>
+            <EmptyState
+              icon="wallet-outline"
+              title="No accounts yet"
+              body="Add a bank account, card or cash pot, or launch the guided starter wizard."
+              actionLabel="Guided setup & Excel"
+              onAction={() => router.push('/onboarding-ledger?fromSettings=1')}
+            />
+            <Button
+              label="Add account manually"
+              variant="outline"
+              size="sm"
+              onPress={() => router.push('/add-account')}
+              style={{ alignSelf: 'center' }}
+            />
+          </View>
         )
       }
       footer={<View style={{ height: 76 }} />}

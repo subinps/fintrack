@@ -353,6 +353,15 @@ function SettingsScreenContent() {
                 onPress={() => router.push('/settings/account')}
               />
               <ListItem
+                title="Guided ledger setup & templates"
+                subtitle="Starter packs, suggested ledgers, bank balances & Excel/CSV import"
+                icon="sparkles-outline"
+                iconTone={colors.primary}
+                chevron
+                divider
+                onPress={() => router.push('/onboarding-ledger?fromSettings=1')}
+              />
+              <ListItem
                 title="Backups, reset & deletion"
                 subtitle="Export or restore JSON backup, reset books, or delete account"
                 icon="server-outline"

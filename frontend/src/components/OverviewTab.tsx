@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Check, Compass, Landmark, LayoutGrid, ReceiptText, Target, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, Compass, FileSpreadsheet, Landmark, LayoutGrid, ReceiptText, Sparkles, Target, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
 import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetTransactionPage, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
@@ -35,6 +35,8 @@ import { nudgeBox, nudgeSize as nudgeSizeBox } from '@/lib/overview-layout';
 import { readStoredRange, writeStoredRange } from '@/lib/ui-prefs';
 import { CustomiseBar } from './overview/LayoutChrome';
 import { OverviewCanvas } from './overview/OverviewCanvas';
+import { OnboardingWizard } from './OnboardingWizard';
+import { readWebOnboarded, writeWebOnboarded } from '@/lib/onboarding';
 
 interface OverviewTabProps {
   onNavigate?: (tab: string) => void;
@@ -124,6 +126,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
   const overview = useOverviewLayout();
   const canvas = useMediaQuery('(min-width: 1024px)');
   const [moving, setMoving] = useState('');
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const promptedOnboardingRef = useRef(false);
 
   const changeRange = useCallback((next: Range) => {
     setRange(next);
@@ -415,6 +419,14 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
 
   const loading = accountsQuery.isLoading || transactionsPage.isLoading;
   const failed = accountsQuery.isError || transactionsPage.isError;
+
+  useEffect(() => {
+    if (promptedOnboardingRef.current || loading || failed) return;
+    if (accounts.length === 0 && !readWebOnboarded()) {
+      promptedOnboardingRef.current = true;
+      setOnboardingOpen(true);
+    }
+  }, [accounts.length, loading, failed]);
   const retry = () => {
     if (accountsQuery.isError) void accountsQuery.refetch();
     if (transactionsPage.isError) void transactionsPage.refetch();
@@ -459,9 +471,29 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
             </span>
             <h2 className="mt-4 text-display-sm">Welcome back{firstName ? `, ${firstName}` : ''}!</h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Add one account and this page starts measuring itself: net worth, cash flow and every
-              signal are computed from that ledger. Nothing leaves your server.
+              Add your bank accounts, common income &amp; expense ledgers, or import from an Excel sheet in two minutes. Nothing leaves your server.
             </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <Button size="sm" variant="cta" onClick={() => setOnboardingOpen(true)}>
+                <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Start guided setup
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setOnboardingOpen(true)}
+              >
+                <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Import Excel / templates
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => writeWebOnboarded(true)}
+              >
+                Skip for now
+              </Button>
+            </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -498,6 +530,14 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
             Signed in as {user?.email ?? 'your account'}
           </p>
         </section>
+
+        <OnboardingWizard
+          open={onboardingOpen}
+          onOpenChange={(next) => {
+            setOnboardingOpen(next);
+            if (!next) writeWebOnboarded(true);
+          }}
+        />
       </div>
     );
   }

@@ -150,26 +150,22 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
 
 const QUICK_ACTIONS = [
   {
-    title: 'Record ₹240 coffee',
-    subtitle: 'Try logging an expense from plain text',
+    title: 'Log ₹240 coffee',
     icon: 'cafe-outline' as const,
     prompt: 'Record ₹240 coffee expense',
   },
   {
-    title: 'Net worth summary',
-    subtitle: 'Check total assets minus liabilities',
+    title: 'Net worth breakdown',
     icon: 'pie-chart-outline' as const,
     prompt: 'What is my net worth breakdown?',
   },
   {
     title: 'Safe to spend',
-    subtitle: 'See how much room is left this month',
     icon: 'wallet-outline' as const,
     prompt: 'How much is safe to spend?',
   },
   {
-    title: 'Set Cash as default',
-    subtitle: 'Remember which account to use automatically',
+    title: 'Default account rule',
     icon: 'bulb-outline' as const,
     prompt: 'Remember to use Cash when no account is specified',
   },
@@ -1100,21 +1096,21 @@ export default function AiAgentScreen() {
         title="FinTrack AI"
         subtitle={
           engineInfo?.ready
-            ? `${engineInfo.label} · ${engineConfig?.writePolicy === 'AUTO' ? 'Auto-save' : 'Ask first'} · ${isLocalMode ? 'Offline' : 'Synced'}`
-            : 'Tap settings to connect AI'
+            ? `${engineConfig?.model || engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}`
+            : 'Tap settings to connect key'
         }
         onBack={() => router.back()}
         actions={
           <View style={styles.headerActions}>
             {messages.length > 1 ? (
               <IconButton
-                icon="refresh-outline"
+                icon="add-circle-outline"
                 label="New chat"
                 onPress={handleResetChat}
               />
             ) : null}
             <IconButton
-              icon={memories.length > 0 ? 'bulb' : 'bulb-outline'}
+              icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
               label="Saved memories"
               onPress={() => router.push('/automation/memories')}
             />
@@ -1132,143 +1128,60 @@ export default function AiAgentScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
       >
-        {engineInfo?.ready && messages.length > 1 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Configure AI engine and models"
-            onPress={() => router.push('/automation/engine-cloud')}
-            style={({ pressed }) => [
-              styles.engineStrip,
-              {
-                backgroundColor: pressed ? colors.surfaceStrong : alpha(colors.card, 0.9),
-                borderBottomColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
-              },
-            ]}
-          >
-            <View style={[styles.engineLiveDot, { backgroundColor: colors.income }]} />
-            <Text variant="caption" style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
-              {engineInfo.label}
-              {engineConfig?.model ? ` · ${engineConfig.model}` : ''}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}
-            </Text>
-            <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
-          </Pressable>
-        ) : null}
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
           contentContainerStyle={[
             styles.chatContent,
-            messages.length === 1 ? styles.emptyChatContent : undefined,
+            messages.length === 1 && !sending ? styles.emptyChatContent : undefined,
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
         >
-          {messages.length === 1 ? (
+          {messages.length === 1 && !sending ? (
             <View style={styles.emptyHero}>
-              <LinearGradient
-                colors={[
-                  alpha(colors.primary, dark ? 0.24 : 0.14),
-                  alpha(colors.investments, dark ? 0.14 : 0.08),
-                  'transparent',
-                ]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[
-                  styles.heroBanner,
-                  {
-                    borderColor: alpha(colors.primary, 0.2),
-                    backgroundColor: colors.card,
-                  },
-                ]}
-              >
+              <View style={styles.heroHeader}>
                 <View
                   style={[
                     styles.heroOrbRing,
                     {
-                      backgroundColor: alpha(colors.primary, 0.14),
-                      borderColor: alpha(colors.primary, 0.25),
+                      backgroundColor: alpha(colors.primary, 0.1),
+                      borderColor: alpha(colors.primary, 0.22),
                     },
                   ]}
                 >
-                  <LinearGradient
-                    colors={[colors.primarySolid, colors.investments]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.heroIconWrap}
-                  >
-                    <AiMark size={30} color={colors.onPrimary} />
-                  </LinearGradient>
+                  <AiMark size={28} color={colors.primaryStrong} />
                 </View>
                 <Text variant="h2" style={styles.heroTitle}>
-                  FinTrack AI Assistant
+                  How can I help with your money?
                 </Text>
                 <Text variant="body" tone="muted" style={styles.heroSubtitle}>
-                  Upload a receipt or bill photo, paste bank messages, or ask in plain English — I’ll ask quick questions and draft entries for you.
+                  Log entries, scan receipts, or check your balances.
                 </Text>
+              </View>
 
-                <View style={styles.heroUploadRow}>
-                  <Button
-                    label="Scan receipt"
-                    icon="camera-outline"
-                    size="sm"
-                    variant="tonal"
-                    onPress={() => void handleTakePhoto()}
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    label="Upload image"
-                    icon="image-outline"
-                    size="sm"
-                    variant="outline"
-                    onPress={() => void handlePickGallery()}
-                    style={{ flex: 1 }}
-                  />
-                </View>
-
-                {engineInfo?.ready ? (
-                  <Chip
-                    label={`${engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}`}
-                    icon="key-outline"
-                    compact
-                    onPress={() => router.push('/automation/settings')}
-                  />
-                ) : (
-                  <Card
-                    padding={space.md}
-                    style={[
-                      styles.setupBanner,
-                      { backgroundColor: colors.surfaceStrong },
-                    ]}
-                  >
-                    <View style={styles.setupBannerText}>
-                      <Text variant="label">Connect an API key to start</Text>
-                      <Text variant="caption" tone="muted">
-                        {engineInfo?.setupHint || 'Add your Gemini, OpenAI, Claude, or custom API key.'}
-                      </Text>
-                    </View>
-                    <Button
-                      label="Set up API key"
-                      icon="key-outline"
-                      fullWidth
-                      onPress={() => router.push('/automation/engine-cloud')}
-                    />
-                  </Card>
-                )}
-              </LinearGradient>
-
-              <View style={styles.suggestionList}>
-                <View style={styles.suggestionHeaderRow}>
-                  <Text variant="eyebrow" tone="muted">
-                    TRY ASKING
+              {!engineInfo?.ready ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push('/automation/engine-cloud')}
+                  style={({ pressed }) => [
+                    styles.setupChip,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.primary, 0.35),
+                    },
+                  ]}
+                >
+                  <Ionicons name="key-outline" size={16} color={colors.primaryStrong} />
+                  <Text variant="label" style={{ flex: 1 }}>
+                    Connect an API key to start
                   </Text>
-                  <Text variant="caption" tone="muted">
-                    Tap to draft & edit
-                  </Text>
-                </View>
+                  <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
+                </Pressable>
+              ) : null}
+
+              <View style={styles.promptGrid}>
                 {QUICK_ACTIONS.map((item) => (
                   <Pressable
                     key={item.title}
@@ -1279,37 +1192,59 @@ export default function AiAgentScreen() {
                     onPress={() => draftFromSuggestion(item.prompt)}
                     android_ripple={{ color: colors.borderStrong }}
                     style={({ pressed }) => [
-                      styles.suggestionRow,
+                      styles.promptChipCard,
                       {
                         backgroundColor: pressed ? colors.surfaceStrong : colors.card,
-                        borderColor: alpha(colors.foreground, dark ? 0.08 : 0.05),
+                        borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
                       },
-                      shadow(1),
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.suggestionIcon,
-                        { backgroundColor: alpha(colors.primary, 0.14) },
-                      ]}
-                    >
-                      <Ionicons name={item.icon} size={18} color={colors.primaryStrong} />
-                    </View>
-                    <View style={styles.suggestionText}>
-                      <Text variant="label">{item.title}</Text>
-                      <Text variant="caption" tone="muted" numberOfLines={2}>
-                        {item.subtitle}
-                      </Text>
-                    </View>
-                    <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
+                    <Ionicons name={item.icon} size={17} color={colors.primaryStrong} />
+                    <Text variant="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+                      {item.title}
+                    </Text>
                   </Pressable>
                 ))}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan a receipt photo"
+                  onPress={() => void handleTakePhoto()}
+                  style={({ pressed }) => [
+                    styles.promptChipCard,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+                    },
+                  ]}
+                >
+                  <Ionicons name="camera-outline" size={17} color={colors.primaryStrong} />
+                  <Text variant="label" numberOfLines={1}>
+                    Scan receipt
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Upload receipt image"
+                  onPress={() => void handlePickGallery()}
+                  style={({ pressed }) => [
+                    styles.promptChipCard,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+                    },
+                  ]}
+                >
+                  <Ionicons name="image-outline" size={17} color={colors.primaryStrong} />
+                  <Text variant="label" numberOfLines={1}>
+                    Upload receipt
+                  </Text>
+                </Pressable>
               </View>
             </View>
           ) : null}
 
           {messages
-            .filter((msg) => !(messages.length === 1 && msg.id === 'welcome'))
+            .filter((msg) => msg.id !== 'welcome')
             .map((msg) => {
             const isUser = msg.role === 'user';
             return (
@@ -1318,82 +1253,70 @@ export default function AiAgentScreen() {
                 entering={reduceMotion ? undefined : FadeInDown.duration(170).easing(EASE_OUT_FN)}
                 style={[styles.bubbleWrap, isUser ? styles.bubbleRight : styles.bubbleLeft]}
               >
-                <View
-                  style={[
-                    styles.bubbleCard,
-                    {
-                      backgroundColor: isUser ? colors.primarySolid : colors.card,
-                      borderColor: isUser
-                        ? 'transparent'
-                        : alpha(colors.foreground, dark ? 0.1 : 0.06),
-                      borderWidth: isUser ? 0 : StyleSheet.hairlineWidth,
-                      borderBottomRightRadius: isUser ? 6 : radius.lg,
-                      borderTopLeftRadius: !isUser ? 6 : radius.lg,
-                      overflow: 'hidden',
-                    },
-                    !isUser ? shadow(1) : shadow(2),
-                  ]}
-                >
-                  {isUser ? (
-                    <LinearGradient
-                      colors={[colors.primarySolid, colors.primaryStrong]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      pointerEvents="none"
-                      style={StyleSheet.absoluteFill}
-                    />
-                  ) : null}
-                  {!isUser ? (
+                {isUser ? (
+                  <View
+                    style={[
+                      styles.userBubbleCard,
+                      {
+                        backgroundColor: colors.surfaceStrong,
+                        borderColor: alpha(colors.foreground, dark ? 0.12 : 0.08),
+                      },
+                    ]}
+                  >
+                    {msg.images && msg.images.length > 0 ? (
+                      <View style={styles.bubbleImageGrid}>
+                        {msg.images.map((img, idx) => (
+                          <Pressable
+                            key={`${msg.id}-img-${idx}`}
+                            accessibilityRole="imagebutton"
+                            accessibilityLabel={`Preview uploaded receipt ${idx + 1}`}
+                            onPress={() =>
+                              setPreviewImage({
+                                uri: img.uri,
+                                title: img.name || `Receipt image ${idx + 1}`,
+                              })
+                            }
+                            style={({ pressed }) => [
+                              styles.bubbleImageWrap,
+                              {
+                                borderColor: colors.borderStrong,
+                                opacity: pressed ? 0.85 : 1,
+                              },
+                            ]}
+                          >
+                            <Image
+                              source={{ uri: img.uri }}
+                              style={styles.bubbleImageThumb}
+                              resizeMode="cover"
+                            />
+                            <View style={styles.bubbleImageBadge}>
+                              <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
+                            </View>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+                    <ChatMarkdown content={msg.content} />
+                  </View>
+                ) : (
+                  <View style={styles.assistantTurn}>
                     <View style={styles.assistantMeta}>
-                      <LinearGradient
-                        colors={[colors.primarySolid, colors.investments]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.assistantDot}
+                      <View
+                        style={[
+                          styles.assistantDot,
+                          {
+                            backgroundColor: alpha(colors.primary, 0.14),
+                            borderColor: alpha(colors.primary, 0.25),
+                          },
+                        ]}
                       >
-                        <AiMark size={12} color={colors.onPrimary} />
-                      </LinearGradient>
-                      <Text variant="eyebrow" tone="muted">
-                        FINTRACK AI
+                        <AiMark size={13} color={colors.primaryStrong} />
+                      </View>
+                      <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>
+                        FinTrack AI
                       </Text>
                     </View>
-                  ) : null}
-                  {msg.images && msg.images.length > 0 ? (
-                    <View style={styles.bubbleImageGrid}>
-                      {msg.images.map((img, idx) => (
-                        <Pressable
-                          key={`${msg.id}-img-${idx}`}
-                          accessibilityRole="imagebutton"
-                          accessibilityLabel={`Preview uploaded receipt ${idx + 1}`}
-                          onPress={() =>
-                            setPreviewImage({
-                              uri: img.uri,
-                              title: img.name || `Receipt image ${idx + 1}`,
-                            })
-                          }
-                          style={({ pressed }) => [
-                            styles.bubbleImageWrap,
-                            {
-                              borderColor: isUser
-                                ? 'rgba(255,255,255,0.28)'
-                                : colors.borderStrong,
-                              opacity: pressed ? 0.85 : 1,
-                            },
-                          ]}
-                        >
-                          <Image
-                            source={{ uri: img.uri }}
-                            style={styles.bubbleImageThumb}
-                            resizeMode="cover"
-                          />
-                          <View style={styles.bubbleImageBadge}>
-                            <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
-                          </View>
-                        </Pressable>
-                      ))}
-                    </View>
-                  ) : null}
-                  <ChatMarkdown content={msg.content} inverse={isUser} />
+                    <ChatMarkdown content={msg.content} />
 
                   {msg.id.startsWith('err_') &&
                   /ai settings|api key|image input|vision/i.test(msg.content) ? (
@@ -1524,7 +1447,8 @@ export default function AiAgentScreen() {
                       />
                     ),
                   )}
-                </View>
+                  </View>
+                )}
               </Animated.View>
             );
           })}
@@ -1534,26 +1458,20 @@ export default function AiAgentScreen() {
               entering={reduceMotion ? undefined : FadeInDown.duration(160).easing(EASE_OUT_FN)}
               style={[styles.bubbleWrap, styles.bubbleLeft]}
             >
-              <View
-                style={[
-                  styles.thinkingCard,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: alpha(colors.primary, 0.2),
-                  },
-                  shadow(1),
-                ]}
-              >
-                <LinearGradient
-                  colors={[colors.primarySolid, colors.investments]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.assistantDot}
+              <View style={styles.thinkingRow}>
+                <View
+                  style={[
+                    styles.assistantDot,
+                    {
+                      backgroundColor: alpha(colors.primary, 0.14),
+                      borderColor: alpha(colors.primary, 0.25),
+                    },
+                  ]}
                 >
-                  <AiMark size={12} color={colors.onPrimary} />
-                </LinearGradient>
+                  <AiMark size={13} color={colors.primaryStrong} />
+                </View>
                 <TypingPulseDots color={colors.primaryStrong} reduceMotion={reduceMotion} />
-                <Text variant="caption" tone="muted">
+                <Text variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
                   {statusText}
                 </Text>
               </View>
@@ -1561,37 +1479,12 @@ export default function AiAgentScreen() {
           ) : null}
         </ScrollView>
 
-        {messages.length > 1 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickBar}
-            style={styles.quickBarWrap}
-          >
-            {QUICK_ACTIONS.map((item) => (
-              <Chip
-                key={item.title}
-                label={item.title}
-                icon={item.icon}
-                compact
-                onPress={() => draftFromSuggestion(item.prompt)}
-              />
-            ))}
-            <Chip
-              label="Memories"
-              icon="bulb-outline"
-              compact
-              onPress={() => router.push('/automation/memories')}
-            />
-          </ScrollView>
-        ) : null}
-
         <View
           style={[
             styles.composer,
             {
               backgroundColor: colors.background,
-              borderTopColor: colors.border,
+              borderTopColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
               paddingBottom: Math.max(insets.bottom, space.sm),
             },
           ]}
@@ -1651,7 +1544,7 @@ export default function AiAgentScreen() {
               style={({ pressed }) => [
                 styles.attachIconBtn,
                 {
-                  backgroundColor: alpha(colors.primary, 0.09),
+                  backgroundColor: colors.surfaceStrong,
                   opacity:
                     sending || attachingImage || pendingImages.length >= MAX_CHAT_IMAGES
                       ? 0.4
@@ -1661,7 +1554,7 @@ export default function AiAgentScreen() {
                 },
               ]}
             >
-              <Ionicons name="camera-outline" size={18} color={colors.primaryStrong} />
+              <Ionicons name="camera-outline" size={18} color={colors.foreground} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -1672,7 +1565,7 @@ export default function AiAgentScreen() {
               style={({ pressed }) => [
                 styles.attachIconBtn,
                 {
-                  backgroundColor: alpha(colors.investments, 0.11),
+                  backgroundColor: colors.surfaceStrong,
                   opacity:
                     sending || attachingImage || pendingImages.length >= MAX_CHAT_IMAGES
                       ? 0.4
@@ -1682,7 +1575,7 @@ export default function AiAgentScreen() {
                 },
               ]}
             >
-              <Ionicons name="image-outline" size={18} color={colors.investments} />
+              <Ionicons name="image-outline" size={18} color={colors.foreground} />
             </Pressable>
             <TextInput
               ref={composerInputRef}
@@ -1730,20 +1623,12 @@ export default function AiAgentScreen() {
                   backgroundColor:
                     (!draft.trim() && pendingImages.length === 0) || sending
                       ? colors.surfaceStrong
-                      : colors.primarySolid,
-                  opacity: pressed ? 0.85 : 1,
+                      : pressed
+                        ? alpha(colors.primarySolid, 0.85)
+                        : colors.primarySolid,
                 },
               ]}
             >
-              {!((!draft.trim() && pendingImages.length === 0) || sending) ? (
-                <LinearGradient
-                  colors={[colors.primarySolid, colors.investments]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  pointerEvents="none"
-                  style={StyleSheet.absoluteFill}
-                />
-              ) : null}
               <Ionicons
                 name="arrow-up"
                 size={18}
@@ -1785,53 +1670,52 @@ const styles = StyleSheet.create({
   emptyChatContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingVertical: space.lg,
+    paddingVertical: space.xl,
   },
   emptyHero: {
     alignItems: 'center',
-    gap: space.md,
+    gap: space.lg,
   },
-  heroBanner: {
-    width: '100%',
+  heroHeader: {
     alignItems: 'center',
-    gap: space.md,
-    padding: space.lg,
-    borderRadius: radius.xl,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  heroUploadRow: {
-    flexDirection: 'row',
     gap: space.sm,
-    width: '100%',
-    marginTop: space.xs,
+    paddingHorizontal: space.md,
   },
   heroOrbRing: {
-    padding: 5,
-    borderRadius: 26,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  heroIconWrap: {
-    width: 58,
-    height: 58,
-    borderRadius: 20,
-    borderCurve: 'continuous',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: space.xs,
   },
-  engineStrip: {
+  setupChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: space.sm,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    width: '100%',
   },
-  engineLiveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  promptGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    width: '100%',
+  },
+  promptChipCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    width: '48.5%',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 4,
   },
   bubbleImageGrid: {
     flexDirection: 'row',
@@ -1983,24 +1867,32 @@ const styles = StyleSheet.create({
   bubbleRight: {
     justifyContent: 'flex-end',
   },
-  bubbleCard: {
-    maxWidth: '90%',
-    borderRadius: radius.lg,
+  userBubbleCard: {
+    maxWidth: '82%',
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
     borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: space.md + 2,
-    paddingVertical: space.md,
+    paddingVertical: space.sm + 4,
     gap: space.xs + 2,
+  },
+  assistantTurn: {
+    width: '100%',
+    gap: space.xs + 2,
+    paddingVertical: 2,
   },
   assistantMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
+    gap: space.xs + 2,
     marginBottom: 2,
   },
   assistantDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2045,16 +1937,11 @@ const styles = StyleSheet.create({
     gap: space.xs,
     marginTop: space.xs,
   },
-  thinkingCard: {
+  thinkingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    borderRadius: radius.lg,
-    borderTopLeftRadius: 6,
-    borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm + 2,
+    paddingVertical: space.xs,
   },
   composer: {
     paddingHorizontal: space.md,

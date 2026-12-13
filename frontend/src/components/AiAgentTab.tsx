@@ -1468,30 +1468,26 @@ export function AiAgentWorkspace({
         </div>
       ) : (
         <>
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5">
+          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
             {messages.length === 1 ? (
-              <div className="rounded-[22px] border border-border/75 bg-gradient-to-br from-primary-soft/50 via-surface/70 to-card p-5">
-                <div className="flex items-start gap-3.5">
-                  <span className="ft-orb flex h-11 w-11 shrink-0 items-center justify-center text-white">
-                    <AiAssistantMark className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14.5px] font-bold tracking-tight text-foreground">
-                      What would you like to check or record?
-                    </p>
-                    <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-                      Type plain English to log expenses, inspect safe-to-spend, audit spending, or save account defaults.
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2">
+              <div className="mx-auto flex h-full max-w-lg flex-col items-center justify-center py-8 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
+                  <AiAssistantMark className="h-6 w-6" />
+                </span>
+                <h2 className="mt-4 text-[17px] font-bold tracking-tight text-foreground">
+                  How can I help with your ledger?
+                </h2>
+                <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
+                  Record expenses from plain English, inspect balances, or save default account rules.
+                </p>
+                <div className="mt-5 grid w-full gap-2 sm:grid-cols-2">
                   {QUICK_PROMPTS.map((item) => (
                     <button
                       key={item}
                       type="button"
                       onClick={() => void handleSend(item)}
                       disabled={runAgent.isPending}
-                      className="rounded-full border border-border/80 bg-card/90 px-3.5 py-1.5 text-[12px] font-medium text-foreground shadow-xs transition-all hover:border-primary/45 hover:bg-primary-soft/45 disabled:opacity-50"
+                      className="rounded-[14px] border border-border/80 bg-card/85 px-3.5 py-2.5 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-surface disabled:opacity-50"
                     >
                       {item}
                     </button>
@@ -1500,24 +1496,26 @@ export function AiAgentWorkspace({
               </div>
             ) : null}
 
-            {messages.map((item) => {
+            {messages
+              .filter((item) => item.id !== 'welcome')
+              .map((item) => {
               const isUser = item.role === 'user';
               const copied = copiedMsgId === item.id;
               return (
                 <div key={item.id} className={cn('group/msg flex', isUser ? 'justify-end' : 'justify-start')}>
                   <div
                     className={cn(
-                      'max-w-[88%] space-y-2.5 px-4 py-3 text-[13.5px] leading-relaxed',
+                      'space-y-2.5 text-[13.5px] leading-relaxed',
                       isUser
-                        ? 'rounded-[20px] rounded-br-[6px] bg-gradient-to-br from-primary-solid to-primary text-primary-foreground shadow-sm'
-                        : 'rounded-[20px] rounded-tl-[6px] border border-border/80 bg-surface/90 text-foreground shadow-xs',
+                        ? 'max-w-[82%] rounded-[20px] rounded-br-[6px] border border-border/80 bg-surface-strong px-4 py-2.5 text-foreground'
+                        : 'w-full text-foreground',
                     )}
                   >
                     {!isUser && (
-                      <div className="flex items-center justify-between gap-2 pb-0.5">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                          <span className="ft-orb flex h-4 w-4 items-center justify-center text-white">
-                            <AiAssistantMark className="h-2.5 w-2.5" />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-[11.5px] font-semibold text-muted-foreground">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
+                            <AiAssistantMark className="h-3.5 w-3.5" />
                           </span>
                           FinTrack AI
                         </span>
@@ -1526,14 +1524,16 @@ export function AiAgentWorkspace({
                           onClick={() => void handleCopyMessage(item.id, item.content)}
                           aria-label="Copy response"
                           title="Copy response"
-                          className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[10.5px] text-muted-foreground opacity-0 transition-opacity hover:bg-surface-strong hover:text-foreground group-hover/msg:opacity-100 focus-visible:opacity-100"
+                          className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:bg-surface-strong hover:text-foreground group-hover/msg:opacity-100 focus-visible:opacity-100"
                         >
                           {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-                          {copied ? 'Copied' : null}
+                          {copied ? 'Copied' : 'Copy'}
                         </button>
                       </div>
                     )}
-                    <ChatMarkdown content={item.content} inverse={isUser} />
+                    <div className={!isUser ? 'pl-8' : undefined}>
+                      <ChatMarkdown content={item.content} />
+                    </div>
 
                     {item.executedTools && item.executedTools.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">
@@ -1647,38 +1647,22 @@ export function AiAgentWorkspace({
             })}
 
             {runAgent.isPending ? (
-              <div className="flex justify-start">
-                <div className="inline-flex items-center gap-2.5 rounded-[20px] rounded-tl-[6px] border border-primary/25 bg-card/90 px-4 py-2.5 text-[13px] text-muted-foreground shadow-xs">
-                  <span className="ft-orb flex h-5 w-5 items-center justify-center text-white">
-                    <AiAssistantMark className="h-3 w-3 animate-pulse" />
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.25s]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.12s]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" />
-                  </span>
-                  <span>{liveStatus}</span>
-                </div>
+              <div className="flex items-center gap-2.5 py-1 text-[13px] text-muted-foreground">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
+                  <AiAssistantMark className="h-3.5 w-3.5 animate-pulse" />
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.25s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.12s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" />
+                </span>
+                <span>{liveStatus}</span>
               </div>
             ) : null}
             <div ref={bottomRef} />
           </div>
 
-          <div className="border-t border-border/80 bg-surface/55 p-3 backdrop-blur-md sm:px-4 sm:py-3.5">
-            {messages.length > 1 && !runAgent.isPending && (
-              <div className="scrollbar-hide mb-2.5 flex items-center gap-1.5 overflow-x-auto">
-                {QUICK_PROMPTS.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setDraft(item)}
-                    className="shrink-0 rounded-full border border-border/75 bg-card/85 px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="border-t border-border/75 bg-card/80 p-3 sm:px-5 sm:py-3.5">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
