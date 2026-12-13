@@ -653,18 +653,26 @@ export function invalidateScheduleAutomationCache(): void {
 /** Every minute: run the schedule-triggered automations that are due now. */
 export async function runAutomationSweep(
     now: Date = new Date(),
-    options?: { bypassCache?: boolean }
+    options?: { bypassCache?: boolean; userId?: string }
 ): Promise<{ ran: number; failed: number }> {
+    const userId = options?.userId;
     const cached = scheduleSweepCache;
-    if (!options?.bypassCache && cached && !cached.hasAny && now.getTime() - cached.checkedAt < SCHEDULE_CACHE_TTL_MS) {
+    if (!userId && !options?.bypassCache && cached && !cached.hasAny && now.getTime() - cached.checkedAt < SCHEDULE_CACHE_TTL_MS) {
         return { ran: 0, failed: 0 };
     }
 
     const automations = await prisma.automation.findMany({
-        where: { isActive: true, archivedAt: null, triggerType: 'SCHEDULE' },
+        where: {
+            ...(userId ? { userId } : {}),
+            isActive: true,
+            archivedAt: null,
+            triggerType: 'SCHEDULE',
+        },
         select: { id: true, userId: true, triggerConfig: true },
     });
-    scheduleSweepCache = { hasAny: automations.length > 0, checkedAt: now.getTime() };
+    if (!userId) {
+        scheduleSweepCache = { hasAny: automations.length > 0, checkedAt: now.getTime() };
+    }
     if (automations.length === 0) return { ran: 0, failed: 0 };
 
     let ran = 0;

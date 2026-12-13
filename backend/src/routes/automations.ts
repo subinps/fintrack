@@ -712,9 +712,9 @@ router.get('/:id/runs', readLimiter, async (req: AuthRequest, res) => {
     res.json({ data: runs.map(serialiseRun) });
 });
 
-/** Run every due schedule now instead of waiting for the worker tick. */
-router.post('/sweep', writeLimiter, async (_req, res) => {
-    const result = await runAutomationSweep(new Date(), { bypassCache: true });
+/** Run due schedules owned by the authenticated user instead of waiting for the worker tick. */
+router.post('/sweep', writeLimiter, async (req: AuthRequest, res) => {
+    const result = await runAutomationSweep(new Date(), { bypassCache: true, userId: req.user!.id });
     res.json({ data: result });
 });
 
