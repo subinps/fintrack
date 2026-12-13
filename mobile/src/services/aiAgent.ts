@@ -796,6 +796,28 @@ async function runDirectCloudLoop(params: {
   };
 }
 
+export function stripPriorTurnImages<
+  T extends { role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] },
+>(messages: T[]): T[] {
+  let latestUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') {
+      latestUserIdx = i;
+      break;
+    }
+  }
+  return messages.map((msg, idx) => {
+    if (idx === latestUserIdx || !msg.images?.length) return msg;
+    const { images: _dropped, ...rest } = msg;
+    const count = msg.images.length;
+    const marker = `[${count} prior receipt image${count === 1 ? '' : 's'} omitted from follow-up]`;
+    return {
+      ...rest,
+      content: msg.content ? `${msg.content}\n${marker}` : marker,
+    } as T;
+  });
+}
+
 export async function runMobileAgentTurn(
   messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>,
   onStatus?: (text: string) => void,
@@ -812,10 +834,11 @@ export async function runMobileAgentTurn(
     getAiMemories(),
   ]);
 
+  const effectiveMessages = stripPriorTurnImages(messages);
   const effectiveWritePolicy = options?.writePolicy ?? config.writePolicy;
   const effectiveWriteMode = options?.writeMode ?? config.writeMode;
   const autonomous = Boolean(options?.autonomous);
-  const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
+  const hasImages = effectiveMessages.some((m) => (m.images?.length ?? 0) > 0);
   const routedModel = hasImages ? config.visionModel || config.model : config.model;
 
   let result: MobileAgentTurnResult;
@@ -831,7 +854,7 @@ export async function runMobileAgentTurn(
       apiKey: config.apiKey,
       model: routedModel,
       baseUrl: config.baseUrl,
-      messages,
+      messages: effectiveMessages,
       memories,
       writePolicy: effectiveWritePolicy,
       writeMode: effectiveWriteMode,
@@ -846,7 +869,7 @@ export async function runMobileAgentTurn(
       model: routedModel,
       baseUrl: config.baseUrl,
       offline,
-      messages,
+      messages: effectiveMessages,
       memories,
       writePolicy: effectiveWritePolicy,
       writeMode: effectiveWriteMode,

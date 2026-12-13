@@ -1178,17 +1178,26 @@ export function AiAgentWorkspace({
         baseUrl: activeEntry.baseUrl,
         messages: nextThread
           .filter((item) => item.id !== 'welcome')
-          .map((item) => ({
-            role: item.role,
-            content: item.content,
-            ...(item.images?.some((img) => Boolean(img.base64))
-              ? {
-                  images: item.images
-                    .filter((img) => Boolean(img.base64))
-                    .map((img) => ({ mimeType: img.mimeType, base64: img.base64 })),
-                }
-              : {}),
-          })),
+          .map((item, idx, list) => {
+            const isLatestUser = idx === list.length - 1 && item.role === 'user';
+            const attachedImages = item.images?.filter((img) => Boolean(img.base64)) ?? [];
+            if (!isLatestUser && attachedImages.length > 0) {
+              const marker = `[${attachedImages.length} prior receipt image${attachedImages.length === 1 ? '' : 's'} omitted from follow-up]`;
+              return {
+                role: item.role,
+                content: item.content ? `${item.content}\n${marker}` : marker,
+              };
+            }
+            return {
+              role: item.role,
+              content: item.content,
+              ...(attachedImages.length > 0
+                ? {
+                    images: attachedImages.map((img) => ({ mimeType: img.mimeType, base64: img.base64 })),
+                  }
+                : {}),
+            };
+          }),
         memories,
         writePolicy: config.writePolicy,
         writeMode: config.writeMode,

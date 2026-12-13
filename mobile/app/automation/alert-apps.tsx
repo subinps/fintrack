@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { NativeModules, Platform, Switch, View } from 'react-native';
+import { FlatList, NativeModules, Platform, Switch, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -165,12 +165,8 @@ export default function AlertAppsSettingsScreen() {
     });
   }, [appFilter, detectedPaymentApps, installedApps, searchQuery, whitelisted, whitelistedSet]);
 
-  return (
-    <Screen
-      title="Monitored Apps"
-      eyebrow="Alert capture"
-      subtitle="Only notifications from chosen apps are captured"
-    >
+  const listHeader = (
+    <View style={{ gap: space.lg, paddingBottom: space.md }}>
       {Platform.OS !== 'android' ? (
         <Card padding={space.md} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <Ionicons name="information-circle-outline" size={20} color={colors.mutedForeground} />
@@ -287,47 +283,83 @@ export default function AlertAppsSettingsScreen() {
             />
           </Card>
         ) : null}
-
-        {isLoadingApps && appFilter !== 'SELECTED' ? (
-          <SkeletonList rows={5} />
-        ) : visibleApps.length === 0 ? (
-          <EmptyState
-            icon="apps-outline"
-            title={searchQuery ? 'No matching app' : appFilter === 'SELECTED' ? 'None selected yet' : 'No payment apps detected'}
-            body={
-              searchQuery
-                ? 'Switch to "All Apps" above or try another search term.'
-                : 'Switch to "All Apps" to browse every app on this phone.'
-            }
-          />
-        ) : (
-          <Card padding={0}>
-            {visibleApps.map((app, index) => {
-              const enabled = whitelistedSet.has(app.packageName);
-              const shortSub = app.packageName === app.appName ? undefined : app.packageName;
-              return (
-                <ListItem
-                  key={app.packageName}
-                  title={app.appName}
-                  subtitle={shortSub}
-                  icon={enabled ? 'checkmark-circle' : 'apps-outline'}
-                  iconTone={enabled ? colors.income : colors.mutedForeground}
-                  divider={index < visibleApps.length - 1}
-                  onPress={() => void toggleWhitelist(app, !enabled)}
-                  trailing={
-                    <Switch
-                      value={enabled}
-                      onValueChange={(value) => void toggleWhitelist(app, value)}
-                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                      thumbColor={colors.onPrimary}
-                    />
-                  }
-                />
-              );
-            })}
-          </Card>
-        )}
       </View>
+    </View>
+  );
+
+  const listEmpty = isLoadingApps && appFilter !== 'SELECTED' ? (
+    <SkeletonList rows={5} />
+  ) : (
+    <EmptyState
+      icon="apps-outline"
+      title={searchQuery ? 'No matching app' : appFilter === 'SELECTED' ? 'None selected yet' : 'No payment apps detected'}
+      body={
+        searchQuery
+          ? 'Switch to "All Apps" above or try another search term.'
+          : 'Switch to "All Apps" to browse every app on this phone.'
+      }
+    />
+  );
+
+  return (
+    <Screen
+      title="Monitored Apps"
+      eyebrow="Alert capture"
+      subtitle="Only notifications from chosen apps are captured"
+      scroll={false}
+    >
+      <FlatList
+        data={isLoadingApps && appFilter !== 'SELECTED' ? [] : visibleApps}
+        keyExtractor={(item) => item.packageName}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        initialNumToRender={20}
+        maxToRenderPerBatch={20}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: space.giant }}
+        renderItem={({ item: app, index }) => {
+          const enabled = whitelistedSet.has(app.packageName);
+          const shortSub = app.packageName === app.appName ? undefined : app.packageName;
+          const isFirst = index === 0;
+          const isLast = index === visibleApps.length - 1;
+          return (
+            <View
+              style={{
+                backgroundColor: colors.card,
+                borderLeftWidth: 1,
+                borderRightWidth: 1,
+                borderTopWidth: isFirst ? 1 : 0,
+                borderBottomWidth: isLast ? 1 : 0,
+                borderColor: colors.border,
+                borderTopLeftRadius: isFirst ? 16 : 0,
+                borderTopRightRadius: isFirst ? 16 : 0,
+                borderBottomLeftRadius: isLast ? 16 : 0,
+                borderBottomRightRadius: isLast ? 16 : 0,
+                overflow: 'hidden',
+              }}
+            >
+              <ListItem
+                title={app.appName}
+                subtitle={shortSub}
+                icon={enabled ? 'checkmark-circle' : 'apps-outline'}
+                iconTone={enabled ? colors.income : colors.mutedForeground}
+                divider={!isLast}
+                onPress={() => void toggleWhitelist(app, !enabled)}
+                trailing={
+                  <Switch
+                    value={enabled}
+                    onValueChange={(value) => void toggleWhitelist(app, value)}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+              />
+            </View>
+          );
+        }}
+      />
     </Screen>
   );
 }

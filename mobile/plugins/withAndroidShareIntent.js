@@ -26,7 +26,6 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.LinkedHashSet
@@ -190,23 +189,24 @@ internal object FyndShareStore {
     }
   }
 
-  private fun readLimitedBytes(context: Context, uri: Uri): ByteArray? {
+  private fun copyLimitedToFile(context: Context, uri: Uri, dest: File): Long {
     return try {
       context.contentResolver.openInputStream(uri)?.use { input ->
-        val buffer = ByteArray(16 * 1024)
-        val out = ByteArrayOutputStream()
-        var total = 0
-        while (true) {
-          val read = input.read(buffer)
-          if (read <= 0) break
-          total += read
-          if (total > MAX_RAW_BYTES) return null
-          out.write(buffer, 0, read)
+        FileOutputStream(dest).use { out ->
+          val buffer = ByteArray(16 * 1024)
+          var total = 0L
+          while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > MAX_RAW_BYTES) return -1L
+            out.write(buffer, 0, read)
+          }
+          total
         }
-        out.toByteArray()
-      }
+      } ?: -1L
     } catch (_: Throwable) {
-      null
+      -1L
     }
   }
 
@@ -222,33 +222,41 @@ internal object FyndShareStore {
       return null
     }
 
-    val rawBytes = readLimitedBytes(context, uri) ?: return null
-    if (rawBytes.isEmpty()) return null
-
     val rawName = queryDisplayName(context, uri)?.takeIf { it.isNotBlank() }
       ?: "upi-screenshot-\${index + 1}.jpg"
 
     val ts = System.currentTimeMillis()
-    val resized = tryResizeToJpeg(rawBytes) ?: return null
+    val rawTemp = File(shareDir, "raw-\${ts}-\${index}.tmp")
     val baseName = rawName.replace(Regex("\\\\.[^.]+$"), "")
     val safeBase = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "shared-image" }
     val outFile = File(shareDir, "share-\${ts}-\${index}-\${safeBase}.jpg")
-    FileOutputStream(outFile).use { it.write(resized) }
-    return JSONObject().apply {
-      put("uri", Uri.fromFile(outFile).toString())
-      put("name", "\${baseName}.jpg")
-      put("mimeType", "image/jpeg")
-      put("size", resized.size)
+
+    return try {
+      val copied = copyLimitedToFile(context, uri, rawTemp)
+      if (copied <= 0L) return null
+      val outBytes = tryResizeFileToJpeg(rawTemp, outFile)
+      if (outBytes <= 0L) {
+        outFile.delete()
+        return null
+      }
+      JSONObject().apply {
+        put("uri", Uri.fromFile(outFile).toString())
+        put("name", "\${baseName}.jpg")
+        put("mimeType", "image/jpeg")
+        put("size", outBytes)
+      }
+    } finally {
+      rawTemp.delete()
     }
   }
 
-  private fun tryResizeToJpeg(rawBytes: ByteArray): ByteArray? {
+  private fun tryResizeFileToJpeg(srcFile: File, outFile: File): Long {
     return try {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+      BitmapFactory.decodeFile(srcFile.absolutePath, bounds)
       val origW = bounds.outWidth
       val origH = bounds.outHeight
-      if (origW <= 0 || origH <= 0) return null
+      if (origW <= 0 || origH <= 0) return -1L
 
       var sampleSize = 1
       while ((origW / sampleSize) > MAX_IMAGE_DIM * 2 || (origH / sampleSize) > MAX_IMAGE_DIM * 2) {
@@ -256,7 +264,7 @@ internal object FyndShareStore {
       }
 
       val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-      val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts) ?: return null
+      val decoded = BitmapFactory.decodeFile(srcFile.absolutePath, decodeOpts) ?: return -1L
 
       val curW = decoded.width
       val curH = decoded.height
@@ -272,12 +280,16 @@ internal object FyndShareStore {
         decoded
       }
 
-      val baos = ByteArrayOutputStream()
-      finalBitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-      finalBitmap.recycle()
-      baos.toByteArray()
+      try {
+        FileOutputStream(outFile).use { fos ->
+          finalBitmap.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+        }
+      } finally {
+        finalBitmap.recycle()
+      }
+      outFile.length()
     } catch (_: Throwable) {
-      null
+      -1L
     }
   }
 

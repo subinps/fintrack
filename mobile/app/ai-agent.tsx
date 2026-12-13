@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -747,7 +748,7 @@ export default function AiAgentScreen() {
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
   const { isLocalMode } = useAuth();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<FlatList<ChatBubble>>(null);
   const composerInputRef = useRef<TextInput>(null);
 
   const { data: accounts = [] } = useGetAccounts();
@@ -780,6 +781,7 @@ export default function AiAgentScreen() {
         'Ask fynd.money AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
     },
   ]);
+  const visibleMessages = useMemo(() => messages.filter((msg) => msg.id !== 'welcome'), [messages]);
   const [draft, setDraft] = useState('');
   const [pendingImages, setPendingImages] = useState<AgentImageAttachment[]>([]);
   const [attachingImage, setAttachingImage] = useState(false);
@@ -1258,9 +1260,15 @@ export default function AiAgentScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
       >
-        <ScrollView
+        <FlatList
           ref={scrollRef}
           style={styles.flex}
+          data={visibleMessages}
+          keyExtractor={(item) => item.id}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.chatContent,
             messages.length === 1 && !sending ? styles.emptyChatContent : undefined,
@@ -1268,8 +1276,8 @@ export default function AiAgentScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
-        >
-          {messages.length === 1 && !sending ? (
+          ListHeaderComponent={
+            messages.length === 1 && !sending ? (
             <View style={styles.emptyHero}>
               <View style={styles.heroHeader}>
                 <View
@@ -1371,11 +1379,9 @@ export default function AiAgentScreen() {
                 </Pressable>
               </View>
             </View>
-          ) : null}
-
-          {messages
-            .filter((msg) => msg.id !== 'welcome')
-            .map((msg) => {
+            ) : null
+          }
+          renderItem={({ item: msg }) => {
             const isUser = msg.role === 'user';
             return (
               <Animated.View
@@ -1581,9 +1587,9 @@ export default function AiAgentScreen() {
                 )}
               </Animated.View>
             );
-          })}
-
-          {sending ? (
+          }}
+          ListFooterComponent={
+            sending ? (
             <Animated.View
               entering={reduceMotion ? undefined : FadeInDown.duration(160).easing(EASE_OUT_FN)}
               style={[styles.bubbleWrap, styles.bubbleLeft]}
@@ -1606,8 +1612,9 @@ export default function AiAgentScreen() {
                 </Text>
               </View>
             </Animated.View>
-          ) : null}
-        </ScrollView>
+            ) : null
+          }
+        />
 
         <View
           style={[
