@@ -34,7 +34,9 @@ export function GoogleAuthPage() {
 
         (async () => {
             try {
-                const res = await api.post('/auth/google/exchange', { exchange });
+                const verifier = sessionStorage.getItem('fynd_google_pkce_verifier') || undefined;
+                if (verifier) sessionStorage.removeItem('fynd_google_pkce_verifier');
+                const res = await api.post('/auth/google/exchange', verifier ? { exchange, code_verifier: verifier } : { exchange });
                 login(res.data.accessToken, res.data.refreshToken, res.data.user);
                 navigate('/', { replace: true });
             } catch (err: any) {

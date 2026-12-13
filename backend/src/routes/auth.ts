@@ -19,6 +19,7 @@ import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose,
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
 import { resolveApiOrigin, resolveRequestOrigin, resolveWebOrigin } from '../lib/request-origin';
+import { isAllowedGoogleRedirect, isValidPkceChallenge, verifyGooglePkceChallenge } from '../lib/oauth-redirect';
 import { deleteUserAccount } from '../lib/delete-user-account';
 import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
@@ -334,25 +335,8 @@ function googleCallbackUri(req: express.Request): string {
     return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
 }
 
-function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): boolean {
-    if (!target || target.length > 2048) return false;
-    if (
-        target.startsWith('fyndmoney://') ||
-        target.startsWith('exp://') ||
-        target.startsWith('exps://')
-    ) {
-        return true;
-    }
-    try {
-        const parsed = new URL(target);
-        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
-        const allowed = [process.env.APP_URL, process.env.FRONTEND_URL, ...extraOrigins]
-            .filter(Boolean)
-            .map((raw) => new URL(raw!).origin);
-        return allowed.includes(parsed.origin);
-    } catch {
-        return false;
-    }
+function googleExtraOrigins(req: express.Request): string[] {
+    return [requestOrigin(req), apiOrigin(req), webOrigin(req)].filter((origin): origin is string => Boolean(origin));
 }
 
 router.get('/google/status', async (_req, res) => {
@@ -378,11 +362,23 @@ router.get('/google/start', (req, res) => {
     const redirect = typeof req.query.redirect === 'string' && req.query.redirect
         ? req.query.redirect
         : 'fyndmoney://auth/google';
-    if (!isAllowedGoogleRedirect(redirect, [requestOrigin(req)].filter((origin): origin is string => Boolean(origin)))) {
+    if (!isAllowedGoogleRedirect(redirect, googleExtraOrigins(req))) {
         return res.status(400).json({ error: 'Invalid Google sign-in redirect URI' });
     }
+    const rawChallenge = typeof req.query.code_challenge === 'string' ? req.query.code_challenge.trim() : '';
+    const rawMethod = typeof req.query.code_challenge_method === 'string' ? req.query.code_challenge_method.trim() : '';
+    if (rawChallenge || rawMethod) {
+        if (rawMethod !== 'S256' || !isValidPkceChallenge(rawChallenge)) {
+            return res.status(400).json({ error: 'Invalid PKCE code challenge (only S256 is supported)' });
+        }
+    }
     const state = jwt.sign(
-        { type: 'google_state', redirect, nonce: crypto.randomBytes(12).toString('hex') },
+        {
+            type: 'google_state',
+            redirect,
+            nonce: crypto.randomBytes(12).toString('hex'),
+            ...(rawChallenge ? { codeChallenge: rawChallenge } : {}),
+        },
         getJwtSecret(),
         { algorithm: 'HS256', expiresIn: '10m' },
     );
@@ -401,15 +397,17 @@ router.get('/google/start', (req, res) => {
 router.get('/google/callback', async (req, res) => {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
     let redirect = 'fyndmoney://auth/google';
+    let decodedState: { type?: string; redirect?: string; codeChallenge?: string };
     try {
-        const decoded = jwt.verify(rawState, getJwtSecret(), { algorithms: ['HS256'] }) as {
+        decodedState = jwt.verify(rawState, getJwtSecret(), { algorithms: ['HS256'] }) as {
             type?: string;
             redirect?: string;
+            codeChallenge?: string;
         };
-        if (decoded.type !== 'google_state' || !decoded.redirect || !isAllowedGoogleRedirect(decoded.redirect, [requestOrigin(req)].filter((origin): origin is string => Boolean(origin)))) {
+        if (decodedState.type !== 'google_state' || !decodedState.redirect || !isAllowedGoogleRedirect(decodedState.redirect, googleExtraOrigins(req))) {
             return res.status(400).send('Invalid OAuth state.');
         }
-        redirect = decoded.redirect;
+        redirect = decodedState.redirect;
     } catch {
         return res.status(400).send('Google sign-in session expired. Please return to the app and try again.');
     }
@@ -470,7 +468,12 @@ router.get('/google/callback', async (req, res) => {
             webOrigin: webOrigin(req),
         }).catch(() => undefined);
         const exchange = jwt.sign(
-            { type: 'google_exchange', userId: user.id, email: user.email },
+            {
+                type: 'google_exchange',
+                userId: user.id,
+                email: user.email,
+                ...(decodedState.codeChallenge ? { codeChallenge: decodedState.codeChallenge } : {}),
+            },
             getJwtSecret(),
             { algorithm: 'HS256', expiresIn: '60s' },
         );
@@ -490,17 +493,24 @@ router.post('/google/exchange', authLimiter, async (req, res) => {
         if (!exchange) {
             return res.status(400).json({ error: 'Exchange token is required' });
         }
-        let decoded: { type?: string; userId?: string };
+        let decoded: { type?: string; userId?: string; codeChallenge?: string };
         try {
             decoded = jwt.verify(exchange, getJwtSecret(), { algorithms: ['HS256'] }) as {
                 type?: string;
                 userId?: string;
+                codeChallenge?: string;
             };
         } catch {
             return res.status(401).json({ error: 'Google sign-in token expired. Please try again.' });
         }
         if (decoded.type !== 'google_exchange' || !decoded.userId) {
             return res.status(401).json({ error: 'Invalid exchange token' });
+        }
+        if (decoded.codeChallenge) {
+            const verifier = typeof req.body?.code_verifier === 'string' ? req.body.code_verifier : '';
+            if (!verifyGooglePkceChallenge(decoded.codeChallenge, verifier)) {
+                return res.status(401).json({ error: 'Invalid or missing PKCE code verifier' });
+            }
         }
         const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
         if (!user) {

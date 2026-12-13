@@ -109,10 +109,31 @@ export function LoginPage() {
         };
     }, []);
 
-    const handleGoogle = () => {
+    const handleGoogle = async () => {
         const base = import.meta.env.VITE_API_URL || '/api';
         const redirect = `${window.location.origin}/auth/google`;
-        window.location.href = `${base}/auth/google/start?redirect=${encodeURIComponent(redirect)}`;
+        const params = new URLSearchParams({ redirect });
+        try {
+            if (window.crypto?.getRandomValues && window.crypto?.subtle) {
+                const bytes = new Uint8Array(32);
+                window.crypto.getRandomValues(bytes);
+                const verifier = btoa(String.fromCharCode(...bytes))
+                    .replace(/\+/g, '-')
+                    .replace(/\//g, '_')
+                    .replace(/=+$/g, '');
+                sessionStorage.setItem('fynd_google_pkce_verifier', verifier);
+                const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+                const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+                    .replace(/\+/g, '-')
+                    .replace(/\//g, '_')
+                    .replace(/=+$/g, '');
+                params.set('code_challenge', challenge);
+                params.set('code_challenge_method', 'S256');
+            }
+        } catch {
+            // Fall back cleanly on older contexts without WebCrypto
+        }
+        window.location.href = `${base}/auth/google/start?${params.toString()}`;
     };
 
     const handleResendVerification = async () => {
