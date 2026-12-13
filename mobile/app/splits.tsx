@@ -256,7 +256,16 @@ export default function SplitsScreen() {
                     size="sm"
                     fullWidth
                     loading={respondInvite.isPending}
-                    onPress={() => void respondInvite.mutateAsync({ groupId: inv.groupId, accept: true })}
+                    onPress={async () => {
+                      try {
+                        const res = await respondInvite.mutateAsync({ groupId: inv.groupId, accept: true });
+                        if (res?.joined) {
+                          router.push(`/splits/${inv.groupId}`);
+                        }
+                      } catch {
+                        // error feedback handled in mutation onError
+                      }
+                    }}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -266,7 +275,13 @@ export default function SplitsScreen() {
                     size="sm"
                     fullWidth
                     loading={respondInvite.isPending}
-                    onPress={() => void respondInvite.mutateAsync({ groupId: inv.groupId, accept: false })}
+                    onPress={async () => {
+                      try {
+                        await respondInvite.mutateAsync({ groupId: inv.groupId, accept: false });
+                      } catch {
+                        // error feedback handled in mutation onError
+                      }
+                    }}
                   />
                 </View>
               </View>

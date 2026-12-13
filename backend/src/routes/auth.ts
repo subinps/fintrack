@@ -265,6 +265,13 @@ async function issueSessionForUser(
     req: express.Request,
     res: express.Response,
 ) {
+    await claimPendingSplitInvitesForUser(
+        user.id,
+        user.email,
+        { apiOrigin: apiOrigin(req), webOrigin: webOrigin(req) },
+        { requireVerified: true },
+    ).catch(() => undefined);
+
     const accessToken = jwt.sign(
         { id: user.id, email: user.email, type: 'access' },
         JWT_SECRET,
@@ -318,7 +325,8 @@ function googleCallbackUri(req: express.Request): string {
 function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): boolean {
     if (!target || target.length > 2048) return false;
     if (
-        target.startsWith('fyndmoney://') ||        target.startsWith('exp://') ||
+        target.startsWith('fyndmoney://') ||
+        target.startsWith('exp://') ||
         target.startsWith('exps://')
     ) {
         return true;
@@ -602,6 +610,10 @@ router.get('/verify', async (req, res) => {
         }
 
         if (user.isVerified) {
+            await claimPendingSplitInvitesForUser(user.id, user.email, {
+                apiOrigin: apiOrigin(req),
+                webOrigin: webOrigin(req),
+            }).catch(() => undefined);
             return res.status(200).type('html').send(
                 renderVerificationResultPage({ status: 'already_verified', loginUrl })
             );
@@ -657,6 +669,10 @@ router.post('/verify/resend', express.urlencoded({ extended: false }), authLimit
             );
         }
         if (user.isVerified) {
+            await claimPendingSplitInvitesForUser(user.id, user.email, {
+                apiOrigin: apiOrigin(req),
+                webOrigin: webOrigin(req),
+            }).catch(() => undefined);
             return res.status(200).type('html').send(
                 renderVerificationResultPage({ status: 'already_verified', loginUrl })
             );

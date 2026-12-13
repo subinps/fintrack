@@ -38,6 +38,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NotificationBell } from '../components/NotificationBell';
+import { useSplitInvites } from '../hooks/useSplits';
 import { CommandPalette } from '../components/CommandPalette';
 import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
@@ -162,6 +163,7 @@ function NavButton({
   compact = false,
   collapsed = false,
   pillLayoutId,
+  badge = 0,
 }: {
   item: (typeof navItems)[number];
   active: boolean;
@@ -169,14 +171,15 @@ function NavButton({
   compact?: boolean;
   collapsed?: boolean;
   pillLayoutId?: string;
+  badge?: number;
 }) {
   const Icon = item.icon;
   return (
     <button
       type="button"
       onClick={() => onSelect(item.id)}
-      aria-label={item.label}
-      title={collapsed ? item.label : undefined}
+      aria-label={badge > 0 ? `${item.label} (${badge} waiting)` : item.label}
+      title={collapsed ? (badge > 0 ? `${item.label} (${badge} waiting)` : item.label) : undefined}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'group relative flex w-full items-center overflow-hidden rounded-full text-left transition-colors duration-150',
@@ -196,10 +199,19 @@ function NavButton({
         />
       ) : null}
       <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground/85 group-hover:text-foreground')} />
+      {collapsed && badge > 0 ? (
+        <span className="absolute right-2 top-2 z-10 h-2 w-2 rounded-full bg-primary ring-2 ring-card" aria-hidden="true" />
+      ) : null}
       {!collapsed && (
         <>
           <span className="relative z-10 truncate text-[13px] font-medium">{item.label}</span>
-          {active && <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}
+          {badge > 0 ? (
+            <span className="mono relative z-10 ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-strong">
+              {badge}
+            </span>
+          ) : active ? (
+            <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
+          ) : null}
         </>
       )}
     </button>
@@ -221,6 +233,7 @@ export function Dashboard() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
+  const { data: splitInvites = [] } = useSplitInvites(isWebTabEnabled('shared', workspacePrefs));
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => readPrivacyMode());
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
   const [pendingTransaction, setPendingTransaction] = useState(false);
@@ -466,6 +479,7 @@ export function Dashboard() {
                   compact={compact}
                   collapsed={collapsed}
                   pillLayoutId={compact ? 'nav-pill-mobile' : 'nav-pill-desktop'}
+                  badge={item.id === 'shared' ? splitInvites.length : 0}
                 />
               ))}
             </div>

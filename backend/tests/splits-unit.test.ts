@@ -8,13 +8,17 @@ import {
     claimPendingSplitInvitesForUser,
     computeCrossNetPlan,
     deleteGroup,
+    groupDetail,
     inviteByEmail,
+    listInvites,
     postMyShare,
+    respondToInvite,
     settlePlan,
 } from '../src/services/splits';
 
 describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalGroupFindFirst = prisma.splitGroup.findFirst;
+    const originalGroupFindMany = prisma.splitGroup.findMany;
     const originalGroupFindUnique = prisma.splitGroup.findUnique;
     const originalGroupUpdate = prisma.splitGroup.update;
     const originalGroupDelete = prisma.splitGroup.delete;
@@ -25,6 +29,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalMemberUpdate = prisma.splitMember.update;
     const originalExpenseCreate = prisma.splitExpense.create;
     const originalExpenseFindFirst = prisma.splitExpense.findFirst;
+    const originalExpenseFindMany = prisma.splitExpense.findMany;
+    const originalApprovalUpsert = prisma.splitApproval.upsert;
     const originalShareCount = prisma.splitShare.count;
     const originalSettlementFindMany = prisma.splitSettlement.findMany;
     const originalUserFindFirst = prisma.user.findFirst;
@@ -47,6 +53,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.splitAdjustment.create = originalAdjustmentCreate;
         prisma.transaction.findMany = originalTxFindMany;
         prisma.splitGroup.findFirst = originalGroupFindFirst;
+        prisma.splitGroup.findMany = originalGroupFindMany;
         prisma.splitGroup.findUnique = originalGroupFindUnique;
         prisma.splitGroup.update = originalGroupUpdate;
         prisma.splitGroup.delete = originalGroupDelete;
@@ -60,6 +67,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.splitMember.update = originalMemberUpdate;
         prisma.splitExpense.create = originalExpenseCreate;
         prisma.splitExpense.findFirst = originalExpenseFindFirst;
+        prisma.splitExpense.findMany = originalExpenseFindMany;
+        prisma.splitApproval.upsert = originalApprovalUpsert;
         prisma.splitShare.count = originalShareCount;
         prisma.splitSettlement.findMany = originalSettlementFindMany;
         prisma.user.findFirst = originalUserFindFirst;
@@ -942,5 +951,167 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         assert.deepEqual(unlinkedWhere.where, { groupId: 'grp-posted', userId: 'user-b' });
         assert.equal(unlinkedWhere.data.userId, null);
         assert.equal(unlinkedWhere.data.status, 'DECLINED');
+    });
+
+    it('preserves balances in groupDetail for INVITED members with existing activity while keeping zero-activity invites out of balances', async () => {
+        prisma.splitGroup.findFirst = (async () => ({
+            id: 'grp-mix',
+            userId: 'user-a',
+            name: 'Goa Trip',
+            emoji: null,
+            postingMode: 'DRAFT',
+            crossNetEnabled: true,
+            user: { name: 'Alice' },
+            members: [
+                { id: 'mem-a', groupId: 'grp-mix', name: 'Alice', email: 'alice@example.com', isMe: true, userId: 'user-a', status: 'ACTIVE', postAccountId: null, accountId: null, invitedAt: null },
+                { id: 'mem-b', groupId: 'grp-mix', name: 'Bob', email: 'bob@example.com', isMe: false, userId: 'user-b', status: 'INVITED', postAccountId: null, accountId: 301, invitedAt: new Date('2026-12-08T00:00:00Z') },
+                { id: 'mem-c', groupId: 'grp-mix', name: 'Charlie', email: 'charlie@example.com', isMe: false, userId: 'user-c', status: 'INVITED', postAccountId: null, accountId: null, invitedAt: new Date('2026-12-08T00:00:00Z') },
+            ],
+            expenses: [
+                {
+                    id: 'exp-1',
+                    entryType: 'EXPENSE',
+                    description: 'Hotel',
+                    amountPaise: 20000n,
+                    date: new Date('2026-12-08T00:00:00Z'),
+                    category: null,
+                    accountId: null,
+                    categoryAccountId: null,
+                    paidById: 'mem-a',
+                    paidBy: { name: 'Alice' },
+                    status: 'APPROVED',
+                    transactionId: null,
+                    approvals: [],
+                    shares: [
+                        { memberId: 'mem-a', amountPaise: 10000n, transactionId: null, shareForBooks: true },
+                        { memberId: 'mem-b', amountPaise: 10000n, transactionId: null, shareForBooks: true },
+                    ],
+                },
+            ],
+            settlements: [],
+            adjustments: [],
+        })) as any;
+        prisma.splitCounterAccount.findMany = (async () => []) as any;
+        prisma.attachment.findMany = (async () => []) as any;
+
+        const detail = await groupDetail('user-a', 'grp-mix');
+        // Bob has existing expense share so stays visible in members + transfers while still INVITED; Charlie has 0 activity so stays in invited only.
+        assert.deepEqual(detail.members.map((m) => m.id), ['mem-a', 'mem-b']);
+        assert.equal(detail.members[1].status, 'INVITED');
+        assert.equal(detail.members[1].netPaise, '-10000');
+        assert.deepEqual(detail.invited.map((i) => i.id), ['mem-b', 'mem-c']);
+        assert.deepEqual(detail.transfers, [
+            { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-a', toName: 'Alice', amountPaise: '10000' },
+        ]);
+    });
+
+    it('listInvites claims pending unregistered invites (excluding DECLINED) for verified users without re-sending emails', async () => {
+        const memberFindManyWheres: any[] = [];
+        let updatedMemberData: any = null;
+        let notifCreated = false;
+
+        prisma.user.findUnique = (async () => ({
+            email: 'newfriend@gmail.com',
+            isVerified: true,
+        })) as any;
+        prisma.splitMember.findMany = (async (args: any) => {
+            memberFindManyWheres.push(args.where);
+            if (args?.where?.userId === null) {
+                return [
+                    {
+                        id: 'mem-claimed',
+                        groupId: 'grp-1',
+                        email: 'new.friend@gmail.com',
+                        userId: null,
+                        group: { id: 'grp-1', name: 'Flatmates', user: { name: 'Alice' } },
+                    },
+                ];
+            }
+            return [
+                {
+                    id: 'mem-claimed',
+                    invitedAt: new Date('2026-12-08T00:00:00Z'),
+                    createdAt: new Date('2026-12-08T00:00:00Z'),
+                    group: {
+                        id: 'grp-1',
+                        name: 'Flatmates',
+                        emoji: null,
+                        updatedAt: new Date('2026-12-08T00:00:00Z'),
+                        user: { name: 'Alice' },
+                    },
+                },
+            ];
+        }) as any;
+        prisma.splitMember.findFirst = (async () => null) as any;
+        prisma.splitMember.update = (async (args: any) => {
+            updatedMemberData = args.data;
+            return args.data;
+        }) as any;
+        prisma.splitShare.count = (async () => 1) as any;
+        prisma.notification.create = (async () => {
+            notifCreated = true;
+            return { id: 1 };
+        }) as any;
+        prisma.pushToken.findMany = (async () => []) as any;
+
+        const invites = await listInvites('user-new');
+        assert.deepEqual(memberFindManyWheres[0].status, { not: 'DECLINED' });
+        assert.equal(memberFindManyWheres[1].status, 'INVITED');
+        assert.equal(updatedMemberData.userId, 'user-new');
+        assert.equal(updatedMemberData.status, 'INVITED');
+        assert.equal(notifCreated, true);
+        assert.equal(invites.length, 1);
+        assert.equal(invites[0].groupId, 'grp-1');
+    });
+
+    it('respondToInvite backfills SplitApproval rows for pending APPROVE-mode expenses and returns unpostedSharedCount', async () => {
+        const approvalRows: any[] = [];
+
+        prisma.splitMember.findFirst = (async () => ({
+            id: 'mem-b',
+            groupId: 'grp-app',
+            userId: 'user-b',
+            status: 'INVITED',
+        })) as any;
+        prisma.splitMember.update = (async () => ({ id: 'mem-b', status: 'ACTIVE' })) as any;
+        prisma.splitExpense.findMany = (async () => [
+            { id: 'exp-pending-1' },
+            { id: 'exp-pending-2' },
+        ]) as any;
+        prisma.splitApproval.upsert = (async (args: any) => {
+            approvalRows.push(args.create);
+            return args.create;
+        }) as any;
+        prisma.splitGroup.findUnique = (async () => ({ userId: 'user-a', name: 'Shared Flat' })) as any;
+        prisma.user.findUnique = (async () => ({ name: 'Bob' })) as any;
+        prisma.notification.create = (async () => ({ id: 1 })) as any;
+        prisma.pushToken.findMany = (async () => []) as any;
+        prisma.splitShare.count = (async () => 3) as any;
+        prisma.splitGroup.findFirst = (async () => ({
+            id: 'grp-app',
+            userId: 'user-a',
+            name: 'Shared Flat',
+            emoji: null,
+            postingMode: 'APPROVE',
+            crossNetEnabled: true,
+            user: { name: 'Alice' },
+            members: [
+                { id: 'mem-a', groupId: 'grp-app', name: 'Alice', email: 'alice@example.com', isMe: true, userId: 'user-a', status: 'ACTIVE', postAccountId: null, accountId: null, invitedAt: null },
+                { id: 'mem-b', groupId: 'grp-app', name: 'Bob', email: 'bob@example.com', isMe: false, userId: 'user-b', status: 'ACTIVE', postAccountId: null, accountId: null, invitedAt: null },
+            ],
+            expenses: [],
+            settlements: [],
+            adjustments: [],
+        })) as any;
+        prisma.splitCounterAccount.findMany = (async () => []) as any;
+        prisma.attachment.findMany = (async () => []) as any;
+
+        const res = await respondToInvite('user-b', 'grp-app', true);
+        assert.equal(res.joined, true);
+        assert.equal(res.unpostedSharedCount, 3);
+        assert.deepEqual(approvalRows, [
+            { expenseId: 'exp-pending-1', memberId: 'mem-b', status: 'PENDING' },
+            { expenseId: 'exp-pending-2', memberId: 'mem-b', status: 'PENDING' },
+        ]);
     });
 });

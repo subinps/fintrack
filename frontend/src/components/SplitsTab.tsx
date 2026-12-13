@@ -168,11 +168,22 @@ const postingModeLabel = (mode: SplitPostingMode) =>
   POSTING_MODES.find((entry) => entry.value === mode)?.label ?? mode;
 
 /** Invitations other people sent this user; each waits for an accept or a decline. */
-function InviteInbox() {
+function InviteInbox({ onJoined }: { onJoined?: (groupId: string) => void }) {
   const { data: invites = [] } = useSplitInvites();
   const respond = useRespondToInvite();
 
   if (invites.length === 0) return null;
+
+  const handleAnswer = async (groupId: string, accept: boolean) => {
+    try {
+      const res = await respond.mutateAsync({ groupId, accept });
+      if (accept && res?.joined) {
+        onJoined?.(groupId);
+      }
+    } catch {
+      // handled in mutation onError toast
+    }
+  };
 
   return (
     <section className="panel p-5" aria-labelledby="invites-heading">
@@ -205,7 +216,7 @@ function InviteInbox() {
                 size="sm"
                 className="min-h-11"
                 disabled={respond.isPending}
-                onClick={() => respond.mutate({ groupId: invite.groupId, accept: true })}
+                onClick={() => void handleAnswer(invite.groupId, true)}
               >
                 <Check className="mr-1.5 h-3.5 w-3.5" />
                 Accept
@@ -215,7 +226,7 @@ function InviteInbox() {
                 variant="outline"
                 className="min-h-11"
                 disabled={respond.isPending}
-                onClick={() => respond.mutate({ groupId: invite.groupId, accept: false })}
+                onClick={() => void handleAnswer(invite.groupId, false)}
               >
                 <X className="mr-1.5 h-3.5 w-3.5" />
                 Decline
@@ -258,7 +269,7 @@ export function SplitsTab() {
         </Button>
       </div>
 
-      <InviteInbox />
+      <InviteInbox onJoined={setOpenGroupId} />
 
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -2856,8 +2867,12 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">
                         {isMine(member.id) ? 'You' : member.name}
-                        {member.userId && !isMine(member.id) ? (
+                        {!isMine(member.id) && member.status === 'INVITED' ? (
+                          <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-warning">awaiting accept</span>
+                        ) : !isMine(member.id) && member.userId ? (
                           <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-primary">linked</span>
+                        ) : !isMine(member.id) && member.email ? (
+                          <span className="mono ml-1.5 text-[9px] uppercase tracking-[0.08em] text-warning">signup invite sent</span>
                         ) : null}
                       </p>
                       {member.email && !isMine(member.id) ? (
@@ -2930,11 +2945,13 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 </li>
               ))}
             </ul>
-            {group.invited.length > 0 ? (
+            {(() => {
+              const pureInvited = group.invited.filter((entry) => !group.members.some((m) => m.id === entry.id));
+              return pureInvited.length > 0 ? (
               <div className="rounded-panel border border-dashed border-border px-3 py-2.5">
                 <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-warning">Invited · waiting</p>
                 <ul className="mt-1.5 space-y-1">
-                  {group.invited.map((entry) => (
+                  {pureInvited.map((entry) => (
                     <li key={entry.id} className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                       <span className="min-w-0 truncate">{entry.email ?? entry.name}</span>
                       {group.isOwner ? (
@@ -2958,7 +2975,8 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   ))}
                 </ul>
               </div>
-            ) : null}
+              ) : null;
+            })()}
           </section>
 
           <div className="space-y-4">

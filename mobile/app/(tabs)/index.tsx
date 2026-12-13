@@ -42,6 +42,8 @@ import { SourceBadge } from '../../src/components/SourceBadge';
 import { readLedgerOnboarded } from '../../src/features/onboarding/starterData';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
+import { useAuth } from '../../src/context/AuthContext';
+import { useSplitInvites } from '../../src/hooks/useSplits';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
 import { useDigest, useInsights, useNetWorthPoints } from '../../src/hooks/useAnalytics';
@@ -98,7 +100,9 @@ function HomeScreenContent() {
     enabledModules,
   } = useTheme();
 
+  const { isLocalMode } = useAuth();
   const accounts = useGetAccounts();
+  const splitInvites = useSplitInvites(enabledModules.splits && !isLocalMode);
   const points = useNetWorthPoints();
   const timeline = useGetNetWorthTimeline(RANGE_MONTHS[range]);
   const transactions = useTransactionFeed({ limit: 200 });
@@ -366,6 +370,46 @@ function HomeScreenContent() {
           </Pressable>
         ))}
       </View>
+
+      {enabledModules.splits && (splitInvites.data?.length ?? 0) > 0 ? (
+        <Card
+          onPress={() => router.push('/splits')}
+          padding={space.md}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            borderColor: alpha(colors.primary, 0.35),
+            backgroundColor: colors.primarySoft,
+          }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: radius.pill,
+              backgroundColor: colors.primarySolid,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="mail-unread-outline" size={18} color={colors.onPrimary} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="label" color={colors.primaryStrong}>
+              {splitInvites.data!.length === 1
+                ? `Invite to "${splitInvites.data![0].groupName}"`
+                : `${splitInvites.data!.length} shared group invitations waiting`}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {splitInvites.data!.length === 1
+                ? `From ${splitInvites.data![0].invitedByName} · Tap to review & accept`
+                : 'Tap to review, accept, or decline'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />
+        </Card>
+      ) : null}
 
       {!hasAccounts && !accounts.isLoading ? (
         <Card style={{ gap: space.sm }}>

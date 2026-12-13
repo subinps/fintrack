@@ -496,6 +496,22 @@ async function ownedGroup(userId: string, groupId: string) {
     return group;
 }
 
+function buildActivitySet(
+    expenses: { paidById: string; shares: { memberId: string }[] }[],
+    settlements: { fromId: string; toId: string }[],
+): Set<string> {
+    const activeIds = new Set<string>();
+    for (const e of expenses) {
+        activeIds.add(e.paidById);
+        for (const s of e.shares) activeIds.add(s.memberId);
+    }
+    for (const s of settlements) {
+        activeIds.add(s.fromId);
+        activeIds.add(s.toId);
+    }
+    return activeIds;
+}
+
 /** Anything an accepted member may read or add to. */
 async function accessibleGroup(userId: string, groupId: string) {
     const group = await prisma.splitGroup.findFirst({
@@ -527,7 +543,11 @@ export async function listGroups(userId: string) {
     });
 
     return groups.map((group) => {
-        const balances = balancesFor(group.members, group.expenses, group.settlements);
+        const activityIds = buildActivitySet(group.expenses, group.settlements);
+        const countingMembers = group.members.filter(
+            (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
+        );
+        const balances = balancesFor(countingMembers, group.expenses, group.settlements);
         const mine = balances.find((member) => member.userId === userId) ?? balances.find((member) => member.isMe);
         return {
             id: group.id,
@@ -563,14 +583,19 @@ export async function groupDetail(userId: string, groupId: string) {
     });
     if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
 
-    const activeMembers = group.members.filter((member) => member.status === 'ACTIVE');
     // Only approved spending moves balances: pending or rejected expenses are not owed by anyone.
     const counted = group.expenses.filter((expense) => expense.status === 'APPROVED');
-    const balances = balancesFor(activeMembers, counted, group.settlements);
+    // Keep INVITED members who already have group activity (e.g. offline friends who just registered
+    // and haven't clicked Accept yet) in balances so existing ledgers never zero out mid-join.
+    const activityIds = buildActivitySet(group.expenses, group.settlements);
+    const countingMembers = group.members.filter(
+        (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
+    );
+    const balances = balancesFor(countingMembers, counted, group.settlements);
     const mine = group.members.find((member) => member.userId === userId) ?? group.members.find((member) => member.isMe);
     const displayNameFor = (member: { name: string; isMe: boolean }) =>
         member.isMe && member.name === 'You' ? group.user.name : member.name;
-    const namedForPlan = activeMembers.map((m) => ({ id: m.id, name: displayNameFor(m) }));
+    const namedForPlan = countingMembers.map((m) => ({ id: m.id, name: displayNameFor(m) }));
     const groupAdjustments = group.adjustments ?? [];
     const crossNetPlan = computeCrossNetPlan(namedForPlan, counted, group.settlements, groupAdjustments);
     const transfers = group.crossNetEnabled ? crossNetPlan.netTransfers : crossNetPlan.directTransfers;
@@ -903,14 +928,21 @@ async function linkOrInvite(
     if (!fallbackName && !email) return null;
 
     if (email) {
-        const existingByEmail = await prisma.splitMember.findFirst({
-            where: { groupId, email: { equals: email, mode: 'insensitive' } },
+        const gmailCanon = canonicalGmailLocal(email);
+        const unclaimed = await prisma.splitMember.findMany({
+            where: { groupId, userId: null, email: { not: null } },
+        });
+        const existingByEmail = unclaimed.find((member) => {
+            if (!member.email) return false;
+            const norm = normalizeEmail(member.email);
+            if (norm === email) return true;
+            return gmailCanon ? canonicalGmailLocal(norm) === gmailCanon : false;
         });
         const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true } });
         if (existingByEmail) {
             await prisma.splitMember.update({
                 where: { id: existingByEmail.id },
-                data: { invitedAt: new Date() },
+                data: { status: 'ACTIVE', invitedAt: new Date(), respondedAt: null },
             });
             await sendJoinFyndInviteEmail(
                 email,
@@ -1069,14 +1101,23 @@ export async function claimPendingSplitInvitesForUser(
     userId: string,
     rawEmail: string,
     origins?: InviteOriginOptions,
+    options?: { requireVerified?: boolean; skipEmail?: boolean },
 ): Promise<number> {
     const normalized = normalizeEmail(rawEmail);
     if (!normalized) return 0;
+    if (options?.requireVerified) {
+        const userRecord = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { isVerified: true },
+        });
+        if (!userRecord?.isVerified) return 0;
+    }
     const gmailCanonical = canonicalGmailLocal(normalized);
 
     const pendingMembers = await prisma.splitMember.findMany({
         where: {
             userId: null,
+            status: { not: 'DECLINED' },
             email: { not: null },
             group: { userId: { not: userId } },
         },
@@ -1124,15 +1165,30 @@ export async function claimPendingSplitInvitesForUser(
         const sharedCount = await prisma.splitShare.count({
             where: { memberId: member.id, shareForBooks: true, transactionId: null },
         });
-        await notifyInvite(
-            userId,
-            member.groupId,
-            member.id,
-            member.group.name,
-            member.group.user?.name ?? 'Someone',
-            origins,
-            sharedCount,
-        );
+        if (options?.skipEmail) {
+            const sharedNote =
+                sharedCount > 0
+                    ? ` ${sharedCount} existing shared ${sharedCount === 1 ? 'expense is' : 'expenses are'} ready to add to your books.`
+                    : '';
+            await createNotification({
+                userId,
+                type: 'split_invite',
+                title: `Invitation to ${member.group.name}`,
+                body: `${member.group.user?.name ?? 'Someone'} invited you to share expenses in “${member.group.name}”. Accept to join the group.${sharedNote}`,
+                href: '/splits',
+                email: false,
+            }).catch(() => undefined);
+        } else {
+            await notifyInvite(
+                userId,
+                member.groupId,
+                member.id,
+                member.group.name,
+                member.group.user?.name ?? 'Someone',
+                origins,
+                sharedCount,
+            );
+        }
         claimed += 1;
     }
 
@@ -1141,6 +1197,16 @@ export async function claimPendingSplitInvitesForUser(
 
 /** Invitations waiting for this user's answer. */
 export async function listInvites(userId: string) {
+    // Safety net: ensure any pending pre-signup invites for this verified email are linked
+    // even if a previous claim hook failed or the user verified/logged in before invites were sent.
+    const selfUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, isVerified: true },
+    });
+    if (selfUser?.isVerified && selfUser.email) {
+        await claimPendingSplitInvitesForUser(userId, selfUser.email, undefined, { skipEmail: true }).catch(() => 0);
+    }
+
     const rows = await prisma.splitMember.findMany({
         where: { userId, status: 'INVITED' },
         orderBy: { invitedAt: 'desc' },
@@ -1169,6 +1235,23 @@ export async function respondToInvite(userId: string, groupId: string, accept: b
         data: { status: accept ? 'ACTIVE' : 'DECLINED', respondedAt: new Date() },
     });
 
+    if (accept) {
+        // Ensure any still-pending APPROVE expenses created before acceptance include this member.
+        const pendingExpenses = await prisma.splitExpense.findMany({
+            where: { groupId, status: 'PENDING' },
+            select: { id: true },
+        });
+        for (const pendingExp of pendingExpenses) {
+            await prisma.splitApproval
+                .upsert({
+                    where: { expenseId_memberId: { expenseId: pendingExp.id, memberId: member.id } },
+                    create: { expenseId: pendingExp.id, memberId: member.id, status: 'PENDING' },
+                    update: {},
+                })
+                .catch(() => undefined);
+        }
+    }
+
     const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { userId: true, name: true } });
     const me = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     if (group) {
@@ -1185,7 +1268,15 @@ export async function respondToInvite(userId: string, groupId: string, accept: b
     }
 
     if (!accept) return { joined: false as const, groupId };
-    return { joined: true as const, group: await groupDetail(userId, groupId) };
+    const unpostedSharedCount = await prisma.splitShare.count({
+        where: {
+            memberId: member.id,
+            shareForBooks: true,
+            transactionId: null,
+            expense: { status: 'APPROVED' },
+        },
+    });
+    return { joined: true as const, unpostedSharedCount, group: await groupDetail(userId, groupId) };
 }
 
 export async function respondToInviteByToken(token: string, accept: boolean): Promise<{
@@ -2142,7 +2233,21 @@ export async function addExpense(
         throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount must be greater than zero');
     }
 
-    const members = await prisma.splitMember.findMany({ where: { groupId, status: 'ACTIVE' } });
+    const allGroupMembers = await prisma.splitMember.findMany({
+        where: { groupId, status: { not: 'DECLINED' } },
+    });
+    const priorGroupExpenses = await prisma.splitExpense.findMany({
+        where: { groupId },
+        select: { paidById: true, shares: { select: { memberId: true } } },
+    });
+    const priorSettlements = await prisma.splitSettlement.findMany({
+        where: { groupId },
+        select: { fromId: true, toId: true },
+    });
+    const priorActivity = buildActivitySet(priorGroupExpenses, priorSettlements);
+    const members = allGroupMembers.filter(
+        (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && priorActivity.has(member.id))
+    );
     const memberIds = new Set(members.map((member) => member.id));
     if (!memberIds.has(input.paidById)) {
         throw new LedgerError(400, 'UNKNOWN_PAYER', 'Whoever paid must be a member of this group');

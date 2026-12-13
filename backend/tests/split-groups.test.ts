@@ -89,7 +89,7 @@ describe('linked split groups', () => {
         assert.ok(inviteNotification, 'the invitee should see the invitation in the app');
     });
 
-    it('keeps the group hidden when an invite is declined and refuses unknown emails', async () => {
+    it('keeps the group hidden when an invite is declined and sends signup invite for unknown emails', async () => {
         const created = await createGroup(owner.token, { name: 'Office lunch', members: [{ email: guest.email }] });
         const groupId = created.body.data.id;
         const declined = await api(`/api/splits/invites/${groupId}/respond`, {
@@ -108,8 +108,8 @@ describe('linked split groups', () => {
             token: owner.token,
             body: { email: 'nobody-here@example.com' },
         });
-        assert.equal(unknown.status, 404);
-        assert.equal(unknown.body.code, 'NO_ACCOUNT');
+        assert.equal(unknown.status, 201);
+        assert.equal(unknown.body.data.inviteStatus, 'fynd_invite_sent');
     });
 
     it('AUTO posts creator share with explicit category account and asks other members to choose theirs', async () => {

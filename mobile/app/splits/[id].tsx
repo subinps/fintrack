@@ -1167,10 +1167,25 @@ export default function SplitGroupScreen() {
                             </Text>
                           </View>
                           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                            <Text variant="body">
-                              {member.name}
-                              {isSelfMember ? ' (you)' : ''}
-                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                              <Text variant="body">
+                                {member.name}
+                                {isSelfMember ? ' (you)' : ''}
+                              </Text>
+                              {!isSelfMember && member.status === 'INVITED' ? (
+                                <Text variant="eyebrow" color={colors.warning}>
+                                  AWAITING ACCEPT
+                                </Text>
+                              ) : !isSelfMember && member.userId ? (
+                                <Text variant="eyebrow" color={colors.primaryStrong}>
+                                  LINKED
+                                </Text>
+                              ) : !isSelfMember && member.email ? (
+                                <Text variant="eyebrow" color={colors.warning}>
+                                  INVITE SENT
+                                </Text>
+                              ) : null}
+                            </View>
                             {member.email && !isSelfMember ? (
                               <Text variant="caption" tone="muted" numberOfLines={2}>
                                 {member.email}
@@ -1247,44 +1262,57 @@ export default function SplitGroupScreen() {
                     );
                   })}
 
-                  {(group.data.invited?.length ?? 0) > 0 ? (
-                    <View
-                      style={{
-                        gap: space.xs,
-                        paddingTop: space.xs,
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: colors.border,
-                      }}
-                    >
-                      <Text variant="eyebrow" tone="muted">
-                        INVITED · WAITING
-                      </Text>
-                      {group.data.invited!.map((entry) => (
-                        <View
-                          key={entry.id}
-                          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}
-                        >
-                          <View style={{ flex: 1 }}>
-                            <Text variant="body" numberOfLines={1}>
-                              {entry.name}
-                            </Text>
-                            {entry.email ? (
-                              <Text variant="caption" tone="muted" numberOfLines={1}>
-                                {entry.email}
+                  {(() => {
+                    const visibleIds = new Set(group.data.members.map((m) => m.id));
+                    const pureInvited = (group.data.invited ?? []).filter((entry) => !visibleIds.has(entry.id));
+                    return pureInvited.length > 0 ? (
+                      <View
+                        style={{
+                          gap: space.xs,
+                          paddingTop: space.xs,
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.border,
+                        }}
+                      >
+                        <Text variant="eyebrow" tone="muted">
+                          INVITED · WAITING
+                        </Text>
+                        {pureInvited.map((entry) => (
+                          <View
+                            key={entry.id}
+                            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text variant="body" numberOfLines={1}>
+                                {entry.name}
                               </Text>
+                              {entry.email ? (
+                                <Text variant="caption" tone="muted" numberOfLines={1}>
+                                  {entry.email}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {isOwner ? (
+                              <Chip
+                                label="Edit"
+                                icon="create-outline"
+                                compact
+                                onPress={() => openEditMember(entry)}
+                              />
                             ) : null}
                           </View>
-                          {isOwner ? (
-                            <Chip
-                              label="Edit"
-                              icon="create-outline"
-                              compact
-                              onPress={() => openEditMember(entry)}
-                            />
-                          ) : null}
-                        </View>
-                      ))}
-                    </View>
+                        ))}
+                      </View>
+                    ) : null;
+                  })()}
+                  {isOwner ? (
+                    <Button
+                      label="Add or invite person"
+                      icon="person-add-outline"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => setMemberSheet(true)}
+                    />
                   ) : null}
                 </Card>
 

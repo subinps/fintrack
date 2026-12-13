@@ -12,6 +12,7 @@ export interface SplitMemberBalance {
   isMe: boolean;
   userId: string | null;
   status: 'ACTIVE' | 'INVITED' | 'DECLINED';
+  invitedAt?: string | null;
   postAccountId: number | null;
   /// The account in the owner's books that tracks this person.
   accountId: number | null;
@@ -222,9 +223,10 @@ export function useCreateSplitGroup() {
   });
 }
 
-export function useSplitInvites() {
+export function useSplitInvites(enabled = true) {
   return useQuery<SplitInvite[]>({
     queryKey: ['splits', 'invites'],
+    enabled,
     queryFn: async () => {
       const res = await api.get('/splits/invites');
       return res.data.data ?? [];
@@ -237,11 +239,20 @@ export function useRespondToInvite() {
   return useMutation({
     mutationFn: async ({ groupId, accept }: { groupId: string; accept: boolean }) => {
       const res = await api.post(`/splits/invites/${groupId}/respond`, { accept });
-      return res.data.data as { joined: boolean };
+      return res.data.data as { joined: boolean; unpostedSharedCount?: number };
     },
     onSuccess: (data) => {
       invalidate(queryClient);
-      toast.success(data.joined ? 'Joined the group' : 'Invitation declined');
+      if (!data.joined) {
+        toast.success('Invitation declined');
+        return;
+      }
+      const unposted = data.unpostedSharedCount ?? 0;
+      toast.success(
+        unposted > 0
+          ? `Joined the group — ${unposted} existing shared ${unposted === 1 ? 'expense is' : 'expenses are'} ready to post to your books`
+          : 'Joined the group'
+      );
     },
     onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not answer that invitation'),
   });
