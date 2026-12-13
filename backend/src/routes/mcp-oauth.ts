@@ -25,7 +25,8 @@ const SUPPORTED_SCOPES = ['read', 'write:transactions'] as const;
 const ACCESS_TOKEN_TTL_SECONDS = 30 * 86_400; // 30 days
 const REFRESH_TOKEN_TTL_SECONDS = 90 * 86_400; // 90 days
 const AUTH_CODE_TTL_MS = 10 * 60_000; // 10 minutes
-const DUMMY_PASSWORD_HASH = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8u1qP9X2sN6g8g6x7J5N8X5O8p4y1y';
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 12);
+const OAUTH_CSRF_COOKIE = 'fynd_oauth_csrf';
 // Allow redirecting form POSTs across third-party OAuth callbacks (Claude/ChatGPT/localhost/custom schemes/Google).
 const OAUTH_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; form-action *";
 
@@ -38,6 +39,7 @@ type PendingAuthPayload = {
     state: string | null;
     scopes: string[];
     resource: string | null;
+    csrfNonce: string;
 };
 
 type GoogleMcpContextPayload = {
@@ -45,6 +47,7 @@ type GoogleMcpContextPayload = {
     requestToken: string;
     accessScope: 'read' | 'write:transactions';
     writeMode: 'DRAFT' | 'DIRECT';
+    csrfNonce: string;
 };
 
 function isGoogleSignInConfigured(): boolean {
@@ -57,6 +60,43 @@ function redirectHostOf(redirectUri: string): string {
     } catch {
         return redirectUri;
     }
+}
+
+function readOAuthCsrfCookie(req: Request): string | null {
+    const parsed = (req as Request & { cookies?: Record<string, string> }).cookies?.[OAUTH_CSRF_COOKIE];
+    if (typeof parsed === 'string' && parsed) return parsed;
+    const rawHeader = req.headers.cookie;
+    if (!rawHeader) return null;
+    for (const part of rawHeader.split(';')) {
+        const eqIdx = part.indexOf('=');
+        if (eqIdx === -1) continue;
+        const name = part.slice(0, eqIdx).trim();
+        if (name === OAUTH_CSRF_COOKIE) {
+            return decodeURIComponent(part.slice(eqIdx + 1).trim());
+        }
+    }
+    return null;
+}
+
+function verifyOAuthCsrfCookie(req: Request, expectedNonce?: string): boolean {
+    if (!expectedNonce || expectedNonce.length < 16) return false;
+    const actual = readOAuthCsrfCookie(req);
+    if (!actual || actual.length !== expectedNonce.length) return false;
+    try {
+        return crypto.timingSafeEqual(Buffer.from(actual, 'utf8'), Buffer.from(expectedNonce, 'utf8'));
+    } catch {
+        return false;
+    }
+}
+
+function setOAuthCsrfCookie(res: Response, nonce: string): void {
+    res.cookie(OAUTH_CSRF_COOKIE, nonce, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 10 * 60_000,
+    });
 }
 
 function verifyPendingAuthToken(rawToken: string): PendingAuthPayload {
@@ -95,6 +135,7 @@ async function issueCodeAndRedirect(
     const redirectUrl = new URL(params.pending.redirectUri);
     redirectUrl.searchParams.set('code', code);
     if (params.pending.state) redirectUrl.searchParams.set('state', params.pending.state);
+    res.clearCookie(OAUTH_CSRF_COOKIE, { path: '/' });
     res.redirect(302, redirectUrl.href);
 }
 
@@ -308,6 +349,7 @@ const oauthProvider: OAuthServerProvider = {
         } catch {
             // keep literal if parsing fails
         }
+        const csrfNonce = crypto.randomBytes(24).toString('hex');
         const payload: PendingAuthPayload = {
             type: 'mcp_oauth_req',
             clientId: client.client_id,
@@ -317,8 +359,10 @@ const oauthProvider: OAuthServerProvider = {
             state: params.state ?? null,
             scopes: normalizedScopes,
             resource: params.resource?.href ?? null,
+            csrfNonce,
         };
         const requestToken = jwt.sign(payload, process.env.JWT_SECRET!, { algorithm: 'HS256', expiresIn: '10m' });
+        setOAuthCsrfCookie(res, csrfNonce);
         res.setHeader('Content-Security-Policy', OAUTH_CSP);
         res.status(200).type('html').send(
             renderConsentPage({
@@ -626,6 +670,10 @@ export function buildMcpOAuthRouter(): express.Router {
             return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
         }
 
+        if (!verifyOAuthCsrfCookie(req, pending.csrfNonce)) {
+            return res.status(403).type('text/plain').send('CSRF verification failed. Return to your AI app and restart sign-in.');
+        }
+
         const redirectHost = redirectHostOf(pending.redirectUri);
         if (!isGoogleSignInConfigured()) {
             return res.status(503).type('html').send(
@@ -646,6 +694,7 @@ export function buildMcpOAuthRouter(): express.Router {
             requestToken: parsed.data.request_token,
             accessScope: parsed.data.access_scope,
             writeMode: parsed.data.write_mode,
+            csrfNonce: pending.csrfNonce,
         };
         const ctxToken = jwt.sign(ctxPayload, process.env.JWT_SECRET!, { algorithm: 'HS256', expiresIn: '10m' });
         const origin = requestOrigin(req);
@@ -673,6 +722,10 @@ export function buildMcpOAuthRouter(): express.Router {
             pending = verifyPendingAuthToken(ctx.requestToken);
         } catch {
             return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
+        }
+
+        if (!verifyOAuthCsrfCookie(req, ctx.csrfNonce || pending.csrfNonce)) {
+            return res.status(403).type('text/plain').send('CSRF verification failed. Return to your AI app and restart sign-in.');
         }
 
         const redirectHost = redirectHostOf(pending.redirectUri);
@@ -727,9 +780,9 @@ export function buildMcpOAuthRouter(): express.Router {
             );
         }
 
-        const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
-        if (!user) {
-            return res.status(401).type('html').send(
+        const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, isVerified: true } });
+        if (!user || !user.isVerified) {
+            return res.status(403).type('html').send(
                 renderConsentPage({
                     requestToken: ctx.requestToken,
                     clientName: pending.clientName,
@@ -737,7 +790,9 @@ export function buildMcpOAuthRouter(): express.Router {
                     defaultScope: ctx.accessScope,
                     defaultWriteMode: ctx.writeMode,
                     actionBase: req.baseUrl,
-                    error: 'fynd.money account not found for this Google profile.',
+                    error: !user
+                        ? 'fynd.money account not found for this Google profile.'
+                        : 'Please verify your fynd.money email address before authorizing AI access.',
                 })
             );
         }
@@ -764,6 +819,10 @@ export function buildMcpOAuthRouter(): express.Router {
             pending = verifyPendingAuthToken(parsed.data.request_token);
         } catch {
             return res.status(400).type('text/plain').send('Authorization request expired. Please reconnect from your AI app.');
+        }
+
+        if (!verifyOAuthCsrfCookie(req, pending.csrfNonce)) {
+            return res.status(403).type('text/plain').send('CSRF verification failed. Return to your AI app and restart sign-in.');
         }
 
         if (parsed.data.decision === 'deny') {
@@ -807,6 +866,20 @@ export function buildMcpOAuthRouter(): express.Router {
                     actionBase: req.baseUrl,
                     email,
                     error: 'Invalid fynd.money email or password.',
+                })
+            );
+        }
+        if (!user.isVerified) {
+            return res.status(403).type('html').send(
+                renderConsentPage({
+                    requestToken: parsed.data.request_token,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: parsed.data.access_scope,
+                    defaultWriteMode: parsed.data.write_mode,
+                    actionBase: req.baseUrl,
+                    email,
+                    error: 'Please verify your email address before authorizing AI access.',
                 })
             );
         }

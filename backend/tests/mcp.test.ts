@@ -891,13 +891,18 @@ describe('mcp key editing, deletion, and audit log controls', () => {
             `${BASE_URL}/authorize?response_type=code&client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent('https://chatgpt.com/connector_platform_oauth_redirect')}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256&scope=read&state=abc123`
         );
         assert.equal(authPage.status, 200);
+        const csrfCookie = (authPage.headers.get('set-cookie') ?? '').split(';')[0];
+        assert.ok(csrfCookie.startsWith('fynd_oauth_csrf='), 'expected fynd_oauth_csrf cookie on /authorize');
         const html = await authPage.text();
         const tokenMatch = html.match(/name="request_token"\s+value="([^"]+)"/);
         assert.ok(tokenMatch, 'expected hidden request_token input on consent page');
 
         const confirm = await fetch(`${BASE_URL}/authorize/confirm`, {
             method: 'POST',
-            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            headers: {
+                'content-type': 'application/x-www-form-urlencoded',
+                cookie: csrfCookie,
+            },
             redirect: 'manual',
             body: new URLSearchParams({
                 request_token: tokenMatch[1],
