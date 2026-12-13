@@ -198,26 +198,28 @@ export function LoansPanel() {
                       Amortisation preview
                       {loan.interestRemaining ? ` · ${money(loan.interestRemaining)} interest to go` : ''}
                     </summary>
-                    <table className="mt-2 w-full text-left text-[11px]">
-                      <thead className="text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-                        <tr>
-                          <th className="py-1 pr-2 font-medium">Date</th>
-                          <th className="py-1 pr-2 text-right font-medium">Interest</th>
-                          <th className="py-1 pr-2 text-right font-medium">Principal</th>
-                          <th className="py-1 text-right font-medium">Balance</th>
-                        </tr>
-                      </thead>
-                      <tbody className="font-mono tabular-nums text-muted-foreground">
-                        {loan.schedule.slice(0, 6).map((row) => (
-                          <tr key={row.month} className="border-t border-border/60">
-                            <td className="py-1 pr-2">{row.dueDate.slice(0, 7)}</td>
-                            <td className="py-1 pr-2 text-right">{money(row.interest)}</td>
-                            <td className="py-1 pr-2 text-right">{money(row.principal)}</td>
-                            <td className="py-1 text-right">{money(row.balance)}</td>
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[20rem] text-left text-[11px]">
+                        <thead className="text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+                          <tr>
+                            <th className="py-1 pr-2 font-medium">Date</th>
+                            <th className="py-1 pr-2 text-right font-medium">Interest</th>
+                            <th className="py-1 pr-2 text-right font-medium">Principal</th>
+                            <th className="py-1 text-right font-medium">Balance</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="font-mono tabular-nums text-muted-foreground">
+                          {loan.schedule.slice(0, 6).map((row) => (
+                            <tr key={row.month} className="border-t border-border/60">
+                              <td className="py-1 pr-2">{row.dueDate.slice(0, 7)}</td>
+                              <td className="py-1 pr-2 text-right">{money(row.interest)}</td>
+                              <td className="py-1 pr-2 text-right">{money(row.principal)}</td>
+                              <td className="py-1 text-right">{money(row.balance)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </details>
                 )}
               </CardContent>

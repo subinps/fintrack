@@ -72,7 +72,7 @@ export function TransactionDetailDrawer({
     <Sheet open={transactionId != null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-md sm:rounded-[26px]"
+        className="flex w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-md sm:rounded-[26px] sm:pb-0 sm:pt-0"
       >
         <SheetHeader className="space-y-2.5 border-b border-border/80 bg-surface/60 px-5 pb-4 pt-5 text-left">
           <div className="flex items-start justify-between gap-3">

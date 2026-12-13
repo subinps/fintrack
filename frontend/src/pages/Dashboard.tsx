@@ -28,6 +28,7 @@ import {
   ReceiptText,
   Search,
   Sparkles,
+  Smartphone,
   Target,
   Trash2,
   UserRound,
@@ -38,6 +39,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NotificationBell } from '../components/NotificationBell';
+import { InstallAppBanner, IosInstallGuideDialog, usePwaInstall } from '../components/system/InstallAppPrompt';
 import { useSplitInvites } from '../hooks/useSplits';
 import { CommandPalette } from '../components/CommandPalette';
 import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
@@ -234,6 +236,7 @@ export function Dashboard() {
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
   const { data: splitInvites = [] } = useSplitInvites(isWebTabEnabled('shared', workspacePrefs));
+  const pwaInstall = usePwaInstall();
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => readPrivacyMode());
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
   const [pendingTransaction, setPendingTransaction] = useState(false);
@@ -497,7 +500,7 @@ export function Dashboard() {
   ].filter((d) => isWebTabEnabled(d.id, workspacePrefs));
 
   return (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-screen">
+    <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-[100dvh]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lifted focus:outline-none focus:ring-2 focus:ring-ring"
@@ -589,9 +592,9 @@ export function Dashboard() {
           </aside>
         )}
 
-        <div className="flex min-h-screen min-w-0 flex-col">
+        <div className="flex min-h-[100dvh] min-w-0 flex-col pt-[env(safe-area-inset-top)]">
           {/* Floating Frosted Top Bar */}
-          <header className="ft-topbar sticky top-2.5 z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
+          <header className="ft-topbar sticky top-[max(0.625rem,env(safe-area-inset-top))] z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
             <div className="flex h-14 items-center gap-2.5 px-3 sm:px-4">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
@@ -600,7 +603,7 @@ export function Dashboard() {
                     <span className="sr-only">Open navigation</span>
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="left" className="flex w-[19rem] flex-col overflow-y-auto border-border bg-card px-3 pb-6 pt-5 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:rounded-[26px]">
+                <SheetContent side="left" className="flex w-[19rem] flex-col overflow-y-auto border-border bg-card px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:m-3 sm:h-[calc(100%-1.5rem)] sm:rounded-[26px]">
                   <SheetTitle className="sr-only">Navigation</SheetTitle>
                   {mobileNavOpen ? (
                     <>
@@ -612,7 +615,22 @@ export function Dashboard() {
                       </div>
                       <aside aria-label="Primary" className="flex min-h-0 flex-1 flex-col">
                         {sidebar(true, false)}
-                        <div className="mt-auto space-y-3 border-t border-border pt-4">
+                        <div className="mt-auto space-y-2.5 border-t border-border pt-4">
+                          {!pwaInstall.standalone ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-full justify-start gap-2 rounded-control text-xs"
+                              onClick={() => {
+                                setMobileNavOpen(false);
+                                void pwaInstall.triggerInstall();
+                              }}
+                            >
+                              <Smartphone className="h-3.5 w-3.5 text-primary" />
+                              Install fynd.money app
+                            </Button>
+                          ) : null}
                           <div className="flex items-center gap-2 px-1">
                             <ThemeToggle />
                             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setLogoutOpen(true)}>
@@ -743,7 +761,10 @@ export function Dashboard() {
           </header>
 
           <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
-            <div className="mx-auto w-full max-w-[1260px] px-4 pb-24 pt-5 sm:px-6 md:pb-8 lg:px-8 lg:py-7">
+            <div className="mx-auto w-full max-w-[1260px] px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-8 lg:px-8 lg:py-7">
+              <div className="lg:hidden">
+                <InstallAppBanner />
+              </div>
               <motion.div
                 key={activeTab}
                 initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.994 }}
@@ -787,7 +808,7 @@ export function Dashboard() {
             </div>
           </main>
 
-          <footer className="border-t border-border px-4 py-4 sm:px-6 lg:px-8">
+          <footer className="border-t border-border px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
             <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 sm:flex-row sm:gap-2">
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
                 fynd.money · Self-hosted ledger
@@ -829,7 +850,7 @@ export function Dashboard() {
           type="button"
           onClick={() => setAiDrawerOpen(true)}
           aria-label="Open fynd.money AI Assistant"
-          className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-card/90 py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-foreground shadow-lifted backdrop-blur-xl transition-all hover:scale-[1.03] hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
+          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-card/90 py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-foreground shadow-lifted backdrop-blur-xl transition-all hover:scale-[1.03] hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
         >
           <span className="ft-orb flex h-8 w-8 items-center justify-center text-white">
             <AiAssistantMark className="h-4 w-4" />
@@ -842,7 +863,7 @@ export function Dashboard() {
       {!isTablet && (
         <nav
           aria-label="Quick navigation"
-          className="ft-pod fixed inset-x-3 bottom-3 z-40 flex items-center justify-around px-2 py-1.5 md:hidden"
+          className="ft-pod fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-center justify-around px-2 py-1 md:hidden"
         >
           {mobileDockItems.map((dock) => {
             const DockIcon = dock.icon;
@@ -853,7 +874,7 @@ export function Dashboard() {
                 type="button"
                 onClick={() => handleNavigate(dock.id)}
                 className={cn(
-                  'relative flex flex-col items-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium transition-colors',
+                  'relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium transition-colors',
                   dockActive ? 'text-primary-strong' : 'text-muted-foreground',
                 )}
               >
@@ -868,7 +889,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="flex flex-col items-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <MoreHorizontal className="h-4 w-4" />
             <span>More</span>
@@ -879,7 +900,7 @@ export function Dashboard() {
       <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
         <SheetContent
           side="right"
-          className="flex h-full w-full flex-col gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[460px] sm:rounded-[26px]"
+          className="flex h-full w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[460px] sm:rounded-[26px] sm:pb-0 sm:pt-0"
         >
           <SheetTitle className="sr-only">fynd.money AI Assistant</SheetTitle>
           <Suspense fallback={<TabLoading />}>
@@ -895,6 +916,7 @@ export function Dashboard() {
         </SheetContent>
       </Sheet>
 
+      <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

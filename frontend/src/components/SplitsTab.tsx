@@ -801,7 +801,7 @@ function GroupExpenseDialog({
                 steps={FIELD_HELP.splitEntryTypes.steps}
               />
             </div>
-            <div className="grid grid-cols-4 gap-1 rounded-panel border border-border bg-surface p-1" role="group" aria-label="Shared entry type">
+            <div className="grid grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4" role="group" aria-label="Shared entry type">
               {ENTRY_TYPES.map((option) => (
                 <button
                   key={option.value}
@@ -1364,7 +1364,7 @@ function PostShareDialog({
 
           <div className="space-y-1.5">
             <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Book in your ledger as</Label>
-            <div className="grid grid-cols-4 gap-1 rounded-panel border border-border bg-surface p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4">
               {ENTRY_TYPES.map((option) => (
                 <button
                   key={option.value}

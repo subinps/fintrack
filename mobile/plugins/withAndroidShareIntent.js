@@ -110,7 +110,7 @@ internal object FyndShareStore {
     }
 
     val text = rawProcessText ?: rawExtraText ?: rawHtmlText
-      ?: clipTexts.joinToString("\n").trim().takeIf { it.isNotEmpty() }
+      ?: clipTexts.joinToString("\\n").trim().takeIf { it.isNotEmpty() }
 
     if (uris.isEmpty() && text == null) return
 

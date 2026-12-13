@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowUpRight, Menu, X } from 'lucide-react';
+import { ArrowUpRight, Menu, Smartphone, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { FyndMark } from '@/components/system/FyndLogo';
+import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { cn } from '@/lib/utils';
 
 const NAV = [
@@ -59,6 +60,7 @@ export function EditorialShell({
   const { user } = useAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const pwaInstall = usePwaInstall();
 
   useEffect(() => {
     setOpen(false);
@@ -74,7 +76,7 @@ export function EditorialShell({
   }, [open]);
 
   return (
-    <div className="editorial min-h-screen bg-background text-foreground">
+    <div className="editorial min-h-[100dvh] bg-background text-foreground pb-[env(safe-area-inset-bottom)]">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-primary-solid focus:px-4 focus:py-2 focus:text-sm focus:text-white"
@@ -82,7 +84,7 @@ export function EditorialShell({
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.86)] backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.86)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className={cn('flex h-16 items-center justify-between gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
           <Wordmark />
 
@@ -163,6 +165,19 @@ export function EditorialShell({
               >
                 GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
+              {!pwaInstall.standalone ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    void pwaInstall.triggerInstall();
+                  }}
+                  className="mt-1 flex h-11 items-center justify-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-[14px] font-medium text-foreground md:hidden"
+                >
+                  <Smartphone className="h-4 w-4 text-[hsl(var(--ed-accent))]" />
+                  Install fynd.money app
+                </button>
+              ) : null}
               <Link
                 to={user ? '/' : '/login'}
                 className="mt-3 mb-2 flex h-11 items-center justify-center rounded-[8px] bg-primary-solid text-[14px] font-medium text-white md:hidden"
@@ -173,6 +188,7 @@ export function EditorialShell({
           </div>
         ) : null}
       </header>
+      <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
 
       <main id="main">{children}</main>
 

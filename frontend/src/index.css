@@ -482,6 +482,7 @@
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
     color-scheme: light;
+    overflow-x: clip;
   }
 
   .dark {
@@ -493,10 +494,19 @@
     font-family: 'Lexend Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-optical-sizing: auto;
     text-rendering: optimizeLegibility;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
     background-image:
       radial-gradient(68vmax 46vmax at 0% -8%, hsl(var(--primary) / 0.085), transparent 62%),
       radial-gradient(58vmax 44vmax at 100% 0%, hsl(var(--feature-violet-from) / 0.065), transparent 60%);
     background-attachment: fixed;
+  }
+
+  @media (hover: none) {
+    body {
+      background-attachment: scroll;
+    }
   }
 
   /* OLED void stays deep true black; other dark palettes keep a quiet ambient corner wash */
@@ -1211,6 +1221,14 @@
     margin-left: 2px;
     border-radius: 9999px;
     background: hsl(var(--primary));
+  }
+  /* Prevent iOS Safari viewport auto-zoom when focusing inputs narrower than 16px */
+  @media (max-width: 767px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 }
 

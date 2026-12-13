@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Github, Phone, Shield, Terminal } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Github, Phone, Shield, Smartphone, Terminal } from 'lucide-react';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
+import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { CodeBlock } from '@/components/editorial/CodeBlock';
 import { FloatingOrb } from '@/components/auth/LiquidAuthStage';
 import {
@@ -632,8 +633,8 @@ function LedgerMap() {
           </ul>
         </div>
 
-        <div className="min-w-0">
-          <table className="w-full border-collapse text-left">
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full min-w-[420px] border-collapse text-left">
             <caption className="sr-only">Which accounts each screen reads and writes</caption>
             <thead>
               <tr className="border-y border-[hsl(var(--ed-rule-strong))]">
@@ -766,6 +767,7 @@ function Assistant() {
 /* ── 8. The phone ─────────────────────────────────────────────────────────── */
 
 function Pocket() {
+  const pwaInstall = usePwaInstall();
   return (
     <section id="mobile" className="scroll-mt-16 border-y border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))]">
       <div className="ed-shell grid gap-12 py-16 md:py-20 lg:grid-cols-[0.8fr_1.2fr] lg:items-center lg:gap-16">
@@ -779,6 +781,19 @@ function Pocket() {
               tunnel, then syncs when the connection returns — with the same categories, budgets and splits as the web.
             </p>
           </div>
+          {!pwaInstall.standalone ? (
+            <div className="mt-5">
+              <button
+                type="button"
+                onClick={() => void pwaInstall.triggerInstall()}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-card px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-surface"
+              >
+                <Smartphone className="h-4 w-4 text-[hsl(var(--ed-accent))]" />
+                {pwaInstall.isIos ? 'Install web app on iPhone / iPad' : 'Install web app on this device'}
+              </button>
+            </div>
+          ) : null}
+          <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
           <ul className="mt-7 divide-y divide-[hsl(var(--ed-rule))] border-t border-[hsl(var(--ed-rule))]">
             {[
               { icon: Phone, title: 'Offline-first', body: 'A local database holds accounts and entries; changes reconcile when you are back online.' },

@@ -192,7 +192,7 @@ export function LoginPage() {
     };
 
     return (
-        <div className="relative flex min-h-screen flex-col overflow-hidden bg-background">
+        <div className="relative flex min-h-[100dvh] flex-col overflow-hidden bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
             <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
 
             {/* Top header bar */}
