@@ -3,6 +3,46 @@ import crypto from 'crypto';
 import { Prisma, type User } from '@prisma/client';
 import { prisma } from './prisma';
 
+export type SignupMode = 'open' | 'first-user' | 'closed';
+
+export class SignupDisabledError extends Error {
+    readonly statusCode = 403;
+    readonly code = 'SIGNUP_DISABLED';
+
+    constructor(message = 'New registrations are disabled on this server.') {
+        super(message);
+        this.name = 'SignupDisabledError';
+    }
+}
+
+export function getSignupMode(raw: string | undefined = process.env.ALLOW_SIGNUP): SignupMode {
+    const normalized = (raw ?? '').trim().toLowerCase();
+    if (normalized === 'closed' || normalized === 'false' || normalized === '0' || normalized === 'disabled' || normalized === 'no') {
+        return 'closed';
+    }
+    if (normalized === 'first-user' || normalized === 'first_user' || normalized === 'single' || normalized === 'bootstrap') {
+        return 'first-user';
+    }
+    return 'open';
+}
+
+export async function isSignupAllowed(): Promise<boolean> {
+    const mode = getSignupMode();
+    if (mode === 'closed') return false;
+    if (mode === 'open') return true;
+    return (await prisma.user.count()) === 0;
+}
+
+export async function assertSignupAllowed(): Promise<void> {
+    if (!(await isSignupAllowed())) {
+        throw new SignupDisabledError(
+            getSignupMode() === 'first-user'
+                ? 'Registration is limited to the first owner account on this deployment.'
+                : 'New registrations are disabled on this deployment.',
+        );
+    }
+}
+
 export function normalizeEmail(raw: string): string {
     return raw.trim().toLowerCase();
 }
@@ -110,7 +150,8 @@ export async function findOrCreateGoogleUser(
         return existing;
     }
 
-    // 3. Brand-new Google user: mark hasPassword=false so email auth later prompts password creation
+    // 3. Brand-new Google user: enforce registration control before creating a user row
+    await assertSignupAllowed();
     const placeholderPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
     try {
         return await prisma.user.create({

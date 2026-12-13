@@ -76,7 +76,9 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
     throw new Error(
       errCode === 'email_not_verified'
         ? 'Your Google account email is not verified.'
-        : `Google sign-in did not finish (${errCode}).`,
+        : errCode === 'signup_disabled'
+          ? 'New registrations are disabled on this server.'
+          : `Google sign-in did not finish (${errCode}).`,
     );
   }
 

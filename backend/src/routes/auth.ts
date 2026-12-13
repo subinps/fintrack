@@ -6,7 +6,15 @@ import crypto from 'crypto';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import rateLimit from 'express-rate-limit';
 import { renderAuthEmail, renderVerificationResultPage } from '../lib/email';
-import { findOrCreateGoogleUser, findUserByEmail, normalizeEmail } from '../lib/auth-users';
+import {
+    assertSignupAllowed,
+    findOrCreateGoogleUser,
+    findUserByEmail,
+    getSignupMode,
+    isSignupAllowed,
+    normalizeEmail,
+    SignupDisabledError,
+} from '../lib/auth-users';
 import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
@@ -114,6 +122,7 @@ router.post('/register', authLimiter, async (req, res) => {
         if (!parsed.success) {
             return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
         }
+        await assertSignupAllowed();
         const { name, email, password } = parsed.data;
 
         // Check if user exists (case-insensitive / Gmail dot-canonical so Google users don't duplicate)
@@ -181,6 +190,9 @@ router.post('/register', authLimiter, async (req, res) => {
             },
     });
     } catch (error) {
+        if (error instanceof SignupDisabledError) {
+            return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
         // Two sign-ups for the same address can race past the existence check above.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
             return res.status(409).json({ error: 'User already exists' });
@@ -351,12 +363,15 @@ function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): b
     }
 }
 
-router.get('/google/status', (_req, res) => {
+router.get('/google/status', async (_req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID || '';
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+    const signupAllowed = await isSignupAllowed().catch(() => true);
     res.json({
         enabled: Boolean(clientId && clientSecret),
         idTokenEnabled: Boolean(clientId),
+        signupAllowed,
+        signupMode: getSignupMode(),
     });
 });
 
@@ -469,6 +484,9 @@ router.get('/google/callback', async (req, res) => {
         );
         return res.redirect(withQuery({ exchange }));
     } catch (error) {
+        if (error instanceof SignupDisabledError) {
+            return res.redirect(withQuery({ error: 'signup_disabled' }));
+        }
         console.error('Google callback error:', error);
         return res.redirect(withQuery({ error: 'server_error' }));
     }
@@ -541,6 +559,9 @@ router.post('/google', authLimiter, async (req, res) => {
         }).catch(() => undefined);
         return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
+        if (error instanceof SignupDisabledError) {
+            return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        }
         console.error('Google token sign-in error:', error);
         return res.status(500).json(safeError(error));
     }

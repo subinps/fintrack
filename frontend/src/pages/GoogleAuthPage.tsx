@@ -13,6 +13,7 @@ const ERROR_COPY: Record<string, string> = {
     missing_access_token: 'Google did not return an access token.',
     profile_fetch_failed: 'Could not read your Google profile.',
     email_not_verified: 'That Google account has no verified email address.',
+    signup_disabled: 'New registrations are disabled on this deployment.',
     server_error: 'Something went wrong on the server. Try again.',
 };
 

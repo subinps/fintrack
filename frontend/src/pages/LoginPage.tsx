@@ -181,7 +181,7 @@ export function LoginPage() {
 
             if (code === 'PASSWORD_NOT_SET') {
                 setPasswordSetupEmail(email.trim());
-            } else if (errorMessage.toLowerCase().includes('verify') || error.response?.status === 403) {
+            } else if (code !== 'SIGNUP_DISABLED' && (errorMessage.toLowerCase().includes('verify') || (isLogin && error.response?.status === 403))) {
                 setShowResendVerification(true);
             }
 

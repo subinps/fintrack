@@ -52,6 +52,18 @@ export function validateRuntimeEnv(options?: { requireSmtpInProd?: boolean }): E
         }
     }
 
+    const allowSignup = process.env.ALLOW_SIGNUP?.trim();
+    if (!allowSignup && isProd) {
+        warnings.push(
+            'ALLOW_SIGNUP is not set; defaulting to open registration. Set ALLOW_SIGNUP=first-user for single-owner instances or ALLOW_SIGNUP=closed to disable signups.',
+        );
+    } else if (allowSignup) {
+        const valid = ['open', 'true', '1', 'yes', 'first-user', 'first_user', 'single', 'bootstrap', 'closed', 'false', '0', 'disabled', 'no'];
+        if (!valid.includes(allowSignup.toLowerCase())) {
+            warnings.push(`Unrecognized ALLOW_SIGNUP="${allowSignup}"; expected open, first-user, or closed (falling back to open).`);
+        }
+    }
+
     if (options?.requireSmtpInProd !== false) {
         const missingSmtp = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'].filter((key) => !process.env[key]);
         if (missingSmtp.length > 0) {
