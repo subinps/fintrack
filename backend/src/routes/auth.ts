@@ -71,7 +71,8 @@ const authLimiter = rateLimit({
 const otpSendLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
-    keyGenerator: (req) => (req as AuthRequest).user?.id || req.ip || 'anonymous',
+    keyGenerator: (req) => `user:${(req as AuthRequest).user?.id || 'anonymous'}`,
+    validate: { keyGeneratorIpFallback: false },
     message: 'Too many verification code requests. Please try again after 15 minutes.',
     standardHeaders: true,
     legacyHeaders: false,
