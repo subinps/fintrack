@@ -42,6 +42,7 @@ import { alpha, radius, space } from '../src/design-system/tokens';
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 import { useAuth } from '../src/context/AuthContext';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
+import { AiMark } from '../src/components/AiMark';
 import { ReceiptPreviewModal } from '../src/components/ReceiptPreviewModal';
 import {
   useAddAccount,
@@ -1131,6 +1132,30 @@ export default function AiAgentScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
       >
+        {engineInfo?.ready && messages.length > 1 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Configure AI engine and models"
+            onPress={() => router.push('/automation/engine-cloud')}
+            style={({ pressed }) => [
+              styles.engineStrip,
+              {
+                backgroundColor: pressed ? colors.surfaceStrong : alpha(colors.card, 0.9),
+                borderBottomColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
+              },
+            ]}
+          >
+            <View style={[styles.engineLiveDot, { backgroundColor: colors.income }]} />
+            <Text variant="caption" style={{ flex: 1, fontWeight: '600' }} numberOfLines={1}>
+              {engineInfo.label}
+              {engineConfig?.model ? ` · ${engineConfig.model}` : ''}
+            </Text>
+            <Text variant="caption" tone="muted">
+              {engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+          </Pressable>
+        ) : null}
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
@@ -1160,14 +1185,24 @@ export default function AiAgentScreen() {
                   },
                 ]}
               >
-                <LinearGradient
-                  colors={[colors.primarySolid, colors.investments]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.heroIconWrap}
+                <View
+                  style={[
+                    styles.heroOrbRing,
+                    {
+                      backgroundColor: alpha(colors.primary, 0.14),
+                      borderColor: alpha(colors.primary, 0.25),
+                    },
+                  ]}
                 >
-                  <Ionicons name="sparkles" size={26} color={colors.onPrimary} />
-                </LinearGradient>
+                  <LinearGradient
+                    colors={[colors.primarySolid, colors.investments]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.heroIconWrap}
+                  >
+                    <AiMark size={30} color={colors.onPrimary} />
+                  </LinearGradient>
+                </View>
                 <Text variant="h2" style={styles.heroTitle}>
                   FinTrack AI Assistant
                 </Text>
@@ -1316,7 +1351,7 @@ export default function AiAgentScreen() {
                         end={{ x: 1, y: 1 }}
                         style={styles.assistantDot}
                       >
-                        <Ionicons name="sparkles" size={11} color={colors.onPrimary} />
+                        <AiMark size={12} color={colors.onPrimary} />
                       </LinearGradient>
                       <Text variant="eyebrow" tone="muted">
                         FINTRACK AI
@@ -1515,7 +1550,7 @@ export default function AiAgentScreen() {
                   end={{ x: 1, y: 1 }}
                   style={styles.assistantDot}
                 >
-                  <Ionicons name="sparkles" size={11} color={colors.onPrimary} />
+                  <AiMark size={12} color={colors.onPrimary} />
                 </LinearGradient>
                 <TypingPulseDots color={colors.primaryStrong} reduceMotion={reduceMotion} />
                 <Text variant="caption" tone="muted">
@@ -1695,12 +1730,20 @@ export default function AiAgentScreen() {
                   backgroundColor:
                     (!draft.trim() && pendingImages.length === 0) || sending
                       ? colors.surfaceStrong
-                      : pressed
-                        ? alpha(colors.primarySolid, 0.85)
-                        : colors.primarySolid,
+                      : colors.primarySolid,
+                  opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
+              {!((!draft.trim() && pendingImages.length === 0) || sending) ? (
+                <LinearGradient
+                  colors={[colors.primarySolid, colors.investments]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  pointerEvents="none"
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
               <Ionicons
                 name="arrow-up"
                 size={18}
@@ -1763,6 +1806,12 @@ const styles = StyleSheet.create({
     width: '100%',
     marginTop: space.xs,
   },
+  heroOrbRing: {
+    padding: 5,
+    borderRadius: 26,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   heroIconWrap: {
     width: 58,
     height: 58,
@@ -1770,6 +1819,19 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  engineStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.lg,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  engineLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   bubbleImageGrid: {
     flexDirection: 'row',
@@ -2028,6 +2090,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   draftBanner: {
     flexDirection: 'row',

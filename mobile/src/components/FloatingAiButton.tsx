@@ -16,6 +16,7 @@ import { useKeyboardMetrics, useTheme } from '../design-system';
 import { alpha, motion, space } from '../design-system/tokens';
 import { useAuth } from '../context/AuthContext';
 import { selectionHaptic } from '../lib/haptics';
+import { AiMark } from './AiMark';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 
@@ -76,7 +77,7 @@ export function FloatingAiButton() {
     return Math.max(insets.bottom, space.md) + space.md;
   }, [density, inTabs, insets.bottom]);
 
-  const size = screenWidth < 360 ? 44 : 48;
+  const size = screenWidth < 360 ? 48 : 52;
 
   const scaleAnim = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -99,7 +100,17 @@ export function FloatingAiButton() {
         entering={reduceMotion ? undefined : FadeInDown.duration(190).easing(EASE_OUT_FN)}
         exiting={reduceMotion ? undefined : FadeOutDown.duration(130).easing(EASE_OUT_FN)}
       >
-        <Animated.View style={scaleAnim}>
+        <Animated.View
+          style={[
+            scaleAnim,
+            styles.halo,
+            {
+              borderRadius: (size + 8) / 2,
+              backgroundColor: alpha(colors.primary, 0.16),
+              borderColor: alpha(colors.primary, 0.28),
+            },
+          ]}
+        >
           <Pressable
             testID="floating-ai-button"
             accessibilityRole="button"
@@ -125,7 +136,7 @@ export function FloatingAiButton() {
                 height: size,
                 borderRadius: size / 2,
                 backgroundColor: colors.primarySolid,
-                borderColor: alpha('#FFFFFF', 0.25),
+                borderColor: alpha('#FFFFFF', 0.36),
                 opacity: Platform.OS !== 'android' && pressed ? 0.88 : 1,
               },
               shadow(2),
@@ -138,9 +149,8 @@ export function FloatingAiButton() {
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
-            <Ionicons
-              name="sparkles"
-              size={screenWidth < 360 ? 20 : 22}
+            <AiMark
+              size={screenWidth < 360 ? 22 : 24}
               color={colors.onPrimary}
             />
           </Pressable>
@@ -155,9 +165,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     zIndex: 40,
   },
+  halo: {
+    padding: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   button: {
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

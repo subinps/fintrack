@@ -10,7 +10,6 @@ import {
   BadgeCheck,
   BadgeIndianRupee,
   BarChart3,
-  Bot,
   Compass,
   CreditCard,
   Eye,
@@ -56,7 +55,7 @@ import {
   writeRailCollapsed,
   type WebWorkspacePrefs,
 } from '../lib/ui-prefs';
-import { RadialThemeToggle, MOTION_EASE } from '../components/system/SurfacePrimitives';
+import { AiAssistantMark, RadialThemeToggle, MOTION_EASE } from '../components/system/SurfacePrimitives';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -125,7 +124,7 @@ const navigation = [
   {
     group: 'Account',
     items: [
-      { id: 'ai-agent', label: 'FinTrack AI', icon: Bot, hint: 'In-house assistant with BYOK' },
+      { id: 'ai-agent', label: 'FinTrack AI', icon: AiAssistantMark, hint: 'In-house assistant with BYOK' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
       { id: 'profile', label: 'Settings', icon: UserRound, hint: 'Workspace, appearance, security & data' },
     ],
@@ -819,10 +818,12 @@ export function Dashboard() {
           type="button"
           onClick={() => setAiDrawerOpen(true)}
           aria-label="Open FinTrack AI Assistant"
-          className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary px-4 py-2.5 text-[13px] font-semibold text-primary-foreground shadow-lifted transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
+          className="fixed bottom-24 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-card/90 py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-foreground shadow-lifted backdrop-blur-xl transition-all hover:scale-[1.03] hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
         >
-          <Bot className="h-4 w-4" aria-hidden="true" />
-          <span className="hidden sm:inline">FinTrack AI</span>
+          <span className="ft-orb flex h-8 w-8 items-center justify-center text-white">
+            <AiAssistantMark className="h-4 w-4" />
+          </span>
+          <span className="hidden sm:inline">Ask FinTrack</span>
         </button>
       ) : null}
 

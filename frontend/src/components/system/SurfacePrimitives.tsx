@@ -9,6 +9,36 @@ import { prefersReducedMotion } from '@/lib/ui-prefs';
 export const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 
 /**
+ * Signature geometric emblem for FinTrack AI (4-point prism star + orbital ledger ring).
+ */
+export function AiAssistantMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={cn('h-4 w-4 shrink-0', className)}
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeDasharray="40 16"
+        strokeLinecap="round"
+        opacity="0.45"
+      />
+      <path
+        d="M12 4.2L13.95 10.05L19.8 12L13.95 13.95L12 19.8L10.05 13.95L4.2 12L10.05 10.05L12 4.2Z"
+        fill="currentColor"
+      />
+      <circle cx="18.3" cy="5.7" r="1.3" fill="currentColor" opacity="0.88" />
+    </svg>
+  );
+}
+
+/**
  * Triggers a View Transitions API radial clip-path reveal anchored on the pointer
  * coordinates of a theme toggle click. Falls back cleanly on unsupported browsers
  * or when reduced motion is preferred.
