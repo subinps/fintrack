@@ -25,7 +25,7 @@ function GoalCard({ goal, onOpen, onContribute, onEdit, onDelete }: { goal: Goal
   const percent = Math.max(0, Math.min(100, goal.percentComplete));
   const circumference = 2 * Math.PI * 26;
   return (
-    <article className="vessa-card card-hover flex items-center gap-4 p-4">
+    <article className="ft-card card-hover flex items-center gap-4 p-4">
       <button
         type="button"
         onClick={() => onOpen(goal)}

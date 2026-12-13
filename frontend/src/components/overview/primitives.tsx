@@ -154,7 +154,7 @@ export function Sparkline({
   );
 }
 
-/** Vessa 48-tick radial fan gauge for the financial health score. */
+/** 48-tick radial fan gauge for the financial health score. */
 export function CompassGauge({ score, band }: { score: number; band: string }) {
   const size = 176;
   const center = size / 2;
@@ -244,7 +244,7 @@ export function MeterRow({
         </span>
       </div>
       <div
-        className="vessa-meter mt-1.5"
+        className="ft-meter mt-1.5"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={max}
@@ -252,7 +252,7 @@ export function MeterRow({
         aria-label={label}
       >
         <div
-          className="vessa-meter-fill"
+          className="ft-meter-fill"
           style={{ width: `${pct}%`, background: color }}
         />
       </div>

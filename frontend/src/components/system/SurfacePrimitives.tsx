@@ -6,7 +6,7 @@ import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { prefersReducedMotion } from '@/lib/ui-prefs';
 
-export const VESSA_EASE = [0.22, 1, 0.36, 1] as const;
+export const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 
 /**
  * Triggers a View Transitions API radial clip-path reveal anchored on the pointer
@@ -49,7 +49,7 @@ export function triggerRadialThemeTransition(
 }
 
 /**
- * Vessa-styled sliding Light/Dark knob pill with circular View Transitions reveal.
+ * Sliding Light/Dark knob pill with circular View Transitions reveal.
  */
 export function RadialThemeToggle({
   compact = false,
@@ -105,7 +105,7 @@ export function RadialThemeToggle({
       >
         {!isDark && (
           <motion.span
-            layoutId="vessa-theme-knob"
+            layoutId="ft-theme-knob"
             transition={{ type: 'spring', stiffness: 460, damping: 34 }}
             className="absolute inset-0 -z-10 rounded-full border border-border/70 bg-card shadow-sm"
           />
@@ -124,7 +124,7 @@ export function RadialThemeToggle({
       >
         {isDark && (
           <motion.span
-            layoutId="vessa-theme-knob"
+            layoutId="ft-theme-knob"
             transition={{ type: 'spring', stiffness: 460, damping: 34 }}
             className="absolute inset-0 -z-10 rounded-full border border-border/70 bg-card shadow-sm"
           />
@@ -240,7 +240,7 @@ export function MagneticWrapper({
   );
 }
 
-export interface VessaStatItem {
+export interface HeaderStatItem {
   label: string;
   value: string;
   icon: ReactNode;
@@ -249,7 +249,7 @@ export interface VessaStatItem {
   info?: ReactNode;
 }
 
-const STAT_ICON_TONES: Record<NonNullable<VessaStatItem['tone']>, string> = {
+const STAT_ICON_TONES: Record<NonNullable<HeaderStatItem['tone']>, string> = {
   primary: 'bg-primary/12 text-primary border-primary/20',
   income: 'bg-success/12 text-success border-success/20',
   expense: 'bg-destructive/12 text-destructive border-destructive/20',
@@ -258,13 +258,13 @@ const STAT_ICON_TONES: Record<NonNullable<VessaStatItem['tone']>, string> = {
 };
 
 /**
- * Vessa 4-column summary stat strip (.head__stats) for section headers.
+ * 4-column summary stat strip for section headers.
  */
-export function VessaHeaderStats({
+export function HeaderStatStrip({
   stats,
   className,
 }: {
-  stats: VessaStatItem[];
+  stats: HeaderStatItem[];
   className?: string;
 }) {
   if (!stats.length) return null;
@@ -282,7 +282,7 @@ export function VessaHeaderStats({
         return (
           <div
             key={item.label}
-            className="vessa-card flex items-start gap-3.5 px-4 py-4"
+            className="ft-card flex items-start gap-3.5 px-4 py-4"
           >
             <div
               className={cn(
@@ -318,10 +318,10 @@ export function VessaHeaderStats({
 }
 
 /**
- * Vessa-inspired top header block for feature tabs with optional live status pill
+ * Top header block for feature tabs with optional live status pill, help popover,
  * and multi-stat summary strip.
  */
-export function VessaPageHeader({
+export function SectionPageHeader({
   eyebrow,
   title,
   info,
@@ -336,7 +336,7 @@ export function VessaPageHeader({
   info?: ReactNode;
   description?: string;
   actions?: ReactNode;
-  stats?: VessaStatItem[];
+  stats?: HeaderStatItem[];
   liveLabel?: string;
   className?: string;
 }) {
@@ -353,7 +353,7 @@ export function VessaPageHeader({
               ) : null}
               {liveLabel ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-success/10 px-2.5 py-0.5 text-[11px] font-semibold text-success">
-                  <span className="vessa-live-dot" aria-hidden="true" />
+                  <span className="ft-live-dot" aria-hidden="true" />
                   {liveLabel}
                 </span>
               ) : null}
@@ -374,15 +374,15 @@ export function VessaPageHeader({
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
 
-      {stats && stats.length > 0 ? <VessaHeaderStats stats={stats} /> : null}
+      {stats && stats.length > 0 ? <HeaderStatStrip stats={stats} /> : null}
     </div>
   );
 }
 
 /**
- * Crisp miniature sparkline for Vessa KPI cards.
+ * Miniature sparkline for KPI cards.
  */
-export function VessaSparkline({
+export function TrendSparkline({
   data,
   stroke = 'hsl(var(--primary))',
   height = 34,
@@ -428,10 +428,10 @@ export function VessaSparkline({
 }
 
 /**
- * Vessa KPI card featuring top-right 3D radial sphere orb, concentric ripple watermark,
+ * KPI card featuring top-right 3D radial sphere orb, concentric ripple watermark,
  * optional sparkline, and animated value transition.
  */
-export function VessaKpiCard({
+export function KpiOrbCard({
   label,
   value,
   sublabel,
@@ -456,12 +456,12 @@ export function VessaKpiCard({
 }) {
   const orbClass =
     orbTone === 'income'
-      ? 'vessa-orb vessa-orb-income'
+      ? 'ft-orb ft-orb-income'
       : orbTone === 'expense'
-        ? 'vessa-orb vessa-orb-expense'
+        ? 'ft-orb ft-orb-expense'
         : orbTone === 'amber'
-          ? 'vessa-orb vessa-orb-amber'
-          : 'vessa-orb';
+          ? 'ft-orb ft-orb-amber'
+          : 'ft-orb';
 
   const Comp = onClick ? 'button' : 'div';
 
@@ -470,7 +470,7 @@ export function VessaKpiCard({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={cn(
-        'vessa-kpi flex w-full flex-col justify-between p-5 text-left',
+        'ft-kpi flex w-full flex-col justify-between p-5 text-left',
         onClick && 'card-hover cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
@@ -494,7 +494,7 @@ export function VessaKpiCard({
 
       {sparkline && sparkline.length >= 2 ? (
         <div className="mt-3">
-          <VessaSparkline
+          <TrendSparkline
             data={sparkline}
             stroke={
               sparklineColor ??
@@ -521,9 +521,9 @@ export function VessaKpiCard({
 }
 
 /**
- * Horizontal Vessa meter bar with optional benchmark tick and smooth fill transition.
+ * Horizontal meter bar with optional benchmark tick and smooth fill transition.
  */
-export function VessaMeterBar({
+export function ProgressMeterBar({
   pct,
   tone = 'primary',
   markerPct,
@@ -545,9 +545,9 @@ export function VessaMeterBar({
           : 'bg-gradient-to-r from-primary-solid to-primary';
 
   return (
-    <div className={cn('vessa-meter', className)}>
+    <div className={cn('ft-meter', className)}>
       <div
-        className={cn('vessa-meter-fill', fillClass)}
+        className={cn('ft-meter-fill', fillClass)}
         style={{ width: `${clamped}%` }}
       />
       {typeof markerPct === 'number' && Number.isFinite(markerPct) ? (
@@ -561,7 +561,7 @@ export function VessaMeterBar({
   );
 }
 
-export function vessaStaggerContainer(reduced: boolean) {
+export function staggerContainer(reduced: boolean) {
   return {
     hidden: reduced ? {} : { opacity: 0 },
     show: reduced
@@ -575,7 +575,7 @@ export function vessaStaggerContainer(reduced: boolean) {
   };
 }
 
-export function vessaStaggerItem(reduced: boolean) {
+export function staggerItem(reduced: boolean) {
   return {
     hidden: reduced ? {} : { opacity: 0, y: 12 },
     show: reduced
@@ -583,7 +583,7 @@ export function vessaStaggerItem(reduced: boolean) {
       : {
           opacity: 1,
           y: 0,
-          transition: { duration: 0.36, ease: VESSA_EASE },
+          transition: { duration: 0.36, ease: MOTION_EASE },
         },
   };
 }

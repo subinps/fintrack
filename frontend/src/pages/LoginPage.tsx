@@ -155,7 +155,7 @@ export function LoginPage() {
                 <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
                 <div className="relative">
                     <Link to="/" className="inline-flex items-center gap-3">
-                        <span className="vessa-orb flex h-9 w-9 items-center justify-center text-white">
+                        <span className="ft-orb flex h-9 w-9 items-center justify-center text-white">
                             <BarChart3 className="h-4 w-4" />
                         </span>
                         <span className="leading-none">
@@ -214,7 +214,7 @@ export function LoginPage() {
 
                 <div className="flex flex-1 items-center justify-center px-5 pb-12 pt-4 sm:px-8">
                     <motion.div
-                        className="vessa-pod w-full max-w-[27.5rem] rounded-[28px] p-6 sm:p-8"
+                        className="ft-pod w-full max-w-[27.5rem] rounded-[28px] p-6 sm:p-8"
                         animate={shake && !reduceMotion ? { x: [-8, 8, -6, 6, 0] } : { x: 0 }}
                         transition={{ duration: 0.35 }}
                     >

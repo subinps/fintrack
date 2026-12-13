@@ -53,22 +53,22 @@ export function categoryIcon(name: string): LucideIcon {
 const toneStyles = {
   critical: {
     ring: 'border-destructive/30 bg-destructive/15 text-destructive',
-    row: 'vessa-tint-rose',
+    row: 'ft-tint-rose',
     dot: 'critical',
   },
   warning: {
     ring: 'border-warning/30 bg-warning/15 text-warning',
-    row: 'vessa-tint-amber',
+    row: 'ft-tint-amber',
     dot: 'warning',
   },
   positive: {
     ring: 'border-success/30 bg-success/15 text-success',
-    row: 'vessa-tint-emerald',
+    row: 'ft-tint-emerald',
     dot: 'positive',
   },
   neutral: {
     ring: 'border-border bg-surface text-muted-foreground',
-    row: 'vessa-tint-primary',
+    row: 'ft-tint-primary',
     dot: 'neutral',
   },
 } as const;

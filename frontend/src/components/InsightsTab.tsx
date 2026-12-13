@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
 import { useDigest, useInsights } from '../hooks/useFinance';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
-import { VessaMeterBar, VessaPageHeader } from '@/components/system/VessaPrimitives';
+import { ProgressMeterBar, SectionPageHeader } from '@/components/system/SurfacePrimitives';
 import { FIELD_HELP } from '@/lib/page-help';
 
 const money = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => {
@@ -38,7 +38,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
 
   return (
     <div className="space-y-6 pb-12">
-      <VessaPageHeader
+      <SectionPageHeader
         eyebrow="Read the signal"
         liveLabel={warningCount > 0 ? `${warningCount} warning${warningCount === 1 ? '' : 's'}` : 'All signals clear'}
         title="Insights"
@@ -113,10 +113,10 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
               className={cn(
                 'flex flex-col gap-3 rounded-[20px] border p-5 transition-all duration-150 hover:scale-[1.005]',
                 insight.tone === 'warning'
-                  ? 'vessa-tint-amber'
+                  ? 'ft-tint-amber'
                   : insight.tone === 'positive'
-                    ? 'vessa-tint-emerald'
-                    : 'vessa-tint-primary'
+                    ? 'ft-tint-emerald'
+                    : 'ft-tint-primary'
               )}
             >
               <div className="flex items-start justify-between gap-3">
@@ -201,7 +201,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
                             <span className="truncate text-foreground">{category.name}</span>
                             <span className="font-mono tabular-nums text-muted-foreground">{money(category.amount)}</span>
                           </div>
-                          <VessaMeterBar
+                          <ProgressMeterBar
                             pct={Math.max(4, (Number(category.amount) / max) * 100)}
                             tone="primary"
                           />

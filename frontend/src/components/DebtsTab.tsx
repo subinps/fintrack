@@ -218,7 +218,7 @@ export function DebtsTab() {
     return (
       <Card
         key={debt.id.toString()}
-        className="vessa-card card-hover cursor-pointer"
+        className="ft-card card-hover cursor-pointer"
         onClick={() => setLedgerDialog({ open: true, accountId: debt.id, accountName: debt.name })}
       >
         <CardHeader>

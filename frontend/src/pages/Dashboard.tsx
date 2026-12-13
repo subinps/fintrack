@@ -56,7 +56,7 @@ import {
   writeRailCollapsed,
   type WebWorkspacePrefs,
 } from '../lib/ui-prefs';
-import { RadialThemeToggle, VESSA_EASE } from '../components/system/VessaPrimitives';
+import { RadialThemeToggle, MOTION_EASE } from '../components/system/SurfacePrimitives';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -139,13 +139,13 @@ const keyByTab = Object.fromEntries(Object.entries(JUMP_TABS).map(([key, id]) =>
 function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex shrink-0 items-center gap-2.5">
-      <div className="vessa-orb flex h-9 w-9 items-center justify-center text-white">
+      <div className="ft-orb flex h-9 w-9 items-center justify-center text-white">
         <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" aria-hidden="true">
           <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.35" opacity="0.7" />
           <path d="M15.8 8.2 13.2 13.2 8.2 15.8l2.6-5z" fill="currentColor" />
           <circle cx="12" cy="12" r="1.4" fill="hsl(var(--primary-solid))" />
         </svg>
-        <span className="vessa-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
+        <span className="ft-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
       </div>
       {!compact && (
         <div className="flex flex-col gap-0.5 whitespace-nowrap">
@@ -502,11 +502,11 @@ export function Dashboard() {
             : 'lg:grid-cols-[248px_minmax(0,1fr)]'
         )}
       >
-        {/* Vessa Floating 3-Pod Left Rail */}
+        {/* Floating 3-Pod Left Rail */}
         {isDesktop && (
           <aside className="sticky top-0 flex h-screen flex-col gap-3 py-3 pl-3 sm:pl-4">
             {/* Pod 1: Brand + Sliding Radial Theme Toggle */}
-            <div className={cn('vessa-pod flex flex-col gap-3 p-2.5', railCollapsed && 'items-center px-2')}>
+            <div className={cn('ft-pod flex flex-col gap-3 p-2.5', railCollapsed && 'items-center px-2')}>
               <div className={cn('flex items-center', railCollapsed ? 'justify-center' : 'justify-between px-1')}>
                 <Brand compact={railCollapsed} />
                 {!railCollapsed && (
@@ -525,12 +525,12 @@ export function Dashboard() {
             </div>
 
             {/* Pod 2: Navigation */}
-            <div className="vessa-pod scrollbar-hide flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
+            <div className="ft-pod scrollbar-hide flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
               {sidebar(false, railCollapsed)}
             </div>
 
             {/* Pod 3: Session & Quick Controls */}
-            <div className={cn('vessa-pod flex flex-col gap-2 p-2.5', railCollapsed && 'items-center px-2')}>
+            <div className={cn('ft-pod flex flex-col gap-2 p-2.5', railCollapsed && 'items-center px-2')}>
               {!railCollapsed ? (
                 <div className="flex items-center justify-between rounded-[16px] border border-border/60 bg-surface/75 px-3 py-2">
                   <div className="min-w-0">
@@ -538,7 +538,7 @@ export function Dashboard() {
                     <p className="truncate font-mono text-[10px] text-muted-foreground">{user?.email}</p>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-success">
-                    <span className="vessa-live-dot h-1.5 w-1.5" aria-hidden="true" />
+                    <span className="ft-live-dot h-1.5 w-1.5" aria-hidden="true" />
                     Live
                   </span>
                 </div>
@@ -580,8 +580,8 @@ export function Dashboard() {
         )}
 
         <div className="flex min-h-screen min-w-0 flex-col">
-          {/* Vessa Floating Frosted Top Bar */}
-          <header className="vessa-topbar sticky top-2.5 z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
+          {/* Floating Frosted Top Bar */}
+          <header className="ft-topbar sticky top-2.5 z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
             <div className="flex h-14 items-center gap-2.5 px-3 sm:px-4">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
@@ -635,7 +635,7 @@ export function Dashboard() {
                   {activeGroup?.group ?? 'Workspace'}
                 </span>
                 {activeGroup && activeGroup.items.length > 1 ? (
-                  <LayoutGroup id="vessa-top-subnav">
+                  <LayoutGroup id="ft-top-subnav">
                     <div className="scrollbar-hide hidden max-w-[420px] items-center gap-0.5 overflow-x-auto rounded-full border border-border/75 bg-surface/90 p-1 xl:flex">
                       {activeGroup.items.map((sub) => {
                         const subActive = sub.id === activeTab;
@@ -651,7 +651,7 @@ export function Dashboard() {
                           >
                             {subActive && (
                               <motion.span
-                                layoutId="vessa-top-subnav-pill"
+                                layoutId="ft-top-subnav-pill"
                                 transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                                 className="absolute inset-0 rounded-full border border-border/80 bg-card shadow-xs"
                               />
@@ -738,7 +738,7 @@ export function Dashboard() {
                 key={activeTab}
                 initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.994 }}
                 animate={reduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.24, ease: VESSA_EASE }}
+                transition={{ duration: 0.24, ease: MOTION_EASE }}
               >
                 <Suspense fallback={<TabLoading />}>
                   <ErrorBoundary key={activeTab}>
@@ -826,11 +826,11 @@ export function Dashboard() {
         </button>
       ) : null}
 
-      {/* Vessa Mobile Floating Bottom Dock */}
+      {/* Mobile Floating Bottom Dock */}
       {!isTablet && (
         <nav
           aria-label="Quick navigation"
-          className="vessa-pod fixed inset-x-3 bottom-3 z-40 flex items-center justify-around px-2 py-1.5 md:hidden"
+          className="ft-pod fixed inset-x-3 bottom-3 z-40 flex items-center justify-around px-2 py-1.5 md:hidden"
         >
           {mobileDockItems.map((dock) => {
             const DockIcon = dock.icon;

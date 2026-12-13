@@ -9,7 +9,7 @@ import { Money } from '@/components/system/Money';
 import { DatePicker } from '@/components/system/DatePicker';
 import { InfoButton } from '@/components/system/PageGuide';
 import { FIELD_HELP, PAGE_HELP } from '@/lib/page-help';
-import { MagneticWrapper } from '@/components/system/VessaPrimitives';
+import { MagneticWrapper } from '@/components/system/SurfacePrimitives';
 
 export function PageHeader({
   rangeControl,
@@ -27,7 +27,7 @@ export function PageHeader({
       <div className="max-w-2xl">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/85 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-foreground shadow-xs">
-            <span className="vessa-live-dot" aria-hidden="true" />
+            <span className="ft-live-dot" aria-hidden="true" />
             {greeting || 'Live ledger'}
           </span>
           <span className="eyebrow">Net worth · this month</span>
@@ -102,12 +102,12 @@ export function NetWorthHero({
   const positiveAssets = Math.max(0, assets);
   const debtShare = positiveAssets + liabilities > 0 ? (liabilities / (positiveAssets + liabilities)) * 100 : 0;
   return (
-    <section className="glow-balance vessa-kpi relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
+    <section className="glow-balance ft-kpi relative flex h-full min-h-[21rem] flex-col overflow-hidden p-5 sm:p-7" aria-labelledby="net-worth-heading">
       <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-50" aria-hidden="true" />
       <div className="relative flex flex-1 flex-col justify-between gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="vessa-orb flex h-8 w-8 items-center justify-center text-white">
+            <span className="ft-orb flex h-8 w-8 items-center justify-center text-white">
               <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <h2 id="net-worth-heading" className="eyebrow text-primary-strong">
@@ -219,7 +219,7 @@ export function HealthCompass({
   onSelect?: (part: 'savings' | 'debt' | 'cash') => void;
 }) {
   return (
-    <section className="vessa-card mt-4 flex flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
+    <section className="ft-card mt-4 flex flex-col p-5 sm:p-6 lg:mt-0" aria-labelledby="health-heading">
       <SectionHeading
         eyebrow="Compass"
         title="Financial health"
@@ -288,17 +288,17 @@ export function PulseCard({
   const Icon = meta.icon;
   const orbClass =
     tone === 'in'
-      ? 'vessa-orb vessa-orb-income'
+      ? 'ft-orb ft-orb-income'
       : tone === 'out'
-        ? 'vessa-orb vessa-orb-expense'
+        ? 'ft-orb ft-orb-expense'
         : tone === 'save'
-          ? 'vessa-orb vessa-orb-amber'
-          : 'vessa-orb';
+          ? 'ft-orb ft-orb-amber'
+          : 'ft-orb';
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="vessa-kpi card-hover group relative flex flex-col justify-between overflow-hidden p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className="ft-kpi card-hover group relative flex flex-col justify-between overflow-hidden p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       aria-label={`${meta.label}: ${value}. Open the breakdown`}
     >
       <div className="flex items-start justify-between gap-2">

@@ -334,7 +334,7 @@
     --feature-blue-to: 342 76% 40%;
   }
 
-  /* Vessa curated accent presets */
+  /* Curated accent presets */
   [data-accent='copper'] {
     --primary: 20 100% 74%;
     --primary-foreground: 18 85% 9%;
@@ -513,7 +513,7 @@
   }
 
   /* View Transitions API radial theme reveal */
-  @keyframes vessa-vt-reveal {
+  @keyframes ft-vt-reveal {
     from {
       clip-path: circle(0px at var(--vt-x, 50vw) var(--vt-y, 50vh));
     }
@@ -529,7 +529,7 @@
   }
 
   ::view-transition-new(root) {
-    animation-name: vessa-vt-reveal;
+    animation-name: ft-vt-reveal;
   }
 
   ::selection {
@@ -600,8 +600,8 @@
     background: linear-gradient(115deg, hsl(var(--primary-soft)) 0%, hsl(var(--card)) 58%, hsl(var(--card)) 100%);
   }
 
-  /* ── Vessa ambient glass shell & card primitives ──────────────────── */
-  .vessa-topbar {
+  /* ── Ambient glass shell & card primitives ────────────────────────── */
+  .ft-topbar {
     border-radius: 26px;
     border: 1px solid hsl(var(--border) / 0.72);
     background: hsl(var(--card) / 0.86);
@@ -612,7 +612,7 @@
       0 10px 30px -14px hsl(0 0% 0% / 0.14);
   }
 
-  .dark .vessa-topbar {
+  .dark .ft-topbar {
     background: hsl(var(--card) / 0.82);
     border-color: hsl(var(--border) / 0.85);
     box-shadow:
@@ -620,7 +620,7 @@
       0 14px 36px -14px hsl(0 0% 0% / 0.75);
   }
 
-  .vessa-pod {
+  .ft-pod {
     border-radius: 24px;
     border: 1px solid hsl(var(--border) / 0.74);
     background: hsl(var(--card) / 0.90);
@@ -631,14 +631,14 @@
       0 12px 32px -18px hsl(0 0% 0% / 0.16);
   }
 
-  .dark .vessa-pod {
+  .dark .ft-pod {
     background: hsl(var(--card) / 0.88);
     box-shadow:
       0 1px 0 0 hsl(0 0% 100% / 0.04) inset,
       0 16px 36px -16px hsl(0 0% 0% / 0.82);
   }
 
-  .vessa-card {
+  .ft-card {
     border-radius: 22px;
     border: 1px solid hsl(var(--border) / 0.78);
     background: hsl(var(--card));
@@ -648,17 +648,17 @@
     transition: border-color 0.2s var(--ease-out), box-shadow 0.22s var(--ease-out), transform 0.2s var(--ease-out);
   }
 
-  .dark .vessa-card {
+  .dark .ft-card {
     box-shadow:
       0 1px 0 0 hsl(0 0% 100% / 0.035) inset,
       0 14px 30px -18px hsl(0 0% 0% / 0.8);
   }
 
-  .vessa-kpi {
-    @apply vessa-card relative isolate overflow-hidden;
+  .ft-kpi {
+    @apply ft-card relative isolate overflow-hidden;
   }
 
-  .vessa-kpi::after {
+  .ft-kpi::after {
     content: '';
     position: absolute;
     right: -36px;
@@ -677,7 +677,7 @@
     opacity: 0.72;
   }
 
-  .vessa-orb {
+  .ft-orb {
     position: relative;
     width: 40px;
     height: 40px;
@@ -694,7 +694,7 @@
       0 8px 18px -6px hsl(var(--primary) / 0.55);
   }
 
-  .vessa-orb-income {
+  .ft-orb-income {
     background: radial-gradient(
       circle at 30% 28%,
       hsl(152 80% 78%),
@@ -706,7 +706,7 @@
       0 8px 18px -6px hsl(var(--income) / 0.5);
   }
 
-  .vessa-orb-expense {
+  .ft-orb-expense {
     background: radial-gradient(
       circle at 30% 28%,
       hsl(12 95% 82%),
@@ -718,7 +718,7 @@
       0 8px 18px -6px hsl(var(--expense) / 0.5);
   }
 
-  .vessa-orb-amber {
+  .ft-orb-amber {
     background: radial-gradient(
       circle at 30% 28%,
       hsl(42 98% 82%),
@@ -730,27 +730,27 @@
       0 8px 18px -6px hsl(var(--warning) / 0.48);
   }
 
-  .vessa-tint-emerald {
+  .ft-tint-emerald {
     background: color-mix(in srgb, hsl(var(--income)) 8%, hsl(var(--surface)));
     border-color: hsl(var(--income) / 0.24);
   }
 
-  .vessa-tint-amber {
+  .ft-tint-amber {
     background: color-mix(in srgb, hsl(var(--warning)) 9%, hsl(var(--surface)));
     border-color: hsl(var(--warning) / 0.28);
   }
 
-  .vessa-tint-rose {
+  .ft-tint-rose {
     background: color-mix(in srgb, hsl(var(--expense)) 8%, hsl(var(--surface)));
     border-color: hsl(var(--expense) / 0.26);
   }
 
-  .vessa-tint-primary {
+  .ft-tint-primary {
     background: color-mix(in srgb, hsl(var(--primary)) 8%, hsl(var(--surface)));
     border-color: hsl(var(--primary) / 0.24);
   }
 
-  .vessa-meter {
+  .ft-meter {
     position: relative;
     height: 8px;
     width: 100%;
@@ -759,13 +759,13 @@
     background: hsl(var(--surface-strong));
   }
 
-  .vessa-meter-fill {
+  .ft-meter-fill {
     height: 100%;
     border-radius: 9999px;
     transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  @keyframes vessa-breathe {
+  @keyframes ft-breathe {
     0%, 100% {
       transform: scale(0.95);
       box-shadow: 0 0 0 0 hsl(var(--income) / 0.45);
@@ -776,22 +776,22 @@
     }
   }
 
-  .vessa-live-dot {
+  .ft-live-dot {
     display: inline-block;
     width: 8px;
     height: 8px;
     border-radius: 9999px;
     background: hsl(var(--income));
-    animation: vessa-breathe 2.6s ease-in-out infinite;
+    animation: ft-breathe 2.6s ease-in-out infinite;
   }
 
-  @keyframes vessa-flash-bg {
+  @keyframes ft-flash-bg {
     0% { background-color: hsl(var(--primary) / 0.16); }
     100% { background-color: transparent; }
   }
 
   .is-flash {
-    animation: vessa-flash-bg 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: ft-flash-bg 0.52s cubic-bezier(0.22, 1, 0.36, 1);
     border-radius: 6px;
   }
 
