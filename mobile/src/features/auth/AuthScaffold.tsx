@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { FyndMark } from '../../components/FyndLogo';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardScrollProvider, Text, useKeyboardScrollHost, useTheme } from '../../design-system';
@@ -94,7 +95,7 @@ export function AuthScaffold({
                     ) : (
                       <View style={styles.brand}>
                         <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
-                          <Ionicons name="wallet" size={18} color={colors.onPrimary} />
+                          <FyndMark size={18} color={colors.onPrimary} />
                         </View>
                         <Text variant="h2" weight="700" color={colors.foreground}>
                           fynd.money

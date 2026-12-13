@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import {
-    BarChart3,
     Eye,
     EyeOff,
     Mail,
@@ -26,6 +25,7 @@ import {
     LiquidWaveCurtain,
     type WaveDirection,
 } from '../components/auth/LiquidAuthStage';
+import { FyndMark } from '@/components/system/FyndLogo';
 
 const guarantees = [
   { icon: Server, label: 'Runs on your hardware', detail: 'Docker image or a Node process with Postgres or SQLite.' },
@@ -199,7 +199,7 @@ export function LoginPage() {
             <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
                 <Link to="/" className="inline-flex items-center gap-3">
                     <span className="ft-orb flex h-9 w-9 items-center justify-center text-white">
-                        <BarChart3 className="h-4 w-4" />
+                        <FyndMark className="h-[19px] w-[19px]" />
                     </span>
                     <span className="leading-none">
                         <span className="block text-[15px] font-bold tracking-[-0.02em]">fynd.money</span>

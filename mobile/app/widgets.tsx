@@ -135,7 +135,7 @@ export default function HomeWidgetsScreen() {
               <View style={[styles.widgetPill, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
                 <Text style={styles.widgetPillText}>Groups</Text>
               </View>
-              <View style={[styles.widgetPill, { backgroundColor: '#2563EB' }]}>
+              <View style={[styles.widgetPill, { backgroundColor: '#B04A1C' }]}>
                 <Text style={[styles.widgetPillText, { color: '#FFFFFF' }]}>+ Add</Text>
               </View>
             </View>
@@ -173,7 +173,7 @@ export default function HomeWidgetsScreen() {
         />
         <View style={[styles.widgetFrame, { backgroundColor: '#111622', borderColor: '#242E42', paddingVertical: 12 }]}>
           <View style={styles.qaRow}>
-            <View style={[styles.qaBtn, { backgroundColor: '#2563EB' }]}>
+            <View style={[styles.qaBtn, { backgroundColor: '#B04A1C' }]}>
               <Text style={[styles.qaText, { color: '#FFFFFF' }]}>+ Add Tx</Text>
             </View>
             <View style={[styles.qaBtn, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>

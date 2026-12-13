@@ -14,7 +14,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Ionicons } from '@expo/vector-icons';
+import { FYND_BRAND_COPPER, FyndFullLogo } from '../src/components/FyndLogo';
 import { alpha, space } from '../src/design-system/tokens';
 import { Text, useTheme } from '../src/design-system';
 
@@ -151,27 +151,18 @@ export default function IndexScreen() {
           <Animated.View
             style={[
               styles.halo,
-              { borderColor: alpha(colors.primary, 0.35), backgroundColor: alpha(colors.primary, 0.08) },
+              { borderColor: alpha(colors.primary, 0.3), backgroundColor: alpha(colors.primary, 0.08) },
               haloStyle,
             ]}
           />
-          <Animated.View
-            style={[
-              styles.emblem,
-              { backgroundColor: colors.primarySolid, borderColor: alpha(colors.onPrimary, 0.22) },
-              logoStyle,
-            ]}
-          >
-            <Ionicons name="wallet" size={38} color={colors.onPrimary} />
+          <Animated.View style={[styles.logoStage, logoStyle]}>
+            <FyndFullLogo width={164} height={148} color={FYND_BRAND_COPPER} />
           </Animated.View>
         </View>
 
         <Animated.View style={[styles.wordmarkBlock, textStyle]}>
-          <Text variant="display" style={styles.brand}>
-            fynd.money
-          </Text>
           <Text variant="body" tone="muted" align="center">
-            Personal finance, offline or synced
+            Finds where your money went
           </Text>
         </Animated.View>
       </View>
@@ -190,19 +181,11 @@ export default function IndexScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'space-between', alignItems: 'center', paddingVertical: space.giant },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.xl, paddingHorizontal: space.xl },
-  emblemWrap: { width: 112, height: 112, alignItems: 'center', justifyContent: 'center' },
-  halo: { position: 'absolute', width: 112, height: 112, borderRadius: 56, borderWidth: 1.5 },
-  emblem: {
-    width: 80,
-    height: 80,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: space.lg, paddingHorizontal: space.xl },
+  emblemWrap: { width: 184, height: 184, alignItems: 'center', justifyContent: 'center' },
+  halo: { position: 'absolute', width: 184, height: 184, borderRadius: 92, borderWidth: 1.5 },
+  logoStage: { alignItems: 'center', justifyContent: 'center' },
   wordmarkBlock: { alignItems: 'center', gap: space.xs },
-  brand: { letterSpacing: -1.4 },
   bottom: { alignItems: 'center', gap: space.sm },
   progressTrack: { width: 112, height: 4, borderRadius: 2, overflow: 'hidden' },
   progressThumb: { width: 44, height: 4, borderRadius: 2 },

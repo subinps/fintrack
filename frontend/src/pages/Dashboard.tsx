@@ -59,6 +59,7 @@ import { AiAssistantMark, RadialThemeToggle, MOTION_EASE } from '../components/s
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
+import { FyndMark } from '@/components/system/FyndLogo';
 
 // Lazy load tabs
 const OverviewTab = lazy(() => import('../components/OverviewTab').then(module => ({ default: module.OverviewTab })));
@@ -139,11 +140,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex shrink-0 items-center gap-2.5">
       <div className="ft-orb flex h-9 w-9 items-center justify-center text-white">
-        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.35" opacity="0.7" />
-          <path d="M15.8 8.2 13.2 13.2 8.2 15.8l2.6-5z" fill="currentColor" />
-          <circle cx="12" cy="12" r="1.4" fill="hsl(var(--primary-solid))" />
-        </svg>
+        <FyndMark className="h-[20px] w-[20px]" />
         <span className="ft-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
       </div>
       {!compact && (

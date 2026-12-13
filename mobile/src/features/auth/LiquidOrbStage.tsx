@@ -14,6 +14,7 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, Path, RadialGradient, Circle, Stop, LinearGradient as SvgLinearGradient } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { FyndMark } from '../../components/FyndLogo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, useTheme } from '../../design-system';
 import { radius, space } from '../../design-system/tokens';
@@ -225,7 +226,7 @@ export function LiquidAuthHeroHeader({
             </Pressable>
           ) : (
             <View style={styles.brandBadge}>
-              <Ionicons name="wallet" size={15} color="#FFFFFF" />
+              <FyndMark size={15} color="#FFFFFF" />
               <Text variant="label" color="#FFFFFF">
                 fynd.money
               </Text>

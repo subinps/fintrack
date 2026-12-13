@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { FyndMark } from '../../src/components/FyndLogo';
 import axios from 'axios';
 import {
   Button,
@@ -428,7 +429,7 @@ export default function WelcomeScreen() {
       <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.brandRow}>
           <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
-            <Ionicons name="wallet" size={18} color={colors.onPrimary} />
+            <FyndMark size={18} color={colors.onPrimary} />
           </View>
           <Text variant="title" style={{ letterSpacing: -0.3 }}>
             fynd.money

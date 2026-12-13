@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { FyndMark } from '@/components/system/FyndLogo';
 import { cn } from '@/lib/utils';
 
 const NAV = [
@@ -17,11 +18,7 @@ const REPO = 'https://fynd.money';
 function Mark() {
   return (
     <span className="relative flex h-8 w-8 items-center justify-center rounded-[8px] border border-primary/25 bg-primary-soft">
-      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] text-primary" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="8.25" stroke="currentColor" strokeWidth="1.25" opacity="0.5" />
-        <path d="M15.8 8.2 13.2 13.2 8.2 15.8l2.6-5z" fill="currentColor" />
-        <circle cx="12" cy="12" r="1.4" fill="hsl(var(--card))" />
-      </svg>
+      <FyndMark className="h-[19px] w-[19px] text-primary" />
       <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
     </span>
   );

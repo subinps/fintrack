@@ -1,3 +1,5 @@
+const EMAIL_MARK_SVG = '<svg width="18" height="18" viewBox="64 -144 1020 1020" fill="#ff3f1a" aria-hidden="true" style="vertical-align:middle;margin-right:8px;"><path fill-rule="evenodd" d="M 983.011719 297.636719 L 983.011719 217.945312 C 983.011719 184.773438 955.875 157.636719 922.703125 157.636719 L 382.039062 157.636719 L 769.035156 115.402344 L 769.035156 45.1875 C 769.035156 31.355469 763.054688 19.457031 751.953125 11.207031 C 740.855469 2.957031 727.75 0.652344 714.496094 4.648438 L 236.273438 148.558594 C 218.101562 154.023438 206.136719 170.113281 206.136719 189.097656 L 206.136719 325.601562 L 368.621094 325.601562 C 396.472656 325.601562 419.234375 348.382812 419.234375 376.21875 C 419.234375 404.070312 396.453125 426.832031 368.621094 426.832031 L 149.210938 426.832031 C 121.375 426.851562 98.59375 449.628906 98.59375 477.464844 C 98.59375 505.300781 121.375 528.082031 149.210938 528.082031 L 511.636719 528.082031 C 539.488281 528.082031 562.25 550.863281 562.25 578.695312 C 562.25 606.53125 539.46875 629.3125 511.636719 629.3125 L 364.214844 629.3125 C 336.363281 629.3125 313.597656 652.09375 313.597656 679.925781 C 313.597656 707.777344 336.378906 730.542969 364.214844 730.542969 L 922.6875 730.542969 C 955.859375 730.542969 982.996094 703.402344 982.996094 670.234375 L 982.996094 590.542969 L 871.128906 590.542969 C 861.253906 590.542969 853.1875 582.472656 853.1875 572.597656 C 853.1875 562.722656 861.253906 554.65625 871.128906 554.65625 L 1014.261719 554.65625 C 1033.097656 554.65625 1048.472656 539.28125 1048.472656 520.441406 L 1048.472656 367.734375 C 1048.472656 348.898438 1033.113281 333.523438 1014.261719 333.523438 L 809.113281 333.523438 C 799.238281 333.523438 791.15625 325.453125 791.15625 315.578125 C 791.15625 305.703125 799.222656 297.621094 809.113281 297.621094 L 983.011719 297.621094 Z M 803.648438 412.699219 C 786.300781 412.699219 772.234375 426.765625 772.234375 444.113281 C 772.234375 461.460938 786.300781 475.527344 803.648438 475.527344 C 820.992188 475.527344 835.058594 461.460938 835.058594 444.113281 C 835.058594 426.75 820.992188 412.699219 803.648438 412.699219 Z M 728.976562 444.097656 C 728.976562 403.023438 762.574219 369.425781 803.648438 369.425781 L 1012.585938 369.425781 L 1012.585938 518.769531 L 803.648438 518.769531 C 762.589844 518.769531 728.976562 485.167969 728.976562 444.097656 Z M 728.976562 444.097656"/></svg>';
+
 export const escapeHtml = (value: string): string =>
     value
         .replace(/&/g, '&amp;')
@@ -61,7 +63,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td align="left" style="vertical-align:middle;">
-                    <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background-color:#10b981;margin-right:8px;vertical-align:middle;"></span>
+                    <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background-color:#ff3f1a;margin-right:8px;vertical-align:middle;"></span>
                     <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;vertical-align:middle;">fynd.money</span>
                   </td>
                   ${safeBadge ? `<td align="right" style="vertical-align:middle;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#10b9811f;border:1px solid #10b9814d;color:#34d399;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">${safeBadge}</span></td>` : ''}
@@ -327,7 +329,7 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
 </head>
 <body>
   <main class="card">
-    <div class="brand"><span class="dot"></span>fynd.money</div>
+    <div class="brand">${EMAIL_MARK_SVG}fynd.money</div>
     <div class="icon-wrap">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor">${copy.iconSvg}</svg>
     </div>
@@ -434,7 +436,7 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
 </head>
 <body>
   <main class="card">
-    <div class="brand"><span class="dot"></span>fynd.money</div>
+    <div class="brand">${EMAIL_MARK_SVG}fynd.money</div>
     <div class="badge">${copy.badge}</div>
     <h1>${copy.title}</h1>
     <p>${copy.description}</p>

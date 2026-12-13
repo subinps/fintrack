@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, BarChart3, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { FyndMark } from '@/components/system/FyndLogo';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,7 +39,7 @@ export function ForgotPasswordPage() {
                 <div className="mb-6 flex items-center justify-between">
                     <Link to="/" className="inline-flex items-center gap-2">
                         <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
-                            <BarChart3 className="h-3.5 w-3.5 text-primary" />
+                            <FyndMark className="h-4 w-4 text-primary" />
                         </span>
                         <span className="text-sm font-semibold tracking-[-0.02em]">fynd.money</span>
                     </Link>
