@@ -26,7 +26,7 @@ import { formatBytes } from '@/lib/image-compress';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import {
-  useAllAttachments,
+  useAttachmentsInfinite,
   useAttachmentUsage,
   useDeleteAttachment,
   useGetTransactionPage,
@@ -255,10 +255,38 @@ function AttachmentThumbnail({
 }) {
   const canPreviewImage = isPreviewableImage(attachment.mimeType);
   const isPdf = isPdfAttachment(attachment);
-  const { blobUrl, loading, error } = useAuthenticatedAttachment(attachment.id, attachment.mimeType, canPreviewImage);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  useEffect(() => {
+    if (!canPreviewImage || inView) return;
+    const node = buttonRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '160px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canPreviewImage, inView]);
+
+  const { blobUrl, loading, error } = useAuthenticatedAttachment(
+    attachment.id,
+    attachment.mimeType,
+    canPreviewImage && inView
+  );
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick}
       className={cn(
@@ -970,12 +998,19 @@ export function ReceiptsVaultView({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  const { data: attachments = [], isLoading } = useAllAttachments(true);
+  const [scope, setScope] = useState<'unlinked' | 'linked' | 'all'>('unlinked');
+  const {
+    data: pagedAttachments,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useAttachmentsInfinite(24, { unlinked: scope === 'unlinked' });
+  const attachments = useMemo(() => pagedAttachments?.pages.flat() ?? [], [pagedAttachments]);
   const { data: usage } = useAttachmentUsage(true);
   const uploadAttachment = useUploadAttachment();
   const updateAttachment = useUpdateAttachment();
   const deleteAttachment = useDeleteAttachment();
-  const [scope, setScope] = useState<'unlinked' | 'linked' | 'all'>('unlinked');
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<TransactionAttachment | null>(null);
 
@@ -1255,6 +1290,21 @@ export function ReceiptsVaultView({
               </CardContent>
             </Card>
           ))}
+        </div>
+      )}
+
+      {hasNextPage && (
+        <div className="flex justify-center pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void fetchNextPage()}
+            disabled={isFetchingNextPage}
+          >
+            {isFetchingNextPage ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+            {isFetchingNextPage ? 'Loading receipts…' : 'Load more receipts'}
+          </Button>
         </div>
       )}
 

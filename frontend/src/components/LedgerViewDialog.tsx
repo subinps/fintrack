@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ResizableDialog } from '@/components/system/ResizableDialog';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -40,6 +40,11 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
     const [filters, setFilters] = useState<ColumnFilter[]>([]);
     const [editingTransaction, setEditingTransaction] = useState<any | null>(null);
     const [transactionDialogOpen, setTransactionDialogOpen] = useState(false);
+    const [visibleLimit, setVisibleLimit] = useState(100);
+
+    useEffect(() => {
+        setVisibleLimit(100);
+    }, [accountId, filters, dateRange?.from, dateRange?.to]);
 
     const { data: ledgerData, isLoading, refetch } = useGetLedger(accountId, dateRange?.from, dateRange?.to);
 
@@ -80,6 +85,9 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
             });
         });
     }, [ledgerData, filters]);
+
+    const visibleRows = useMemo(() => filteredData.slice(0, visibleLimit), [filteredData, visibleLimit]);
+    const hasMoreRows = filteredData.length > visibleRows.length;
 
     const handleExport = async (type: 'current' | 'all') => {
         if (!accountId) return;
@@ -356,7 +364,7 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    filteredData.map((row) => (
+                                    visibleRows.map((row) => (
                                         <TableRow
                                             key={row.id}
                                             className={cn(
@@ -401,6 +409,20 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                         </Table>
                     </div>
                 </div>
+
+                {hasMoreRows && (
+                    <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+                        <span>Showing {visibleRows.length} of {filteredData.length} ledger rows</span>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setVisibleLimit((prev) => prev + 100)}
+                        >
+                            Show {Math.min(100, filteredData.length - visibleRows.length)} more rows
+                        </Button>
+                    </div>
+                )}
 
                 <ResizableDialog
                     id="ledger-export"

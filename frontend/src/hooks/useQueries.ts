@@ -853,6 +853,24 @@ export function useAllAttachments(enabled = true) {
   });
 }
 
+export function useAttachmentsInfinite(pageSize = 24, options?: { unlinked?: boolean; enabled?: boolean }) {
+  const limit = Math.min(Math.max(pageSize, 1), 100);
+  const unlinked = options?.unlinked ?? false;
+  return useInfiniteQuery<TransactionAttachment[]>({
+    queryKey: ['attachments', 'paged', limit, unlinked],
+    queryFn: async ({ pageParam }) => {
+      const page = typeof pageParam === 'number' ? pageParam : 1;
+      const res = await api.get('/attachments', {
+        params: { page, limit, ...(unlinked ? { unlinked: '1' } : {}) },
+      });
+      return (res.data || []) as TransactionAttachment[];
+    },
+    getNextPageParam: (lastPage, allPages) => (lastPage.length >= limit ? allPages.length + 1 : undefined),
+    initialPageParam: 1,
+    enabled: options?.enabled ?? true,
+  });
+}
+
 export function useUnlinkedAttachments(enabled = true) {
   return useQuery<TransactionAttachment[]>({
     queryKey: ['attachments', 'unlinked'],
