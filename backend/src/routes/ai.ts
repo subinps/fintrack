@@ -15,7 +15,14 @@ import {
 const router = Router();
 router.use(authenticateToken);
 
-const providerEnum = z.enum(['gemini', 'openai', 'anthropic', 'openrouter', 'openai_compatible']);
+const providerEnum = z.enum([
+    'gemini',
+    'openrouter',
+    'nvidia',
+    'openai',
+    'anthropic',
+    'openai_compatible',
+]);
 
 const providerConfigSchema = z.object({
     provider: providerEnum,
@@ -86,9 +93,15 @@ const syncedAiSettingsSchema = z.object({
         gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' }),
         openrouter: providerEntrySchema.default({
             apiKey: '',
-            model: 'google/gemini-2.5-flash',
-            visionModel: 'google/gemini-2.5-flash',
+            model: 'openrouter/free',
+            visionModel: 'openrouter/free',
             baseUrl: 'https://openrouter.ai/api/v1',
+        }),
+        nvidia: providerEntrySchema.default({
+            apiKey: '',
+            model: 'meta/llama-3.3-70b-instruct',
+            visionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+            baseUrl: 'https://integrate.api.nvidia.com/v1',
         }),
         openai: providerEntrySchema.default({ apiKey: '', model: 'gpt-4.1-mini', visionModel: 'gpt-4.1-mini', baseUrl: '' }),
         anthropic: providerEntrySchema.default({ apiKey: '', model: 'claude-sonnet-4-20250514', visionModel: 'claude-sonnet-4-20250514', baseUrl: '' }),

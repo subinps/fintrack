@@ -79,13 +79,27 @@ describe('Mobile AI agent & BYOK providers', () => {
 
     await saveProviderCredentials('openrouter', {
       apiKey: 'sk-or-1',
-      model: 'google/gemini-2.5-flash',
-      visionModel: 'google/gemini-2.5-flash',
+      model: 'openrouter/free',
+      visionModel: 'openrouter/free',
     });
     const orCreds = await getProviderCredentials('openrouter');
     expect(orCreds.apiKey).toBe('sk-or-1');
-    expect(orCreds.model).toBe('google/gemini-2.5-flash');
-    expect(orCreds.visionModel).toBe('google/gemini-2.5-flash');
+    expect(orCreds.model).toBe('openrouter/free');
+    expect(orCreds.visionModel).toBe('openrouter/free');
+
+    const orPreset = aiProviders.getCloudProviderPreset('openrouter');
+    expect(orPreset.defaultModel).toBe('openrouter/free');
+    expect(orPreset.defaultVisionModel).toBe('openrouter/free');
+
+    const nvPreset = aiProviders.getCloudProviderPreset('nvidia');
+    expect(nvPreset.id).toBe('nvidia');
+    await saveProviderCredentials('nvidia', {
+      apiKey: 'nvapi-test-1',
+    });
+    const nvCreds = await getProviderCredentials('nvidia');
+    expect(nvCreds.apiKey).toBe('nvapi-test-1');
+    expect(nvCreds.model).toBe(nvPreset.defaultModel);
+    expect(nvCreds.visionModel).toBe(nvPreset.defaultVisionModel);
   });
 
   it('executes local SQLite ledger tools for offline FinTrack AI', async () => {

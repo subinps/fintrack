@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    PROVIDER_PRESETS,
     callProviderTurn,
+    listAvailableProviderModels,
     sanitizeGeminiSchema,
     validateProviderBaseUrl,
 } from '../src/services/llm-providers';
@@ -263,4 +265,68 @@ test('callProviderTurn routes first-class openrouter requests and prefers vision
     assert.equal(seenBody?.['model'], 'google/gemini-2.5-flash');
     assert.equal(result.provider, 'openrouter');
     assert.equal(result.model, 'google/gemini-2.5-flash');
+});
+
+test('openrouter defaults to openrouter/free and live model merge drops retired slugs', async () => {
+    const openrouterPreset = PROVIDER_PRESETS.find((p) => p.id === 'openrouter');
+    assert.equal(openrouterPreset?.defaultModel, 'openrouter/free');
+    assert.equal(openrouterPreset?.defaultVisionModel, 'openrouter/free');
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+        new Response(
+            JSON.stringify({
+                data: [
+                    {
+                        id: 'openrouter/free',
+                        name: 'Free Models Router',
+                        pricing: { prompt: '0', completion: '0' },
+                        architecture: { input_modalities: ['text', 'image'] },
+                    },
+                    {
+                        id: 'meta-llama/llama-3.3-70b-instruct:free',
+                        name: 'Llama 3.3 70B Free',
+                        pricing: { prompt: '0', completion: '0' },
+                        architecture: { input_modalities: ['text'] },
+                    },
+                ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )) as typeof fetch;
+    try {
+        const res = await listAvailableProviderModels({ provider: 'openrouter' });
+        assert.equal(res.source, 'live');
+        assert.equal(res.models[0]?.id, 'openrouter/free');
+        assert.equal(res.models.some((m) => m.id === 'google/gemini-2.5-flash'), false);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('callProviderTurn routes first-class nvidia NIM requests to integrate.api.nvidia.com', async () => {
+    const nvidiaPreset = PROVIDER_PRESETS.find((p) => p.id === 'nvidia');
+    assert.equal(nvidiaPreset?.id, 'nvidia');
+    let seenUrl = '';
+    let seenBody: Record<string, unknown> | null = null;
+    const result = await callProviderTurn({
+        config: {
+            provider: 'nvidia',
+            apiKey: 'nvapi-secret',
+            model: 'meta/llama-3.3-70b-instruct',
+        },
+        messages: [{ role: 'user', content: 'Hello NIM' }],
+        fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+            seenUrl = String(url);
+            seenBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+            return new Response(
+                JSON.stringify({ choices: [{ message: { content: 'NIM ready.' } }] }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+        }) as typeof fetch,
+    });
+
+    assert.equal(seenUrl, 'https://integrate.api.nvidia.com/v1/chat/completions');
+    assert.equal(seenBody?.['model'], 'meta/llama-3.3-70b-instruct');
+    assert.equal(result.provider, 'nvidia');
+    assert.equal(result.text, 'NIM ready.');
 });

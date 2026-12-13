@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +15,7 @@ import {
   Screen,
   SectionHeader,
   SegmentedControl,
+  SelectField,
   StaggerView,
   START_TABS,
   StepProgress,
@@ -27,6 +28,7 @@ import {
   type AccentId,
   type DensityMode,
   type MotionPreference,
+  type SelectOption,
   type StartTab,
   type TextSizePreset,
   type ThemeMode,
@@ -39,10 +41,12 @@ import {
   getActiveAiEngine,
   getCloudProviderPreset,
   getProviderCredentials,
+  listProviderModels,
   saveProviderCredentials,
   setActiveAiEngine,
   testCloudProviderConnection,
   type CloudProviderId,
+  type ProviderModelInfo,
 } from '../src/services/aiProviders';
 import {
   MODULE_PRESETS,
@@ -226,6 +230,12 @@ export default function SetupModulesScreen() {
   const [aiApiKey, setAiApiKey] = useState('');
   const [aiBaseUrl, setAiBaseUrl] = useState('');
   const [aiModel, setAiModel] = useState(getCloudProviderPreset('gemini').defaultModel);
+  const [aiVisionModel, setAiVisionModel] = useState(
+    getCloudProviderPreset('gemini').defaultVisionModel,
+  );
+  const [aiModels, setAiModels] = useState<ProviderModelInfo[]>([]);
+  const [aiModelSource, setAiModelSource] = useState<'live' | 'preset'>('preset');
+  const [aiLoadingModels, setAiLoadingModels] = useState(false);
   const [showAiKey, setShowAiKey] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
@@ -233,6 +243,70 @@ export default function SetupModulesScreen() {
   useEffect(() => {
     setDraft({ ...enabledModules });
   }, [enabledModules]);
+
+  const fetchAiModels = useCallback(
+    async (
+      targetProvider: CloudProviderId,
+      targetKey: string,
+      targetUrl: string,
+      notifyOnSuccess = false,
+    ) => {
+      setAiLoadingModels(true);
+      try {
+        const res = await listProviderModels({
+          provider: targetProvider,
+          apiKey: targetKey,
+          baseUrl: targetUrl,
+        });
+        setAiModels(res.models);
+        setAiModelSource(res.source);
+
+        if (res.source === 'live' && res.models.length > 0) {
+          const liveIds = new Set(res.models.map((item) => item.id));
+          const targetPreset = getCloudProviderPreset(targetProvider);
+          const pickBestText = (): string => {
+            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+              return 'openrouter/free';
+            }
+            if (liveIds.has(targetPreset.defaultModel)) {
+              return targetPreset.defaultModel;
+            }
+            return res.models.find((item) => item.isFree)?.id ?? res.models[0].id;
+          };
+          const pickBestVision = (): string => {
+            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+              return 'openrouter/free';
+            }
+            if (liveIds.has(targetPreset.defaultVisionModel)) {
+              return targetPreset.defaultVisionModel;
+            }
+            return (
+              res.models.find((item) => item.isFree && item.supportsImage)?.id ??
+              res.models.find((item) => item.supportsImage)?.id ??
+              pickBestText()
+            );
+          };
+
+          setAiModel((prev) => (liveIds.has(prev) ? prev : pickBestText()));
+          setAiVisionModel((prev) => (liveIds.has(prev) ? prev : pickBestVision()));
+        }
+
+        if (notifyOnSuccess) {
+          if (res.source === 'live') {
+            snackbar.show({
+              message: `Loaded ${res.models.length} live models`,
+              tone: 'income',
+            });
+          } else if (res.error) {
+            snackbar.show({ message: res.error, tone: 'expense' });
+          }
+        }
+      } finally {
+        setAiLoadingModels(false);
+      }
+    },
+    [snackbar],
+  );
 
   useEffect(() => {
     let active = true;
@@ -245,9 +319,11 @@ export default function SetupModulesScreen() {
         setAiApiKey(creds.apiKey);
         setAiBaseUrl(creds.baseUrl);
         setAiModel(creds.model);
+        setAiVisionModel(creds.visionModel);
         if (creds.apiKey.trim()) {
           setAiChoice('enable');
         }
+        void fetchAiModels(savedProvider, creds.apiKey, creds.baseUrl);
       } catch {
         // Keep initial defaults if SecureStore is empty
       }
@@ -255,12 +331,71 @@ export default function SetupModulesScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [fetchAiModels]);
 
   const activePreset = useMemo(() => detectModulePreset(draft), [draft]);
   const enabledCount = useMemo(() => countEnabledModules(draft), [draft]);
 
   const activeAiPreset = getCloudProviderPreset(aiProvider);
+
+  const aiTextModelOptions = useMemo<SelectOption[]>(() => {
+    const items = aiModels.map((item) => {
+      const tags = [
+        item.isFree ? 'Free' : null,
+        item.supportsImage ? 'Vision' : null,
+        item.description || null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return {
+        value: item.id,
+        label: item.label === item.id ? item.id : `${item.label}`,
+        subtitle: tags ? `${item.id} · ${tags}` : item.id,
+        icon: 'chatbubble-ellipses-outline' as const,
+      };
+    });
+    if (aiModel && !items.some((opt) => opt.value === aiModel)) {
+      items.unshift({
+        value: aiModel,
+        label: aiModel,
+        subtitle: 'Selected model',
+        icon: 'chatbubble-ellipses-outline',
+      });
+    }
+    return items;
+  }, [aiModel, aiModels]);
+
+  const aiVisionModelOptions = useMemo<SelectOption[]>(() => {
+    const sorted = [...aiModels].sort((a, b) => {
+      const aScore = (a.supportsImage ? 2 : 0) + (a.isFree ? 1 : 0);
+      const bScore = (b.supportsImage ? 2 : 0) + (b.isFree ? 1 : 0);
+      return bScore - aScore;
+    });
+    const items = sorted.map((item) => {
+      const tags = [
+        item.supportsImage ? 'Vision' : 'Text only',
+        item.isFree ? 'Free' : null,
+        item.description || null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return {
+        value: item.id,
+        label: item.label === item.id ? item.id : `${item.label}`,
+        subtitle: tags ? `${item.id} · ${tags}` : item.id,
+        icon: 'image-outline' as const,
+      };
+    });
+    if (aiVisionModel && !items.some((opt) => opt.value === aiVisionModel)) {
+      items.unshift({
+        value: aiVisionModel,
+        label: aiVisionModel,
+        subtitle: 'Selected vision model',
+        icon: 'image-outline',
+      });
+    }
+    return items;
+  }, [aiModels, aiVisionModel]);
 
   const handleSelectAiProvider = async (next: CloudProviderId) => {
     void selectionHaptic();
@@ -269,13 +404,19 @@ export default function SetupModulesScreen() {
     const nextPreset = getCloudProviderPreset(next);
     try {
       const creds = await getProviderCredentials(next);
+      const nextUrl = creds.baseUrl || nextPreset.defaultBaseUrl || '';
       setAiApiKey(creds.apiKey);
-      setAiBaseUrl(creds.baseUrl || nextPreset.defaultBaseUrl || '');
+      setAiBaseUrl(nextUrl);
       setAiModel(creds.model || nextPreset.defaultModel);
+      setAiVisionModel(creds.visionModel || nextPreset.defaultVisionModel);
+      void fetchAiModels(next, creds.apiKey, nextUrl);
     } catch {
+      const nextUrl = nextPreset.defaultBaseUrl || '';
       setAiApiKey('');
-      setAiBaseUrl(nextPreset.defaultBaseUrl || '');
+      setAiBaseUrl(nextUrl);
       setAiModel(nextPreset.defaultModel);
+      setAiVisionModel(nextPreset.defaultVisionModel);
+      void fetchAiModels(next, '', nextUrl);
     }
   };
 
@@ -284,15 +425,18 @@ export default function SetupModulesScreen() {
     setAiTesting(true);
     setAiStatus(null);
     try {
+      const chosenModel = aiModel || activeAiPreset.defaultModel;
+      const chosenVision = aiVisionModel || activeAiPreset.defaultVisionModel;
       const res = await testCloudProviderConnection({
         provider: aiProvider,
         apiKey: aiApiKey,
-        model: aiModel || activeAiPreset.defaultModel,
+        model: chosenModel,
         baseUrl: aiBaseUrl,
       });
       await saveProviderCredentials(aiProvider, {
         apiKey: aiApiKey,
-        model: aiModel || activeAiPreset.defaultModel,
+        model: chosenModel,
+        visionModel: chosenVision,
         baseUrl: aiBaseUrl,
       });
       await setActiveAiEngine(aiProvider);
@@ -312,6 +456,7 @@ export default function SetupModulesScreen() {
     await saveProviderCredentials(aiProvider, {
       apiKey: aiApiKey,
       model: aiModel || activeAiPreset.defaultModel,
+      visionModel: aiVisionModel || activeAiPreset.defaultVisionModel,
       baseUrl: aiBaseUrl,
     });
     await setActiveAiEngine(aiProvider);
@@ -793,13 +938,18 @@ export default function SetupModulesScreen() {
                 </View>
 
                 <View style={{ gap: space.sm }}>
-                  <SectionHeader title="Paste your API key" />
+                  <SectionHeader title="Paste key & pick models" />
                   <Card padding={space.lg} style={{ gap: space.md }}>
                     {activeAiPreset.supportsBaseUrl ? (
                       <TextField
                         label="Base URL (OpenAI-compatible)"
                         value={aiBaseUrl}
                         onChangeText={setAiBaseUrl}
+                        onBlur={() => {
+                          if (aiBaseUrl.trim()) {
+                            void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
+                          }
+                        }}
                         placeholder="https://openrouter.ai/api/v1"
                         autoCapitalize="none"
                         autoCorrect={false}
@@ -813,11 +963,16 @@ export default function SetupModulesScreen() {
                         setAiApiKey(next);
                         setAiStatus(null);
                       }}
+                      onBlur={() => {
+                        if (aiApiKey.trim().length >= 8) {
+                          void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
+                        }
+                      }}
                       placeholder="Paste your API key"
                       secureTextEntry={!showAiKey}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      hint={`Default model: ${aiModel || activeAiPreset.defaultModel} · Encrypted on device`}
+                      hint="Encrypted on device & synced privately when signed in"
                       trailing={
                         <IconButton
                           icon={showAiKey ? 'eye-off-outline' : 'eye-outline'}
@@ -825,6 +980,59 @@ export default function SetupModulesScreen() {
                           onPress={() => setShowAiKey((v) => !v)}
                         />
                       }
+                    />
+
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: space.sm,
+                      }}
+                    >
+                      <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                        {aiModelSource === 'live'
+                          ? `${aiModels.length} live models loaded`
+                          : 'Using curated defaults · tap Refresh for live catalog'}
+                      </Text>
+                      <Button
+                        label={aiLoadingModels ? 'Fetching…' : 'Refresh models'}
+                        variant="ghost"
+                        size="sm"
+                        icon="refresh-outline"
+                        loading={aiLoadingModels}
+                        onPress={() => void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, true)}
+                      />
+                    </View>
+
+                    <SelectField
+                      label="Text & Chat Model"
+                      value={aiModel}
+                      options={aiTextModelOptions}
+                      onChange={(next) => {
+                        void selectionHaptic();
+                        setAiModel(next);
+                        setAiStatus(null);
+                      }}
+                      searchable
+                      icon="chatbubble-ellipses-outline"
+                      sheetTitle={`${activeAiPreset.shortLabel} Text Model`}
+                      sheetDescription="Used for chat answers, categorization, and financial tools."
+                    />
+
+                    <SelectField
+                      label="Image & Receipt Model"
+                      value={aiVisionModel}
+                      options={aiVisionModelOptions}
+                      onChange={(next) => {
+                        void selectionHaptic();
+                        setAiVisionModel(next);
+                        setAiStatus(null);
+                      }}
+                      searchable
+                      icon="image-outline"
+                      sheetTitle={`${activeAiPreset.shortLabel} Vision Model`}
+                      sheetDescription="Used automatically when you upload receipts or screenshots."
                     />
 
                     {aiStatus ? (

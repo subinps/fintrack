@@ -39,6 +39,7 @@ import {
 
 const HOST_PRESETS = [
   { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  { label: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1' },
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
   { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
   { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
@@ -47,6 +48,7 @@ const HOST_PRESETS = [
 const PROVIDER_ICON: Record<CloudProviderId, keyof typeof Ionicons.glyphMap> = {
   gemini: 'sparkles',
   openrouter: 'git-branch',
+  nvidia: 'hardware-chip',
   openai: 'flash',
   anthropic: 'chatbubbles',
   openai_compatible: 'server',
@@ -108,6 +110,37 @@ export default function CloudEngineSettingsScreen() {
         });
         setAvailableModels(res.models);
         setModelSource(res.source);
+
+        if (res.source === 'live' && res.models.length > 0) {
+          const liveIds = new Set(res.models.map((item) => item.id));
+          const targetPreset = getCloudProviderPreset(targetProvider);
+          const pickBestText = (): string => {
+            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+              return 'openrouter/free';
+            }
+            if (liveIds.has(targetPreset.defaultModel)) {
+              return targetPreset.defaultModel;
+            }
+            const free = res.models.find((item) => item.isFree);
+            return free?.id ?? res.models[0].id;
+          };
+          const pickBestVision = (): string => {
+            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+              return 'openrouter/free';
+            }
+            if (liveIds.has(targetPreset.defaultVisionModel)) {
+              return targetPreset.defaultVisionModel;
+            }
+            const freeVision = res.models.find((item) => item.isFree && item.supportsImage);
+            if (freeVision) return freeVision.id;
+            const anyVision = res.models.find((item) => item.supportsImage);
+            return anyVision?.id ?? pickBestText();
+          };
+
+          setModel((prev) => (liveIds.has(prev) ? prev : pickBestText()));
+          setVisionModel((prev) => (liveIds.has(prev) ? prev : pickBestVision()));
+        }
+
         if (notifyOnSuccess) {
           if (res.source === 'live') {
             snackbar.show({
@@ -427,6 +460,11 @@ export default function CloudEngineSettingsScreen() {
           onChangeText={(next) => {
             setApiKey(next);
             setStatus(null);
+          }}
+          onBlur={() => {
+            if (apiKey.trim().length >= 8) {
+              void fetchModels(provider, apiKey, baseUrl, false);
+            }
           }}
           placeholder="Paste key…"
           secureTextEntry={!showKey}

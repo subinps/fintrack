@@ -43,14 +43,20 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
-const STEPS = [
-  { id: 'template', label: 'Templates', icon: Layers },
+const GUIDED_STEPS = [
+  { id: 'template', label: 'Start', icon: Layers },
   { id: 'accounts', label: 'Bank & Cash', icon: Landmark },
   { id: 'ledgers', label: 'Ledgers', icon: Banknote },
   { id: 'investments', label: 'Investments', icon: TrendingUp },
-  { id: 'import', label: 'Excel Import', icon: FileSpreadsheet },
   { id: 'review', label: 'Finish', icon: CheckCircle2 },
 ] as const;
+
+const IMPORT_STEPS = [
+  { id: 'template', label: 'Start', icon: Layers },
+  { id: 'import', label: 'Import Sheet', icon: FileSpreadsheet },
+] as const;
+
+type SetupMode = 'guided' | 'import';
 
 export function OnboardingWizard({
   open,
@@ -66,6 +72,7 @@ export function OnboardingWizard({
   const importAccounts = useImportAccounts();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [setupMode, setSetupMode] = useState<SetupMode>('guided');
   const [stepIdx, setStepIdx] = useState(0);
   const [selectedTemplateId, setSelectedTemplateId] = useState<StarterTemplatePack['id'] | 'custom'>('salaried');
   const [banks, setBanks] = useState<OnboardingBankDraft[]>(() =>
@@ -92,7 +99,8 @@ export function OnboardingWizard({
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const currentStep = STEPS[stepIdx] ?? STEPS[0];
+  const activeSteps = setupMode === 'import' ? IMPORT_STEPS : GUIDED_STEPS;
+  const currentStep = activeSteps[stepIdx] ?? activeSteps[0];
   const allLedgerOptions = useMemo(() => [...SUGGESTED_LEDGERS, ...customLedgers], [customLedgers]);
 
   const applyTemplate = (packId: StarterTemplatePack['id'] | 'custom') => {
@@ -338,8 +346,15 @@ export function OnboardingWizard({
   };
 
   const goStep = (idx: number) => {
-    if (idx < 0 || idx >= STEPS.length) return;
+    if (idx < 0 || idx >= activeSteps.length) return;
     setStepIdx(idx);
+  };
+
+  const chooseSetupMode = (mode: SetupMode, advance = false) => {
+    setSetupMode(mode);
+    if (advance) {
+      setStepIdx(1);
+    }
   };
 
   const totalLiquidEstimate = banks.reduce((sum, b) => {
@@ -360,7 +375,7 @@ export function OnboardingWizard({
               <div>
                 <DialogTitle className="text-base font-bold">Guided Workspace Setup</DialogTitle>
                 <DialogDescription className="text-xs">
-                  Step {stepIdx + 1} of {STEPS.length} · Skip any step or finish anytime
+                  Step {stepIdx + 1} of {activeSteps.length} · Skip any step or finish anytime
                 </DialogDescription>
               </div>
             </div>
@@ -376,7 +391,7 @@ export function OnboardingWizard({
           </div>
 
           <div className="scrollbar-hide mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {STEPS.map((s, idx) => {
+            {activeSteps.map((s, idx) => {
               const Icon = s.icon;
               const active = idx === stepIdx;
               const done = idx < stepIdx;
@@ -404,60 +419,133 @@ export function OnboardingWizard({
 
         <div className="max-h-[60dvh] overflow-y-auto px-6 py-5">
           {currentStep.id === 'template' ? (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
-                <h3 className="text-[15px] font-semibold text-foreground">Pick a starter template</h3>
+                <h3 className="text-[15px] font-semibold text-foreground">How would you like to set up?</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Pre-fills suggested banks and everyday ledgers (Salary, Food, Rent, Bills). You can customize or skip in the next steps.
+                  Set up step-by-step using a starter pack, start blank, or import accounts directly from Excel / CSV.
                 </p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                {STARTER_TEMPLATES.map((pack) => {
-                  const selected = selectedTemplateId === pack.id;
-                  return (
-                    <button
-                      key={pack.id}
-                      type="button"
-                      onClick={() => applyTemplate(pack.id)}
-                      className={cn(
-                        'ft-card flex flex-col justify-between gap-2 p-4 text-left transition-all',
-                        selected ? 'border-primary ring-2 ring-primary/20' : 'hover:border-border-strong',
+                <button
+                  type="button"
+                  onClick={() => chooseSetupMode('guided')}
+                  className={cn(
+                    'ft-card flex items-start gap-3 p-4 text-left transition-all',
+                    setupMode === 'guided' ? 'border-primary ring-2 ring-primary/20' : 'hover:border-border-strong',
+                  )}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-strong">
+                    <Compass className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-[13.5px] font-semibold text-foreground">Step-by-step setup</p>
+                      {setupMode === 'guided' && (
+                        <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary-strong">
+                          Active
+                        </span>
                       )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-[13.5px] font-semibold text-foreground">{pack.name}</p>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{pack.tagline}</p>
-                        </div>
-                        {selected && (
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="font-mono text-[10.5px] text-muted-foreground">
-                        {pack.accounts.length} accounts · {pack.ledgerIds.length} ledgers
-                      </p>
-                    </button>
-                  );
-                })}
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Pick a starter preset or blank slate, add balances, categories &amp; holdings.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => chooseSetupMode('import', true)}
+                  className={cn(
+                    'ft-card flex items-start gap-3 p-4 text-left transition-all',
+                    setupMode === 'import' ? 'border-primary ring-2 ring-primary/20' : 'hover:border-border-strong',
+                  )}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-strong text-foreground">
+                    <FileSpreadsheet className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-[13.5px] font-semibold text-foreground">Import Excel / CSV</p>
+                      <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Already keep accounts in a sheet? Upload .xlsx/.csv or grab a sample sheet.
+                    </p>
+                  </div>
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-dashed border-border bg-surface/60 px-4 py-3">
-                <div className="text-xs text-muted-foreground">
-                  Already have a spreadsheet of accounts?
+              {setupMode === 'guided' ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[13px] font-semibold text-foreground">Pre-fill with a starter preset</p>
+                      <p className="text-[11.5px] text-muted-foreground">
+                        Pre-populates suggested accounts &amp; ledgers below — fully editable in the next steps.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={selectedTemplateId === 'custom' ? 'default' : 'outline'}
+                      className="h-7 text-[11.5px]"
+                      onClick={() => applyTemplate('custom')}
+                    >
+                      {selectedTemplateId === 'custom' ? (
+                        <>
+                          <Check className="mr-1 h-3 w-3" /> Blank slate selected
+                        </>
+                      ) : (
+                        'Start blank instead'
+                      )}
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {STARTER_TEMPLATES.map((pack) => {
+                      const selected = selectedTemplateId === pack.id;
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          onClick={() => applyTemplate(pack.id)}
+                          className={cn(
+                            'ft-card flex flex-col justify-between gap-2.5 p-4 text-left transition-all',
+                            selected ? 'border-primary ring-2 ring-primary/20' : 'hover:border-border-strong',
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold text-foreground">{pack.name}</p>
+                              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{pack.tagline}</p>
+                            </div>
+                            {selected && (
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                <Check className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {pack.accounts.map((acc) => (
+                              <span
+                                key={acc.name}
+                                className="rounded-md bg-surface px-2 py-0.5 text-[10.5px] font-medium text-foreground"
+                              >
+                                {acc.name}
+                              </span>
+                            ))}
+                            <span className="rounded-md bg-primary-soft/60 px-2 py-0.5 font-mono text-[10.5px] text-primary-strong">
+                              +{pack.ledgerIds.length} ledgers
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => applyTemplate('custom')}>
-                    Start blank
-                  </Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={() => goStep(4)}>
-                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-                    Import from Excel
-                  </Button>
-                </div>
-              </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -987,14 +1075,28 @@ export function OnboardingWizard({
                 Back
               </Button>
             )}
-            {currentStep.id !== 'review' && (
+            {currentStep.id !== 'review' && currentStep.id !== 'import' && (
               <Button type="button" variant="ghost" size="sm" onClick={() => goStep(stepIdx + 1)}>
                 Skip step
               </Button>
             )}
           </div>
 
-          {currentStep.id === 'review' ? (
+          {currentStep.id === 'import' ? (
+            <Button
+              type="button"
+              variant="cta"
+              size="sm"
+              onClick={() => {
+                writeWebOnboarded(true);
+                onOpenChange(false);
+                onCompleted?.();
+              }}
+            >
+              <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+              {importSummary ? 'Done & launch FinTrack' : 'Finish for now'}
+            </Button>
+          ) : currentStep.id === 'review' ? (
             <Button type="button" variant="cta" size="sm" disabled={saving} onClick={() => void handleFinish()}>
               {saving ? (
                 <>

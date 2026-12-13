@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getAccessToken } from '../lib/api';
 
-export type WebLlmProviderId = 'gemini' | 'openrouter' | 'openai' | 'anthropic' | 'openai_compatible';
+export type WebLlmProviderId =
+  | 'gemini'
+  | 'openrouter'
+  | 'nvidia'
+  | 'openai'
+  | 'anthropic'
+  | 'openai_compatible';
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
 export type AiWriteMode = 'DRAFT' | 'DIRECT';
 
@@ -225,22 +231,41 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
-    defaultModel: 'google/gemini-2.5-flash',
-    defaultVisionModel: 'google/gemini-2.5-flash',
+    defaultModel: 'openrouter/free',
+    defaultVisionModel: 'openrouter/free',
     suggestedModels: [
-      'google/gemini-2.5-flash',
-      'google/gemini-2.5-pro',
+      'openrouter/free',
+      'nvidia/nemotron-3.5-super-vl:free',
       'openai/gpt-4.1-mini',
       'anthropic/claude-sonnet-4',
       'deepseek/deepseek-chat-v3-0324',
-      'openrouter/free',
     ],
     requiresApiKey: true,
     supportsBaseUrl: false,
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     keyUrl: 'https://openrouter.ai/keys',
     keyPortalLabel: 'Get OpenRouter key',
-    hint: 'Access Gemini, Claude, GPT, DeepSeek & free models with one OpenRouter key.',
+    hint: 'Uses OpenRouter Free Router for both text & vision by default, or browse live models.',
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM',
+    shortLabel: 'NVIDIA',
+    defaultModel: 'meta/llama-3.3-70b-instruct',
+    defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+    suggestedModels: [
+      'meta/llama-3.3-70b-instruct',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+      'nvidia/llama-3.2-90b-vision-instruct',
+      'qwen/qwen2.5-72b-instruct',
+    ],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com/settings/api-keys',
+    keyPortalLabel: 'Get NVIDIA NIM key',
+    hint: 'Fast hosted Llama, Nemotron, DeepSeek & VLM models via integrate.api.nvidia.com.',
   },
   {
     id: 'openai',
@@ -301,9 +326,15 @@ export function defaultStoredAiConfig(): StoredAiAgentConfig {
       },
       openrouter: {
         apiKey: '',
-        model: 'google/gemini-2.5-flash',
-        visionModel: 'google/gemini-2.5-flash',
+        model: 'openrouter/free',
+        visionModel: 'openrouter/free',
         baseUrl: 'https://openrouter.ai/api/v1',
+      },
+      nvidia: {
+        apiKey: '',
+        model: 'meta/llama-3.3-70b-instruct',
+        visionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+        baseUrl: 'https://integrate.api.nvidia.com/v1',
       },
       openai: {
         apiKey: '',
@@ -342,6 +373,7 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
       entries: {
         gemini: { ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) },
         openrouter: { ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) },
+        nvidia: { ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) },
         openai: { ...base.entries.openai, ...(parsed.entries?.openai ?? {}) },
         anthropic: { ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) },
         openai_compatible: {

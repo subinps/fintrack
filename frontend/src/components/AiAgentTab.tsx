@@ -81,6 +81,7 @@ import {
 } from '../hooks/useAiAgent';
 
 const CUSTOM_HOST_PRESETS = [
+  { label: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1' },
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
   { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
   { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
@@ -872,6 +873,53 @@ export function AiAgentWorkspace({
       });
       setFetchedModels(res.models);
       setModelSource(res.source);
+
+      if (res.source === 'live' && res.models.length > 0) {
+        const liveIds = new Set(res.models.map((m) => m.id));
+        const presetMeta = providers.find((item) => item.id === targetProvider);
+        const pickBestText = (): string => {
+          if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+            return 'openrouter/free';
+          }
+          if (presetMeta && liveIds.has(presetMeta.defaultModel)) {
+            return presetMeta.defaultModel;
+          }
+          return res.models.find((m) => m.isFree)?.id ?? res.models[0].id;
+        };
+        const pickBestVision = (): string => {
+          if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
+            return 'openrouter/free';
+          }
+          if (presetMeta?.defaultVisionModel && liveIds.has(presetMeta.defaultVisionModel)) {
+            return presetMeta.defaultVisionModel;
+          }
+          return (
+            res.models.find((m) => m.isFree && m.supportsImage)?.id ??
+            res.models.find((m) => m.supportsImage)?.id ??
+            pickBestText()
+          );
+        };
+
+        setConfig((prev) => {
+          const cur = prev.entries[targetProvider];
+          if (!cur) return prev;
+          const nextModel = liveIds.has(cur.model) ? cur.model : pickBestText();
+          const nextVision = liveIds.has(cur.visionModel) ? cur.visionModel : pickBestVision();
+          if (nextModel === cur.model && nextVision === cur.visionModel) return prev;
+          return {
+            ...prev,
+            entries: {
+              ...prev.entries,
+              [targetProvider]: {
+                ...cur,
+                model: nextModel,
+                visionModel: nextVision,
+              },
+            },
+          };
+        });
+      }
+
       if (notify) {
         if (res.source === 'live') {
           toast.success(`Loaded ${res.models.length} live models`);
@@ -1592,6 +1640,16 @@ export function AiAgentWorkspace({
                   type={showApiKey ? 'text' : 'password'}
                   value={activeEntry.apiKey}
                   onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
+                  onBlur={() => {
+                    if (activeEntry.apiKey.trim().length >= 8) {
+                      void handleFetchModels(
+                        config.provider,
+                        activeEntry.apiKey,
+                        activeEntry.baseUrl,
+                        false,
+                      );
+                    }
+                  }}
                   placeholder="Paste your provider API key"
                   className="pr-10"
                 />

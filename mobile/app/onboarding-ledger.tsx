@@ -48,14 +48,23 @@ import {
   writeLedgerOnboarded,
 } from '../src/features/onboarding/starterData';
 
-const WIZARD_STEPS = [
-  { id: 'templates', label: 'Templates', icon: 'layers-outline' as const },
+const GUIDED_STEPS = [
+  { id: 'templates', label: 'Start', icon: 'compass-outline' as const },
   { id: 'accounts', label: 'Accounts', icon: 'wallet-outline' as const },
   { id: 'ledgers', label: 'Ledgers', icon: 'pricetags-outline' as const },
   { id: 'investments', label: 'Invest', icon: 'trending-up-outline' as const },
-  { id: 'import', label: 'Excel', icon: 'document-text-outline' as const },
   { id: 'finish', label: 'Finish', icon: 'checkmark-done-outline' as const },
 ] as const;
+
+const IMPORT_STEPS = [
+  { id: 'templates', label: 'Start', icon: 'compass-outline' as const },
+  { id: 'import', label: 'Import Sheet', icon: 'document-text-outline' as const },
+] as const;
+
+type SetupMode = 'guided' | 'import';
+type WizardStepId =
+  | (typeof GUIDED_STEPS)[number]['id']
+  | (typeof IMPORT_STEPS)[number]['id'];
 
 const BANK_TYPE_LABELS: Record<OnboardingBankDraft['subType'], string> = {
   savings: 'Savings Bank',
@@ -115,10 +124,11 @@ export default function LedgerOnboardingScreen() {
   const currencySymbol =
     currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '₹';
 
+  const [setupMode, setSetupMode] = useState<SetupMode>('guided');
   const [stepIdx, setStepIdx] = useState(0);
   const [stepDir, setStepDir] = useState<'next' | 'prev' | 'none'>('none');
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState<StarterTemplatePack['id'] | null>(
+  const [selectedTemplateId, setSelectedTemplateId] = useState<StarterTemplatePack['id'] | 'blank'>(
     'salaried',
   );
   const [banks, setBanks] = useState<OnboardingBankDraft[]>(() =>
@@ -163,8 +173,10 @@ export default function LedgerOnboardingScreen() {
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const currentStep = WIZARD_STEPS[stepIdx];
-  const isLastStep = stepIdx === WIZARD_STEPS.length - 1;
+  const activeSteps = setupMode === 'import' ? IMPORT_STEPS : GUIDED_STEPS;
+  const safeStepIdx = Math.min(stepIdx, activeSteps.length - 1);
+  const currentStep = activeSteps[safeStepIdx];
+  const isLastStep = safeStepIdx === activeSteps.length - 1;
 
   const existingKeys = useMemo(
     () =>
@@ -276,10 +288,10 @@ export default function LedgerOnboardingScreen() {
   }, [allLedgerOptions, ledgerFilter]);
 
   const goToStep = (next: number) => {
-    const clamped = Math.max(0, Math.min(WIZARD_STEPS.length - 1, next));
-    if (clamped === stepIdx) return;
+    const clamped = Math.max(0, Math.min(activeSteps.length - 1, next));
+    if (clamped === safeStepIdx) return;
     void selectionHaptic();
-    setStepDir(clamped > stepIdx ? 'next' : 'prev');
+    setStepDir(clamped > safeStepIdx ? 'next' : 'prev');
     setStepIdx(clamped);
   };
 
@@ -294,17 +306,25 @@ export default function LedgerOnboardingScreen() {
 
   const applyTemplate = (pack: StarterTemplatePack) => {
     void selectionHaptic();
+    setSetupMode('guided');
     setSelectedTemplateId(pack.id);
     setBanks(pack.accounts.map((acc) => ({ ...acc, key: nextDraftKey('bank') })));
     setSelectedLedgerIds([...pack.ledgerIds]);
   };
 
-  const startBlank = () => {
+  const selectBlankSlate = () => {
     void selectionHaptic();
-    setSelectedTemplateId(null);
+    setSetupMode('guided');
+    setSelectedTemplateId('blank');
     setBanks([]);
     setSelectedLedgerIds([]);
-    goToStep(1);
+  };
+
+  const enterImportFlow = () => {
+    void selectionHaptic();
+    setSetupMode('import');
+    setStepDir('next');
+    setStepIdx(1);
   };
 
   // --- Accounts Sheet CRUD ---
@@ -734,37 +754,37 @@ export default function LedgerOnboardingScreen() {
   };
 
   const stepHeaderCopy: Record<
-    (typeof WIZARD_STEPS)[number]['id'],
+    WizardStepId,
     { title: string; eyebrow: string; subtitle: string }
   > = {
     templates: {
-      title: 'Pick a starter setup',
-      eyebrow: 'Step 1 of 6 · Templates',
-      subtitle: 'Start with a curated pack of accounts and ledgers, begin blank, or import Excel.',
+      title: 'How would you like to start?',
+      eyebrow: `Step 1 of ${activeSteps.length} · Setup Path`,
+      subtitle: 'Go step-by-step with a preset or blank slate, or import directly from Excel / CSV.',
     },
     accounts: {
       title: 'Bank, cash & cards',
-      eyebrow: 'Step 2 of 6 · Balances',
+      eyebrow: `Step 2 of ${activeSteps.length} · Balances`,
       subtitle: 'Tap any row to set its current balance or change account type using the dropdown.',
     },
     ledgers: {
       title: 'Suggested ledgers',
-      eyebrow: 'Step 3 of 6 · Chart of Accounts',
+      eyebrow: `Step 3 of ${activeSteps.length} · Chart of Accounts`,
       subtitle: 'Pick everyday categories or create custom Expense, Income, Asset, Liability & Equity ledgers.',
     },
     investments: {
       title: 'Add investments?',
-      eyebrow: 'Step 4 of 6 · Portfolio',
+      eyebrow: `Step 4 of ${activeSteps.length} · Portfolio`,
       subtitle: 'Track mutual funds, stocks, bonds or gold now, or skip and add them later.',
     },
     import: {
       title: 'Import Excel or CSV',
-      eyebrow: 'Step 5 of 6 · Spreadsheets',
-      subtitle: 'Download a starter template or upload your existing list of accounts & balances.',
+      eyebrow: `Step 2 of ${activeSteps.length} · Spreadsheet`,
+      subtitle: 'Download a blank Excel workbook or sample CSV sheet, fill balances, and upload.',
     },
     finish: {
       title: 'Review & launch',
-      eyebrow: 'Step 6 of 6 · Summary',
+      eyebrow: `Step 5 of ${activeSteps.length} · Summary`,
       subtitle: 'Confirm your starter accounts and ledgers below. You can change everything later.',
     },
   };
@@ -785,72 +805,92 @@ export default function LedgerOnboardingScreen() {
         />
       }
       onSwipeLeft={() => {
-        if (stepIdx < WIZARD_STEPS.length - 1) goToStep(stepIdx + 1);
+        if (safeStepIdx < activeSteps.length - 1) goToStep(safeStepIdx + 1);
       }}
       onSwipeRight={() => {
-        if (stepIdx > 0) goToStep(stepIdx - 1);
+        if (safeStepIdx > 0) goToStep(safeStepIdx - 1);
       }}
     >
       <View style={styles.progressBlock}>
-        <StepProgress steps={WIZARD_STEPS} currentIndex={stepIdx} onSelectStep={goToStep} />
+        <StepProgress steps={activeSteps} currentIndex={safeStepIdx} onSelectStep={goToStep} />
       </View>
 
       <SubTabScene tabKey={currentStep.id} direction={stepDir} style={styles.sceneBody}>
         {currentStep.id === 'templates' ? (
           <View style={styles.sectionStack}>
-            <SectionHeader
-              title="Starter packs"
-              hint="Tap a pack to pre-fill banks, cash & ledgers"
-              icon="sparkles-outline"
-              iconTone={colors.primary}
-            />
-            <View style={styles.cardStack}>
-              {STARTER_TEMPLATES.map((pack, idx) => (
-                <StaggerView key={pack.id} index={idx}>
-                  <ChoiceCard
-                    title={pack.name}
-                    subtitle={pack.tagline}
-                    badge={`${pack.accounts.length} accts · ${pack.ledgerIds.length} ledgers`}
-                    icon={
-                      pack.id === 'salaried'
-                        ? 'briefcase-outline'
-                        : pack.id === 'freelancer'
-                          ? 'laptop-outline'
-                          : pack.id === 'household'
-                            ? 'home-outline'
-                            : 'flash-outline'
-                    }
-                    tone={colors.primary}
-                    selected={selectedTemplateId === pack.id}
-                    onPress={() => applyTemplate(pack)}
-                  />
-                </StaggerView>
-              ))}
-            </View>
-
-            <Card variant="tonal" padding={space.md} style={styles.quickActionCard}>
-              <Text variant="caption" tone="muted">
-                Prefer a clean slate or already have an Excel sheet?
-              </Text>
-              <View style={styles.inlineActions}>
-                <Button
-                  label="Start blank"
-                  variant="outline"
-                  size="sm"
-                  icon="add-circle-outline"
-                  style={{ flex: 1 }}
-                  onPress={startBlank}
+            <View style={styles.sectionHeaderBlock}>
+              <SectionHeader
+                title="Choose setup method"
+                hint="Step-by-step guided setup or spreadsheet upload"
+                icon="compass-outline"
+                iconTone={colors.primary}
+              />
+              <View style={styles.cardStack}>
+                <ChoiceCard
+                  title="Set up step-by-step"
+                  subtitle="Choose a starter preset or start blank, then customize banks, ledgers & holdings."
+                  badge="Recommended"
+                  icon="layers-outline"
+                  tone={colors.primary}
+                  selected={setupMode === 'guided'}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setSetupMode('guided');
+                  }}
                 />
-                <Button
-                  label="Import Excel / CSV"
-                  variant="tonal"
-                  size="sm"
+                <ChoiceCard
+                  title="Import from Excel or CSV"
+                  subtitle="Skip manual entry — upload an existing spreadsheet or download a sample sheet."
+                  badge="Fastest"
                   icon="document-text-outline"
-                  style={{ flex: 1 }}
-                  onPress={() => goToStep(4)}
+                  tone={colors.investments}
+                  selected={setupMode === 'import'}
+                  onPress={enterImportFlow}
                 />
               </View>
-            </Card>
+            </View>
+
+            {setupMode === 'guided' ? (
+              <View style={styles.sectionHeaderBlock}>
+                <SectionHeader
+                  title="Pre-fill with a starter preset"
+                  hint="Shows what accounts & categories will be pre-selected"
+                  icon="sparkles-outline"
+                  iconTone={colors.primary}
+                />
+                <View style={styles.cardStack}>
+                  {STARTER_TEMPLATES.map((pack, idx) => (
+                    <StaggerView key={pack.id} index={idx}>
+                      <ChoiceCard
+                        title={pack.name}
+                        subtitle={`${pack.accounts.map((a) => a.name).join(', ')} · +${pack.ledgerIds.length} categories`}
+                        badge={`${pack.accounts.length} accts`}
+                        icon={
+                          pack.id === 'salaried'
+                            ? 'briefcase-outline'
+                            : pack.id === 'freelancer'
+                              ? 'laptop-outline'
+                              : pack.id === 'household'
+                                ? 'home-outline'
+                                : 'flash-outline'
+                        }
+                        tone={colors.primary}
+                        selected={selectedTemplateId === pack.id}
+                        onPress={() => applyTemplate(pack)}
+                      />
+                    </StaggerView>
+                  ))}
+                  <ChoiceCard
+                    title="Blank slate"
+                    subtitle="Start empty with zero pre-filled accounts or categories and add only what you want."
+                    icon="add-circle-outline"
+                    tone={colors.mutedForeground}
+                    selected={selectedTemplateId === 'blank'}
+                    onPress={selectBlankSlate}
+                  />
+                </View>
+              </View>
+            ) : null}
           </View>
         ) : null}
 
@@ -1404,30 +1444,35 @@ export default function LedgerOnboardingScreen() {
         ]}
       >
         <Button
-          label={stepIdx === 0 ? 'Skip & do later' : 'Back'}
+          label={safeStepIdx === 0 ? 'Skip & do later' : 'Back'}
           variant="outline"
           style={{ flex: 1 }}
           onPress={() => {
-            if (stepIdx === 0) void exitOnboarding();
-            else goToStep(stepIdx - 1);
+            if (safeStepIdx === 0) void exitOnboarding();
+            else goToStep(safeStepIdx - 1);
           }}
         />
         <Button
           label={
             saving
               ? 'Creating ledger…'
-              : isLastStep
-                ? 'Create & launch'
-                : currentStep.id === 'investments' && !wantsInvestments
-                  ? 'Skip & continue'
-                  : 'Next step'
+              : currentStep.id === 'import'
+                ? importSummary
+                  ? 'Done & launch'
+                  : 'Finish for now'
+                : isLastStep
+                  ? 'Create & launch'
+                  : currentStep.id === 'investments' && !wantsInvestments
+                    ? 'Skip & continue'
+                    : 'Next step'
           }
           loading={saving}
           style={{ flex: 1.35 }}
           iconRight={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
           onPress={() => {
-            if (isLastStep) void handleCreateAll();
-            else goToStep(stepIdx + 1);
+            if (currentStep.id === 'import') void exitOnboarding();
+            else if (isLastStep) void handleCreateAll();
+            else goToStep(safeStepIdx + 1);
           }}
         />
       </View>

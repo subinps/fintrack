@@ -1,7 +1,13 @@
 import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
-export type CloudProviderId = 'gemini' | 'openrouter' | 'openai' | 'anthropic' | 'openai_compatible';
+export type CloudProviderId =
+  | 'gemini'
+  | 'openrouter'
+  | 'nvidia'
+  | 'openai'
+  | 'anthropic'
+  | 'openai_compatible';
 export type AiEngineId = CloudProviderId;
 export type AiWritePolicy = 'CONFIRM' | 'AUTO';
 export type AiWriteMode = 'DRAFT' | 'DIRECT';
@@ -45,15 +51,14 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
-    defaultModel: 'google/gemini-2.5-flash',
-    defaultVisionModel: 'google/gemini-2.5-flash',
+    defaultModel: 'openrouter/free',
+    defaultVisionModel: 'openrouter/free',
     suggestedModels: [
-      'google/gemini-2.5-flash',
-      'google/gemini-2.5-pro',
+      'openrouter/free',
+      'nvidia/nemotron-3.5-super-vl:free',
       'openai/gpt-4.1-mini',
       'anthropic/claude-sonnet-4',
       'deepseek/deepseek-chat-v3-0324',
-      'openrouter/free',
     ],
     requiresApiKey: true,
     supportsBaseUrl: false,
@@ -63,9 +68,34 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     howToGetKey: [
       'Sign in at openrouter.ai and open Keys.',
       'Create a key and paste it below — no Base URL setup needed.',
-      'Pick a text model and a vision model (e.g. google/gemini-2.5-flash) from the live list.',
+      'Uses openrouter/free for both text & vision by default, or pick any live model.',
     ],
-    hint: 'Gemini, Claude, GPT, DeepSeek & free models with one key.',
+    hint: 'Free Router (text & vision) + live model catalog with one key.',
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA NIM',
+    shortLabel: 'NVIDIA',
+    defaultModel: 'meta/llama-3.3-70b-instruct',
+    defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+    suggestedModels: [
+      'meta/llama-3.3-70b-instruct',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'deepseek-ai/deepseek-r1',
+      'nvidia/llama-3.2-90b-vision-instruct',
+      'qwen/qwen2.5-72b-instruct',
+    ],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com/settings/api-keys',
+    keyPortalLabel: 'Get NVIDIA NIM key',
+    howToGetKey: [
+      'Sign in at build.nvidia.com and open API Keys.',
+      'Generate a key starting with nvapi-… and paste it below.',
+      'Tap Fetch models to load all active NIM text & vision models.',
+    ],
+    hint: 'Fast hosted Llama, Nemotron, DeepSeek & VLM models on build.nvidia.com.',
   },
   {
     id: 'openai',
@@ -203,7 +233,7 @@ export const ALL_AI_SECURE_KEYS = [
   WRITE_MODE_KEY,
   MEMORIES_KEY,
   LEGACY_GEMINI_KEY,
-  ...(['gemini', 'openrouter', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
+  ...(['gemini', 'openrouter', 'nvidia', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
     modelForProvider(p),
     visionModelForProvider(p),
@@ -302,6 +332,7 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   if (
     candidate === 'gemini' ||
     candidate === 'openrouter' ||
+    candidate === 'nvidia' ||
     candidate === 'openai' ||
     candidate === 'anthropic' ||
     candidate === 'openai_compatible'
@@ -436,6 +467,7 @@ export interface SyncedAiSettingsPayload {
 const CLOUD_PROVIDERS: readonly CloudProviderId[] = [
   'gemini',
   'openrouter',
+  'nvidia',
   'openai',
   'anthropic',
   'openai_compatible',
@@ -449,13 +481,14 @@ async function isSyncSupported(): Promise<boolean> {
 }
 
 async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
-  const [provider, prefs, memories, gemini, openrouter, openai, anthropic, openaiCompatible] =
+  const [provider, prefs, memories, gemini, openrouter, nvidia, openai, anthropic, openaiCompatible] =
     await Promise.all([
       getActiveAiEngine(),
       getAiAgentPreferences(),
       getAiMemories(),
       getProviderCredentials('gemini'),
       getProviderCredentials('openrouter'),
+      getProviderCredentials('nvidia'),
       getProviderCredentials('openai'),
       getProviderCredentials('anthropic'),
       getProviderCredentials('openai_compatible'),
@@ -468,6 +501,7 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     entries: {
       gemini,
       openrouter,
+      nvidia,
       openai,
       anthropic,
       openai_compatible: openaiCompatible,
@@ -617,7 +651,7 @@ async function fetchOpenRouterVisionModels(
   needsTools: boolean,
   excludeModel: string,
 ): Promise<string[]> {
-  const staticFallbacks = ['google/gemini-2.5-flash', 'google/gemini-2.0-flash-001', 'openai/gpt-4o-mini'];
+  const staticFallbacks = ['openrouter/free', 'nvidia/nemotron-3.5-super-vl:free', 'openai/gpt-4.1-mini'];
   let entries: OpenRouterModelEntry[] = [];
 
   if (openRouterModelsCache && Date.now() - openRouterModelsCache.at < 10 * 60 * 1000) {
@@ -902,7 +936,9 @@ export async function callCloudProviderDirect(params: {
       ? 'https://api.openai.com/v1'
       : params.provider === 'openrouter'
         ? 'https://openrouter.ai/api/v1'
-        : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+        : params.provider === 'nvidia'
+          ? 'https://integrate.api.nvidia.com/v1'
+          : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
   if (!base) {
     throw new Error('Enter a valid Base URL for your OpenAI-compatible provider.');
   }
@@ -990,7 +1026,7 @@ export async function callCloudProviderDirect(params: {
     }
     if (!attempt.ok) {
       throw new Error(
-        `Model "${model}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4o mini, Claude, or OpenRouter google/gemini-2.5-flash).`,
+        `Model "${model}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4.1 mini, Claude, NVIDIA Vision, or OpenRouter openrouter/free).`,
       );
     }
   } else if (!attempt.ok) {
@@ -1064,14 +1100,25 @@ export async function listProviderModels(params: {
   }));
   const presetSet = new Set(preset.suggestedModels);
 
-  const mergeWithPresets = (live: ProviderModelInfo[]): ProviderModelInfo[] => {
+  const mergeWithPresets = (live: ProviderModelInfo[], keepRouterAuto = false): ProviderModelInfo[] => {
+    if (live.length === 0) return presetItems;
     const byId = new Map<string, ProviderModelInfo>();
-    for (const item of presetItems) byId.set(item.id, item);
     for (const item of live) {
-      const prev = byId.get(item.id);
-      byId.set(item.id, prev ? { ...item, isPreset: prev.isPreset } : item);
+      byId.set(item.id, { ...item, isPreset: presetSet.has(item.id) });
+    }
+    if (keepRouterAuto && !byId.has('openrouter/free')) {
+      byId.set('openrouter/free', {
+        id: 'openrouter/free',
+        label: 'OpenRouter Free Router (Auto)',
+        description: 'openrouter/free',
+        supportsImage: true,
+        supportsTools: true,
+        isFree: true,
+        isPreset: true,
+      });
     }
     return Array.from(byId.values()).sort((a, b) => {
+      if (keepRouterAuto && Boolean(a.isFree) !== Boolean(b.isFree)) return a.isFree ? -1 : 1;
       if (Boolean(a.isPreset) !== Boolean(b.isPreset)) return a.isPreset ? -1 : 1;
       if (a.supportsImage !== b.supportsImage) return a.supportsImage ? -1 : 1;
       return a.id.localeCompare(b.id);
@@ -1106,7 +1153,7 @@ export async function listProviderModels(params: {
           };
         })
         .filter((m) => !/embedding|imagen|veo|aqa/i.test(m.id));
-      return { models: mergeWithPresets(live), source: 'live' };
+      return { models: mergeWithPresets(live, false), source: 'live' };
     }
 
     if (params.provider === 'anthropic') {
@@ -1131,7 +1178,7 @@ export async function listProviderModels(params: {
           supportsTools: true,
           isPreset: presetSet.has(m.id),
         }));
-      return { models: mergeWithPresets(live), source: 'live' };
+      return { models: mergeWithPresets(live, false), source: 'live' };
     }
 
     const base =
@@ -1139,7 +1186,9 @@ export async function listProviderModels(params: {
         ? 'https://api.openai.com/v1'
         : params.provider === 'openrouter'
           ? 'https://openrouter.ai/api/v1'
-          : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
+          : params.provider === 'nvidia'
+            ? 'https://integrate.api.nvidia.com/v1'
+            : (params.baseUrl || preset.defaultBaseUrl || '').trim().replace(/\/+$/, '');
     if (!base) return { models: presetItems, source: 'preset' };
     const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
     if (params.provider === 'openai' && !apiKey) {
@@ -1201,7 +1250,7 @@ export async function listProviderModels(params: {
         };
       });
 
-    return { models: mergeWithPresets(live), source: 'live' };
+    return { models: mergeWithPresets(live, isOpenRouter), source: 'live' };
   } catch (error) {
     return {
       models: presetItems,

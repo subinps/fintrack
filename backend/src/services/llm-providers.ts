@@ -1,4 +1,10 @@
-export type LlmProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'openai_compatible';
+export type LlmProviderId =
+    | 'gemini'
+    | 'openrouter'
+    | 'nvidia'
+    | 'openai'
+    | 'anthropic'
+    | 'openai_compatible';
 
 export interface LlmProviderConfig {
     provider: LlmProviderId;
@@ -87,22 +93,41 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
         id: 'openrouter',
         label: 'OpenRouter',
         shortLabel: 'OpenRouter',
-        defaultModel: 'google/gemini-2.5-flash',
-        defaultVisionModel: 'google/gemini-2.5-flash',
+        defaultModel: 'openrouter/free',
+        defaultVisionModel: 'openrouter/free',
         suggestedModels: [
-            'google/gemini-2.5-flash',
-            'google/gemini-2.5-pro',
+            'openrouter/free',
+            'nvidia/nemotron-3.5-super-vl:free',
             'openai/gpt-4.1-mini',
             'anthropic/claude-sonnet-4',
             'deepseek/deepseek-chat-v3-0324',
-            'openrouter/free',
         ],
         requiresApiKey: true,
         supportsBaseUrl: false,
         defaultBaseUrl: 'https://openrouter.ai/api/v1',
         keyUrl: 'https://openrouter.ai/keys',
         keyPortalLabel: 'Get OpenRouter key',
-        hint: 'One API key for Gemini, Claude, GPT, DeepSeek & free models with live catalog discovery.',
+        hint: 'Uses OpenRouter Free Router (text & vision) by default, or pick any live model.',
+    },
+    {
+        id: 'nvidia',
+        label: 'NVIDIA NIM',
+        shortLabel: 'NVIDIA',
+        defaultModel: 'meta/llama-3.3-70b-instruct',
+        defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+        suggestedModels: [
+            'meta/llama-3.3-70b-instruct',
+            'nvidia/llama-3.1-nemotron-70b-instruct',
+            'deepseek-ai/deepseek-r1',
+            'nvidia/llama-3.2-90b-vision-instruct',
+            'qwen/qwen2.5-72b-instruct',
+        ],
+        requiresApiKey: true,
+        supportsBaseUrl: false,
+        defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+        keyUrl: 'https://build.nvidia.com/settings/api-keys',
+        keyPortalLabel: 'Get NVIDIA NIM key',
+        hint: 'Hosted Llama, Nemotron, DeepSeek & VLM models via integrate.api.nvidia.com.',
     },
     {
         id: 'openai',
@@ -333,18 +358,17 @@ async function fetchOpenRouterVisionFallbacks(
     excludeModel: string,
     fetchImpl: FetchLike,
 ): Promise<string[]> {
-    const fallbacks = ['google/gemini-2.5-flash', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini'];
+    const fallbacks = ['openrouter/free', 'nvidia/nemotron-3.5-super-vl:free', 'openai/gpt-4.1-mini'];
     try {
         const items = await fetchOpenRouterCatalog(fetchImpl);
         const candidates = items.filter(
             (m) =>
                 m.supportsImage &&
                 m.id !== excludeModel &&
-                m.id !== 'openrouter/free' &&
                 (!needsTools || m.supportsTools) &&
                 (!preferFree || m.isFree),
         );
-        const ids = candidates.slice(0, 6).map((m) => m.id);
+        const ids = candidates.slice(0, 8).map((m) => m.id);
         return ids.length > 0 ? ids : fallbacks.filter((id) => id !== excludeModel);
     } catch {
         return fallbacks.filter((id) => id !== excludeModel);
@@ -497,7 +521,7 @@ async function callGeminiTurn(
 }
 
 async function callOpenAiCompatibleTurn(
-    provider: 'openai' | 'openrouter' | 'openai_compatible',
+    provider: 'openai' | 'openrouter' | 'nvidia' | 'openai_compatible',
     baseUrl: string,
     apiKey: string,
     model: string,
@@ -630,7 +654,9 @@ async function callOpenAiCompatibleTurn(
                 ? 'OpenAI'
                 : provider === 'openrouter'
                   ? 'OpenRouter'
-                  : 'Custom provider';
+                  : provider === 'nvidia'
+                    ? 'NVIDIA NIM'
+                    : 'Custom provider';
         throw new Error(`${label} error: ${attempt.error}`);
     }
 
@@ -811,6 +837,10 @@ export async function callProviderTurn(params: {
         return callOpenAiCompatibleTurn('openrouter', 'https://openrouter.ai/api/v1', apiKey, chosenModel, messages, tools, fetchImpl);
     }
 
+    if (config.provider === 'nvidia') {
+        return callOpenAiCompatibleTurn('nvidia', 'https://integrate.api.nvidia.com/v1', apiKey, chosenModel, messages, tools, fetchImpl);
+    }
+
     const baseUrl = validateProviderBaseUrl(config.baseUrl || preset.defaultBaseUrl || '');
     return callOpenAiCompatibleTurn('openai_compatible', baseUrl, apiKey, chosenModel, messages, tools, fetchImpl);
 }
@@ -836,14 +866,25 @@ export async function listAvailableProviderModels(params: {
     }));
     const presetSet = new Set(preset.suggestedModels);
 
-    const merge = (live: ProviderModelInfo[]): ProviderModelInfo[] => {
+    const merge = (live: ProviderModelInfo[], keepOpenRouterAuto = false): ProviderModelInfo[] => {
+        if (live.length === 0) return presetItems;
         const map = new Map<string, ProviderModelInfo>();
-        for (const item of presetItems) map.set(item.id, item);
         for (const item of live) {
-            const prev = map.get(item.id);
-            map.set(item.id, prev ? { ...item, isPreset: prev.isPreset } : item);
+            map.set(item.id, { ...item, isPreset: presetSet.has(item.id) });
+        }
+        if (keepOpenRouterAuto && !map.has('openrouter/free')) {
+            map.set('openrouter/free', {
+                id: 'openrouter/free',
+                label: 'OpenRouter Free Router (Auto)',
+                description: 'openrouter/free',
+                supportsImage: true,
+                supportsTools: true,
+                isFree: true,
+                isPreset: true,
+            });
         }
         return Array.from(map.values()).sort((a, b) => {
+            if (keepOpenRouterAuto && Boolean(a.isFree) !== Boolean(b.isFree)) return a.isFree ? -1 : 1;
             if (Boolean(a.isPreset) !== Boolean(b.isPreset)) return a.isPreset ? -1 : 1;
             if (a.supportsImage !== b.supportsImage) return a.supportsImage ? -1 : 1;
             return a.id.localeCompare(b.id);
@@ -917,13 +958,15 @@ export async function listAvailableProviderModels(params: {
                 isFree: m.isFree,
                 isPreset: presetSet.has(m.id),
             }));
-            return { models: merge(live), source: 'live' };
+            return { models: merge(live, true), source: 'live' };
         }
 
         const base =
             provider === 'openai'
                 ? 'https://api.openai.com/v1'
-                : validateProviderBaseUrl(params.baseUrl || preset.defaultBaseUrl || '');
+                : provider === 'nvidia'
+                  ? 'https://integrate.api.nvidia.com/v1'
+                  : validateProviderBaseUrl(params.baseUrl || preset.defaultBaseUrl || '');
         if (provider === 'openai' && !apiKey) {
             return { models: presetItems, source: 'preset' };
         }
