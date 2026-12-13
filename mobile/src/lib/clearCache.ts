@@ -5,6 +5,7 @@ import * as SecureStore from './secureStore';
 import { clearTokens } from './api';
 import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
 import { wipeLocalStore } from '../services/local/store';
+import { clearHomeWidgets } from '../services/widgets';
 
 const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token'] as const;
 const ACCOUNT_CACHE_KEYS = [
@@ -15,10 +16,16 @@ const ACCOUNT_CACHE_KEYS = [
   ...ALL_AI_SECURE_KEYS,
 ] as const;
 
+const SESSION_DOCUMENT_FILES = [
+  'pending_notifications.json',
+  'automation_logs.json',
+  'account_proposals.json',
+] as const;
+
 /**
  * Clear in-memory, persisted, and temporary file caches for the current user session.
  * When `wipePreferences` is true (e.g. account deletion or erase device), also clears
- * per-account device preferences, offline ledger storage, and cached temporary files.
+ * per-account device preferences, offline ledger storage, and whitelisted app settings.
  */
 export async function clearClientSessionAndCache(
   queryClient: QueryClient,
@@ -37,6 +44,36 @@ export async function clearClientSessionAndCache(
   await Promise.allSettled(
     keysToDelete.map((key) => SecureStore.deleteItemAsync(key))
   );
+
+  if (clearAiSecrets || wipePreferences) {
+    await clearHomeWidgets().catch(() => undefined);
+    if (Platform.OS !== 'web') {
+      const docsDir = FileSystem.documentDirectory;
+      if (docsDir) {
+        const docFiles = wipePreferences
+          ? [...SESSION_DOCUMENT_FILES, 'whitelisted_apps.json']
+          : [...SESSION_DOCUMENT_FILES];
+        await Promise.allSettled(
+          docFiles.map((name) => FileSystem.deleteAsync(`${docsDir}${name}`, { idempotent: true }))
+        );
+      }
+
+      try {
+        const cacheDir = FileSystem.cacheDirectory;
+        if (cacheDir) {
+          await FileSystem.deleteAsync(`${cacheDir}fynd-share`, { idempotent: true }).catch(() => undefined);
+          const entries = await FileSystem.readDirectoryAsync(cacheDir);
+          await Promise.allSettled(
+            entries
+              .filter((name) => name.startsWith('fynd') || name.endsWith('.json') || name.endsWith('.pdf'))
+              .map((name) => FileSystem.deleteAsync(`${cacheDir}${name}`, { idempotent: true }))
+          );
+        }
+      } catch {
+        // Ignore file-system cache cleanup failures
+      }
+    }
+  }
 
   if (!wipePreferences) {
     if (clearAiSecrets && Platform.OS === 'web') {
@@ -74,20 +111,5 @@ export async function clearClientSessionAndCache(
     } catch {
       // Ignore browser storage errors
     }
-    return;
-  }
-
-  try {
-    const cacheDir = FileSystem.cacheDirectory;
-    if (cacheDir) {
-      const entries = await FileSystem.readDirectoryAsync(cacheDir);
-      await Promise.allSettled(
-        entries
-          .filter((name) => name.startsWith('fynd') || name.endsWith('.json') || name.endsWith('.pdf'))
-          .map((name) => FileSystem.deleteAsync(`${cacheDir}${name}`, { idempotent: true }))
-      );
-    }
-  } catch {
-    // Ignore file-system cache cleanup failures
   }
 }

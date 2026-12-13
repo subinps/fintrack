@@ -126,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (error.response?.status === 401 &&
           !isLocal &&
           error.config?.url?.includes('/auth/refresh')) {
-          await signOut();
+          await signOutRef.current();
         }
         return Promise.reject(error);
       }

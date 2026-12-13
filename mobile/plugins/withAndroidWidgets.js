@@ -74,6 +74,13 @@ internal object FyndWidgetStore {
       .apply()
   }
 
+  fun clear(context: Context) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .remove(KEY_SNAPSHOT)
+      .apply()
+  }
+
   fun deepLinkIntent(context: Context, uri: String, requestCode: Int): PendingIntent {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
       setPackage("${rawPkg}")
@@ -194,6 +201,19 @@ class FyndWidgetBridgeModule(private val reactContext: ReactApplicationContext) 
         promise.resolve(true)
       } catch (err: Throwable) {
         promise.reject("WIDGET_UPDATE_FAILED", err.message, err)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun clearSnapshot(promise: Promise) {
+    ioExecutor.execute {
+      try {
+        FyndWidgetStore.clear(reactContext)
+        FyndWidgetStore.updateAll(reactContext)
+        promise.resolve(true)
+      } catch (err: Throwable) {
+        promise.reject("WIDGET_CLEAR_FAILED", err.message, err)
       }
     }
   }

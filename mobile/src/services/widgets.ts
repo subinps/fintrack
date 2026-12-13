@@ -29,6 +29,7 @@ export interface NativeWidgetStatus {
 
 interface WidgetBridgeNative {
   updateSnapshot(json: string): Promise<boolean>;
+  clearSnapshot?(): Promise<boolean>;
   getWidgetStatus(): Promise<NativeWidgetStatus>;
   requestPinWidget(kind: WidgetKind): Promise<boolean>;
 }
@@ -108,6 +109,17 @@ export async function syncHomeWidgets(snapshot: WidgetSnapshotPayload): Promise<
   try {
     await nativeBridge.updateSnapshot(json);
     lastSentJson = json;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearHomeWidgets(): Promise<boolean> {
+  lastSentJson = '';
+  if (!nativeBridge?.clearSnapshot) return false;
+  try {
+    await nativeBridge.clearSnapshot();
     return true;
   } catch {
     return false;
