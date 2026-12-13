@@ -706,7 +706,7 @@ export const useGetSessions = () => {
     queryFn: async () => {
       const currentRefreshToken = await getRefreshToken();
       const { data } = await api.get('/auth/sessions', {
-        params: currentRefreshToken ? { currentRefreshToken } : undefined,
+        headers: currentRefreshToken ? { 'x-refresh-token': currentRefreshToken } : undefined,
       });
       return data;
     },

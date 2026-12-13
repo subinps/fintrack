@@ -38,6 +38,7 @@ type PrunableTable =
     | '"Session"'
     | '"McpOAuthCode"'
     | '"McpOAuthRefreshToken"'
+    | '"OtpChallenge"'
     | '"Budget"'
     | '"BudgetPlan"'
     | '"RecurringRule"';
@@ -138,6 +139,7 @@ export interface RetentionResult {
     sessions: number;
     oauthCodes: number;
     oauthRefreshTokens: number;
+    otpChallenges: number;
     trashedTransactions: number;
     trashedBudgets: number;
     trashedBudgetPlans: number;
@@ -159,6 +161,7 @@ export async function pruneOldData(now = new Date()): Promise<RetentionResult> {
         sessions: 0,
         oauthCodes: 0,
         oauthRefreshTokens: 0,
+        otpChallenges: 0,
         trashedTransactions: 0,
         trashedBudgets: 0,
         trashedBudgetPlans: 0,
@@ -206,6 +209,11 @@ export async function pruneOldData(now = new Date()): Promise<RetentionResult> {
             '"tokenHash"'
         );
     }
+    result.otpChallenges = await deleteInBatches(
+        '"OtpChallenge"',
+        '"expiresAt" < $1 OR ("consumedAt" IS NOT NULL AND "consumedAt" < $2)',
+        [now, cutoff(1)]
+    );
     if (policy.trashDays > 0) {
         const trashCutoff = cutoff(policy.trashDays);
         const txTrash = await purgeTrashedTransactions(trashCutoff);

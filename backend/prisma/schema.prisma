@@ -57,6 +57,22 @@ model User {
   pushTokens         PushToken[]
   mcpOAuthCodes      McpOAuthCode[]
   mcpOAuthRefreshes  McpOAuthRefreshToken[]
+  otpChallenges      OtpChallenge[]
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    String
+  codeHash   String
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
 }
 
 model PersonalAccessToken {

@@ -4,6 +4,8 @@ import {
     DeleteOtpError,
     generateDeleteAccountOtpChallenge,
     verifyDeleteAccountOtpChallenge,
+    type OtpChallengeRecord,
+    type OtpChallengeStore,
 } from '../src/lib/delete-otp';
 import { sendMailDetailed } from '../src/lib/mailer';
 import { signSplitInviteToken, verifySplitInviteToken } from '../src/lib/split-invite-token';
@@ -11,48 +13,84 @@ import { renderInviteResultPage } from '../src/lib/email';
 import { prisma } from '../src/lib/prisma';
 import { updateMember } from '../src/services/splits';
 
+function makeTestOtpStore(): OtpChallengeStore {
+    const rows = new Map<string, OtpChallengeRecord>();
+    return {
+        async create(data) {
+            rows.set(data.id, { ...data, attempts: 0, consumedAt: null });
+        },
+        async findUnique(id) {
+            return rows.get(id) ?? null;
+        },
+        async incrementAttempts(id) {
+            const row = rows.get(id);
+            if (row && !row.consumedAt) row.attempts += 1;
+        },
+        async consume(id, maxAttempts) {
+            const row = rows.get(id);
+            if (!row || row.consumedAt || row.attempts >= maxAttempts) return false;
+            row.consumedAt = new Date();
+            return true;
+        },
+    };
+}
+
 describe('delete account email OTP', () => {
     const secret = 'test-secret-key-at-least-32-chars-long';
 
-    it('verifies a valid 6-digit OTP once and prevents replay', () => {
-        const challenge = generateDeleteAccountOtpChallenge('user-1', 'alice@example.com', secret);
+    it('verifies a valid 6-digit OTP once and prevents replay', async () => {
+        const store = makeTestOtpStore();
+        const challenge = await generateDeleteAccountOtpChallenge('user-1', 'alice@example.com', secret, 'delete_account', store);
         assert.match(challenge.code, /^\d{6}$/);
         assert.equal(challenge.maskedEmail, 'al***@example.com');
 
-        verifyDeleteAccountOtpChallenge('user-1', challenge.code, challenge.challengeToken, secret);
+        await verifyDeleteAccountOtpChallenge('user-1', challenge.code, challenge.challengeToken, secret, 'delete_account', store);
 
-        assert.throws(
-            () => verifyDeleteAccountOtpChallenge('user-1', challenge.code, challenge.challengeToken, secret),
+        await assert.rejects(
+            () => verifyDeleteAccountOtpChallenge('user-1', challenge.code, challenge.challengeToken, secret, 'delete_account', store),
             (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_USED',
         );
     });
 
-    it('rejects wrong codes and locks challenge after 5 failed attempts', () => {
-        const challenge = generateDeleteAccountOtpChallenge('user-2', 'a@b.com', secret);
+    it('rejects wrong codes and locks challenge after 5 failed attempts', async () => {
+        const store = makeTestOtpStore();
+        const challenge = await generateDeleteAccountOtpChallenge('user-2', 'a@b.com', secret, 'delete_account', store);
         const wrongCode = challenge.code === '000000' ? '111111' : '000000';
 
         for (let i = 0; i < 5; i += 1) {
-            assert.throws(
-                () => verifyDeleteAccountOtpChallenge('user-2', wrongCode, challenge.challengeToken, secret),
+            await assert.rejects(
+                () => verifyDeleteAccountOtpChallenge('user-2', wrongCode, challenge.challengeToken, secret, 'delete_account', store),
                 (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_MISMATCH',
             );
         }
 
-        assert.throws(
-            () => verifyDeleteAccountOtpChallenge('user-2', challenge.code, challenge.challengeToken, secret),
+        await assert.rejects(
+            () => verifyDeleteAccountOtpChallenge('user-2', challenge.code, challenge.challengeToken, secret, 'delete_account', store),
             (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_TOO_MANY_ATTEMPTS',
         );
     });
 
-    it('isolates reset_data OTP challenges from delete_account challenges', () => {
-        const resetChallenge = generateDeleteAccountOtpChallenge('user-3', 'reset@example.com', secret, 'reset_data');
+    it('isolates reset_data OTP challenges from delete_account challenges', async () => {
+        const store = makeTestOtpStore();
+        const resetChallenge = await generateDeleteAccountOtpChallenge('user-3', 'reset@example.com', secret, 'reset_data', store);
 
-        assert.throws(
-            () => verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'delete_account'),
+        await assert.rejects(
+            () => verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'delete_account', store),
             (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_INVALID',
         );
 
-        verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'reset_data');
+        await verifyDeleteAccountOtpChallenge('user-3', resetChallenge.code, resetChallenge.challengeToken, secret, 'reset_data', store);
+    });
+
+    it('fails closed if challenge row is absent from DB store (no stateless fallback)', async () => {
+        const writerStore = makeTestOtpStore();
+        const emptyWorkerStore = makeTestOtpStore();
+        const challenge = await generateDeleteAccountOtpChallenge('user-4', 'w@example.com', secret, 'delete_account', writerStore);
+
+        await assert.rejects(
+            () => verifyDeleteAccountOtpChallenge('user-4', challenge.code, challenge.challengeToken, secret, 'delete_account', emptyWorkerStore),
+            (err: unknown) => err instanceof DeleteOtpError && err.code === 'OTP_INVALID',
+        );
     });
 
     it('reports detailed SMTP configuration failure from sendMailDetailed', async () => {

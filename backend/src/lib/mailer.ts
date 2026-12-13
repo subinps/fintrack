@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { logger } from './logger';
+import { maskEmailAddress } from './delete-otp';
 
 // nodemailer v10 exports its types instead of declaring a global namespace.
 let transporter: Transporter | null = null;
@@ -35,7 +36,7 @@ export interface SendMailResult {
 export async function sendMailDetailed(to: string, subject: string, html: string): Promise<SendMailResult> {
     const mailer = getTransporter();
     if (!mailer) {
-        logger.warn({ to, subject }, 'SMTP is not configured; skipped notification email');
+        logger.warn({ to: maskEmailAddress(to) }, 'SMTP is not configured; skipped notification email');
         return {
             ok: false,
             error: 'Email service (SMTP) is not configured on the server.',
@@ -53,7 +54,7 @@ export async function sendMailDetailed(to: string, subject: string, html: string
         const message = typeof error?.message === 'string' && error.message.trim()
             ? error.message.trim()
             : 'Failed to send email via SMTP server.';
-        logger.error({ err: error, to, subject }, 'failed to send notification email');
+        logger.error({ err: error, to: maskEmailAddress(to) }, 'failed to send notification email');
         return { ok: false, error: message };
     }
 }

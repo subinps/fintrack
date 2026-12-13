@@ -1,27 +1,63 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { prisma } from './prisma';
 
 const CHALLENGE_TTL_SECONDS = 10 * 60;
 const MAX_OTP_ATTEMPTS = 5;
 
-interface ChallengeState {
-    attempts: number;
-    consumed: boolean;
-    expiresAt: number;
-}
-
-const challengeStates = new Map<string, ChallengeState>();
-
-function pruneChallengeStates(now = Date.now()) {
-    if (challengeStates.size < 250) return;
-    for (const [jti, entry] of challengeStates.entries()) {
-        if (entry.expiresAt <= now) {
-            challengeStates.delete(jti);
-        }
-    }
-}
-
 export type OtpChallengePurpose = 'delete_account' | 'reset_data';
+
+export interface OtpChallengeRecord {
+    id: string;
+    userId: string;
+    purpose: string;
+    codeHash: string;
+    attempts: number;
+    consumedAt: Date | null;
+    expiresAt: Date;
+}
+
+export interface OtpChallengeStore {
+    create: (data: { id: string; userId: string; purpose: string; codeHash: string; expiresAt: Date }) => Promise<void>;
+    findUnique: (id: string) => Promise<OtpChallengeRecord | null>;
+    incrementAttempts: (id: string) => Promise<void>;
+    consume: (id: string, maxAttempts: number) => Promise<boolean>;
+}
+
+export const prismaOtpChallengeStore: OtpChallengeStore = {
+    async create(data) {
+        await prisma.otpChallenge.create({
+            data: {
+                id: data.id,
+                userId: data.userId,
+                purpose: data.purpose,
+                codeHash: data.codeHash,
+                attempts: 0,
+                expiresAt: data.expiresAt,
+            },
+        });
+    },
+    async findUnique(id) {
+        return prisma.otpChallenge.findUnique({ where: { id } });
+    },
+    async incrementAttempts(id) {
+        await prisma.otpChallenge.updateMany({
+            where: { id, consumedAt: null },
+            data: { attempts: { increment: 1 } },
+        });
+    },
+    async consume(id, maxAttempts) {
+        const updated = await prisma.otpChallenge.updateMany({
+            where: {
+                id,
+                consumedAt: null,
+                attempts: { lt: maxAttempts },
+            },
+            data: { consumedAt: new Date() },
+        });
+        return updated.count === 1;
+    },
+};
 
 function getPurposeTokenType(purpose: OtpChallengePurpose): string {
     return purpose === 'delete_account' ? 'delete_account_otp' : 'reset_data_otp';
@@ -39,29 +75,37 @@ function hashDeleteOtp(
 
 export function maskEmailAddress(email: string): string {
     const [local, domain] = email.split('@');
-    if (!local || !domain) return email;
+    if (!local || !domain) return '***';
     if (local.length <= 2) return `${local[0] ?? '*'}*@${domain}`;
     return `${local.slice(0, 2)}${'*'.repeat(Math.min(Math.max(local.length - 2, 2), 6))}@${domain}`;
 }
 
-export function generateDeleteAccountOtpChallenge(
+export async function generateDeleteAccountOtpChallenge(
     userId: string,
     email: string,
     secret: string,
     purpose: OtpChallengePurpose = 'delete_account',
+    store: OtpChallengeStore = prismaOtpChallengeStore,
 ) {
     const code = String(crypto.randomInt(100000, 1000000));
     const jti = crypto.randomUUID();
-    const expiresAt = Date.now() + CHALLENGE_TTL_SECONDS * 1000;
-    pruneChallengeStates();
-    challengeStates.set(jti, { attempts: 0, consumed: false, expiresAt });
+    const codeHash = hashDeleteOtp(userId, code, secret, purpose);
+    const expiresAt = new Date(Date.now() + CHALLENGE_TTL_SECONDS * 1000);
+
+    await store.create({
+        id: jti,
+        userId,
+        purpose,
+        codeHash,
+        expiresAt,
+    });
 
     const challengeToken = jwt.sign(
         {
             type: getPurposeTokenType(purpose),
             userId,
             email,
-            codeHash: hashDeleteOtp(userId, code, secret, purpose),
+            codeHash,
             jti,
         },
         secret,
@@ -86,13 +130,14 @@ export class DeleteOtpError extends Error {
     }
 }
 
-export function verifyDeleteAccountOtpChallenge(
+export async function verifyDeleteAccountOtpChallenge(
     userId: string,
     otp: string,
     challengeToken: string,
     secret: string,
     purpose: OtpChallengePurpose = 'delete_account',
-): void {
+    store: OtpChallengeStore = prismaOtpChallengeStore,
+): Promise<void> {
     const cleanOtp = typeof otp === 'string' ? otp.replace(/\s+/g, '') : '';
     if (!/^\d{6}$/.test(cleanOtp)) {
         throw new DeleteOtpError(400, 'INVALID_OTP_FORMAT', 'Enter the 6-digit verification code sent to your email.');
@@ -112,31 +157,37 @@ export function verifyDeleteAccountOtpChallenge(
         throw new DeleteOtpError(400, 'OTP_INVALID', 'Invalid verification challenge. Request a new code.');
     }
 
-    const state = challengeStates.get(decoded.jti);
-    if (state) {
-        if (state.consumed) {
-            throw new DeleteOtpError(400, 'OTP_USED', 'Verification code has already been used. Request a new code.');
-        }
-        if (state.attempts >= MAX_OTP_ATTEMPTS) {
-            throw new DeleteOtpError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new verification code.');
-        }
+    const row = await store.findUnique(decoded.jti);
+    if (!row || row.userId !== userId || row.purpose !== purpose) {
+        throw new DeleteOtpError(400, 'OTP_INVALID', 'Verification challenge not found or invalidated. Request a new code.');
+    }
+    if (row.expiresAt.getTime() <= Date.now()) {
+        throw new DeleteOtpError(400, 'OTP_EXPIRED', 'Verification code expired. Request a new code.');
+    }
+    if (row.consumedAt) {
+        throw new DeleteOtpError(400, 'OTP_USED', 'Verification code has already been used. Request a new code.');
+    }
+    if (row.attempts >= MAX_OTP_ATTEMPTS) {
+        throw new DeleteOtpError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new verification code.');
     }
 
-    const expectedBuf = Buffer.from(decoded.codeHash, 'hex');
+    const expectedBuf = Buffer.from(row.codeHash, 'hex');
+    const tokenBuf = Buffer.from(decoded.codeHash, 'hex');
     const actualBuf = Buffer.from(hashDeleteOtp(userId, cleanOtp, secret, purpose), 'hex');
     const matches =
         expectedBuf.length === actualBuf.length &&
+        tokenBuf.length === expectedBuf.length &&
         expectedBuf.length > 0 &&
-        crypto.timingSafeEqual(expectedBuf, actualBuf);
+        crypto.timingSafeEqual(expectedBuf, actualBuf) &&
+        crypto.timingSafeEqual(tokenBuf, actualBuf);
 
     if (!matches) {
-        const entry = state ?? { attempts: 0, consumed: false, expiresAt: Date.now() + CHALLENGE_TTL_SECONDS * 1000 };
-        entry.attempts += 1;
-        challengeStates.set(decoded.jti, entry);
+        await store.incrementAttempts(row.id);
         throw new DeleteOtpError(400, 'OTP_MISMATCH', 'Incorrect verification code. Please check your email and try again.');
     }
 
-    const entry = state ?? { attempts: 0, consumed: true, expiresAt: Date.now() + CHALLENGE_TTL_SECONDS * 1000 };
-    entry.consumed = true;
-    challengeStates.set(decoded.jti, entry);
+    const consumed = await store.consume(row.id, MAX_OTP_ATTEMPTS);
+    if (!consumed) {
+        throw new DeleteOtpError(400, 'OTP_USED', 'Verification code has already been used or exceeded attempts. Request a new code.');
+    }
 }

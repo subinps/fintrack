@@ -67,6 +67,16 @@ const authLimiter = rateLimit({
     legacyHeaders: false,
 });
 
+// Strict rate limiter for OTP email triggers: counts EVERY call (including 200s) to block email bombing.
+const otpSendLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    keyGenerator: (req) => (req as AuthRequest).user?.id || req.ip || 'anonymous',
+    message: 'Too many verification code requests. Please try again after 15 minutes.',
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
 // Email Transporter
 // Emails are delivered by the background queue (services/email-queue), not inline.
 
@@ -821,9 +831,9 @@ router.post('/logout', authenticateToken, async (req: AuthRequest, res) => {
 // Get Active Sessions
 router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { currentRefreshToken } = req.query;
+        const headerRefreshToken = typeof req.headers['x-refresh-token'] === 'string' ? req.headers['x-refresh-token'] : '';
         const presentedRefreshToken =
-            (typeof currentRefreshToken === 'string' && currentRefreshToken) ||
+            headerRefreshToken ||
             (req as unknown as express.Request & { cookies?: Record<string, string> }).cookies?.[REFRESH_COOKIE] ||
             '';
 
@@ -974,7 +984,7 @@ async function sendActionOtpEmail(
         return res.status(404).json({ error: 'User not found' });
     }
 
-    const { code, challengeToken, maskedEmail, expiresInSeconds } = generateDeleteAccountOtpChallenge(
+    const { code, challengeToken, maskedEmail, expiresInSeconds } = await generateDeleteAccountOtpChallenge(
         user.id,
         user.email,
         getJwtSecret(),
@@ -1003,7 +1013,9 @@ async function sendActionOtpEmail(
             'If you did not request this action, ignore this email and consider changing your password or revoking unrecognized sessions.',
     });
 
-    const subject = isDelete ? `fynd.money deletion code: ${code}` : `fynd.money data reset code: ${code}`;
+    const subject = isDelete
+        ? 'fynd.money account deletion verification code'
+        : 'fynd.money data reset verification code';
     const delivery = await sendMailDetailed(user.email, subject, emailHtml);
     if (!delivery.ok) {
         const hint = user.hasPassword
@@ -1036,15 +1048,19 @@ async function verifyActionCredential(
         return { ok: false, statusCode: 404, error: 'User not found' };
     }
 
+    if (req.query?.otp !== undefined || req.query?.challengeToken !== undefined) {
+        return {
+            ok: false,
+            statusCode: 400,
+            code: 'QUERY_CREDENTIAL_FORBIDDEN',
+            error: 'Verification credentials must be sent in the request body, not in URL query parameters.',
+        };
+    }
+
     const body = (req.body ?? {}) as { password?: unknown; otp?: unknown; challengeToken?: unknown };
     const password = typeof body.password === 'string' ? body.password : '';
-    const otp = typeof body.otp === 'string' ? body.otp : String(req.query?.otp ?? '');
-    const challengeToken =
-        typeof body.challengeToken === 'string'
-            ? body.challengeToken
-            : typeof req.query?.challengeToken === 'string'
-              ? req.query.challengeToken
-              : '';
+    const otp = typeof body.otp === 'string' ? body.otp : '';
+    const challengeToken = typeof body.challengeToken === 'string' ? body.challengeToken : '';
 
     if (password.length > 0) {
         if (!user.hasPassword) {
@@ -1069,7 +1085,7 @@ async function verifyActionCredential(
 
     if (otp.trim().length > 0 || challengeToken.length > 0) {
         try {
-            verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, getJwtSecret(), purpose);
+            await verifyDeleteAccountOtpChallenge(userId, otp, challengeToken, getJwtSecret(), purpose);
             return { ok: true };
         } catch (err) {
             if (err instanceof DeleteOtpError) {
@@ -1090,7 +1106,7 @@ async function verifyActionCredential(
 }
 
 // Request Email OTP before permanently deleting account
-router.post('/delete-account/send-otp', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
+router.post('/delete-account/send-otp', authenticateToken, otpSendLimiter, async (req: AuthRequest, res) => {
     try {
         return await sendActionOtpEmail(req.user!.id, 'delete_account', res);
     } catch (error) {
@@ -1119,7 +1135,7 @@ router.delete('/delete-account', authenticateToken, authLimiter, async (req: Aut
 });
 
 // Request Email OTP before resetting all financial data
-router.post('/reset-data/send-otp', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
+router.post('/reset-data/send-otp', authenticateToken, otpSendLimiter, async (req: AuthRequest, res) => {
     try {
         return await sendActionOtpEmail(req.user!.id, 'reset_data', res);
     } catch (error) {
