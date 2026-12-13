@@ -758,7 +758,14 @@ function HomeScreenContent() {
             return (
               <ListItem
                 key={entry.id}
-                title={entry.description || 'Untitled'}
+                title={
+                  entry.description ||
+                  (kind === 'EXPENSE'
+                    ? debits[0] || 'Expense'
+                    : kind === 'INCOME'
+                      ? credits[0] || 'Income'
+                      : debits[0] || credits[0] || 'Transaction')
+                }
                 subtitle={flow ? `${flow} · ${relativeDay(entry.date, locale)}` : relativeDay(entry.date, locale)}
                 icon={kind === 'INCOME' ? 'arrow-down' : kind === 'EXPENSE' ? 'arrow-up' : 'swap-horizontal'}
                 iconTone={kind === 'INCOME' ? colors.income : kind === 'EXPENSE' ? colors.expense : colors.primary}

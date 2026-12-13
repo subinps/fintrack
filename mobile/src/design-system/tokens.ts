@@ -569,3 +569,18 @@ export function elevation(name: ThemeName, level: 1 | 2): {
     elevation: dark ? (level === 1 ? 3 : 10) : level === 1 ? 2 : 8,
   };
 }
+
+/**
+ * Resolves an Ionicons `-outline` icon name to its solid filled counterpart when active/selected,
+ * safely keeping the original icon if no filled variant exists in glyphMap.
+ */
+export function resolveSelectedIcon(
+  name: string,
+  selected: boolean,
+  glyphMap?: Record<string, unknown>,
+): string {
+  if (!selected || !name.endsWith('-outline')) return name;
+  const filled = name.slice(0, -8);
+  if (glyphMap && !(filled in glyphMap)) return name;
+  return filled;
+}

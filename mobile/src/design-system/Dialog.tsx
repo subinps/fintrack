@@ -12,6 +12,7 @@ import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
 import { Button } from './Button';
 import { alpha, motion, radius, space } from './tokens';
+import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 
 const EASE_OUT = Easing.bezier(...motion.easeOut);
 const EASE_OUT_FN = Easing.out(Easing.cubic);
@@ -106,7 +107,12 @@ export function Dialog({
                 key={action.label}
                 label={action.label}
                 variant={action.variant ?? 'tonal'}
-                onPress={action.onPress}
+                onPress={() => {
+                  if (action.variant === 'danger') {
+                    void impactHaptic(ImpactFeedbackStyle.Medium);
+                  }
+                  action.onPress();
+                }}
                 loading={action.loading}
                 fullWidth
               />

@@ -9,7 +9,7 @@ import { ListItem } from './ListItem';
 import { Card } from './Card';
 import { Button } from './Button';
 import { useTheme } from './ThemeProvider';
-import { alpha, radius, space } from './tokens';
+import { alpha, radius, resolveSelectedIcon, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface SelectOption<T extends string = string> {
@@ -164,7 +164,17 @@ export function SelectField<T extends string = string>({
                     key={opt.value}
                     title={opt.label}
                     subtitle={opt.subtitle}
-                    icon={opt.icon ?? (active ? 'checkmark-circle' : 'ellipse-outline')}
+                    icon={
+                      opt.icon
+                        ? (resolveSelectedIcon(
+                            opt.icon,
+                            active,
+                            (Ionicons as { glyphMap?: Record<string, unknown> }).glyphMap,
+                          ) as keyof typeof Ionicons.glyphMap)
+                        : active
+                          ? 'checkmark-circle'
+                          : 'ellipse-outline'
+                    }
                     iconTone={active ? colors.primary : opt.tone ?? colors.mutedForeground}
                     trailing={active ? <Ionicons name="checkmark" size={18} color={colors.primaryStrong} /> : undefined}
                     divider={index < filtered.length - 1}
@@ -179,7 +189,7 @@ export function SelectField<T extends string = string>({
               {filtered.length === 0 ? (
                 <View style={styles.empty}>
                   <Text variant="caption" tone="muted">
-                    No matching option
+                    No matches found
                   </Text>
                 </View>
               ) : null}
@@ -361,7 +371,17 @@ export function MultiSelectField<T extends string = string>({
                     key={opt.value}
                     title={opt.label}
                     subtitle={opt.subtitle}
-                    icon={opt.icon ?? (active ? 'checkbox' : 'square-outline')}
+                    icon={
+                      opt.icon
+                        ? (resolveSelectedIcon(
+                            opt.icon,
+                            active,
+                            (Ionicons as { glyphMap?: Record<string, unknown> }).glyphMap,
+                          ) as keyof typeof Ionicons.glyphMap)
+                        : active
+                          ? 'checkbox'
+                          : 'square-outline'
+                    }
                     iconTone={active ? colors.primaryStrong : opt.tone ?? colors.mutedForeground}
                     trailing={
                       <Ionicons
@@ -378,7 +398,7 @@ export function MultiSelectField<T extends string = string>({
               {filtered.length === 0 ? (
                 <View style={styles.empty}>
                   <Text variant="caption" tone="muted">
-                    {options.length === 0 ? emptyLabel : 'No matching option'}
+                    {options.length === 0 ? emptyLabel : 'No matches found'}
                   </Text>
                 </View>
               ) : null}

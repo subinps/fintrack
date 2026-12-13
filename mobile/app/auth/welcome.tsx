@@ -51,14 +51,14 @@ interface Slide {
 const SLIDES: Slide[] = [
   {
     id: 'ledger',
-    eyebrow: 'CLEAN LEDGER',
+    eyebrow: 'EVERYDAY LEDGER',
     title: 'Every rupee balanced cleanly',
-    subtitle: 'True double-entry accounting disguised as a fast everyday app across bank, cash and cards.',
+    subtitle: 'Track daily spending, cards, cash and goals in one fast app — balanced behind the scenes.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
       { icon: 'checkmark-done-outline', label: 'Always balanced' },
-      { icon: 'swap-horizontal-outline', label: 'Instant transfers' },
+      { icon: 'flash-outline', label: 'Fast quick entry' },
     ],
   },
   {
@@ -418,6 +418,20 @@ export default function WelcomeScreen() {
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Use offline"
+            onPress={() => {
+              void selectionHaptic();
+              router.push('/auth/local-setup');
+            }}
+            hitSlop={8}
+            style={[styles.iconPill, { backgroundColor: colors.card, borderColor: colors.border, paddingHorizontal: space.sm + 2, width: 'auto' }]}
+          >
+            <Text variant="caption" color={colors.primaryStrong}>
+              Skip intro
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={dark ? 'Switch to light preview' : 'Switch to dark preview'}

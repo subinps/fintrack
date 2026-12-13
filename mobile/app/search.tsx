@@ -69,14 +69,16 @@ export default function SearchScreen() {
             <EmptyState
               icon="search-outline"
               title={`Nothing matched “${term.trim()}”`}
-              body="Try a shorter word, a tag, or the account the money moved through."
+              body="Try a shorter word, a tag, or an account name."
+              actionLabel="Add new entry"
+              onAction={() => router.push('/add-transaction')}
             />
           ) : (
             <Card padding={0}>
               {results.data?.transactions.map((hit, index) => (
                 <ListItem
                   key={hit.id}
-                  title={hit.description || 'Untitled transaction'}
+                  title={hit.description || (hit.accountName ? `${hit.accountName} entry` : 'Transaction')}
                   subtitle={`${new Date(hit.date).toLocaleDateString(locale, {
                     day: 'numeric',
                     month: 'short',

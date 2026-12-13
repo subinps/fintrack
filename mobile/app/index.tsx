@@ -171,7 +171,7 @@ export default function IndexScreen() {
             FinTrack
           </Text>
           <Text variant="body" tone="muted" align="center">
-            Double-entry finance, offline or synced
+            Personal finance, offline or synced
           </Text>
         </Animated.View>
       </View>

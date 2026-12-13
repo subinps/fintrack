@@ -4,7 +4,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { alpha, motion, radius, space } from './tokens';
+import { alpha, motion, radius, resolveSelectedIcon, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 const EASE_OUT = Easing.bezier(...motion.easeOut);
@@ -126,7 +126,13 @@ export function SegmentedControl<T extends string>({
           >
             {option.icon ? (
               <Ionicons
-                name={option.icon}
+                name={
+                  resolveSelectedIcon(
+                    option.icon,
+                    active,
+                    (Ionicons as { glyphMap?: Record<string, unknown> }).glyphMap,
+                  ) as keyof typeof Ionicons.glyphMap
+                }
                 size={dense || compact ? 14 : 16}
                 color={active ? colors.primaryStrong : colors.mutedForeground}
               />

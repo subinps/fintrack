@@ -40,6 +40,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
   const actionWidth = 84;
   const translateX = useSharedValue(0);
   const startX = useSharedValue(0);
+  const crossedThreshold = useSharedValue(false);
   const openRef = useRef(false);
   const [revealed, setRevealed] = useState(false);
   const width = actions.length * actionWidth;
@@ -49,7 +50,12 @@ export const SwipeableRow = React.memo(function SwipeableRow({
     setRevealed(false);
     startX.value = 0;
     translateX.value = 0;
-  }, [rowKey, startX, translateX]);
+    crossedThreshold.value = false;
+  }, [rowKey, startX, translateX, crossedThreshold]);
+
+  const triggerDetent = useCallback(() => {
+    void impactHaptic(ImpactFeedbackStyle.Medium);
+  }, []);
 
   const setOpenState = useCallback((next: boolean) => {
     if (next && !openRef.current) {
@@ -68,6 +74,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
         .onStart(() => {
           'worklet';
           startX.value = translateX.value;
+          crossedThreshold.value = translateX.value <= -Math.min(48, width * 0.5);
           runOnJS(lockParentSwipe)(650);
           runOnJS(setRevealed)(true);
         })
@@ -75,6 +82,13 @@ export const SwipeableRow = React.memo(function SwipeableRow({
           'worklet';
           const next = Math.min(0, Math.max(-width - 24, startX.value + event.translationX));
           translateX.value = next;
+          const threshold = -Math.min(48, width * 0.5);
+          if (!crossedThreshold.value && next <= threshold) {
+            crossedThreshold.value = true;
+            runOnJS(triggerDetent)();
+          } else if (crossedThreshold.value && next > threshold + 12) {
+            crossedThreshold.value = false;
+          }
         })
         .onEnd((event) => {
           'worklet';
@@ -88,7 +102,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
           }
           runOnJS(setOpenState)(shouldOpen);
         }),
-    [enabled, actions.length, width, reduceMotion, translateX, startX, setOpenState],
+    [enabled, actions.length, width, reduceMotion, translateX, startX, crossedThreshold, setOpenState, triggerDetent],
   );
 
   const rowStyle = useAnimatedStyle(() => ({

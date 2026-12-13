@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import {
   Card,
   Chip,
@@ -19,6 +20,7 @@ import { useCapitalGains, useTaxSummary } from '../src/hooks/useFinance';
 import { decimalToMinor, formatPercent } from '../src/lib/money';
 
 export default function TaxScreen() {
+  const router = useRouter();
   const { colors, locale, currency } = useTheme();
   const tax = useTaxSummary();
   const gains = useCapitalGains();
@@ -47,7 +49,13 @@ export default function TaxScreen() {
       ) : tax.isLoading ? (
         <SkeletonList rows={4} />
       ) : !data ? (
-        <EmptyState icon="document-text-outline" title="Nothing to file yet" body="Record income and expenses first." />
+        <EmptyState
+          icon="document-text-outline"
+          title="Nothing to file yet"
+          body="Add your income and expenses and FinTrack will estimate your tax picture automatically."
+          actionLabel="Add transaction"
+          onAction={() => router.push('/add-transaction')}
+        />
       ) : (
         <>
           <Card padding={space.xl} style={{ gap: space.md }}>

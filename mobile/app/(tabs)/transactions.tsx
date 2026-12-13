@@ -563,11 +563,11 @@ function ActivityScreenContent() {
           <Card>
             <EmptyState
               icon="receipt-outline"
-              title={search || activeFilterCount > 0 ? 'No matching entries' : 'No transactions here'}
+              title={search || activeFilterCount > 0 ? 'Nothing matched those filters' : "You're all caught up"}
               body={
                 search || activeFilterCount > 0
-                  ? 'Try clearing or widening your active filters.'
-                  : 'Record a double-entry transaction and it shows up here, grouped by day.'
+                  ? 'Try widening your filters or clearing a chip.'
+                  : 'Record your first expense or income and it will show up here, grouped by day.'
               }
               actionLabel={search || activeFilterCount > 0 ? 'Reset filters' : 'Add transaction'}
               onAction={() => (search || activeFilterCount > 0 ? resetAllFilters() : router.push('/add-transaction'))}
@@ -881,7 +881,12 @@ const TransactionRow = React.memo(function TransactionRow({
             </View>
             <View style={styles.rowMain}>
               <Text variant="title" numberOfLines={1}>
-                {entry.description || 'Untitled'}
+                {entry.description ||
+                  (entryKind === 'EXPENSE'
+                    ? debits[0]?.account?.name || 'Expense'
+                    : entryKind === 'INCOME'
+                      ? credits[0]?.account?.name || 'Income'
+                      : debits[0]?.account?.name || credits[0]?.account?.name || 'Transaction')}
               </Text>
               <View style={styles.rowMetaLine}>
                 <Text variant="caption" tone="muted" numberOfLines={1} style={styles.rowFlow}>

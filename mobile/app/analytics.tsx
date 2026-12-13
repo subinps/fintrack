@@ -115,8 +115,8 @@ export default function AnalyticsScreen() {
       ) : (transactions?.length ?? 0) === 0 ? (
         <EmptyState
           icon="analytics-outline"
-          title="No history to chart"
-          body="Add a few transactions and this page fills with monthly bars and where the money went."
+          title="Nothing to chart yet"
+          body="Add a few entries and this page fills with monthly trends and where your money goes."
           actionLabel="Add transaction"
           onAction={() => router.push('/add-transaction')}
         />

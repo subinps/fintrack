@@ -174,7 +174,45 @@ export function useBulkTransactionAction() {
   return useMutation({
     mutationFn: async ({ ids, action }: { ids: number[]; action: 'approve' | 'void' }) =>
       (await api.post('/transactions/bulk', { ids, action })).data,
-    onSuccess: () => {
+    onMutate: async ({ ids }) => {
+      const idSet = new Set(ids);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['mcp', 'drafts'] }),
+        queryClient.cancelQueries({ queryKey: ['transactions', 'drafts'] }),
+      ]);
+      const prevMcpDrafts = queryClient.getQueryData<Transaction[]>(['mcp', 'drafts']);
+      const prevTxDrafts = queryClient.getQueryData<{
+        data: Transaction[];
+        total: number;
+        bySource: unknown[];
+      }>(['transactions', 'drafts']);
+
+      if (Array.isArray(prevMcpDrafts)) {
+        queryClient.setQueryData<Transaction[]>(
+          ['mcp', 'drafts'],
+          prevMcpDrafts.filter((tx) => !idSet.has(tx.id)),
+        );
+      }
+      if (prevTxDrafts && Array.isArray(prevTxDrafts.data)) {
+        const nextRows = prevTxDrafts.data.filter((tx) => !idSet.has(tx.id));
+        const removedCount = prevTxDrafts.data.length - nextRows.length;
+        queryClient.setQueryData(['transactions', 'drafts'], {
+          ...prevTxDrafts,
+          data: nextRows,
+          total: Math.max(0, prevTxDrafts.total - removedCount),
+        });
+      }
+      return { prevMcpDrafts, prevTxDrafts };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.prevMcpDrafts !== undefined) {
+        queryClient.setQueryData(['mcp', 'drafts'], context.prevMcpDrafts);
+      }
+      if (context?.prevTxDrafts !== undefined) {
+        queryClient.setQueryData(['transactions', 'drafts'], context.prevTxDrafts);
+      }
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['mcp', 'drafts'], refetchType: 'all' });
       void queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' });
       void queryClient.invalidateQueries({ queryKey: ['accounts'], refetchType: 'all' });

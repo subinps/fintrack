@@ -31,7 +31,8 @@ import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
-import { COLORS, space, typeScale } from './tokens';
+import { COLORS, resolveSelectedIcon, space, typeScale } from './tokens';
+import { useDeleteTransaction } from '../hooks/useQueries';
 import { computeScaledFontMetrics } from './Text';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
@@ -1086,6 +1087,72 @@ describe('UI rendering and native interaction components', () => {
     } finally {
       getSpy.mockRestore();
       putSpy.mockRestore();
+    }
+  });
+
+  it('resolves selected -outline icons to filled glyphs safely', () => {
+    const glyphMap = { wallet: 1, 'wallet-outline': 1, 'custom-only-outline': 1 };
+    expect(resolveSelectedIcon('wallet-outline', false, glyphMap)).toBe('wallet-outline');
+    expect(resolveSelectedIcon('wallet-outline', true, glyphMap)).toBe('wallet');
+    expect(resolveSelectedIcon('custom-only-outline', true, glyphMap)).toBe('custom-only-outline');
+    expect(resolveSelectedIcon('wallet-outline', true)).toBe('wallet');
+  });
+
+  it('applies optimistic delete updates immediately and rolls back on failure', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+    });
+    const sampleRows = [
+      { id: 1, description: 'Coffee', date: '2026-12-12', splits: [], status: 'COMPLETED' },
+      { id: 2, description: 'Lunch', date: '2026-12-12', splits: [], status: 'COMPLETED' },
+    ];
+    client.setQueryData(['transactions', 'COMPLETED', 200], sampleRows);
+
+    let rejectDelete!: (err: Error) => void;
+    const delSpy = jest.spyOn(api, 'delete').mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        }),
+    );
+
+    let triggerDelete!: (id: number) => void;
+    function Harness() {
+      const del = useDeleteTransaction();
+      triggerDelete = (id) => del.mutate(id);
+      return null;
+    }
+
+    const view = render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+
+    try {
+      act(() => {
+        triggerDelete(1);
+      });
+
+      await waitFor(() => {
+        const cached = client.getQueryData<Array<{ id: number }>>(['transactions', 'COMPLETED', 200]);
+        expect(cached?.map((r) => r.id)).toEqual([2]);
+      });
+
+      await waitFor(() => expect(delSpy).toHaveBeenCalledWith(1));
+
+      act(() => {
+        rejectDelete(new Error('Network down'));
+      });
+
+      await waitFor(() => {
+        const rolledBack = client.getQueryData<Array<{ id: number }>>(['transactions', 'COMPLETED', 200]);
+        expect(rolledBack?.map((r) => r.id)).toEqual([1, 2]);
+      });
+    } finally {
+      view.unmount();
+      delSpy.mockRestore();
+      client.clear();
     }
   });
 });

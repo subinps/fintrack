@@ -511,7 +511,32 @@ export function useDeleteTransaction() {
       const res = await api.delete(`/transactions/${id}`);
       return res.data;
     },
-    onSuccess: () => invalidateLedgerViews(queryClient),
+    onMutate: async (id: number) => {
+      await queryClient.cancelQueries({ queryKey: ['transactions'] });
+      const prevLists = queryClient.getQueriesData<unknown>({ queryKey: ['transactions'] });
+      queryClient.setQueriesData({ queryKey: ['transactions'] }, (old: unknown) => {
+        if (Array.isArray(old)) {
+          return (old as Transaction[]).filter((tx) => tx.id !== id);
+        }
+        if (old && typeof old === 'object' && 'data' in old && Array.isArray((old as TransactionDrafts).data)) {
+          const cur = old as TransactionDrafts;
+          const nextRows = cur.data.filter((tx) => tx.id !== id);
+          return {
+            ...cur,
+            data: nextRows,
+            total: nextRows.length < cur.data.length ? Math.max(0, cur.total - 1) : cur.total,
+          };
+        }
+        return old;
+      });
+      return { prevLists };
+    },
+    onError: (_err, _id, context) => {
+      for (const [key, data] of context?.prevLists ?? []) {
+        queryClient.setQueryData(key, data);
+      }
+    },
+    onSettled: () => invalidateLedgerViews(queryClient),
   });
 }
 
@@ -522,7 +547,43 @@ export function useApproveTransaction() {
       const res = await api.put(`/transactions/${id}/approve`);
       return res.data;
     },
-    onSuccess: () => invalidateLedgerViews(queryClient),
+    onMutate: async (id: number) => {
+      await queryClient.cancelQueries({ queryKey: ['transactions'] });
+      const prevLists = queryClient.getQueriesData<unknown>({ queryKey: ['transactions'] });
+      const prevTx = queryClient.getQueryData<Transaction>(['transaction', id]);
+      let approvedTx: Transaction | undefined = prevTx;
+
+      const draftsCache = queryClient.getQueryData<TransactionDrafts>(['transactions', 'drafts']);
+      if (draftsCache?.data) {
+        approvedTx = approvedTx ?? draftsCache.data.find((tx) => tx.id === id);
+      }
+
+      queryClient.setQueriesData({ queryKey: ['transactions'] }, (old: unknown) => {
+        if (old && typeof old === 'object' && 'data' in old && Array.isArray((old as TransactionDrafts).data)) {
+          const cur = old as TransactionDrafts;
+          const nextRows = cur.data.filter((tx) => tx.id !== id);
+          return {
+            ...cur,
+            data: nextRows,
+            total: nextRows.length < cur.data.length ? Math.max(0, cur.total - 1) : cur.total,
+          };
+        }
+        return old;
+      });
+      if (approvedTx) {
+        queryClient.setQueryData<Transaction>(['transaction', id], { ...approvedTx, status: 'COMPLETED' });
+      }
+      return { prevLists, prevTx };
+    },
+    onError: (_err, id, context) => {
+      for (const [key, data] of context?.prevLists ?? []) {
+        queryClient.setQueryData(key, data);
+      }
+      if (context?.prevTx) {
+        queryClient.setQueryData(['transaction', id], context.prevTx);
+      }
+    },
+    onSettled: () => invalidateLedgerViews(queryClient),
   });
 }
 

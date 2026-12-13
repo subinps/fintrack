@@ -39,10 +39,9 @@ export default function LocalSetup() {
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
     >
       <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
-        <Ionicons name="information-circle-outline" size={18} color={colors.mutedForeground} />
+        <Ionicons name="checkmark-circle-outline" size={18} color={colors.income} />
         <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-          Offline mode keeps accounts, transactions and budgets on the device only. Nothing syncs until
-          you sign in to a server.
+          Starts ready with Cash, Bank Account, Food & Salary so you can log expenses right away — nothing leaves your phone.
         </Text>
       </View>
 

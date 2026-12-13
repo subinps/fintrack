@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
+import Animated, { FadeOutUp, LinearTransition } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { ImpactFeedbackStyle, impactHaptic } from '../../lib/haptics';
 import {
@@ -49,7 +50,7 @@ function formatDraftFlow(entry: Transaction): string {
  */
 export function DraftsInboxView() {
   const router = useRouter();
-  const { colors, locale } = useTheme();
+  const { colors, locale, reduceMotion } = useTheme();
   const snackbar = useSnackbar();
   const drafts = useTransactionDrafts();
   const { proposals, reload: reloadProposals } = useDraftAccountProposals();
@@ -86,6 +87,7 @@ export function DraftsInboxView() {
 
   const approve = (ids: number[]) => {
     if (ids.length === 0) return;
+    void impactHaptic(ImpactFeedbackStyle.Medium);
     bulk.mutate(
       { ids, action: 'approve' },
       {
@@ -102,6 +104,7 @@ export function DraftsInboxView() {
 
   const reject = (ids: number[]) => {
     if (ids.length === 0) return;
+    void impactHaptic(ImpactFeedbackStyle.Light);
     bulk.mutate(
       { ids, action: 'void' },
       {
@@ -143,8 +146,10 @@ export function DraftsInboxView() {
         <Card>
           <EmptyState
             icon="checkmark-done-outline"
-            title="No drafts waiting"
-            body="Pending notification captures, recurring prompts, new account proposals, and agent drafts appear here before hitting your ledger."
+            title="You're all caught up"
+            body="No pending drafts right now. Scan a receipt with AI or enable alerts to draft entries automatically."
+            actionLabel="Scan receipt with AI"
+            onAction={() => router.push('/ai-agent')}
           />
         </Card>
       </ScrollView>
@@ -220,8 +225,13 @@ export function DraftsInboxView() {
         const flowLabel = formatDraftFlow(entry);
         const signedValue = kind === 'EXPENSE' ? -minor(amount) : minor(amount);
         return (
-          <StaggerView key={entry.id} index={index}>
-            <Card padding={space.lg} style={styles.draftCard}>
+          <Animated.View
+            key={entry.id}
+            exiting={reduceMotion ? undefined : FadeOutUp.duration(180)}
+            layout={reduceMotion ? undefined : LinearTransition.duration(200)}
+          >
+            <StaggerView index={index}>
+              <Card padding={space.lg} style={styles.draftCard}>
             <View style={styles.draftHead}>
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={styles.titleRow}>
@@ -267,9 +277,10 @@ export function DraftsInboxView() {
                 disabled={bulk.isPending}
                 onPress={() => reject([entry.id])}
               />
-            </View>
-            </Card>
-          </StaggerView>
+              </View>
+              </Card>
+            </StaggerView>
+          </Animated.View>
         );
       })}
     </ScrollView>

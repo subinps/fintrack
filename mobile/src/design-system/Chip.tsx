@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
-import { alpha, radius, space } from './tokens';
+import { alpha, radius, resolveSelectedIcon, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface ChipProps {
@@ -84,7 +84,17 @@ export const Chip = React.memo(function Chip({
       {check ? (
         <Ionicons name="checkmark" size={14} color={fg} style={styles.check} />
       ) : icon ? (
-        <Ionicons name={icon} size={15} color={fg} />
+        <Ionicons
+          name={
+            resolveSelectedIcon(
+              icon,
+              selected,
+              (Ionicons as { glyphMap?: Record<string, unknown> }).glyphMap,
+            ) as keyof typeof Ionicons.glyphMap
+          }
+          size={15}
+          color={fg}
+        />
       ) : null}
       <Text
         variant={compact ? 'caption' : 'label'}

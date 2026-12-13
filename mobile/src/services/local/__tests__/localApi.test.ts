@@ -1,6 +1,7 @@
 import { handleRequest } from '../router';
 import { mutate, useTestBackend } from '../store';
 import { seedLocalData } from '../extra';
+import { startLocalSession } from '../session';
 import { tickerMatchesFromSearch } from '../ledger';
 
 const call = (method: string, url: string, data?: unknown) => handleRequest(method, url, data);
@@ -1083,5 +1084,18 @@ describe('local API: ticker search', () => {
         );
         const relianceRow = bs.assets.find((row) => row.accountId === holding.id);
         expect(relianceRow?.amount).toBe('25000.00');
+    });
+
+    it('seeds everyday starter accounts when initializing a fresh local session', async () => {
+        useTestBackend();
+        await startLocalSession('Alex');
+        const accounts = ok<{ name: string }[]>(await call('get', '/accounts'));
+        expect(accounts.map((a) => a.name)).toEqual([
+            'Cash',
+            'Bank Account',
+            'Food & Dining',
+            'Shopping & Bills',
+            'Salary',
+        ]);
     });
 });

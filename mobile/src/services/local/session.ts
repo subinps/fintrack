@@ -131,6 +131,18 @@ export async function migrateLegacy(): Promise<{ migrated: boolean; accounts: nu
     return { migrated: true, accounts: accounts.length, transactions: transactions.length };
 }
 
+const STARTER_LOCAL_ACCOUNTS: ReadonlyArray<{
+    name: string;
+    type: Db['accounts'][number]['type'];
+    subType: string;
+}> = [
+    { name: 'Cash', type: 'ASSET', subType: 'Cash' },
+    { name: 'Bank Account', type: 'ASSET', subType: 'Bank' },
+    { name: 'Food & Dining', type: 'EXPENSE', subType: 'Food' },
+    { name: 'Shopping & Bills', type: 'EXPENSE', subType: 'Bills' },
+    { name: 'Salary', type: 'INCOME', subType: 'Salary' },
+];
+
 export async function startLocalSession(name: string) {
     const displayName = String(name ?? '').trim() || 'Local User';
     await migrateLegacy().catch(() => undefined);
@@ -146,6 +158,20 @@ export async function startLocalSession(name: string) {
                     key: category.key,
                     isSystem: category.isSystem,
                     color: null,
+                });
+            }
+        }
+        if (state.accounts.length === 0) {
+            const now = new Date().toISOString();
+            for (const starter of STARTER_LOCAL_ACCOUNTS) {
+                state.accounts.push({
+                    id: nextId(state, 'account'),
+                    name: starter.name,
+                    type: starter.type,
+                    subType: starter.subType,
+                    currency: 'INR',
+                    isArchived: false,
+                    createdAt: now,
                 });
             }
         }
