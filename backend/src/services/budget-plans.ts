@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { calendarDay, utcDayStart, zonedDateParts, zonedDayStart, zonedMonthKey } from '../lib/dates';
@@ -87,6 +88,25 @@ export function daysBetween(from: Date, to: Date): number {
  * For an expense account that is money spent; for an asset or investment account it is
  * money paid in; for a liability it is the repayment. Income accounts sum negative.
  */
+/** Batch spend per account over one window in a single groupBy query. */
+async function spendByAccountsInWindow(
+    userId: string,
+    accountIds: number[],
+    window: PlanWindow,
+): Promise<Map<number, bigint>> {
+    if (accountIds.length === 0) return new Map();
+    const rows = await prisma.transactionSplit.groupBy({
+        by: ['accountId'],
+        where: {
+            accountId: { in: accountIds },
+            account: { userId },
+            transaction: { userId, status: 'COMPLETED', deletedAt: null, date: { gte: window.start, lt: window.end } },
+        },
+        _sum: { amount: true },
+    });
+    return new Map(rows.map((r) => [r.accountId, r._sum.amount ?? 0n]));
+}
+
 export async function spendInWindow(userId: string, accountId: number, window: PlanWindow): Promise<bigint> {
     const aggregate = await prisma.transactionSplit.aggregate({
         where: {
@@ -285,17 +305,20 @@ function monthsBack(year: number, month: number, back: number): { year: number; 
 }
 
 /** Median of the last three full months' income, floored at the current month's income. */
-export async function referenceIncome(userId: string, window: PlanWindow, timeZone: string): Promise<bigint> {
-    const current = await incomeInWindow(userId, window);
+export async function referenceIncome(userId: string, window: PlanWindow, _timeZone: string): Promise<bigint> {
     const year = window.start.getUTCFullYear();
     const month = window.start.getUTCMonth() + 1;
-    const months: bigint[] = [];
-    for (let back = 1; back <= 3; back += 1) {
+    const priorWindows = [1, 2, 3].map((back) => {
         const previous = monthsBack(year, month, back);
-        const start = new Date(Date.UTC(previous.year, previous.month - 1, 1));
-        const end = new Date(Date.UTC(previous.year, previous.month, 1));
-        months.push(await incomeInWindow(userId, { start, end }));
-    }
+        return {
+            start: new Date(Date.UTC(previous.year, previous.month - 1, 1)),
+            end: new Date(Date.UTC(previous.year, previous.month, 1)),
+        };
+    });
+    const [current, ...months] = await Promise.all([
+        incomeInWindow(userId, window),
+        ...priorWindows.map((w) => incomeInWindow(userId, w)),
+    ]);
     months.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const median = months[1] ?? 0n;
     return current > median ? current : median;
@@ -323,30 +346,24 @@ export async function computePlanStatus(
     const daysLeft = Math.max(0, totalDays - elapsedDays);
 
     const lineAccountIds = [...new Set(plan.lines.flatMap((line) => line.accountIds ?? []))];
-    const currentSpendEntries = await Promise.all(lineAccountIds.map((accountId) => spendInWindow(userId, accountId, window)));
-    const spendByAccount = new Map(lineAccountIds.map((accountId, i) => [accountId, currentSpendEntries[i]]));
-
     const rolloverLines = plan.lines.filter((line) => line.rollover && (line.accountIds?.length ?? 0) > 0);
+    const rolloverAccountIds = [...new Set(rolloverLines.flatMap((line) => line.accountIds ?? []))];
+    const priorWindows = rolloverLines.length > 0 ? previousMonthWindows(now, zone, plan.anchorMonth) : [];
+
+    const [spendByAccount, ...priorMaps] = await Promise.all([
+        spendByAccountsInWindow(userId, lineAccountIds, window),
+        ...priorWindows.map((pw) => spendByAccountsInWindow(userId, rolloverAccountIds, pw)),
+    ]);
+
     const carryByLine = new Map<string, bigint>();
     if (rolloverLines.length > 0) {
-        const priorWindows = previousMonthWindows(now, zone, plan.anchorMonth);
-        const spentIn = async (accountIds: number[], target: PlanWindow): Promise<bigint> => {
-            const amounts = await Promise.all(accountIds.map((accountId) => spendInWindow(userId, accountId, target)));
-            return amounts.reduce((sum, amount) => sum + amount, 0n);
-        };
-        const priorKeys = new Map<string, { accountIds: number[]; window: PlanWindow }>();
-        for (const line of rolloverLines) {
-            for (const prior of priorWindows) {
-                priorKeys.set(`${line.id}|${prior.start.getTime()}`, { accountIds: line.accountIds ?? [], window: prior });
-            }
-        }
-        const priorValues = await Promise.all([...priorKeys.values()].map((entry) => spentIn(entry.accountIds, entry.window)));
-        const priorSpend = new Map([...priorKeys.keys()].map((key, i) => [key, priorValues[i]]));
         for (const line of rolloverLines) {
             let carry = 0n;
-            for (const prior of priorWindows) {
+            const ids = line.accountIds ?? [];
+            for (let wi = 0; wi < priorWindows.length; wi += 1) {
                 const base = baseTarget(line, mode, income);
-                const spent = priorSpend.get(`${line.id}|${prior.start.getTime()}`) ?? 0n;
+                const winMap = priorMaps[wi];
+                const spent = ids.reduce((sum, accountId) => sum + (winMap.get(accountId) ?? 0n), 0n);
                 const remaining = base - spent;
                 carry = carry + remaining < 0n ? 0n : carry + remaining;
                 if (line.rolloverCapPaise != null && carry > line.rolloverCapPaise) carry = line.rolloverCapPaise;
@@ -681,6 +698,26 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
     }
 
     const idMap = new Map<string, string>();
+    const prepared = nodes.map((node) => {
+        const id = crypto.randomUUID();
+        if (node.id) idMap.set(node.id, id);
+        return { id, node };
+    });
+    const insertedIds = new Set<string>();
+    const pending = prepared.map((entry) => ({
+        id: entry.id,
+        planId: plan.id,
+        parentId: entry.node.parentId ? (idMap.get(entry.node.parentId) ?? null) : null,
+        accountIds: [...new Set(entry.node.line.accountIds ?? [])],
+        label: entry.node.line.label ?? null,
+        percent: entry.node.line.percent ?? null,
+        targetPaise: entry.node.line.targetPaise != null ? BigInt(entry.node.line.targetPaise) : 0n,
+        rollover: entry.node.line.rollover ?? plan.rolloverDefault,
+        rolloverCapPaise: entry.node.line.rolloverCapPaise != null ? BigInt(entry.node.line.rolloverCapPaise) : null,
+        order: entry.node.line.order ?? 0,
+        notes: entry.node.line.notes ?? null,
+    }));
+
     await prisma.$transaction(async (tx) => {
         const bumped = await tx.budgetPlan.updateMany({
             where: { id: plan.id, deletedAt: null, version: version ?? plan.version },
@@ -690,23 +727,13 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
             throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
         }
         await tx.budgetLine.deleteMany({ where: { planId: plan.id } });
-        for (const node of nodes) {
-            const parentId = node.parentId ? (idMap.get(node.parentId) ?? null) : null;
-            const created = await tx.budgetLine.create({
-                data: {
-                    planId: plan.id,
-                    parentId,
-                    accountIds: [...new Set(node.line.accountIds ?? [])],
-                    label: node.line.label ?? null,
-                    percent: node.line.percent ?? null,
-                    targetPaise: node.line.targetPaise != null ? BigInt(node.line.targetPaise) : 0n,
-                    rollover: node.line.rollover ?? plan.rolloverDefault,
-                    rolloverCapPaise: node.line.rolloverCapPaise != null ? BigInt(node.line.rolloverCapPaise) : null,
-                    order: node.line.order ?? 0,
-                    notes: node.line.notes ?? null,
-                },
-            });
-            if (node.id) idMap.set(node.id, created.id);
+        while (insertedIds.size < pending.length) {
+            const batch = pending.filter(
+                (row) => !insertedIds.has(row.id) && (row.parentId === null || insertedIds.has(row.parentId)),
+            );
+            if (batch.length === 0) break;
+            await tx.budgetLine.createMany({ data: batch });
+            for (const row of batch) insertedIds.add(row.id);
         }
     });
     emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });

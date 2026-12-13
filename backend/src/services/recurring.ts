@@ -484,6 +484,12 @@ export async function processRecurringRule(
         const remainingRuns = rule.maxRuns === null ? Number.POSITIVE_INFINITY : Math.max(rule.maxRuns - rule.runCount, 0);
         const work = dueDates.slice(0, Number.isFinite(remainingRuns) ? remainingRuns : dueDates.length);
 
+        const existingOccurrences = await client.recurringOccurrence.findMany({
+            where: { ruleId: rule.id, dueDate: { in: work.map((d) => applyWeekendPolicy(d, rule.weekendPolicy as WeekendPolicy)) } },
+            select: { dueDate: true },
+        });
+        const seenDates = new Set(existingOccurrences.map((o) => o.dueDate.getTime()));
+
         const skip: Date[] = [];
         if (rule.catchUp === 'SKIP') {
             skip.push(...work);
@@ -491,14 +497,30 @@ export async function processRecurringRule(
             skip.push(...work.slice(0, -1));
         }
 
+        const skipInsertRows: { ruleId: string; dueDate: Date; status: 'SKIPPED'; note: string }[] = [];
+        const skipUpdateDates: Date[] = [];
         for (const rawDate of skip) {
             const dueDate = applyWeekendPolicy(rawDate, rule.weekendPolicy as WeekendPolicy);
-            await client.recurringOccurrence.upsert({
-                where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
-                create: { ruleId: rule.id, dueDate, status: 'SKIPPED', note: `Missed run skipped (catch-up: ${rule.catchUp})` },
-                update: { status: 'SKIPPED', note: `Missed run skipped (catch-up: ${rule.catchUp})` },
-            });
+            if (seenDates.has(dueDate.getTime())) skipUpdateDates.push(dueDate);
+            else {
+                skipInsertRows.push({
+                    ruleId: rule.id,
+                    dueDate,
+                    status: 'SKIPPED',
+                    note: `Missed run skipped (catch-up: ${rule.catchUp})`,
+                });
+                seenDates.add(dueDate.getTime());
+            }
             outcome.skipped += 1;
+        }
+        if (skipInsertRows.length > 0) {
+            await client.recurringOccurrence.createMany({ data: skipInsertRows, skipDuplicates: true });
+        }
+        if (skipUpdateDates.length > 0) {
+            await client.recurringOccurrence.updateMany({
+                where: { ruleId: rule.id, dueDate: { in: skipUpdateDates } },
+                data: { status: 'SKIPPED', note: `Missed run skipped (catch-up: ${rule.catchUp})` },
+            });
         }
 
         const toPost = work.filter((date) => !skip.includes(date));
@@ -508,10 +530,7 @@ export async function processRecurringRule(
             const rawDate = toPost[occIdx];
             const adjusted = applyWeekendPolicy(rawDate, rule.weekendPolicy as WeekendPolicy);
             const dueDate = adjusted.getTime() > today.getTime() ? today : adjusted;
-            const existing = await client.recurringOccurrence.findUnique({
-                where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
-            });
-            if (existing) continue;
+            if (seenDates.has(dueDate.getTime())) continue;
 
             const savepoint = `recurring_occ_${occIdx}`;
             if (supportsSavepoints) await client.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
@@ -633,16 +652,22 @@ export async function runRecurringSweep(now: Date = new Date()): Promise<{ proce
 
     let posted = 0;
     let failed = 0;
-    for (const rule of due) {
-        try {
-            const result = await processRecurringRule(rule.id, { now });
-            posted += result.posted + result.pending;
-            failed += result.failed;
-        } catch (error) {
-            failed += 1;
-            logger.error({ err: error, ruleId: rule.id }, 'recurring rule processing failed');
-        }
-    }
+    const CONCURRENCY = 5;
+    await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, due.length) }, async (_, workerIdx) => {
+            for (let i = workerIdx; i < due.length; i += CONCURRENCY) {
+                const rule = due[i];
+                try {
+                    const result = await processRecurringRule(rule.id, { now });
+                    posted += result.posted + result.pending;
+                    failed += result.failed;
+                } catch (error) {
+                    failed += 1;
+                    logger.error({ err: error, ruleId: rule.id }, 'recurring rule processing failed');
+                }
+            }
+        }),
+    );
     return { processed: due.length, posted, failed };
 }
 

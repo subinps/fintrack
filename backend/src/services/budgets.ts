@@ -470,11 +470,11 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
     const budgets = await prisma.budget.findMany({ where: { userId, deletedAt: null }, include: { items: true } });
     if (budgets.length === 0) return 0;
 
-    let sent = 0;
     const index = await accountIndex(userId);
+    const statuses = await Promise.all(budgets.map((budget) => computeBudgetStatus(userId, budget, now, index)));
 
-    for (const budget of budgets) {
-        const status = await computeBudgetStatus(userId, budget, now, index);
+    const candidates: { itemId: string; itemName: string; periodStart: Date; threshold: number; spentPaise: bigint; limitPaise: bigint }[] = [];
+    for (const status of statuses) {
         const flat: ItemStatus[] = [];
         const walk = (items: ItemStatus[]) => items.forEach((item) => { flat.push(item); walk(item.children); });
         walk(status.items);
@@ -486,28 +486,51 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
                 if (item.percentUsed >= threshold) crossed.add(threshold);
             }
             if (item.spentPaise > item.limitPaise) crossed.add(101);
-
             for (const threshold of crossed) {
-                const created = await prisma.budgetAlertLog.createMany({
-                    data: [{ itemId: item.id, periodStart: status.periodStart, threshold }],
-                    skipDuplicates: true,
+                candidates.push({
+                    itemId: item.id,
+                    itemName: item.name,
+                    periodStart: status.periodStart,
+                    threshold,
+                    spentPaise: item.spentPaise,
+                    limitPaise: item.limitPaise,
                 });
-                if (created.count === 0) continue;
-
-                const copy = THRESHOLDS.find((entry) => entry.threshold === threshold) ?? THRESHOLDS[THRESHOLDS.length - 1];
-                await createNotification({
-                    userId,
-                    type: 'BUDGET',
-                    title: copy.title,
-                    body: copy.body(item.name, `₹${formatPaise(item.spentPaise)}`, `₹${formatPaise(item.limitPaise)}`),
-                    href: '/?tab=budgets',
-                });
-                sent += 1;
             }
         }
     }
 
-    return sent;
+    if (candidates.length === 0) return 0;
+
+    const existingLogs = await prisma.budgetAlertLog.findMany({
+        where: {
+            itemId: { in: [...new Set(candidates.map((c) => c.itemId))] },
+            periodStart: { in: [...new Set(candidates.map((c) => c.periodStart))] },
+        },
+        select: { itemId: true, periodStart: true, threshold: true },
+    });
+    const logged = new Set(existingLogs.map((l) => `${l.itemId}:${l.periodStart.getTime()}:${l.threshold}`));
+    const fresh = candidates.filter((c) => !logged.has(`${c.itemId}:${c.periodStart.getTime()}:${c.threshold}`));
+    if (fresh.length === 0) return 0;
+
+    await prisma.budgetAlertLog.createMany({
+        data: fresh.map((c) => ({ itemId: c.itemId, periodStart: c.periodStart, threshold: c.threshold })),
+        skipDuplicates: true,
+    });
+
+    await Promise.all(
+        fresh.map((c) => {
+            const copy = THRESHOLDS.find((entry) => entry.threshold === c.threshold) ?? THRESHOLDS[THRESHOLDS.length - 1];
+            return createNotification({
+                userId,
+                type: 'BUDGET',
+                title: copy.title,
+                body: copy.body(c.itemName, `₹${formatPaise(c.spentPaise)}`, `₹${formatPaise(c.limitPaise)}`),
+                href: '/?tab=budgets',
+            });
+        }),
+    );
+
+    return fresh.length;
 }
 
 export interface SafeToSpend {
@@ -520,26 +543,42 @@ export interface SafeToSpend {
 }
 
 export async function safeToSpend(userId: string, horizonDays = 30, now: Date = new Date()): Promise<SafeToSpend> {
-    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, type: true, subType: true } });
+    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, type: true, subType: true, dueDate: true } });
     const liquidIds = accounts
         .filter((account) => account.type === 'ASSET' && matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
         .map((account) => account.id);
+    const horizonEnd = new Date(now.getTime() + horizonDays * 86_400_000);
+    const dueSoonIds = accounts
+        .filter((account) => account.type === 'LIABILITY' && account.dueDate && account.dueDate.getTime() < horizonEnd.getTime())
+        .map((account) => account.id);
 
-    const [liquidAgg, budgets, occurrences, liabilities] = await Promise.all([
-        prisma.transactionSplit.aggregate({
-            where: { accountId: { in: liquidIds }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
-            _sum: { amount: true },
-        }),
+    const [liquidAgg, budgets, occurrences, debtRows] = await Promise.all([
+        liquidIds.length > 0
+            ? prisma.transactionSplit.aggregate({
+                  where: { accountId: { in: liquidIds }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+                  _sum: { amount: true },
+              })
+            : Promise.resolve({ _sum: { amount: 0n } }),
         budgetOverview(userId, now),
         prisma.recurringOccurrence.findMany({
             where: {
                 rule: { userId, isActive: true },
                 status: 'PENDING',
-                dueDate: { gte: startOfUtcDay(now), lt: new Date(now.getTime() + horizonDays * 86_400_000) },
+                dueDate: { gte: startOfUtcDay(now), lt: horizonEnd },
             },
             include: { rule: { select: { template: true } } },
         }),
-        prisma.account.findMany({ where: { userId, type: 'LIABILITY' }, select: { id: true, dueDate: true } }),
+        dueSoonIds.length > 0
+            ? prisma.transactionSplit.groupBy({
+                  by: ['accountId'],
+                  where: {
+                      accountId: { in: dueSoonIds },
+                      account: { userId },
+                      transaction: { userId, status: 'COMPLETED', deletedAt: null },
+                  },
+                  _sum: { amount: true },
+              })
+            : Promise.resolve([]),
     ]);
 
     const liquid = liquidAgg._sum.amount ?? 0n;
@@ -554,19 +593,9 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
         }
     }
 
-    // Only debts with a due date inside the horizon are reserved; a long mortgage is not cash due this month.
-    const horizonEnd = new Date(now.getTime() + horizonDays * 86_400_000);
-    const dueSoon = liabilities.filter((account) => account.dueDate && account.dueDate.getTime() < horizonEnd.getTime());
     let debts = 0n;
-    for (const account of dueSoon) {
-        const aggregate = await prisma.transactionSplit.aggregate({
-            where: {
-                accountId: account.id,
-                transaction: { userId, status: 'COMPLETED', deletedAt: null },
-            },
-            _sum: { amount: true },
-        });
-        const owed = -(aggregate._sum.amount ?? 0n);
+    for (const row of debtRows) {
+        const owed = -(row._sum.amount ?? 0n);
         if (owed > 0n) debts += owed;
     }
     return {

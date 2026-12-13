@@ -94,6 +94,7 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
             { userId: attackerId, accountId: 10, accountType: 'EXPENSE', amount: 1_000_00n },
         ];
 
+        const prevGroupBy = (prisma.transactionSplit as any).groupBy;
         (prisma.transactionSplit as any).aggregate = async (args: any) => {
             capturedWheres.push(args.where);
             const txFilter = args?.where?.transaction ?? {};
@@ -109,6 +110,21 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
                 .reduce((sum, split) => sum + split.amount, 0n);
             return { _sum: { amount: total } };
         };
+        (prisma.transactionSplit as any).groupBy = async (args: any) => {
+            capturedWheres.push(args.where);
+            const ids: number[] = args?.where?.accountId?.in ?? [];
+            const txFilter = args?.where?.transaction ?? {};
+            const accFilter = args?.where?.account ?? {};
+            const sums = new Map<number, bigint>();
+            for (const split of mockSplits) {
+                if (ids.length > 0 && !ids.includes(split.accountId)) continue;
+                if (txFilter.userId && split.userId !== txFilter.userId) continue;
+                if (accFilter.userId && split.userId !== accFilter.userId) continue;
+                sums.set(split.accountId, (sums.get(split.accountId) ?? 0n) + split.amount);
+            }
+            return [...sums.entries()].map(([accountId, amount]) => ({ accountId, _sum: { amount } }));
+        };
+        try {
 
         const status = await computePlanStatus(
             attackerId,
@@ -149,9 +165,14 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
         );
 
         assert.equal(status.totalSpentPaise, 0n);
-        const spendQuery = capturedWheres.find((where) => where?.accountId === 999);
-        assert.ok(spendQuery, 'expected spendInWindow query for accountId 999');
+        const spendQuery = capturedWheres.find(
+            (where) => where?.accountId === 999 || (Array.isArray(where?.accountId?.in) && where.accountId.in.includes(999)),
+        );
+        assert.ok(spendQuery, 'expected batched spend query for accountId 999');
         assert.equal(spendQuery.transaction.userId, attackerId);
         assert.equal(spendQuery.account?.userId, attackerId);
+        } finally {
+            (prisma.transactionSplit as any).groupBy = prevGroupBy;
+        }
     });
 });

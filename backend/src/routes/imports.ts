@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { assertOwnedAccounts, LedgerError, postTransaction } from '../services/ledger';
+import { assertOwnedAccounts, emitTransactionPosted, LedgerError, postTransaction } from '../services/ledger';
 import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { canonicalSubType } from '../lib/categories';
@@ -313,6 +313,21 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
             for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
         }
 
+        const distinctCats = [
+            ...new Set(toPost.map((row) => row.categoryAccountId).filter((id): id is number => id != null)),
+        ];
+        if (distinctCats.length > 0) {
+            await assertOwnedAccounts(userId, distinctCats);
+        }
+
+        const prepared: {
+            index: number;
+            row: (typeof toPost)[number];
+            paise: bigint;
+            key: string;
+            categoryId: number;
+        }[] = [];
+
         for (let index = 0; index < toPost.length; index += 1) {
             const row = toPost[index];
             try {
@@ -326,38 +341,98 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     result.skipped += 1;
                     continue;
                 }
+                const parsedDate = new Date(`${row.date}T12:00:00Z`);
+                if (Number.isNaN(parsedDate.getTime())) {
+                    throw new LedgerError(400, 'INVALID_DATE', 'Invalid date on row.');
+                }
 
                 let categoryId = row.categoryAccountId ?? null;
                 if (!categoryId) {
                     const rule = ruleMatcher(row.description);
                     categoryId = rule?.accountId ?? (await ensureUncategorised(paise < 0n ? 'EXPENSE' : 'INCOME'));
-                } else {
-                    await assertOwnedAccounts(userId, [categoryId]);
                 }
-
-                const created = await postTransaction({
-                    userId,
-                    description: row.description,
-                    date: new Date(`${row.date}T12:00:00Z`),
-                    source: 'IMPORT',
-                    idempotencyKey: key,
-                    lines: [
-                        { accountId, amount: paise },
-                        { accountId: categoryId, amount: -paise },
-                    ],
-                });
-
-                if (mode === 'statement') {
-                    await prisma.transactionSplit.updateMany({
-                        where: { transactionId: created.id, accountId },
-                        data: { reconciledAt: new Date(), statementRunId: `statement:${new Date().toISOString().slice(0, 10)}` },
-                    });
-                }
-                result.posted += 1;
                 knownKeys.add(key);
+                prepared.push({ index, row, paise, key, categoryId });
             } catch (error) {
                 result.failed.push({ index, error: error instanceof Error ? error.message : 'Could not post this row.' });
             }
+        }
+
+        const CHUNK_SIZE = 50;
+        const createdIds: number[] = [];
+        const createdEvents: { id: number; userId: string; status: string }[] = [];
+        const statementTag = mode === 'statement' ? `statement:${new Date().toISOString().slice(0, 10)}` : null;
+
+        for (let offset = 0; offset < prepared.length; offset += CHUNK_SIZE) {
+            const chunk = prepared.slice(offset, offset + CHUNK_SIZE);
+            try {
+                const chunkCreated = await prisma.$transaction(async (tx) => {
+                    const posted: { id: number; userId: string; status: string }[] = [];
+                    for (const item of chunk) {
+                        const created = await postTransaction({
+                            userId,
+                            description: item.row.description,
+                            date: new Date(`${item.row.date}T12:00:00Z`),
+                            source: 'IMPORT',
+                            idempotencyKey: item.key,
+                            lines: [
+                                { accountId, amount: item.paise },
+                                { accountId: item.categoryId, amount: -item.paise },
+                            ],
+                            client: tx,
+                            skipOwnershipCheck: true,
+                        });
+                        posted.push({ id: created.id, userId: created.userId, status: created.status });
+                    }
+                    if (statementTag && posted.length > 0) {
+                        await tx.transactionSplit.updateMany({
+                            where: { transactionId: { in: posted.map((c) => c.id) }, accountId },
+                            data: { reconciledAt: new Date(), statementRunId: statementTag },
+                        });
+                    }
+                    return posted;
+                });
+                for (const c of chunkCreated) {
+                    createdIds.push(c.id);
+                    createdEvents.push(c);
+                }
+                result.posted += chunkCreated.length;
+            } catch {
+                // Fall back row-by-row for this chunk so one bad row never aborts valid neighbors.
+                for (const item of chunk) {
+                    try {
+                        const created = await postTransaction({
+                            userId,
+                            description: item.row.description,
+                            date: new Date(`${item.row.date}T12:00:00Z`),
+                            source: 'IMPORT',
+                            idempotencyKey: item.key,
+                            lines: [
+                                { accountId, amount: item.paise },
+                                { accountId: item.categoryId, amount: -item.paise },
+                            ],
+                            skipOwnershipCheck: true,
+                        });
+                        if (statementTag) {
+                            await prisma.transactionSplit.updateMany({
+                                where: { transactionId: created.id, accountId },
+                                data: { reconciledAt: new Date(), statementRunId: statementTag },
+                            });
+                        }
+                        createdIds.push(created.id);
+                        createdEvents.push({ id: created.id, userId: created.userId, status: created.status });
+                        result.posted += 1;
+                    } catch (error) {
+                        result.failed.push({
+                            index: item.index,
+                            error: error instanceof Error ? error.message : 'Could not post this row.',
+                        });
+                    }
+                }
+            }
+        }
+        for (const ev of createdEvents) {
+            emitTransactionPosted(ev, 'IMPORT');
         }
 
         res.json(result);

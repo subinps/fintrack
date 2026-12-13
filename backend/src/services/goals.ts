@@ -31,21 +31,12 @@ async function accountBalance(accountId: number): Promise<bigint> {
     return aggregate._sum.amount ?? 0n;
 }
 
-export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<GoalProgress> {
-    let progress = goal.savedPaise;
-    let accountName: string | null = null;
-
-    if (goal.linkedAccountId) {
-        const account = await prisma.account.findFirst({
-            where: { id: goal.linkedAccountId, userId: goal.userId },
-            select: { name: true },
-        });
-        if (account) {
-            accountName = account.name;
-            progress = await accountBalance(goal.linkedAccountId);
-        }
-    }
-
+function buildGoalProgress(
+    goal: Goal,
+    now: Date,
+    accountName: string | null,
+    progress: bigint,
+): GoalProgress {
     const target = goal.targetAmount;
     const remaining = target - progress;
     const percent = target > 0n ? Math.min(100, Number((progress * 10_000n) / target) / 100) : 0;
@@ -65,7 +56,6 @@ export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<
         }
         if (!done && monthsLeft === 0 && remaining > 0n) status = 'BEHIND';
         if (!done && monthsLeft > 0 && requiredMonthly != null && requiredMonthly > 0n) {
-            // Without a contribution schedule we cannot judge pace; only flag when the deadline passed.
             status = 'ON_TRACK';
         }
     }
@@ -90,14 +80,63 @@ export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<
     };
 }
 
+export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<GoalProgress> {
+    let progress = goal.savedPaise;
+    let accountName: string | null = null;
+
+    if (goal.linkedAccountId) {
+        const account = await prisma.account.findFirst({
+            where: { id: goal.linkedAccountId, userId: goal.userId },
+            select: { name: true },
+        });
+        if (account) {
+            accountName = account.name;
+            progress = await accountBalance(goal.linkedAccountId);
+        }
+    }
+
+    return buildGoalProgress(goal, now, accountName, progress);
+}
+
 export async function goalList(userId: string, now: Date = new Date()): Promise<GoalProgress[]> {
     const goals = await prisma.goal.findMany({
         where: { userId, archivedAt: null },
         orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }],
     });
-    const result: GoalProgress[] = [];
-    for (const goal of goals) result.push(await goalProgress(goal, now));
-    return result;
+    const linkedIds = [...new Set(goals.map((g) => g.linkedAccountId).filter((id): id is number => id != null))];
+    if (linkedIds.length === 0) {
+        return goals.map((goal) => buildGoalProgress(goal, now, null, goal.savedPaise));
+    }
+
+    const [accounts, balances] = await Promise.all([
+        prisma.account.findMany({
+            where: { id: { in: linkedIds }, userId },
+            select: { id: true, name: true },
+        }),
+        prisma.transactionSplit.groupBy({
+            by: ['accountId'],
+            where: {
+                accountId: { in: linkedIds },
+                account: { userId },
+                transaction: { userId, status: 'COMPLETED', deletedAt: null },
+            },
+            _sum: { amount: true },
+        }),
+    ]);
+    const nameMap = new Map(accounts.map((a) => [a.id, a.name]));
+    const balanceMap = new Map(balances.map((b) => [b.accountId, b._sum.amount ?? 0n]));
+
+    return goals.map((goal) => {
+        if (goal.linkedAccountId && nameMap.has(goal.linkedAccountId)) {
+            return buildGoalProgress(
+                goal,
+                now,
+                nameMap.get(goal.linkedAccountId) ?? null,
+                balanceMap.get(goal.linkedAccountId) ?? 0n,
+            );
+        }
+        return buildGoalProgress(goal, now, null, goal.savedPaise);
+    });
 }
 
 export interface GoalHistoryEntry {

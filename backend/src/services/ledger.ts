@@ -34,6 +34,7 @@ export interface PostTransactionInput {
     idempotencyKey?: string | null;
     actor?: string;
     client?: Prisma.TransactionClient;
+    skipOwnershipCheck?: boolean;
 }
 
 export interface UpdateTransactionInput {
@@ -46,6 +47,7 @@ export interface UpdateTransactionInput {
     status?: TransactionStatusValue;
     actor?: string;
     client?: Prisma.TransactionClient;
+    skipOwnershipCheck?: boolean;
 }
 
 type Db = Prisma.TransactionClient;
@@ -186,7 +188,9 @@ export function emitTransactionPosted(
 
 export async function postTransaction(input: PostTransactionInput) {
     assertBalanced(input.lines);
-    await assertOwnedAccounts(input.userId, input.lines.map((line) => line.accountId), input.client ?? prisma);
+    if (!input.skipOwnershipCheck) {
+        await assertOwnedAccounts(input.userId, input.lines.map((line) => line.accountId), input.client ?? prisma);
+    }
 
     const run = async (client: Db) => {
         const created = await client.transaction.create({
