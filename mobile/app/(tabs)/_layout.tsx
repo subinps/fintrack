@@ -153,7 +153,7 @@ const TabBarButton = React.memo(function TabBarButton({
   );
 });
 
-function FinTrackTabBar({ state, navigation }: BottomTabBarProps) {
+function FyndTabBar({ state, navigation }: BottomTabBarProps) {
   const { colors, tabLayout } = useTheme();
   const { token, isLocalMode } = useAuth();
   const draftsQuery = useTransactionDrafts({ enabled: Boolean(token || isLocalMode) });
@@ -216,7 +216,7 @@ export default function TabLayout() {
     <Tabs
       backBehavior="initialRoute"
       detachInactiveScreens={false}
-      tabBar={(props) => <FinTrackTabBar {...props} />}
+      tabBar={(props) => <FyndTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         lazy: true,

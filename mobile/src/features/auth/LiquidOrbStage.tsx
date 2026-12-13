@@ -68,7 +68,7 @@ export function deriveThemeLiquidPalette(baseColor: string) {
 }
 
 /**
- * 3D-shaded floating gradient sphere matching FinTrack's live theme accent.
+ * 3D-shaded floating gradient sphere matching Fynd Money's live theme accent.
  */
 export function FloatingSphereOrb({
   size,
@@ -88,7 +88,7 @@ export function FloatingSphereOrb({
   const { colors, reduceMotion } = useTheme();
   const palette = deriveThemeLiquidPalette(color || colors.primarySolid || colors.primary);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const gradId = `fintrack_orb_${variant}_${uid}`;
+  const gradId = `fynd_orb_${variant}_${uid}`;
   const floatY = useSharedValue(0);
   const pulse = useSharedValue(1);
 
@@ -227,7 +227,7 @@ export function LiquidAuthHeroHeader({
             <View style={styles.brandBadge}>
               <Ionicons name="wallet" size={15} color="#FFFFFF" />
               <Text variant="label" color="#FFFFFF">
-                FinTrack
+                Fynd.money
               </Text>
             </View>
           )}

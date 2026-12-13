@@ -89,17 +89,17 @@ export const FEATURE_HELP = {
   myPostingAccount: {
     title: 'My posting account',
     summary:
-      'Your fixed personal Bank, Wallet, or Card account for this group. FinTrack uses it when posting your share or settlement. Expense, Asset, Liability, and Income category accounts differ per entry, so Auto-post prompts you to choose them rather than guessing.',
+      'Your fixed personal Bank, Wallet, or Card account for this group. Fynd Money uses it when posting your share or settlement. Expense, Asset, Liability, and Income category accounts differ per entry, so Auto-post prompts you to choose them rather than guessing.',
     example:
-      'Set HDFC Savings here. When Bob adds "Internet Bill ₹1,000", FinTrack pairs HDFC Savings/Receivable once you select your Utilities Expense account.',
+      'Set HDFC Savings here. When Bob adds "Internet Bill ₹1,000", Fynd Money pairs HDFC Savings/Receivable once you select your Utilities Expense account.',
   },
   postingMode: {
     title: 'Group posting & approval rules',
-    summary: 'Controls when group entries move into each FinTrack member’s personal books:',
+    summary: 'Controls when group entries move into each Fynd Money member’s personal books:',
     bullets: [
       'Draft: Everyone posts their own share manually when ready.',
       'Auto post: Immediately posts the creator’s share (and others’ shares when an explicit category account applies).',
-      'Approve first: Holds new items until every active FinTrack member approves.',
+      'Approve first: Holds new items until every active Fynd Money member approves.',
     ],
   },
   crossNet: {
@@ -114,7 +114,7 @@ export const FEATURE_HELP = {
     summary:
       'Receipts attach directly to shared entries (stored on Cloudflare R2/disk) so all members can view them.',
     bullets: [
-      'Unregistered emails receive a FinTrack join invite first, then the group invite automatically.',
+      'Unregistered emails receive a Fynd Money join invite first, then the group invite automatically.',
       'Deleting a group removes only the group container — already-posted transactions remain safely in everyone’s ledger.',
     ],
   },
@@ -130,7 +130,7 @@ export const FEATURE_HELP = {
   aiEngineModes: {
     title: 'Cloud API vs On-Device AI',
     summary:
-      'Pick how FinTrack AI thinks. Keys and models stay on your device only.',
+      'Pick how Fynd Money AI thinks. Keys and models stay on your device only.',
     bullets: [
       'Cloud API (BYOK): Use your own Gemini, OpenAI, Claude, OpenRouter, Groq, or Ollama key for the fastest, highest-accuracy assistant and tool calling.',
       'On-Device Local AI: Downloads a compact GGUF model onto your phone so AI chat and alert parsing work completely offline (requires a compiled 64-bit APK/IPA build).',
@@ -140,7 +140,7 @@ export const FEATURE_HELP = {
   aiSafetyRules: {
     title: 'AI safety & draft mode',
     summary:
-      'Control how much FinTrack AI asks before updating your ledger:',
+      'Control how much Fynd Money AI asks before updating your ledger:',
     bullets: [
       'Ask before saving: Shows an interactive preview card in chat where you can confirm or change the paying bank/card and category.',
       'Run automatically: Saves matched entries right away when both paying account and category are clear.',
@@ -150,7 +150,7 @@ export const FEATURE_HELP = {
   modulesAndNav: {
     title: 'Modules & layout customization',
     summary:
-      'Enable only the FinTrack tools you use daily (such as Shared Groups, Investments, Debts, Tax, or AI) to keep tabs uncluttered. Disabled modules hide from navigation without deleting data.',
+      'Enable only the Fynd Money tools you use daily (such as Shared Groups, Investments, Debts, Tax, or AI) to keep tabs uncluttered. Disabled modules hide from navigation without deleting data.',
   },
   accountDeletion: {
     title: 'Account deletion & data reset',
@@ -158,7 +158,7 @@ export const FEATURE_HELP = {
       'Both sensitive actions verify with your Password or a 6-digit Email OTP.',
     bullets: [
       'Reset financial data: Clears personal transactions, accounts, budgets, and goals while keeping your login active.',
-      'Delete account permanently: Wipes all personal data, receipts, sessions, MCP logs, and device caches and logs you out — while safely transferring shared groups you created with other FinTrack members so their group history remains intact.',
+      'Delete account permanently: Wipes all personal data, receipts, sessions, MCP logs, and device caches and logs you out — while safely transferring shared groups you created with other Fynd Money members so their group history remains intact.',
     ],
   },
 } as const satisfies Record<string, FeatureHelpItem>;

@@ -512,7 +512,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         ]);
     });
 
-    it('invites unregistered emails to join FinTrack first, then promotes to group INVITED upon account claim', async () => {
+    it('invites unregistered emails to join Fynd Money first, then promotes to group INVITED upon account claim', async () => {
         const createdMembers: any[] = [];
         const updatedMembers: any[] = [];
         const notifications: any[] = [];
@@ -565,7 +565,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.attachment.findMany = (async () => []) as any;
 
         const inviteRes = await inviteByEmail('user-a', 'grp-trip', 'new.friend@gmail.com');
-        assert.equal(inviteRes.inviteStatus, 'fintrack_invite_sent');
+        assert.equal(inviteRes.inviteStatus, 'fynd_invite_sent');
         assert.equal(createdMembers.length, 1);
         assert.equal(createdMembers[0].email, 'new.friend@gmail.com');
         assert.equal(createdMembers[0].userId, undefined);

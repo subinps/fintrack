@@ -9,7 +9,7 @@
  * JetBrains Mono labels. Every value below is a token: no component adds its own hex.
  */
 .editorial {
-  /* Light mode editorial palette — mirrors FinTrack's live background & accent tokens */
+  /* Light mode editorial palette — mirrors Fynd Money's live background & accent tokens */
   --ed-paper: var(--background);
   --ed-paper-raised: var(--card);
   --ed-paper-recessed: var(--surface);

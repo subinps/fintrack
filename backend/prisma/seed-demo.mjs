@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
-const EMAIL = 'demo@fintrack.app';
+const EMAIL = 'demo@fynd.money';
 const PASSWORD = 'demo1234';
 
 let seed = 20261127;

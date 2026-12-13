@@ -198,7 +198,7 @@ export function OnboardingWizard({
       );
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'fintrack-account-template.xlsx';
+      a.download = 'fynd-money-account-template.xlsx';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -216,7 +216,7 @@ export function OnboardingWizard({
     const url = window.URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `fintrack-${packId}-template.csv`;
+    a.download = `fynd-${packId}-template.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1094,7 +1094,7 @@ export function OnboardingWizard({
               }}
             >
               <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-              {importSummary ? 'Done & launch FinTrack' : 'Finish for now'}
+              {importSummary ? 'Done & launch Fynd Money' : 'Finish for now'}
             </Button>
           ) : currentStep.id === 'review' ? (
             <Button type="button" variant="cta" size="sm" disabled={saving} onClick={() => void handleFinish()}>

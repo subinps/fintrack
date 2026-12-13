@@ -1,7 +1,7 @@
 {
-  "name": "fintrack-backend",
+  "name": "fynd-backend",
   "version": "1.0.0",
-  "description": "Backend for FinTrack",
+  "description": "Backend for Fynd Money (fynd.money)",
   "main": "dist/index.js",
   "scripts": {
     "start": "node dist/index.js",
@@ -22,12 +22,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/subinps/fintrack.git"
+    "url": "https://fynd.money"
   },
   "bugs": {
-    "url": "https://github.com/subinps/fintrack/issues"
+    "url": "https://fynd.money/support"
   },
-  "homepage": "https://github.com/subinps/fintrack#readme",
+  "homepage": "https://fynd.money",
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",
     "@modelcontextprotocol/sdk": "^1.32.2",

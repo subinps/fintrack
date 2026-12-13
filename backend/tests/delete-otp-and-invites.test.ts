@@ -91,12 +91,12 @@ describe('split invite token & email landing pages', () => {
         const html = renderInviteResultPage({
             status: 'accepted',
             groupName: 'Flat <2026>',
-            webUrl: 'https://fintrack.example.com/?tab=shared',
-            mobileAppUrl: 'fintrack://splits/grp-1',
+            webUrl: 'https://fynd.example.com/?tab=shared',
+            mobileAppUrl: 'fyndmoney://splits/grp-1',
         });
         assert.ok(html.includes('Joined Flat &lt;2026&gt;'));
-        assert.ok(html.includes('https://fintrack.example.com/?tab=shared'));
-        assert.ok(html.includes('fintrack://splits/grp-1'));
+        assert.ok(html.includes('https://fynd.example.com/?tab=shared'));
+        assert.ok(html.includes('fyndmoney://splits/grp-1'));
     });
 });
 
@@ -121,7 +121,7 @@ describe('updateMember email correction & selective historical sharing', () => {
         prisma.$transaction = origTransaction;
     });
 
-    it('re-links member to corrected FinTrack user, invites them, and toggles shareForBooks per expense', async () => {
+    it('re-links member to corrected Fynd Money user, invites them, and toggles shareForBooks per expense', async () => {
         const updatedShares: { id: string; shareForBooks: boolean; transactionId?: null }[] = [];
         let memberUpdateData: any = null;
         let createdNotification: any = null;

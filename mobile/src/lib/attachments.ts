@@ -220,7 +220,7 @@ export async function captureReceiptPhoto(): Promise<{
           files: [],
           rejectedReason: canAskAgain
             ? 'Camera permission is needed to take a receipt photo.'
-            : 'Camera permission is blocked. Enable Camera for FinTrack in your device Settings.',
+            : 'Camera permission is blocked. Enable Camera for Fynd Money in your device Settings.',
         };
       }
 
@@ -318,7 +318,7 @@ export async function downloadAttachmentToCache(
   const cleanName = (attachment.filename || 'receipt').replace(/[^a-zA-Z0-9._-]/g, '_');
   const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
   if (!dir) throw new Error('Cache directory unavailable on this device.');
-  const targetUri = `${dir}fintrack-att-${attachment.id}-${cleanName}`;
+  const targetUri = `${dir}fynd-att-${attachment.id}-${cleanName}`;
 
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;

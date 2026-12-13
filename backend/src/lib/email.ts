@@ -62,7 +62,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
                 <tr>
                   <td align="left" style="vertical-align:middle;">
                     <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background-color:#10b981;margin-right:8px;vertical-align:middle;"></span>
-                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;vertical-align:middle;">FinTrack</span>
+                    <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;vertical-align:middle;">Fynd Money</span>
                   </td>
                   ${safeBadge ? `<td align="right" style="vertical-align:middle;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#10b9811f;border:1px solid #10b9814d;color:#34d399;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">${safeBadge}</span></td>` : ''}
                 </tr>
@@ -99,7 +99,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
           <tr>
             <td style="padding:20px 32px 24px;background-color:#0a0f0d;border-top:1px solid #192420;">
               <p style="margin:0 0 8px;font-size:12px;line-height:1.55;color:#64748b;">${safeSecurity}</p>
-              <p style="margin:0;font-size:11px;color:#475569;">&copy; ${year} FinTrack &middot; Personal finance ledger</p>
+              <p style="margin:0;font-size:11px;color:#475569;">&copy; ${year} Fynd.money &middot; Fynd Money finds where your money went.</p>
             </td>
           </tr>
         </table>
@@ -137,7 +137,7 @@ export interface VerificationPageOptions {
 
 export const renderVerificationResultPage = (options: VerificationPageOptions): string => {
     const safeLoginUrl = escapeHtml(options.loginUrl || '/login');
-    const safeMobileUrl = options.mobileAppUrl ? escapeHtml(options.mobileAppUrl) : 'fintrack://auth/login';
+    const safeMobileUrl = options.mobileAppUrl ? escapeHtml(options.mobileAppUrl) : 'fyndmoney://auth/login';
     const safeToken = options.resendToken ? escapeHtml(options.resendToken) : '';
 
     const copy = {
@@ -147,7 +147,7 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
             badgeBg: 'rgba(16,185,129,0.14)',
             badgeBorder: 'rgba(16,185,129,0.35)',
             title: 'Your email is verified',
-            description: 'Your FinTrack account is active and ready. Sign in on the web or return to the mobile app to start tracking.',
+            description: 'Your Fynd Money account is active and ready. Sign in on the web or return to the mobile app to start tracking.',
             iconBg: 'rgba(16,185,129,0.14)',
             iconBorder: 'rgba(16,185,129,0.38)',
             iconColor: '#10b981',
@@ -210,7 +210,7 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(copy.title)} · FinTrack</title>
+  <title>${escapeHtml(copy.title)} · Fynd Money</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -327,7 +327,7 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
 </head>
 <body>
   <main class="card">
-    <div class="brand"><span class="dot"></span>FinTrack</div>
+    <div class="brand"><span class="dot"></span>Fynd Money</div>
     <div class="icon-wrap">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor">${copy.iconSvg}</svg>
     </div>
@@ -342,8 +342,8 @@ export const renderVerificationResultPage = (options: VerificationPageOptions): 
         </form>
         <a class="btn btn-secondary" href="${safeLoginUrl}">Go to Sign in</a>
       ` : isSuccess ? `
-        <a class="btn btn-primary" href="${safeLoginUrl}">Continue to FinTrack Web</a>
-        <a class="btn btn-secondary" href="${safeMobileUrl}">Open FinTrack Mobile App</a>
+        <a class="btn btn-primary" href="${safeLoginUrl}">Continue to Fynd Money Web</a>
+        <a class="btn btn-secondary" href="${safeMobileUrl}">Open Fynd Money Mobile App</a>
       ` : `
         <a class="btn btn-primary" href="${safeLoginUrl}">Go to Sign in</a>
       `}
@@ -364,7 +364,7 @@ export interface InviteResultPageOptions {
 
 export const renderInviteResultPage = (options: InviteResultPageOptions): string => {
     const safeWebUrl = safeHttpUrl(options.webUrl) || '/';
-    const safeMobileUrl = escapeHtml(options.mobileAppUrl || 'fintrack://splits');
+    const safeMobileUrl = escapeHtml(options.mobileAppUrl || 'fyndmoney://splits');
     const safeGroup = options.groupName ? escapeHtml(options.groupName) : 'this shared group';
 
     const copy = {
@@ -374,7 +374,7 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
             badgeBg: 'rgba(16,185,129,0.14)',
             badgeBorder: 'rgba(16,185,129,0.35)',
             title: `Joined ${safeGroup}`,
-            description: 'You are now an active member. Open FinTrack to review shared expenses and add your share to your books.',
+            description: 'You are now an active member. Open Fynd Money to review shared expenses and add your share to your books.',
         },
         already_accepted: {
             badge: 'Already joined',
@@ -382,7 +382,7 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
             badgeBg: 'rgba(16,185,129,0.14)',
             badgeBorder: 'rgba(16,185,129,0.35)',
             title: `Already in ${safeGroup}`,
-            description: 'You previously accepted this shared group invitation. Open FinTrack anytime to view balances.',
+            description: 'You previously accepted this shared group invitation. Open Fynd Money anytime to view balances.',
         },
         declined: {
             badge: 'Invitation declined',
@@ -398,7 +398,7 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
             badgeBg: 'rgba(245,158,11,0.14)',
             badgeBorder: 'rgba(245,158,11,0.35)',
             title: 'Invitation link expired',
-            description: 'Invitation links expire after 7 days. Sign in to FinTrack to view pending invitations directly or ask the owner to resend.',
+            description: 'Invitation links expire after 7 days. Sign in to Fynd Money to view pending invitations directly or ask the owner to resend.',
         },
         invalid: {
             badge: 'Invalid invitation',
@@ -415,7 +415,7 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${copy.title} · FinTrack</title>
+  <title>${copy.title} · Fynd Money</title>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -434,13 +434,13 @@ export const renderInviteResultPage = (options: InviteResultPageOptions): string
 </head>
 <body>
   <main class="card">
-    <div class="brand"><span class="dot"></span>FinTrack</div>
+    <div class="brand"><span class="dot"></span>Fynd Money</div>
     <div class="badge">${copy.badge}</div>
     <h1>${copy.title}</h1>
     <p>${copy.description}</p>
     <div class="actions">
-      <a href="${safeWebUrl}" class="btn btn-primary">Open FinTrack Web</a>
-      <a href="${safeMobileUrl}" class="btn btn-secondary">Open FinTrack Mobile App</a>
+      <a href="${safeWebUrl}" class="btn btn-primary">Open Fynd Money Web</a>
+      <a href="${safeMobileUrl}" class="btn btn-secondary">Open Fynd Money Mobile App</a>
     </div>
   </main>
 </body>

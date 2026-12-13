@@ -62,7 +62,7 @@ export default function DesignGallery() {
   return (
     <Screen
       title="Design system"
-      eyebrow="FinTrack"
+      eyebrow="Fynd Money"
       right={
         <Button
           label={theme.toUpperCase()}
@@ -290,7 +290,7 @@ export default function DesignGallery() {
             <EmptyState
               icon="pie-chart-outline"
               title="No budget yet"
-              body="Set one limit and FinTrack will tell you what is safe to spend each day."
+              body="Set one limit and Fynd Money will tell you what is safe to spend each day."
               actionLabel="Set a budget"
               onAction={() => snackbar.show({ message: 'Budget editor would open' })}
             />
@@ -305,14 +305,14 @@ export default function DesignGallery() {
 
       <View style={{ alignItems: 'center', marginTop: space.xl, gap: space.xs }}>
         <Text variant="caption" tone="muted">
-          FinTrack {Constants.expoConfig?.version ?? '1.0.0'} · theme {theme} · {dark ? 'dark' : 'light'}
+          Fynd Money {Constants.expoConfig?.version ?? '1.0.0'} · theme {theme} · {dark ? 'dark' : 'light'}
         </Text>
         <Text
           variant="caption"
           tone="primary"
-          onPress={() => Linking.openURL('https://github.com/subinps/fintrack')}
+          onPress={() => Linking.openURL('https://fynd.money')}
         >
-          github.com/subinps/fintrack
+          fynd.money
         </Text>
       </View>
 

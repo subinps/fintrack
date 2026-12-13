@@ -253,14 +253,14 @@ export function useInviteByEmail() {
     mutationFn: async ({ groupId, email }: { groupId: string; email: string }) => {
       const res = await api.post(`/splits/groups/${groupId}/invites`, { email });
       return res.data.data as SplitGroupDetail & {
-        inviteStatus?: 'group_invite_sent' | 'fintrack_invite_sent';
+        inviteStatus?: 'group_invite_sent' | 'fynd_invite_sent';
         invitedEmail?: string;
       };
     },
     onSuccess: (data) => {
       invalidate(queryClient);
-      if (data.inviteStatus === 'fintrack_invite_sent') {
-        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join FinTrack first — group invite sends automatically once they join.`);
+      if (data.inviteStatus === 'fynd_invite_sent') {
+        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join Fynd Money first — group invite sends automatically once they join.`);
       } else {
         toast.success(`Invitation sent to ${data.invitedEmail ?? 'member'}`);
       }
@@ -407,7 +407,7 @@ export function useUpdateSplitMember() {
       if (data.linkedUserFound && data.invitedEmail) {
         toast.success(`Saved & sent group invite to ${data.invitedEmail}`);
       } else if (data.joinInviteSent && data.invitedEmail) {
-        toast.success(`Saved & invited ${data.invitedEmail} to join FinTrack first`);
+        toast.success(`Saved & invited ${data.invitedEmail} to join Fynd Money first`);
       } else {
         toast.success('Member updated');
       }

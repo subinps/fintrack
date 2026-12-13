@@ -31,7 +31,7 @@ describe('auth email normalization & linking helpers', () => {
     it('normalizes email case and Gmail dot aliases while preserving +tags and non-Gmail dots', () => {
         assert.equal(normalizeEmail('  Subin.PS@Gmail.COM '), 'subin.ps@gmail.com');
         assert.equal(canonicalGmailLocal('Subin.P.S@gmail.com'), 'subinps');
-        assert.equal(canonicalGmailLocal('subin.ps+fintrack@googlemail.com'), 'subinps+fintrack');
+        assert.equal(canonicalGmailLocal('subin.ps+fynd@googlemail.com'), 'subinps+fynd');
         assert.equal(canonicalGmailLocal('first.last@company.com'), null);
     });
 
@@ -125,30 +125,30 @@ describe('email templates & verification result pages', () => {
 
         const rich = renderAuthEmail({
             badge: 'Create password',
-            title: 'Create your FinTrack password',
+            title: 'Create your Fynd Money password',
             greeting: 'Hi Subin,',
             paragraphs: ['Line one.\nLine two.'],
             buttonText: 'Create Password',
-            buttonUrl: 'https://fintrack.example/reset-password?token=abc&mode=setup',
+            buttonUrl: 'https://fynd.example/reset-password?token=abc&mode=setup',
             expiryNotice: 'Expires in 1 hour.',
         });
         assert.equal(rich.includes('CREATE PASSWORD'.toLowerCase()) || rich.includes('Create password'), true);
         assert.equal(rich.includes('Line one.<br>Line two.'), true);
-        assert.equal(rich.includes('https://fintrack.example/reset-password?token=abc&mode=setup'), true);
+        assert.equal(rich.includes('https://fynd.example/reset-password?token=abc&mode=setup'), true);
         assert.equal(rich.includes('Expires in 1 hour.'), true);
     });
 
     it('renders CSP-safe verification result pages for verified, expired, resent, and invalid links', () => {
         const verified = renderVerificationResultPage({
             status: 'verified',
-            loginUrl: 'https://fintrack.example/login',
+            loginUrl: 'https://fynd.example/login',
         });
         assert.equal(verified.includes('Your email is verified'), true);
-        assert.equal(verified.includes('fintrack://auth/login'), true);
+        assert.equal(verified.includes('fyndmoney://auth/login'), true);
 
         const expired = renderVerificationResultPage({
             status: 'expired',
-            loginUrl: 'https://fintrack.example/login',
+            loginUrl: 'https://fynd.example/login',
             resendToken: 'tok-123',
         });
         assert.equal(expired.includes('<form method="POST" action="/api/auth/verify/resend">'), true);
@@ -156,7 +156,7 @@ describe('email templates & verification result pages', () => {
 
         const invalid = renderVerificationResultPage({
             status: 'invalid',
-            loginUrl: 'https://fintrack.example/login',
+            loginUrl: 'https://fynd.example/login',
         });
         assert.equal(invalid.includes('Verification link invalid'), true);
     });

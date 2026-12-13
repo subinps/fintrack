@@ -9,7 +9,7 @@ export function normalizeEmail(raw: string): string {
 
 /**
  * Splits a Gmail/Googlemail address into its dotless canonical local-part (keeping any +tag)
- * so `first.last@gmail.com` and `firstlast@gmail.com` resolve to the same FinTrack account.
+ * so `first.last@gmail.com` and `firstlast@gmail.com` resolve to the same Fynd Money account.
  */
 export function canonicalGmailLocal(rawEmail: string): string | null {
     const normalized = normalizeEmail(rawEmail);
@@ -73,7 +73,7 @@ export async function findOrCreateGoogleUser(
 ): Promise<User> {
     const normalizedEmail = normalizeEmail(email);
     const cleanSub = googleSub?.trim() || null;
-    const displayName = ((name && name.trim()) || normalizedEmail.split('@')[0] || 'FinTrack User').slice(0, 120);
+    const displayName = ((name && name.trim()) || normalizedEmail.split('@')[0] || 'Fynd Money User').slice(0, 120);
 
     // 1. Existing Google-linked user by immutable Google sub ID
     if (cleanSub) {

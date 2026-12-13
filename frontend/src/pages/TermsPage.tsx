@@ -21,7 +21,7 @@ export function TermsPage() {
             Terms of <em>service.</em>
           </>
         }
-        lede="Plain rules governing how FinTrack may be used on the hosted instance or self-hosted deployments."
+        lede="Plain rules governing how Fynd Money may be used on the hosted instance or self-hosted deployments."
         meta={
           <>
             <span className="ed-chip">Updated January 22, 2026</span>
@@ -32,7 +32,7 @@ export function TermsPage() {
       >
         <DocSection id="acceptance" title="1. Acceptance of terms" kicker="Agreement">
           <p className="ed-prose">
-            By accessing or using FinTrack on any hosted web, API, or mobile client, you agree to these Terms of Service
+            By accessing or using Fynd Money on any hosted web, API, or mobile client, you agree to these Terms of Service
             and applicable laws. If you do not agree with any provision here, discontinue using the hosted service.
           </p>
         </DocSection>
@@ -40,7 +40,7 @@ export function TermsPage() {
         <DocSection id="license" title="2. Personal use & hosted access" kicker="Agreement">
           <p className="ed-prose">
             You are granted a personal, non-exclusive license to track your accounts, budgets, investments, and shared
-            group expenses through FinTrack. Open-source distributions remain governed by the repository MIT license.
+            group expenses through Fynd Money. Open-source distributions remain governed by the repository MIT license.
           </p>
           <ul className="ed-prose list-disc space-y-2 pl-5">
             <li>Do not probe, disrupt, or overload shared hosted API infrastructure or bypass authentication checks.</li>
@@ -58,11 +58,11 @@ export function TermsPage() {
 
         <DocSection id="disclaimer" title="4. Warranty disclaimer & liability" kicker="Legal">
           <p className="ed-prose">
-            FinTrack is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis for personal bookkeeping
+            Fynd Money is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis for personal bookkeeping
             and informational tracking, without financial, tax, or investment advice warranties.
           </p>
           <p className="ed-prose">
-            To the fullest extent permitted by law, FinTrack and its contributors are not liable for indirect,
+            To the fullest extent permitted by law, Fynd Money and its contributors are not liable for indirect,
             incidental, or consequential losses resulting from use or unavailability of the software.
           </p>
         </DocSection>

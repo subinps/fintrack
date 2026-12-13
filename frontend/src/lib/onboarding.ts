@@ -1,4 +1,4 @@
-export const ONBOARDED_STORAGE_KEY = 'fintrack:onboarded';
+export const ONBOARDED_STORAGE_KEY = 'fynd:onboarded';
 
 export function readWebOnboarded(): boolean {
   if (typeof window === 'undefined') return false;

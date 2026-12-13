@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
  * Nothing here mocks the API, the ORM or the ledger.
  */
 const TEST_DATABASE_URL =
-    process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/fintrack_test?schema=public';
+    process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/fynd_test?schema=public';
 
 /**
  * Every test file starts its own server on top of the dev API, so keep each

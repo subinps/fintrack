@@ -19,7 +19,7 @@ export interface InviteOriginOptions {
  * read from expenses, shares and settlements — nothing is cached, so an edit
  * can never leave a group with stale money.
  *
- * Phase 9: groups span FinTrack accounts. Members invited by email are linked to
+ * Phase 9: groups span Fynd Money accounts. Members invited by email are linked to
  * their user once they accept; every member posts their own share into their own
  * ledger, and the group's posting mode decides when that happens.
  */
@@ -794,34 +794,34 @@ async function notifyInvite(
         const apiBase = (origins?.apiOrigin || resolveApiOrigin()).replace(/\/+$/, '');
         const acceptUrl = `${apiBase}/api/splits/invites/accept?token=${encodeURIComponent(token)}`;
         const paragraphs = [
-            `${inviterName} invited you to join the shared expense group “${groupName}” on FinTrack.`,
+            `${inviterName} invited you to join the shared expense group “${groupName}” on Fynd Money.`,
             ...(sharedExpenseCount > 0
                 ? [
                       `${sharedExpenseCount} existing shared ${sharedExpenseCount === 1 ? 'expense has' : 'expenses have'} been shared with you so you can review and add them to your own books once you join.`,
                   ]
                 : []),
-            'Click the button below to accept the invitation immediately, or respond inside the FinTrack web or mobile app.',
+            'Click the button below to accept the invitation immediately, or respond inside the Fynd Money web or mobile app.',
         ];
 
         const html = renderAuthEmail({
             badge: 'Shared group invite',
-            preheader: `${inviterName} invited you to ${groupName} on FinTrack.`,
-            title: `Join “${groupName}” on FinTrack`,
+            preheader: `${inviterName} invited you to ${groupName} on Fynd Money.`,
+            title: `Join “${groupName}” on Fynd Money`,
             greeting: `Hi ${recipient.name || 'there'},`,
             paragraphs,
             buttonText: 'Accept Invitation',
             buttonUrl: acceptUrl,
             expiryNotice: 'This acceptance link expires in 7 days.',
-            securityNote: 'You received this because a FinTrack member added your email to a shared expense group.',
+            securityNote: 'You received this because a Fynd Money member added your email to a shared expense group.',
         });
 
-        await queueEmail(recipient.email, `${inviterName} invited you to ${groupName} on FinTrack`, html);
+        await queueEmail(recipient.email, `${inviterName} invited you to ${groupName} on Fynd Money`, html);
     } catch (err) {
         logger.warn({ err, userId, groupId }, 'Failed to send split invite email');
     }
 }
 
-async function sendJoinFinTrackInviteEmail(
+async function sendJoinFyndInviteEmail(
     email: string,
     recipientName: string,
     groupName: string,
@@ -832,30 +832,30 @@ async function sendJoinFinTrackInviteEmail(
         const webBase = (origins?.webOrigin || resolveWebOrigin()).replace(/\/+$/, '');
         const registerUrl = `${webBase}/login?mode=register&email=${encodeURIComponent(email)}`;
         const html = renderAuthEmail({
-            badge: 'FinTrack invitation',
-            preheader: `${inviterName} invited you to join FinTrack and split expenses in “${groupName}”.`,
-            title: `Join FinTrack for “${groupName}”`,
+            badge: 'Fynd Money invitation',
+            preheader: `${inviterName} invited you to join Fynd Money and split expenses in “${groupName}”.`,
+            title: `Join Fynd Money for “${groupName}”`,
             greeting: `Hi ${recipientName || 'there'},`,
             paragraphs: [
-                `${inviterName} added your email (${email}) to the shared group “${groupName}” on FinTrack, but you do not have a FinTrack account yet.`,
-                'Create and verify a FinTrack account using this same email address (or sign in with Google). Once you join, your group invitation to accept will be waiting in Shared Splits.',
+                `${inviterName} added your email (${email}) to the shared group “${groupName}” on Fynd Money, but you do not have a Fynd Money account yet.`,
+                'Create and verify a Fynd Money account using this same email address (or sign in with Google). Once you join, your group invitation to accept will be waiting in Shared Splits.',
             ],
-            buttonText: 'Join FinTrack',
+            buttonText: 'Join Fynd Money',
             buttonUrl: registerUrl,
             expiryNotice: 'Sign up with this exact email address so the group invitation links automatically.',
-            securityNote: 'You received this because a FinTrack member added your email to a shared expense group.',
+            securityNote: 'You received this because a Fynd Money member added your email to a shared expense group.',
         });
 
-        await queueEmail(email, `${inviterName} invited you to join FinTrack (${groupName})`, html);
+        await queueEmail(email, `${inviterName} invited you to join Fynd Money (${groupName})`, html);
     } catch (err) {
-        logger.warn({ err, email, groupName }, 'Failed to send FinTrack signup invite email');
+        logger.warn({ err, email, groupName }, 'Failed to send Fynd Money signup invite email');
     }
 }
 
 /**
- * Adds a member: an existing FinTrack user is invited (linked, notified by mail and in
+ * Adds a member: an existing Fynd Money user is invited (linked, notified by mail and in
  * the app) and counts nothing until they accept; an unregistered email stays tracked on the
- * group and receives an email to join FinTrack first, then automatically receives the group
+ * group and receives an email to join Fynd Money first, then automatically receives the group
  * invitation once their account is created/verified.
  */
 async function linkOrInvite(
@@ -912,7 +912,7 @@ async function linkOrInvite(
                 where: { id: existingByEmail.id },
                 data: { invitedAt: new Date() },
             });
-            await sendJoinFinTrackInviteEmail(
+            await sendJoinFyndInviteEmail(
                 email,
                 existingByEmail.name,
                 group?.name ?? 'a group',
@@ -930,7 +930,7 @@ async function linkOrInvite(
                 invitedAt: new Date(),
             },
         });
-        await sendJoinFinTrackInviteEmail(email, created.name, group?.name ?? 'a group', ownerName, origins);
+        await sendJoinFyndInviteEmail(email, created.name, group?.name ?? 'a group', ownerName, origins);
         return created.id;
     }
 
@@ -1034,8 +1034,8 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
 }
 
 /**
- * Invite a person by email to an existing group. If they already have a FinTrack account,
- * sends a group invitation right away; otherwise emails them an invitation to join FinTrack
+ * Invite a person by email to an existing group. If they already have a Fynd Money account,
+ * sends a group invitation right away; otherwise emails them an invitation to join Fynd Money
  * first and converts the entry into a group invitation once they verify/sign in.
  */
 export async function inviteByEmail(userId: string, groupId: string, email: string, origins?: InviteOriginOptions) {
@@ -1056,13 +1056,13 @@ export async function inviteByEmail(userId: string, groupId: string, email: stri
     const detail = await groupDetail(userId, groupId);
     return {
         ...detail,
-        inviteStatus: user ? ('group_invite_sent' as const) : ('fintrack_invite_sent' as const),
+        inviteStatus: user ? ('group_invite_sent' as const) : ('fynd_invite_sent' as const),
         invitedEmail: user?.email ?? normalised,
     };
 }
 
 /**
- * When a user finishes creating or verifying their FinTrack account, promote any pending
+ * When a user finishes creating or verifying their Fynd Money account, promote any pending
  * SplitMember rows targeting their email into real group invitations and notify them.
  */
 export async function claimPendingSplitInvitesForUser(
@@ -1325,14 +1325,14 @@ export async function updateMember(
         const found = await findUserByEmail(nextEmail);
         if (found) {
             if (found.id === userId) {
-                throw new LedgerError(400, 'SELF_INVITE', 'That email belongs to your own FinTrack account');
+                throw new LedgerError(400, 'SELF_INVITE', 'That email belongs to your own Fynd Money account');
             }
             const conflict = await prisma.splitMember.findFirst({
                 where: { groupId, userId: found.id, id: { not: memberId } },
                 select: { id: true },
             });
             if (conflict) {
-                throw new LedgerError(409, 'ALREADY_MEMBER', 'Another member in this group is already linked to that FinTrack user');
+                throw new LedgerError(409, 'ALREADY_MEMBER', 'Another member in this group is already linked to that Fynd Money user');
             }
             matchedUser = { id: found.id, name: found.name, email: found.email };
         }
@@ -1451,7 +1451,7 @@ export async function updateMember(
             where: { id: memberId },
             data: { invitedAt: new Date() },
         });
-        await sendJoinFinTrackInviteEmail(nextEmail, nextName, group.name, ownerName, origins);
+        await sendJoinFyndInviteEmail(nextEmail, nextName, group.name, ownerName, origins);
     }
 
     const detail = await groupDetail(userId, groupId);

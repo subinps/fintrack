@@ -76,7 +76,7 @@ export default function HomeWidgetsScreen() {
       setStatus(next);
     } else if (result === 'unsupported') {
       snackbar.show({
-        message: 'Long-press your Android home screen → Widgets → FinTrack to place this widget',
+        message: 'Long-press your Android home screen → Widgets → Fynd Money to place this widget',
       });
     } else {
       snackbar.show({ message: 'Could not open launcher pin prompt', tone: 'expense' });
@@ -106,19 +106,19 @@ export default function HomeWidgetsScreen() {
         <InlineBanner
           tone="info"
           title="Android home screen widgets"
-          body="Native Android AppWidgets run in Android APK / EAS builds. Preview live FinTrack widget cards below."
+          body="Native Android AppWidgets run in Android APK / EAS builds. Preview live Fynd Money widget cards below."
         />
       ) : !nativeReady ? (
         <InlineBanner
           tone="warning"
           title="Rebuild native Android app to activate"
-          body="Home screen widgets require the native FinTrackWidgetPackage (included automatically in your next EAS APK or Android prebuild)."
+          body="Home screen widgets require the native FyndWidgetPackage (included automatically in your next EAS APK or Android prebuild)."
         />
       ) : (
         <InlineBanner
           tone="income"
           title="Live Android widgets ready"
-          body="Pin any widget below or long-press your home screen → Widgets → FinTrack. Tapping actions opens the right FinTrack screen directly."
+          body="Pin any widget below or long-press your home screen → Widgets → Fynd Money. Tapping actions opens the right Fynd Money screen directly."
         />
       )}
 
@@ -130,7 +130,7 @@ export default function HomeWidgetsScreen() {
         />
         <View style={[styles.widgetFrame, { backgroundColor: '#111622', borderColor: '#242E42' }]}>
           <View style={styles.widgetHeaderRow}>
-            <Text style={styles.widgetEyebrow}>FINTRACK · NET WORTH</Text>
+            <Text style={styles.widgetEyebrow}>FYND MONEY · NET WORTH</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <View style={[styles.widgetPill, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
                 <Text style={styles.widgetPillText}>Groups</Text>
@@ -225,7 +225,7 @@ export default function HomeWidgetsScreen() {
         <Text variant="label">Adding widgets manually on Android</Text>
         <Text variant="caption" tone="muted">
           1. Touch and hold any empty spot on your home screen.{'\n'}
-          2. Tap Widgets and scroll to FinTrack.{'\n'}
+          2. Tap Widgets and scroll to Fynd Money.{'\n'}
           3. Drag Net Worth (4×2), Quick Actions (4×1), or Safe to Spend & Groups (2×2) onto your home screen.
         </Text>
         <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>

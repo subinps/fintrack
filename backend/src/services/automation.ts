@@ -57,7 +57,7 @@ export interface RunResult {
     planned: PlannedPost[];
 }
 
-const derivedKey = () => crypto.createHash('sha256').update(process.env.JWT_SECRET ?? 'fintrack-dev-secret').digest();
+const derivedKey = () => crypto.createHash('sha256').update(process.env.JWT_SECRET ?? 'fynd-dev-secret').digest();
 
 export function encryptSecrets(plain: Record<string, string>): { encryptedSecrets: string; secretsIv: string } {
     const iv = crypto.randomBytes(12);

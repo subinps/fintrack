@@ -96,7 +96,7 @@ export default function IndexScreen() {
         const biometricEnabled = await SecureStore.getItemAsync('biometric_enabled');
         if (biometricEnabled === 'true') {
           const result = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'Unlock FinTrack',
+            promptMessage: 'Unlock Fynd Money',
             disableDeviceFallback: false,
           });
           finish(result.success ? homeRoute : '/auth/login');
@@ -168,7 +168,7 @@ export default function IndexScreen() {
 
         <Animated.View style={[styles.wordmarkBlock, textStyle]}>
           <Text variant="display" style={styles.brand}>
-            FinTrack
+            Fynd Money
           </Text>
           <Text variant="body" tone="muted" align="center">
             Personal finance, offline or synced

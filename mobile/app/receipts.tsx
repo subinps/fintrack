@@ -208,8 +208,8 @@ export default function ReceiptsVaultScreen() {
       {isLocalMode ? (
         <EmptyState
           icon="cloud-offline-outline"
-          title="Connect your FinTrack server"
-          body="Receipt & PDF uploads require signing in to a FinTrack server."
+          title="Connect your Fynd Money server"
+          body="Receipt & PDF uploads require signing in to a Fynd Money server."
         />
       ) : (
         <View style={styles.stack}>

@@ -86,7 +86,7 @@ export interface OverviewLayout {
   arranged?: boolean;
 }
 
-export const LAYOUT_STORAGE_KEY = 'fintrack:overview-layout';
+export const LAYOUT_STORAGE_KEY = 'fynd:overview-layout';
 
 /** Guards against a corrupt box dragging the canvas a kilometre down the page. */
 const MAX_Y = 400;

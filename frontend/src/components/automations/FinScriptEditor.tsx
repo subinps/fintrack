@@ -123,7 +123,7 @@ function registerFinScriptLanguage() {
     },
   });
 
-  monaco.editor.defineTheme('fintrack-dark', {
+  monaco.editor.defineTheme('fynd-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [
@@ -153,7 +153,7 @@ function registerFinScriptLanguage() {
     },
   });
 
-  monaco.editor.defineTheme('fintrack-light', {
+  monaco.editor.defineTheme('fynd-light', {
     base: 'vs',
     inherit: true,
     rules: [
@@ -425,7 +425,7 @@ export const FinScriptEditor = forwardRef<FinScriptEditorHandle, FinScriptEditor
       });
     };
 
-    const editorTheme = resolvedTheme === 'light' ? 'fintrack-light' : 'fintrack-dark';
+    const editorTheme = resolvedTheme === 'light' ? 'fynd-light' : 'fynd-dark';
 
     return (
       <div

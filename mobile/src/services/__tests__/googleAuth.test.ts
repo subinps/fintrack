@@ -15,12 +15,12 @@ jest.mock('expo-web-browser', () => ({
   maybeCompleteAuthSession: jest.fn(),
   openAuthSessionAsync: jest.fn(async (startUrl: string) => ({
     type: 'success',
-    url: `fintrack://auth/google?exchange=ex-tok-123&from=${encodeURIComponent(startUrl)}`,
+    url: `fyndmoney://auth/google?exchange=ex-tok-123&from=${encodeURIComponent(startUrl)}`,
   })),
 }));
 
 jest.mock('expo-linking', () => ({
-  createURL: jest.fn((path: string) => `fintrack://${path}`),
+  createURL: jest.fn((path: string) => `fyndmoney://${path}`),
 }));
 
 jest.mock('expo-document-picker', () => ({
@@ -66,8 +66,8 @@ describe('mobile googleAuth custom server URL & attachment helpers', () => {
     const session = await signInWithGoogleBrowser();
     expect(session.user.email).toBe('subin@example.com');
     expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(
-      'https://finance.example.com/api/auth/google/start?redirect=fintrack%3A%2F%2Fauth%2Fgoogle',
-      'fintrack://auth/google',
+      'https://finance.example.com/api/auth/google/start?redirect=fyndmoney%3A%2F%2Fauth%2Fgoogle',
+      'fyndmoney://auth/google',
     );
 
     getSpy.mockRestore();

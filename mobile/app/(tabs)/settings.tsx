@@ -85,7 +85,7 @@ function SettingsScreenContent() {
       [
         {
           id: 'ai',
-          label: 'FinTrack AI',
+          label: 'Fynd Money AI',
           icon: 'sparkles-outline' as const,
           tone: colors.equity,
           route: '/ai-agent',
@@ -290,7 +290,7 @@ function SettingsScreenContent() {
             />
             <Card padding={0}>
               <ListItem
-                title="FinTrack AI assistant"
+                title="Fynd Money AI assistant"
                 subtitle="Record entries naturally, check budgets & manage AI memories"
                 icon="chatbubbles-outline"
                 iconTone={colors.equity}

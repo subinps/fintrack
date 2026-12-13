@@ -3,7 +3,7 @@ import api, { setTokens, clearTokens, getAccessToken, hasSessionHint } from '../
 import { queryClient } from '../lib/queryClient';
 import { clearStoredAiState } from '../hooks/useAiAgent';
 
-const LAST_USER_ID_KEY = 'fintrack:last_user_id';
+const LAST_USER_ID_KEY = 'fynd:last_user_id';
 
 interface LogoutOptions {
     clearLocalCache?: boolean;
@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             try {
                 for (let i = localStorage.length - 1; i >= 0; i -= 1) {
                     const key = localStorage.key(i);
-                    if (key && key.startsWith('fintrack')) {
+                    if (key && key.startsWith('fynd')) {
                         localStorage.removeItem(key);
                     }
                 }

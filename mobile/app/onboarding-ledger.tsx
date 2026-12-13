@@ -541,7 +541,7 @@ export default function LedgerOnboardingScreen() {
   // --- Excel / CSV Import & Templates ---
   const shareCsvTemplate = async (templateId: StarterTemplatePack['id']) => {
     const csv = buildStarterTemplateCsv(templateId);
-    const filename = `fintrack-${templateId}-template.csv`;
+    const filename = `fynd-${templateId}-template.csv`;
     const directory = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
     if (!directory) {
       snackbar.show({ message: 'No writable storage available to export CSV', tone: 'expense' });
@@ -570,7 +570,7 @@ export default function LedgerOnboardingScreen() {
       snackbar.show({ message: 'No writable storage available', tone: 'expense' });
       return;
     }
-    const fileUri = `${directory}fintrack-accounts-template.xlsx`;
+    const fileUri = `${directory}fynd-accounts-template.xlsx`;
     try {
       const baseUrl = await getApiBaseUrl();
       const token = await getAccessToken();
@@ -585,10 +585,10 @@ export default function LedgerOnboardingScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(fileUri, {
           mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          dialogTitle: 'FinTrack Accounts Excel Template',
+          dialogTitle: 'Fynd Money Accounts Excel Template',
         });
       } else {
-        snackbar.show({ message: 'Downloaded fintrack-accounts-template.xlsx' });
+        snackbar.show({ message: 'Downloaded fynd-accounts-template.xlsx' });
       }
     } catch {
       snackbar.show({
@@ -1429,7 +1429,7 @@ export default function LedgerOnboardingScreen() {
                 <Text variant="caption" tone="muted">
                   {importSummary && importSummary.createdCount > 0
                     ? `${importSummary.createdCount} accounts imported from your spreadsheet.`
-                    : 'No rows queued here — you can launch FinTrack now and add accounts anytime.'}
+                    : 'No rows queued here — you can launch Fynd Money now and add accounts anytime.'}
                 </Text>
               )}
             </Card>
@@ -1512,7 +1512,7 @@ export default function LedgerOnboardingScreen() {
             options={bankTypeOptions}
             onChange={setBankTypeDraft}
             sheetTitle="Choose account type"
-            sheetDescription="Select how this account tracks money in FinTrack."
+            sheetDescription="Select how this account tracks money in Fynd Money."
           />
           <TextField
             label={
@@ -1535,7 +1535,7 @@ export default function LedgerOnboardingScreen() {
         visible={ledgerSheetOpen}
         onClose={() => setLedgerSheetOpen(false)}
         title="Create custom ledger"
-        description="Choose any FinTrack ledger group (Expense, Income, Asset, Liability, or Equity) and category."
+        description="Choose any Fynd Money ledger group (Expense, Income, Asset, Liability, or Equity) and category."
         footer={
           <View style={styles.sheetFooter}>
             <Button

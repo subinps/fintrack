@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 
 const RESIZE_MIN_W = 320
 const RESIZE_MIN_H = 220
-const RESIZE_STORE = 'fintrack.dialog.'
+const RESIZE_STORE = 'fynd.dialog.'
 
 type ResizeAxis = 'x' | 'y' | 'both'
 interface DialogSize { w: number; h: number }

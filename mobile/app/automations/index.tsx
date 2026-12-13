@@ -115,7 +115,7 @@ export default function AutomationsScreen() {
         <NeedsServer
           feature="FinScript automations"
           title="Scripts & triggers run on the server"
-          body="FinScript schedules, webhooks and ledger-event rules (like rounding up shared expenses) run against the PostgreSQL ledger on a FinTrack server."
+          body="FinScript schedules, webhooks and ledger-event rules (like rounding up shared expenses) run against the PostgreSQL ledger on a Fynd Money server."
           offlineNotes={[
             'On-device Notification Automation still captures bank notifications offline.',
             'Recording expenses, budgets, goals and splits all work offline.',

@@ -30,7 +30,7 @@ import com.facebook.react.uimanager.ViewManager
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
-private const val PREFS_NAME = "fintrack_widget_prefs"
+private const val PREFS_NAME = "fynd_widget_prefs"
 private const val KEY_SNAPSHOT = "snapshot"
 
 internal data class WidgetSnapshot(
@@ -45,7 +45,7 @@ internal data class WidgetSnapshot(
   val updatedLabel: String
 )
 
-internal object FinTrackWidgetStore {
+internal object FyndWidgetStore {
   fun read(context: Context): WidgetSnapshot {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val raw = prefs.getString(KEY_SNAPSHOT, null)
@@ -60,7 +60,7 @@ internal object FinTrackWidgetStore {
       monthIn = json.optString("monthIn", "₹0"),
       monthOut = json.optString("monthOut", "₹0"),
       safeToSpend = json.optString("safeToSpend", "₹0"),
-      safeSubtitle = json.optString("safeSubtitle", "Open FinTrack to sync"),
+      safeSubtitle = json.optString("safeSubtitle", "Open Fynd Money to sync"),
       splitsNet = json.optString("splitsNet", "₹0"),
       splitsStatus = json.optString("splitsStatus", "All settled"),
       updatedLabel = json.optString("updatedLabel", "Tap to open")
@@ -85,13 +85,13 @@ internal object FinTrackWidgetStore {
 
   fun updateAll(context: Context) {
     val manager = AppWidgetManager.getInstance(context)
-    FinTrackBalanceWidgetProvider.refreshAll(context, manager)
-    FinTrackQuickActionsWidgetProvider.refreshAll(context, manager)
-    FinTrackPulseWidgetProvider.refreshAll(context, manager)
+    FyndBalanceWidgetProvider.refreshAll(context, manager)
+    FyndQuickActionsWidgetProvider.refreshAll(context, manager)
+    FyndPulseWidgetProvider.refreshAll(context, manager)
   }
 }
 
-class FinTrackBalanceWidgetProvider : AppWidgetProvider() {
+class FyndBalanceWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     for (id in appWidgetIds) {
       updateOne(context, appWidgetManager, id)
@@ -100,28 +100,28 @@ class FinTrackBalanceWidgetProvider : AppWidgetProvider() {
 
   companion object {
     fun refreshAll(context: Context, manager: AppWidgetManager) {
-      val ids = manager.getAppWidgetIds(ComponentName(context, FinTrackBalanceWidgetProvider::class.java))
+      val ids = manager.getAppWidgetIds(ComponentName(context, FyndBalanceWidgetProvider::class.java))
       for (id in ids) updateOne(context, manager, id)
     }
 
     private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
-      val snap = FinTrackWidgetStore.read(context)
-      val views = RemoteViews(context.packageName, R.layout.fintrack_widget_balance)
+      val snap = FyndWidgetStore.read(context)
+      val views = RemoteViews(context.packageName, R.layout.fynd_widget_balance)
       views.setTextViewText(R.id.widget_net_worth, snap.netWorth)
       views.setTextViewText(R.id.widget_cash_value, snap.liquid)
       views.setTextViewText(R.id.widget_in_value, snap.monthIn)
       views.setTextViewText(R.id.widget_out_value, snap.monthOut)
       views.setTextViewText(R.id.widget_updated, snap.updatedLabel)
 
-      views.setOnClickPendingIntent(R.id.widget_balance_root, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://", 101))
-      views.setOnClickPendingIntent(R.id.widget_btn_add_tx, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://add-transaction", 102))
-      views.setOnClickPendingIntent(R.id.widget_btn_groups, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://splits", 103))
+      views.setOnClickPendingIntent(R.id.widget_balance_root, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://", 101))
+      views.setOnClickPendingIntent(R.id.widget_btn_add_tx, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://add-transaction", 102))
+      views.setOnClickPendingIntent(R.id.widget_btn_groups, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://splits", 103))
       manager.updateAppWidget(widgetId, views)
     }
   }
 }
 
-class FinTrackQuickActionsWidgetProvider : AppWidgetProvider() {
+class FyndQuickActionsWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     for (id in appWidgetIds) {
       updateOne(context, appWidgetManager, id)
@@ -130,22 +130,22 @@ class FinTrackQuickActionsWidgetProvider : AppWidgetProvider() {
 
   companion object {
     fun refreshAll(context: Context, manager: AppWidgetManager) {
-      val ids = manager.getAppWidgetIds(ComponentName(context, FinTrackQuickActionsWidgetProvider::class.java))
+      val ids = manager.getAppWidgetIds(ComponentName(context, FyndQuickActionsWidgetProvider::class.java))
       for (id in ids) updateOne(context, manager, id)
     }
 
     private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
-      val views = RemoteViews(context.packageName, R.layout.fintrack_widget_quick_actions)
-      views.setOnClickPendingIntent(R.id.widget_qa_add, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://add-transaction", 201))
-      views.setOnClickPendingIntent(R.id.widget_qa_split, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://splits?quickAdd=1", 202))
-      views.setOnClickPendingIntent(R.id.widget_qa_groups, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://splits", 203))
-      views.setOnClickPendingIntent(R.id.widget_qa_activity, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://transactions", 204))
+      val views = RemoteViews(context.packageName, R.layout.fynd_widget_quick_actions)
+      views.setOnClickPendingIntent(R.id.widget_qa_add, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://add-transaction", 201))
+      views.setOnClickPendingIntent(R.id.widget_qa_split, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://splits?quickAdd=1", 202))
+      views.setOnClickPendingIntent(R.id.widget_qa_groups, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://splits", 203))
+      views.setOnClickPendingIntent(R.id.widget_qa_activity, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://transactions", 204))
       manager.updateAppWidget(widgetId, views)
     }
   }
 }
 
-class FinTrackPulseWidgetProvider : AppWidgetProvider() {
+class FyndPulseWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     for (id in appWidgetIds) {
       updateOne(context, appWidgetManager, id)
@@ -154,31 +154,31 @@ class FinTrackPulseWidgetProvider : AppWidgetProvider() {
 
   companion object {
     fun refreshAll(context: Context, manager: AppWidgetManager) {
-      val ids = manager.getAppWidgetIds(ComponentName(context, FinTrackPulseWidgetProvider::class.java))
+      val ids = manager.getAppWidgetIds(ComponentName(context, FyndPulseWidgetProvider::class.java))
       for (id in ids) updateOne(context, manager, id)
     }
 
     private fun updateOne(context: Context, manager: AppWidgetManager, widgetId: Int) {
-      val snap = FinTrackWidgetStore.read(context)
-      val views = RemoteViews(context.packageName, R.layout.fintrack_widget_pulse)
+      val snap = FyndWidgetStore.read(context)
+      val views = RemoteViews(context.packageName, R.layout.fynd_widget_pulse)
       views.setTextViewText(R.id.widget_safe_value, snap.safeToSpend)
       views.setTextViewText(R.id.widget_safe_sub, snap.safeSubtitle)
       views.setTextViewText(R.id.widget_splits_value, snap.splitsNet)
       views.setTextViewText(R.id.widget_splits_sub, snap.splitsStatus)
 
-      views.setOnClickPendingIntent(R.id.widget_pulse_top, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://plan", 301))
-      views.setOnClickPendingIntent(R.id.widget_pulse_bottom, FinTrackWidgetStore.deepLinkIntent(context, "fintrack://splits", 302))
+      views.setOnClickPendingIntent(R.id.widget_pulse_top, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://plan", 301))
+      views.setOnClickPendingIntent(R.id.widget_pulse_bottom, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://splits", 302))
       manager.updateAppWidget(widgetId, views)
     }
   }
 }
 
-class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationContext) :
+class FyndWidgetBridgeModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
   private val ioExecutor = Executors.newSingleThreadExecutor()
 
-  override fun getName(): String = "FinTrackWidgetBridge"
+  override fun getName(): String = "FyndWidgetBridge"
 
   override fun invalidate() {
     ioExecutor.shutdownNow()
@@ -189,8 +189,8 @@ class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationConte
   fun updateSnapshot(json: String, promise: Promise) {
     ioExecutor.execute {
       try {
-        FinTrackWidgetStore.write(reactContext, json)
-        FinTrackWidgetStore.updateAll(reactContext)
+        FyndWidgetStore.write(reactContext, json)
+        FyndWidgetStore.updateAll(reactContext)
         promise.resolve(true)
       } catch (err: Throwable) {
         promise.reject("WIDGET_UPDATE_FAILED", err.message, err)
@@ -204,9 +204,9 @@ class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationConte
       try {
         val manager = AppWidgetManager.getInstance(reactContext)
         val map = Arguments.createMap().apply {
-          putInt("balanceCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackBalanceWidgetProvider::class.java)).size)
-          putInt("quickActionsCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackQuickActionsWidgetProvider::class.java)).size)
-          putInt("pulseCount", manager.getAppWidgetIds(ComponentName(reactContext, FinTrackPulseWidgetProvider::class.java)).size)
+          putInt("balanceCount", manager.getAppWidgetIds(ComponentName(reactContext, FyndBalanceWidgetProvider::class.java)).size)
+          putInt("quickActionsCount", manager.getAppWidgetIds(ComponentName(reactContext, FyndQuickActionsWidgetProvider::class.java)).size)
+          putInt("pulseCount", manager.getAppWidgetIds(ComponentName(reactContext, FyndPulseWidgetProvider::class.java)).size)
           putBoolean("pinSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported)
         }
         promise.resolve(map)
@@ -230,9 +230,9 @@ class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationConte
           return@execute
         }
         val providerClass = when (kind) {
-          "quickActions" -> FinTrackQuickActionsWidgetProvider::class.java
-          "pulse" -> FinTrackPulseWidgetProvider::class.java
-          else -> FinTrackBalanceWidgetProvider::class.java
+          "quickActions" -> FyndQuickActionsWidgetProvider::class.java
+          "pulse" -> FyndPulseWidgetProvider::class.java
+          else -> FyndBalanceWidgetProvider::class.java
         }
         val requested = manager.requestPinAppWidget(ComponentName(reactContext, providerClass), null, null)
         promise.resolve(requested)
@@ -243,9 +243,9 @@ class FinTrackWidgetBridgeModule(private val reactContext: ReactApplicationConte
   }
 }
 
-class FinTrackWidgetPackage : ReactPackage {
+class FyndWidgetPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(FinTrackWidgetBridgeModule(reactContext))
+    listOf(FyndWidgetBridgeModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
     emptyList()
@@ -281,7 +281,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
   android:id="@+id/widget_balance_root"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="@drawable/fintrack_widget_bg"
+  android:background="@drawable/fynd_widget_bg"
   android:orientation="vertical"
   android:padding="14dp">
 
@@ -295,7 +295,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:text="FINTRACK · NET WORTH"
+      android:text="FYND MONEY · NET WORTH"
       android:textColor="#93A3BC"
       android:textSize="10sp"
       android:textStyle="bold"
@@ -305,7 +305,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
       android:id="@+id/widget_btn_groups"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:background="@drawable/fintrack_widget_surface"
+      android:background="@drawable/fynd_widget_surface"
       android:paddingLeft="10dp"
       android:paddingRight="10dp"
       android:paddingTop="5dp"
@@ -320,7 +320,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
       android:id="@+id/widget_btn_add_tx"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:background="@drawable/fintrack_widget_primary"
+      android:background="@drawable/fynd_widget_primary"
       android:paddingLeft="10dp"
       android:paddingRight="10dp"
       android:paddingTop="5dp"
@@ -346,7 +346,7 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="10dp"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:orientation="horizontal"
     android:padding="8dp">
 
@@ -433,7 +433,7 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="@drawable/fintrack_widget_bg"
+  android:background="@drawable/fynd_widget_bg"
   android:gravity="center_vertical"
   android:orientation="horizontal"
   android:padding="10dp">
@@ -443,7 +443,7 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_primary"
+    android:background="@drawable/fynd_widget_primary"
     android:gravity="center"
     android:layout_marginRight="6dp"
     android:text="+ Add Tx"
@@ -456,7 +456,7 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:gravity="center"
     android:layout_marginRight="6dp"
     android:text="+ Split"
@@ -469,7 +469,7 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:gravity="center"
     android:layout_marginRight="6dp"
     android:text="Groups"
@@ -482,7 +482,7 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:gravity="center"
     android:text="Activity"
     android:textColor="#E2E8F0"
@@ -495,7 +495,7 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="@drawable/fintrack_widget_bg"
+  android:background="@drawable/fynd_widget_bg"
   android:orientation="vertical"
   android:padding="12dp">
 
@@ -504,7 +504,7 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="match_parent"
     android:layout_height="0dp"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:orientation="vertical"
     android:gravity="center_vertical"
     android:padding="8dp"
@@ -540,7 +540,7 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
     android:layout_width="match_parent"
     android:layout_height="0dp"
     android:layout_weight="1"
-    android:background="@drawable/fintrack_widget_surface"
+    android:background="@drawable/fynd_widget_surface"
     android:orientation="vertical"
     android:gravity="center_vertical"
     android:padding="8dp">
@@ -590,12 +590,15 @@ module.exports = function withAndroidWidgets(config) {
   config = withStringsXml(config, (modConfig) => {
     const strings = modConfig.modResults.resources.string || [];
     const entries = [
-      ['fintrack_widget_balance_label', 'FinTrack · Net Worth & Cashflow'],
-      ['fintrack_widget_quick_actions_label', 'FinTrack · Quick Actions'],
-      ['fintrack_widget_pulse_label', 'FinTrack · Safe to Spend & Groups'],
+      ['fynd_widget_balance_label', 'Fynd Money · Net Worth & Cashflow'],
+      ['fynd_widget_quick_actions_label', 'Fynd Money · Quick Actions'],
+      ['fynd_widget_pulse_label', 'Fynd Money · Safe to Spend & Groups'],
     ];
     for (const [name, value] of entries) {
-      if (!strings.some((item) => item.$ && item.$.name === name)) {
+      const existing = strings.find((item) => item.$ && item.$.name === name);
+      if (existing) {
+        existing._ = value;
+      } else {
         strings.push({ $: { name }, _: value });
       }
     }
@@ -609,19 +612,19 @@ module.exports = function withAndroidWidgets(config) {
 
     const receivers = [
       {
-        name: '.FinTrackBalanceWidgetProvider',
-        label: '@string/fintrack_widget_balance_label',
-        meta: '@xml/fintrack_widget_balance_info',
+        name: '.FyndBalanceWidgetProvider',
+        label: '@string/fynd_widget_balance_label',
+        meta: '@xml/fynd_widget_balance_info',
       },
       {
-        name: '.FinTrackQuickActionsWidgetProvider',
-        label: '@string/fintrack_widget_quick_actions_label',
-        meta: '@xml/fintrack_widget_quick_actions_info',
+        name: '.FyndQuickActionsWidgetProvider',
+        label: '@string/fynd_widget_quick_actions_label',
+        meta: '@xml/fynd_widget_quick_actions_info',
       },
       {
-        name: '.FinTrackPulseWidgetProvider',
-        label: '@string/fintrack_widget_pulse_label',
-        meta: '@xml/fintrack_widget_pulse_info',
+        name: '.FyndPulseWidgetProvider',
+        label: '@string/fynd_widget_pulse_label',
+        meta: '@xml/fynd_widget_pulse_info',
       },
     ];
 
@@ -655,7 +658,7 @@ module.exports = function withAndroidWidgets(config) {
   config = withDangerousMod(config, [
     'android',
     async (modConfig) => {
-      const pkg = (modConfig.android && modConfig.android.package) || 'in.subinps.fintrack';
+      const pkg = (modConfig.android && modConfig.android.package) || 'money.fynd.app';
       const safePkg = pkg
         .split('.')
         .map((seg) => (seg === 'in' ? '`in`' : seg))
@@ -666,23 +669,23 @@ module.exports = function withAndroidWidgets(config) {
       const resDir = path.join(mainDir, 'res');
 
       fs.mkdirSync(javaDir, { recursive: true });
-      fs.writeFileSync(path.join(javaDir, 'FinTrackWidgetPackage.kt'), buildWidgetsKotlinSource(safePkg, pkg), 'utf8');
+      fs.writeFileSync(path.join(javaDir, 'FyndWidgetPackage.kt'), buildWidgetsKotlinSource(safePkg, pkg), 'utf8');
 
       for (const [sub, files] of Object.entries({
         drawable: {
-          'fintrack_widget_bg.xml': DRAWABLE_BG,
-          'fintrack_widget_surface.xml': DRAWABLE_SURFACE,
-          'fintrack_widget_primary.xml': DRAWABLE_PRIMARY,
+          'fynd_widget_bg.xml': DRAWABLE_BG,
+          'fynd_widget_surface.xml': DRAWABLE_SURFACE,
+          'fynd_widget_primary.xml': DRAWABLE_PRIMARY,
         },
         layout: {
-          'fintrack_widget_balance.xml': LAYOUT_BALANCE,
-          'fintrack_widget_quick_actions.xml': LAYOUT_QUICK_ACTIONS,
-          'fintrack_widget_pulse.xml': LAYOUT_PULSE,
+          'fynd_widget_balance.xml': LAYOUT_BALANCE,
+          'fynd_widget_quick_actions.xml': LAYOUT_QUICK_ACTIONS,
+          'fynd_widget_pulse.xml': LAYOUT_PULSE,
         },
         xml: {
-          'fintrack_widget_balance_info.xml': widgetInfoXml('fintrack_widget_balance', 250, 110, 4, 2),
-          'fintrack_widget_quick_actions_info.xml': widgetInfoXml('fintrack_widget_quick_actions', 250, 44, 4, 1, 'horizontal'),
-          'fintrack_widget_pulse_info.xml': widgetInfoXml('fintrack_widget_pulse', 140, 110, 2, 2),
+          'fynd_widget_balance_info.xml': widgetInfoXml('fynd_widget_balance', 250, 110, 4, 2),
+          'fynd_widget_quick_actions_info.xml': widgetInfoXml('fynd_widget_quick_actions', 250, 44, 4, 1, 'horizontal'),
+          'fynd_widget_pulse_info.xml': widgetInfoXml('fynd_widget_pulse', 140, 110, 2, 2),
         },
       })) {
         const dir = path.join(resDir, sub);
@@ -694,7 +697,7 @@ module.exports = function withAndroidWidgets(config) {
 
       const proguardPath = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
       if (fs.existsSync(proguardPath)) {
-        const keepRule = `-keep class ${pkg}.FinTrack** { *; }`;
+        const keepRule = `-keep class ${pkg}.Fynd** { *; }`;
         const current = fs.readFileSync(proguardPath, 'utf8');
         if (!current.includes(keepRule)) {
           const prefix = current.endsWith('\n') || current === '' ? '' : '\n';
@@ -707,21 +710,21 @@ module.exports = function withAndroidWidgets(config) {
 
   config = withMainApplication(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
-    if (!contents.includes('FinTrackWidgetPackage')) {
+    if (!contents.includes('FyndWidgetPackage')) {
       if (contents.includes('val packages = PackageList(this).packages.toMutableList()')) {
         contents = contents.replace(
           'return packages',
-          'packages.add(FinTrackWidgetPackage())\n            return packages',
+          'packages.add(FyndWidgetPackage())\n            return packages',
         );
       } else if (contents.includes('val packages = PackageList(this).packages')) {
         contents = contents.replace(
           /val packages = PackageList\(this\)\.packages(?!\.toMutableList\(\))/,
-          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FinTrackWidgetPackage())',
+          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FyndWidgetPackage())',
         );
       } else if (contents.includes('val packages: MutableList<ReactPackage> = PackageList(this).packages')) {
         contents = contents.replace(
           'val packages: MutableList<ReactPackage> = PackageList(this).packages',
-          'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FinTrackWidgetPackage())',
+          'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FyndWidgetPackage())',
         );
       }
       modConfig.modResults.contents = contents;

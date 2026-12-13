@@ -53,7 +53,7 @@ const authLimiter = rateLimit({
 
 // The browser keeps its refresh token in this HttpOnly cookie and never sees it.
 // Native clients keep using the Bearer refresh token in the response body.
-const REFRESH_COOKIE = 'fintrack_refresh';
+const REFRESH_COOKIE = 'fynd_refresh';
 const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const refreshCookieOptions = () => ({
     httpOnly: true,
@@ -148,11 +148,11 @@ router.post('/register', authLimiter, async (req, res) => {
 
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Confirm your email address to activate your FinTrack account.',
+            preheader: 'Confirm your email address to activate your Fynd Money account.',
             title: 'Verify your email address',
             greeting: `Hi ${name},`,
             paragraphs: [
-                'Thanks for getting started with FinTrack. Confirm your email address below to activate your account and sync your ledger across devices.',
+                'Thanks for getting started with Fynd Money. Confirm your email address below to activate your account and sync your ledger across devices.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
@@ -161,7 +161,7 @@ router.post('/register', authLimiter, async (req, res) => {
 
         // A mail outage must not undo a successful sign-up: the user can resend later.
         // The queue retries delivery; a failure here never fails the request.
-        await queueEmail(email, 'Verify your FinTrack email address', emailHtml);
+        await queueEmail(email, 'Verify your Fynd Money email address', emailHtml);
 
 
         res.status(201).json({
@@ -194,7 +194,7 @@ const failedLogins = new Map<string, { count: number; lastAt: number }>();
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 // BE-A4: a fixed hash so an unknown email costs the same bcrypt work as a known one.
-const TIMING_GUARD_HASH = bcrypt.hashSync('fintrack-timing-guard-not-a-password', 12);
+const TIMING_GUARD_HASH = bcrypt.hashSync('fynd-timing-guard-not-a-password', 12);
 
 function loginLocked(email: string): boolean {
     const state = failedLogins.get(email);
@@ -317,7 +317,10 @@ function googleCallbackUri(req: express.Request): string {
 
 function isAllowedGoogleRedirect(target: string, extraOrigins: string[] = []): boolean {
     if (!target || target.length > 2048) return false;
-    if (target.startsWith('fintrack://') || target.startsWith('exp://') || target.startsWith('exps://')) {
+    if (
+        target.startsWith('fyndmoney://') ||        target.startsWith('exp://') ||
+        target.startsWith('exps://')
+    ) {
         return true;
     }
     try {
@@ -351,7 +354,7 @@ router.get('/google/start', (req, res) => {
     }
     const redirect = typeof req.query.redirect === 'string' && req.query.redirect
         ? req.query.redirect
-        : 'fintrack://auth/google';
+        : 'fyndmoney://auth/google';
     if (!isAllowedGoogleRedirect(redirect, [requestOrigin(req)].filter((origin): origin is string => Boolean(origin)))) {
         return res.status(400).json({ error: 'Invalid Google sign-in redirect URI' });
     }
@@ -374,7 +377,7 @@ router.get('/google/start', (req, res) => {
 
 router.get('/google/callback', async (req, res) => {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
-    let redirect = 'fintrack://auth/google';
+    let redirect = 'fyndmoney://auth/google';
     try {
         const decoded = jwt.verify(rawState, JWT_SECRET, { algorithms: ['HS256'] }) as {
             type?: string;
@@ -556,18 +559,18 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
 
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Here is your new FinTrack email verification link.',
+            preheader: 'Here is your new Fynd Money email verification link.',
             title: 'Verify your email address',
             greeting: `Hi ${user.name},`,
             paragraphs: [
-                'You requested a fresh verification link for your FinTrack account. Click the button below to confirm your email address.',
+                'You requested a fresh verification link for your Fynd Money account. Click the button below to confirm your email address.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
             expiryNotice: 'This verification link expires in 24 hours.',
         });
 
-        await queueEmail(user.email, 'Verify your FinTrack email address', emailHtml);
+        await queueEmail(user.email, 'Verify your Fynd Money email address', emailHtml);
 
         res.json({ message: 'Verification email sent' });
     } catch (error) {
@@ -669,18 +672,18 @@ router.post('/verify/resend', express.urlencoded({ extended: false }), authLimit
         const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
         const emailHtml = renderAuthEmail({
             badge: 'Email verification',
-            preheader: 'Here is your new FinTrack email verification link.',
+            preheader: 'Here is your new Fynd Money email verification link.',
             title: 'Verify your email address',
             greeting: `Hi ${user.name},`,
             paragraphs: [
-                'Here is the fresh verification link you requested. Click below to confirm your email address and activate your FinTrack account.',
+                'Here is the fresh verification link you requested. Click below to confirm your email address and activate your Fynd Money account.',
             ],
             buttonText: 'Verify Email Address',
             buttonUrl: verificationLink,
             expiryNotice: 'This verification link expires in 24 hours.',
         });
 
-        await queueEmail(user.email, 'Verify your FinTrack email address', emailHtml);
+        await queueEmail(user.email, 'Verify your Fynd Money email address', emailHtml);
 
         return res.status(200).type('html').send(
             renderVerificationResultPage({ status: 'resent', loginUrl })
@@ -935,25 +938,25 @@ async function sendActionOtpEmail(
     const emailHtml = renderAuthEmail({
         badge: isDelete ? 'Account deletion' : 'Data reset',
         preheader: isDelete
-            ? `Your FinTrack account deletion code is ${code}.`
-            : `Your FinTrack data reset code is ${code}.`,
+            ? `Your Fynd Money account deletion code is ${code}.`
+            : `Your Fynd Money data reset code is ${code}.`,
         title: isDelete ? 'Confirm account deletion' : 'Confirm data reset',
         greeting: `Hi ${user.name},`,
         paragraphs: [
             isDelete
-                ? 'We received a request to permanently delete your FinTrack account and erase all financial data.'
-                : 'We received a request to reset all financial data in your FinTrack workspace.',
+                ? 'We received a request to permanently delete your Fynd Money account and erase all financial data.'
+                : 'We received a request to reset all financial data in your Fynd Money workspace.',
             `Verification code: ${code}`,
             isDelete
-                ? 'Enter this 6-digit code in FinTrack to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
-                : 'Enter this 6-digit code in FinTrack to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
+                ? 'Enter this 6-digit code in Fynd Money to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
+                : 'Enter this 6-digit code in Fynd Money to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
         ],
         expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
         securityNote:
             'If you did not request this action, ignore this email and consider changing your password or revoking unrecognized sessions.',
     });
 
-    const subject = isDelete ? `FinTrack deletion code: ${code}` : `FinTrack data reset code: ${code}`;
+    const subject = isDelete ? `Fynd Money deletion code: ${code}` : `Fynd Money data reset code: ${code}`;
     const delivery = await sendMailDetailed(user.email, subject, emailHtml);
     if (!delivery.ok) {
         const hint = user.hasPassword
@@ -1118,18 +1121,18 @@ router.post('/request-password-setup', authLimiter, async (req, res) => {
             const setupLink = `${webOrigin(req)}/reset-password?token=${resetToken}&mode=setup`;
             const emailHtml = renderAuthEmail({
                 badge: 'Create password',
-                preheader: 'Create a FinTrack password to sign in with email alongside Google.',
-                title: 'Create your FinTrack password',
+                preheader: 'Create a Fynd Money password to sign in with email alongside Google.',
+                title: 'Create your Fynd Money password',
                 greeting: `Hi ${user.name},`,
                 paragraphs: [
-                    'Your FinTrack account currently signs in with Google. Use the button below to create a password so you can also sign in directly with your email and password.',
+                    'Your Fynd Money account currently signs in with Google. Use the button below to create a password so you can also sign in directly with your email and password.',
                 ],
                 buttonText: 'Create Password',
                 buttonUrl: setupLink,
                 expiryNotice: 'This setup link expires in 1 hour and works once.',
             });
 
-            await queueEmail(user.email, 'Create your FinTrack password', emailHtml);
+            await queueEmail(user.email, 'Create your Fynd Money password', emailHtml);
         }
 
         return res.json({
@@ -1167,11 +1170,11 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
             isSetup
                 ? {
                     badge: 'Create password',
-                    preheader: 'Create a FinTrack password to enable email sign-in.',
-                    title: 'Create your FinTrack password',
+                    preheader: 'Create a Fynd Money password to enable email sign-in.',
+                    title: 'Create your Fynd Money password',
                     greeting: `Hi ${user.name},`,
                     paragraphs: [
-                        'Your FinTrack account is linked to Google Sign-In and does not have a password yet. Click below to create a password so you can also sign in with email.',
+                        'Your Fynd Money account is linked to Google Sign-In and does not have a password yet. Click below to create a password so you can also sign in with email.',
                     ],
                     buttonText: 'Create Password',
                     buttonUrl: resetLink,
@@ -1179,11 +1182,11 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
                 }
                 : {
                     badge: 'Password reset',
-                    preheader: 'Reset your FinTrack password.',
+                    preheader: 'Reset your Fynd Money password.',
                     title: 'Reset your password',
                     greeting: `Hi ${user.name},`,
                     paragraphs: [
-                        'We received a request to reset the password for your FinTrack account. Choose a new password using the button below.',
+                        'We received a request to reset the password for your Fynd Money account. Choose a new password using the button below.',
                     ],
                     buttonText: 'Reset Password',
                     buttonUrl: resetLink,
@@ -1193,7 +1196,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
 
         await queueEmail(
             user.email,
-            isSetup ? 'Create your FinTrack password' : 'Reset your FinTrack password',
+            isSetup ? 'Create your Fynd Money password' : 'Reset your Fynd Money password',
             emailHtml,
         );
 

@@ -116,9 +116,9 @@ export interface SyncedAiSettings extends StoredAiAgentConfig {
   updatedAt?: string;
 }
 
-const STORAGE_KEY = 'fintrack_ai_agent_config';
-const THREAD_STORAGE_KEY = 'fintrack_ai_thread';
-const MEMORIES_STORAGE_KEY = 'fintrack_ai_memories';
+const STORAGE_KEY = 'fynd_ai_agent_config';
+const THREAD_STORAGE_KEY = 'fynd_ai_thread';
+const MEMORIES_STORAGE_KEY = 'fynd_ai_memories';
 
 export interface AiChatItem {
   id: string;
@@ -138,7 +138,7 @@ export const INITIAL_AI_MESSAGES: AiChatItem[] = [
     id: 'welcome',
     role: 'assistant',
     content:
-      'Ask FinTrack AI to record expenses, check safe-to-spend, or summarize your books using your connected API key.',
+      'Ask Fynd Money AI to record expenses, check safe-to-spend, or summarize your books using your connected API key.',
   },
 ];
 

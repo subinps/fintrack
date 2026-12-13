@@ -53,7 +53,7 @@ const SLIDES: Slide[] = [
   {
     id: 'ledger',
     eyebrow: 'EVERYDAY LEDGER',
-    title: 'Every rupee balanced cleanly',
+    title: 'Fynd Money finds where your money went.',
     subtitle: 'Track daily spending, cards, cash and goals in one fast app — balanced behind the scenes.',
     icon: 'wallet-outline',
     accentKey: 'primary',
@@ -431,7 +431,7 @@ export default function WelcomeScreen() {
             <Ionicons name="wallet" size={18} color={colors.onPrimary} />
           </View>
           <Text variant="title" style={{ letterSpacing: -0.3 }}>
-            FinTrack
+            Fynd.money
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -619,7 +619,7 @@ export default function WelcomeScreen() {
             style={styles.createLink}
           >
             <Text variant="label" tone="muted">
-              New to FinTrack?{' '}
+              New to Fynd Money?{' '}
               <Text variant="label" color={colors.primaryStrong}>
                 Create account
               </Text>
@@ -631,7 +631,7 @@ export default function WelcomeScreen() {
       <Dialog
         visible={showServerDialog}
         title="Server settings"
-        message="Point the app at your self-hosted or hosted FinTrack server."
+        message="Point the app at your self-hosted or hosted Fynd Money server."
         icon="server-outline"
         onClose={() => setShowServerDialog(false)}
         actions={[

@@ -49,7 +49,7 @@ export function shouldShowFloatingAi(pathname: string, isSignedIn: boolean, keyb
 }
 
 /**
- * Floating FinTrack AI launcher rendered cleanly inside the root Shell so the assistant is
+ * Floating Fynd Money AI launcher rendered cleanly inside the root Shell so the assistant is
  * one tap away from any non-form screen while avoiding tab bars, keyboards, and existing FABs.
  */
 export function FloatingAiButton() {
@@ -115,8 +115,8 @@ export function FloatingAiButton() {
           <Pressable
             testID="floating-ai-button"
             accessibilityRole="button"
-            accessibilityLabel="Ask FinTrack AI"
-            accessibilityHint="Opens the FinTrack AI assistant chat"
+            accessibilityLabel="Ask Fynd Money AI"
+            accessibilityHint="Opens the Fynd Money AI assistant chat"
             unstable_pressDelay={0}
             pressRetentionOffset={8}
             android_ripple={{ color: alpha(colors.primary, 0.2), foreground: true }}

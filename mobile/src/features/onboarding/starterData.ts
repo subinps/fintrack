@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-export const LEDGER_ONBOARDED_KEY = 'fintrack.ledger_onboarded';
+export const LEDGER_ONBOARDED_KEY = 'fynd.ledger_onboarded';
 
 export async function readLedgerOnboarded(): Promise<boolean> {
   try {

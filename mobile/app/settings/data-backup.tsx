@@ -67,7 +67,7 @@ export default function DataBackupSettingsScreen() {
     setBusy('export');
     try {
       const response = await api.get('/user/export');
-      const filename = `fintrack_backup_${new Date().toISOString().split('T')[0]}.json`;
+      const filename = `fynd_money_backup_${new Date().toISOString().split('T')[0]}.json`;
       const directory = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
       if (!directory) throw new Error('No writable directory for the export');
       const fileUri = `${directory}${filename}`;
@@ -300,7 +300,7 @@ export default function DataBackupSettingsScreen() {
       <View style={{ gap: space.sm }}>
         <SectionHeader
           title="JSON backups"
-          hint="Save or restore your full FinTrack ledger"
+          hint="Save or restore your full Fynd Money ledger"
           icon="archive-outline"
           iconTone={colors.info}
         />
@@ -317,7 +317,7 @@ export default function DataBackupSettingsScreen() {
           />
           <ListItem
             title="Import JSON backup"
-            subtitle="Restore from a FinTrack backup"
+            subtitle="Restore from a Fynd Money backup"
             icon="cloud-upload-outline"
             iconTone={colors.info}
             chevron

@@ -160,7 +160,7 @@ app.post('/mcp', mcpCors, async (req, res) => {
         );
         res.status(401).json({
             jsonrpc: '2.0',
-            error: { code: -32001, message: 'Missing or invalid FinTrack token. Create one in Settings › Connect AI or connect via OAuth.' },
+            error: { code: -32001, message: 'Missing or invalid Fynd Money token. Create one in Settings › Connect AI or connect via OAuth.' },
             id: null,
         });
         return;

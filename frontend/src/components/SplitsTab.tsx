@@ -473,8 +473,8 @@ function CreateGroupDialog({
         <DialogHeader>
           <DialogTitle>New group</DialogTitle>
           <DialogDescription>
-            You are included automatically as “You”. FinTrack users get a group invite right away; new emails get a
-            FinTrack signup invite first, then receive the group invite once they join.
+            You are included automatically as “You”. Fynd Money users get a group invite right away; new emails get a
+            Fynd Money signup invite first, then receive the group invite once they join.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -534,7 +534,7 @@ function CreateGroupDialog({
                     type="email"
                     value={row.email}
                     onChange={(event) => updateRow(index, { email: event.target.value })}
-                    placeholder="Email for a FinTrack invite (optional)"
+                    placeholder="Email for a Fynd Money invite (optional)"
                     aria-label={`Person ${index + 1} email`}
                   />
                   <Select
@@ -569,7 +569,7 @@ function CreateGroupDialog({
             </Button>
             <p className="text-[11px] text-muted-foreground">
               A person account in your books holds what they owe you as a receivable, and flips to a payable once you owe
-              them. Pick an existing account, or let FinTrack create one per person.
+              them. Pick an existing account, or let Fynd Money create one per person.
             </p>
           </div>
           <div className="space-y-2">
@@ -3007,7 +3007,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   </Button>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  FinTrack users get a group invite immediately. New emails get invited to join FinTrack first, then receive the group invite once they sign up.
+                  Fynd Money users get a group invite immediately. New emails get invited to join Fynd Money first, then receive the group invite once they sign up.
                 </p>
               </section>
             ) : null}
@@ -3866,8 +3866,8 @@ function EditMemberDialog({
           <DialogTitle>Edit member details</DialogTitle>
           <DialogDescription>
             {member.email
-              ? 'Update their name or fix an email typo. If the corrected email belongs to a FinTrack user, an invitation will be sent to them.'
-              : 'Update their name or link their FinTrack email to invite them and share expenses to their books.'}
+              ? 'Update their name or fix an email typo. If the corrected email belongs to a Fynd Money user, an invitation will be sent to them.'
+              : 'Update their name or link their Fynd Money email to invite them and share expenses to their books.'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
@@ -3883,7 +3883,7 @@ function EditMemberDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="edit-member-email">Email (FinTrack invite)</Label>
+              <Label htmlFor="edit-member-email">Email (Fynd Money invite)</Label>
               <Input
                 id="edit-member-email"
                 type="email"
@@ -3896,7 +3896,7 @@ function EditMemberDialog({
 
           {emailChanged && hasEmail ? (
             <p className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">
-              If a FinTrack user uses <span className="font-medium">{email.trim()}</span>, this member link and invite
+              If a Fynd Money user uses <span className="font-medium">{email.trim()}</span>, this member link and invite
               will be sent to them (email + mobile alert).
             </p>
           ) : null}

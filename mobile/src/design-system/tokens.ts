@@ -1,5 +1,5 @@
 /**
- * FinTrack design tokens — the only place colour, type, spacing, radius, motion and elevation
+ * Fynd Money design tokens — the only place colour, type, spacing, radius, motion and elevation
  * are defined. The HSL triples below mirror `frontend/src/index.css` (OLED Void). `theme.test.ts`
  * parses the web token file and fails when the two drift, so change both together.
  *

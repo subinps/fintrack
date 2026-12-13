@@ -45,7 +45,7 @@ describe('withPoolDefaults', () => {
     });
 
     it('preserves explicit pool parameters without overwriting them', () => {
-        const out = withPoolDefaults('postgresql://user:pass@localhost:5432/fintrack?connection_limit=3&pool_timeout=20');
+        const out = withPoolDefaults('postgresql://user:pass@localhost:5432/fynd_money?connection_limit=3&pool_timeout=20');
         assert.ok(out);
         const parsed = new URL(out);
         assert.equal(parsed.searchParams.get('connection_limit'), '3');
@@ -63,7 +63,7 @@ describe('attachment-store', () => {
         delete process.env.R2_SECRET_ACCESS_KEY;
         assert.equal(attachmentStorageProvider(), 'disk');
 
-        process.env.R2_BUCKET = 'fintrack-receipts';
+        process.env.R2_BUCKET = 'fynd-receipts';
         process.env.R2_ACCOUNT_ID = 'acct123';
         process.env.R2_ACCESS_KEY_ID = 'key123';
         process.env.R2_SECRET_ACCESS_KEY = 'secret123';
@@ -71,7 +71,7 @@ describe('attachment-store', () => {
     });
 
     it('writes, reads, and deletes files on local disk fallback and rejects path traversal', async () => {
-        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fintrack-att-'));
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fynd-att-'));
         try {
             delete process.env.R2_BUCKET;
             process.env.UPLOAD_DIR = tmpDir;

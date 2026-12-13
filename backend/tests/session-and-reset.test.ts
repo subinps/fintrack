@@ -29,8 +29,8 @@ describe('session device & IP helpers', () => {
 
     it('parses mobile client header, okhttp fallback, and browser user agents without Unknown Device', () => {
         assert.equal(
-            parseSessionDeviceName({ headers: { 'x-device-name': 'Pixel 8 · Android 15 (FinTrack App)' } }),
-            'Pixel 8 · Android 15 (FinTrack App)',
+            parseSessionDeviceName({ headers: { 'x-device-name': 'Pixel 8 · Android 15 (Fynd Money App)' } }),
+            'Pixel 8 · Android 15 (Fynd Money App)',
         );
         assert.equal(
             parseSessionDeviceName({ headers: { 'user-agent': 'okhttp/4.12.0' } }),
@@ -48,8 +48,8 @@ describe('session device & IP helpers', () => {
     });
 
     it('classifies device kinds accurately for mobile and desktop labels', () => {
-        assert.equal(classifyDeviceKind('Pixel 8 · Android 15 (FinTrack App)'), 'mobile');
-        assert.equal(classifyDeviceKind('iPhone · iOS 18 (FinTrack App)'), 'mobile');
+        assert.equal(classifyDeviceKind('Pixel 8 · Android 15 (Fynd Money App)'), 'mobile');
+        assert.equal(classifyDeviceKind('iPhone · iOS 18 (Fynd Money App)'), 'mobile');
         assert.equal(classifyDeviceKind('Chrome on Windows'), 'desktop');
     });
 });

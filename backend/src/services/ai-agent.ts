@@ -151,7 +151,7 @@ const VIRTUAL_AGENT_TOOLS: AgentToolDefinition[] = [
     {
         name: 'save_memory',
         description:
-            'Save a persistent user preference or rule to FinTrack AI memories (for example, default paying account or category preference when nothing is specified).',
+            'Save a persistent user preference or rule to Fynd Money AI memories (for example, default paying account or category preference when nothing is specified).',
         access: 'read',
         inputSchema: {
             type: 'object',
@@ -227,7 +227,7 @@ async function withUserMcpClient<T>(
     const syntheticToken: AuthenticatedToken = {
         id: 'in-house-agent',
         userId: params.userId,
-        name: 'FinTrack AI Agent',
+        name: 'Fynd Money AI Agent',
         scopes: ['read', 'write:transactions'],
         writeMode: params.writeMode ?? 'DRAFT',
         accountAllowList: [],
@@ -236,7 +236,7 @@ async function withUserMcpClient<T>(
 
     const catalog: McpToolEntry[] = [];
     const server = buildMcpServer(syntheticToken, params.ip, catalog);
-    const client = new Client({ name: 'fintrack-inhouse-agent', version: '1.0.0' });
+    const client = new Client({ name: 'fynd-inhouse-agent', version: '1.0.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -298,7 +298,7 @@ export async function executeUserMcpTool(params: {
         async ({ client, tools }) => {
             const match = tools.find((item) => item.name === params.tool);
             if (!match) {
-                throw new Error(`Unknown FinTrack tool "${params.tool}".`);
+                throw new Error(`Unknown Fynd Money tool "${params.tool}".`);
             }
             const raw = (await client.callTool({
                 name: params.tool,
@@ -325,7 +325,7 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
             ? 'Write tools require user confirmation in the UI: still emit the exact write tool call so the app renders an interactive review card.'
             : writeMode === 'DIRECT'
               ? 'Write tools post directly to the user ledger.'
-              : 'Write tools create DRAFT transactions for review in FinTrack.';
+              : 'Write tools create DRAFT transactions for review in Fynd Money.';
 
     const memorySection =
         memories.length > 0
@@ -336,7 +336,7 @@ function buildAgentSystemPrompt(writePolicy: WritePolicy, writeMode: WriteMode, 
             : 'SAVED USER MEMORIES: None saved yet.';
 
     return [
-        'You are FinTrack AI, a helpful personal finance assistant connected to the user’s FinTrack ledger.',
+        'You are Fynd Money AI, a helpful personal finance assistant connected to the user’s Fynd Money ledger.',
         `Today is ${today}. Amounts in write tool inputs are rupees; JSON responses use paise strings unless noted.`,
         writeBehavior,
         memorySection,

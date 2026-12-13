@@ -327,7 +327,7 @@ describe('tag aggregate', () => {
 });
 
 describe('attachment storage', () => {
-    const uploadDir = path.join(os.tmpdir(), `fintrack-uploads-${process.pid}-${Date.now()}`);
+    const uploadDir = path.join(os.tmpdir(), `fynd-uploads-${process.pid}-${Date.now()}`);
     // The API runs in its own process: point it at a temp dir through the
     // harness env, which is copied into the child before this hook runs.
     env.UPLOAD_DIR = uploadDir;

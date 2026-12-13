@@ -9,7 +9,7 @@ interface LegacyRow {
 
 function legacyDb() {
     const sqlite = require('expo-sqlite');
-    return sqlite.openDatabaseSync('fintrack.db');
+    return sqlite.openDatabaseSync('fynd_money.db');
 }
 
 async function readLegacy(table: string): Promise<LegacyRow[]> {

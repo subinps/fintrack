@@ -114,7 +114,7 @@ export default function StatementImportScreen() {
     >
       <Card padding={space.lg} style={{ gap: space.md }}>
         <Text variant="body" tone="muted">
-          Export a statement from your bank, then pick it here. FinTrack reads the columns, flags duplicates and
+          Export a statement from your bank, then pick it here. Fynd Money reads the columns, flags duplicates and
           lets you commit only what is new.
         </Text>
         <Button

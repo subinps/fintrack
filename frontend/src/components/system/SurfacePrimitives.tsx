@@ -9,7 +9,7 @@ import { prefersReducedMotion } from '@/lib/ui-prefs';
 export const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 
 /**
- * Signature geometric emblem for FinTrack AI (4-point prism star + orbital ledger ring).
+ * Signature geometric emblem for Fynd Money AI (4-point prism star + orbital ledger ring).
  */
 export function AiAssistantMark({ className }: { className?: string }) {
   return (

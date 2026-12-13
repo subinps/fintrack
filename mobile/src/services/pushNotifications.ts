@@ -7,8 +7,8 @@ import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from './pushPreference
 
 export { DEFAULT_PUSH_PREFERENCES, type PushPreferences };
 
-const REMINDER_TAG = 'fintrack-bill-due';
-const DAILY_DIGEST_ID = 'fintrack-daily-digest';
+const REMINDER_TAG = 'fynd-bill-due';
+const DAILY_DIGEST_ID = 'fynd-daily-digest';
 export const EXPO_PUSH_TOKEN_KEY = 'expo_push_token';
 
 export interface BillReminderRule {
@@ -233,7 +233,7 @@ export async function triggerLocalTestNotification(): Promise<void> {
   await ensureNotificationChannelsAsync();
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'FinTrack Notifications Active',
+      title: 'Fynd Money Notifications Active',
       body: 'You will be notified for upcoming bills, recurring payments, and split activity.',
       sound: 'default',
       data: { type: 'TEST_PUSH', route: '/notifications' },
@@ -336,7 +336,7 @@ export async function toggleDailySpendReminder(enable: boolean): Promise<boolean
     identifier: DAILY_DIGEST_ID,
     content: {
       title: 'Daily Expense Check-in',
-      body: 'Take a moment to log today’s cash or card expenses in FinTrack.',
+      body: 'Take a moment to log today’s cash or card expenses in Fynd Money.',
       sound: 'default',
       data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
       ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),

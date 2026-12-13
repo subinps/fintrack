@@ -1,12 +1,12 @@
 # AGENT.md
 
-Orientation for a coding agent working on FinTrack. Read this before changing code; it says how the app is put together, which invariants you must not break, where each feature lives, and how to prove a change works.
+Orientation for a coding agent working on Fynd Money. Read this before changing code; it says how the app is put together, which invariants you must not break, where each feature lives, and how to prove a change works.
 
 User-facing setup, configuration and API reference are in [README.md](README.md). Design and UI rules are in [.mlai/CONVENTIONS.md](.mlai/CONVENTIONS.md); read it before touching the frontend, because it is stricter than this file.
 
 ## What the app is
 
-FinTrack is a single-user personal finance app with three parts:
+Fynd Money is a single-user personal finance app with three parts:
 
 - `backend/` — Express + Prisma + PostgreSQL. Owns every rule about money. Also hosts an MCP server at `POST /mcp`.
 - `frontend/` — React 18 + Vite dashboard, 18 panels.
@@ -53,8 +53,8 @@ frontend/src/
   components/system/     shared primitives (FeatureCard, Money, PageGuide, ...)
   hooks/use*.ts          React Query hooks, one per domain
   lib/page-help.ts       PAGE_HELP entries for the in-panel help
-  lib/overview-layout.ts pure card order/width/hidden rules + useOverviewLayout (fintrack:overview-layout)
-  lib/ui-prefs.ts        app-wide prefs: motion (fintrack:motion), overview range, customise request
+  lib/overview-layout.ts pure card order/width/hidden rules + useOverviewLayout (fynd:overview-layout)
+  lib/ui-prefs.ts        app-wide prefs: motion (fynd:motion), overview range, customise request
   index.css              every design token
 
 mobile/
@@ -114,7 +114,7 @@ cd mobile && npm run typecheck
 Behavioural checks:
 
 ```bash
-cd backend && npm test                 # node --test + tsx, serial, needs Postgres + fintrack_test
+cd backend && npm test                 # node --test + tsx, serial, needs Postgres + fynd_test
 cd frontend && npm test                # vitest
 cd mobile && npm test                  # jest
 ```

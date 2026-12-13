@@ -33,9 +33,9 @@ import java.util.LinkedHashSet
 import java.util.UUID
 import java.util.concurrent.Executors
 
-internal object FinTrackShareStore {
-  private const val EVENT_NAME = "FinTrackShareReceived"
-  private const val EXTRA_HANDLED = "fintrack_share_handled"
+internal object FyndShareStore {
+  private const val EVENT_NAME = "FyndShareReceived"
+  private const val EXTRA_HANDLED = "fynd_share_handled"
   private const val MAX_IMAGES = 3
   private const val MAX_RAW_BYTES = 20 * 1024 * 1024
   private const val MAX_IMAGE_DIM = 1400
@@ -119,7 +119,7 @@ internal object FinTrackShareStore {
 
     executor.execute {
       try {
-        val shareDir = File(appContext.cacheDir, "fintrack-share")
+        val shareDir = File(appContext.cacheDir, "fynd-share")
         if (!shareDir.exists()) shareDir.mkdirs()
         pruneOldCacheFiles(shareDir)
 
@@ -302,36 +302,36 @@ internal object FinTrackShareStore {
   }
 }
 
-class FinTrackShareIntentModule(private val reactContext: ReactApplicationContext) :
+class FyndShareIntentModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
   init {
-    FinTrackShareStore.reactContext = reactContext
+    FyndShareStore.reactContext = reactContext
   }
 
-  override fun getName(): String = "FinTrackShareIntent"
+  override fun getName(): String = "FyndShareIntent"
 
   override fun initialize() {
     super.initialize()
-    FinTrackShareStore.reactContext = reactContext
+    FyndShareStore.reactContext = reactContext
     val activity = reactContext.currentActivity
     if (activity != null) {
-      FinTrackShareStore.handleIntent(reactContext, activity.intent)
+      FyndShareStore.handleIntent(reactContext, activity.intent)
     }
   }
 
   @ReactMethod
   fun getPendingShare(promise: Promise) {
     val activity = reactContext.currentActivity
-    if (FinTrackShareStore.readPending() == null && activity != null) {
-      FinTrackShareStore.handleIntent(reactContext, activity.intent)
+    if (FyndShareStore.readPending() == null && activity != null) {
+      FyndShareStore.handleIntent(reactContext, activity.intent)
     }
-    promise.resolve(FinTrackShareStore.readPending())
+    promise.resolve(FyndShareStore.readPending())
   }
 
   @ReactMethod
   fun clearPendingShare(id: String?, promise: Promise) {
-    FinTrackShareStore.clearPending(id)
+    FyndShareStore.clearPending(id)
     promise.resolve(true)
   }
 
@@ -346,9 +346,9 @@ class FinTrackShareIntentModule(private val reactContext: ReactApplicationContex
   }
 }
 
-class FinTrackShareIntentPackage : ReactPackage {
+class FyndShareIntentPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(FinTrackShareIntentModule(reactContext))
+    listOf(FyndShareIntentModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
     emptyList()
@@ -419,10 +419,10 @@ function patchMainActivityKotlin(contents) {
     out = out.replace('import android.os.Build', 'import android.content.Intent\nimport android.os.Build');
   }
 
-  if (!out.includes('FinTrackShareStore.handleIntent')) {
+  if (!out.includes('FyndShareStore.handleIntent')) {
     out = out.replace(
       'super.onCreate(null)',
-      'super.onCreate(null)\n    FinTrackShareStore.handleIntent(this, intent)',
+      'super.onCreate(null)\n    FyndShareStore.handleIntent(this, intent)',
     );
   }
 
@@ -432,7 +432,7 @@ function patchMainActivityKotlin(contents) {
       `override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    FinTrackShareStore.handleIntent(this, intent)
+    FyndShareStore.handleIntent(this, intent)
   }
 
   override fun getMainComponentName(): String = "main"`,
@@ -464,7 +464,7 @@ const withAndroidShareIntent = (config) => {
   config = withDangerousMod(config, [
     'android',
     async (modConfig) => {
-      const pkg = (modConfig.android && modConfig.android.package) || 'in.subinps.fintrack';
+      const pkg = (modConfig.android && modConfig.android.package) || 'money.fynd.app';
       const safePkg = pkg
         .split('.')
         .map((seg) => (seg === 'in' ? '`in`' : seg))
@@ -474,7 +474,7 @@ const withAndroidShareIntent = (config) => {
       const javaDir = path.join(mainDir, 'java', ...pkg.split('.'));
       fs.mkdirSync(javaDir, { recursive: true });
       fs.writeFileSync(
-        path.join(javaDir, 'FinTrackShareIntentPackage.kt'),
+        path.join(javaDir, 'FyndShareIntentPackage.kt'),
         buildShareIntentKotlinSource(safePkg),
         'utf8',
       );
@@ -485,7 +485,7 @@ const withAndroidShareIntent = (config) => {
         'proguard-rules.pro',
       );
       if (fs.existsSync(proguardPath)) {
-        const keepRule = `-keep class ${pkg}.FinTrack** { *; }`;
+        const keepRule = `-keep class ${pkg}.Fynd** { *; }`;
         const current = fs.readFileSync(proguardPath, 'utf8');
         if (!current.includes(keepRule)) {
           const prefix = current.endsWith('\n') || current === '' ? '' : '\n';
@@ -498,21 +498,21 @@ const withAndroidShareIntent = (config) => {
 
   config = withMainApplication(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
-    if (!contents.includes('FinTrackShareIntentPackage')) {
+    if (!contents.includes('FyndShareIntentPackage')) {
       if (contents.includes('val packages = PackageList(this).packages.toMutableList()')) {
         contents = contents.replace(
           'return packages',
-          'packages.add(FinTrackShareIntentPackage())\n            return packages',
+          'packages.add(FyndShareIntentPackage())\n            return packages',
         );
       } else if (contents.includes('val packages = PackageList(this).packages')) {
         contents = contents.replace(
           /val packages = PackageList\(this\)\.packages(?!\.toMutableList\(\))/,
-          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FinTrackShareIntentPackage())',
+          'val packages = PackageList(this).packages.toMutableList()\n            packages.add(FyndShareIntentPackage())',
         );
       } else if (contents.includes('val packages: MutableList<ReactPackage> = PackageList(this).packages')) {
         contents = contents.replace(
           'val packages: MutableList<ReactPackage> = PackageList(this).packages',
-          'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FinTrackShareIntentPackage())',
+          'val packages: MutableList<ReactPackage> = PackageList(this).packages\n            packages.add(FyndShareIntentPackage())',
         );
       }
       modConfig.modResults.contents = contents;

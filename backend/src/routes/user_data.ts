@@ -30,7 +30,7 @@ router.get('/export', authenticateToken, async (req: AuthRequest, res) => {
             transactions
         };
 
-        res.setHeader('Content-Disposition', `attachment; filename="fintrack_backup_${new Date().toISOString().split('T')[0]}.json"`);
+        res.setHeader('Content-Disposition', `attachment; filename="fynd_money_backup_${new Date().toISOString().split('T')[0]}.json"`);
         res.setHeader('Content-Type', 'application/json');
         res.send(JSON.stringify(exportData, (key, value) =>
             typeof value === 'bigint'

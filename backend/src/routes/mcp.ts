@@ -62,10 +62,10 @@ function publicSnippet(url: string, token: string) {
         url,
         claudeDesktop: {
             mcpServers: {
-                fintrack: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } },
+                fynd: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } },
             },
         },
-        claudeCode: `claude mcp add --transport http fintrack ${url} --header "Authorization: Bearer ${token}"`,
+        claudeCode: `claude mcp add --transport http fynd ${url} --header "Authorization: Bearer ${token}"`,
         generic: { transport: 'streamable-http', headers: { Authorization: `Bearer ${token}` } },
     };
 }

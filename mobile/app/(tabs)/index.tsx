@@ -637,7 +637,7 @@ function HomeScreenContent() {
             compact
             icon="pie-chart-outline"
             title="No budget for this month"
-            body="Set limits on the three places money leaks, and FinTrack tells you what is safe to spend each day."
+            body="Set limits on the three places money leaks, and Fynd Money tells you what is safe to spend each day."
             actionLabel="Create a budget"
             onAction={() => router.push('/(tabs)/plan')}
           />

@@ -5,20 +5,20 @@
 
 export type MotionPreference = 'system' | 'reduced';
 
-export const MOTION_STORAGE_KEY = 'fintrack:motion';
-export const RANGE_STORAGE_KEY = 'fintrack:overview-range';
+export const MOTION_STORAGE_KEY = 'fynd:motion';
+export const RANGE_STORAGE_KEY = 'fynd:overview-range';
 
 /**
  * Asks the overview to drop its current arrangement and restore the default one. The hook owns
  * the live state, so a screen that only sees storage (Profile) cannot reset it by deleting the
  * key: the next change would save the old layout straight back.
  */
-export const OVERVIEW_LAYOUT_RESET_EVENT = 'fintrack:overview-layout-reset';
+export const OVERVIEW_LAYOUT_RESET_EVENT = 'fynd:overview-layout-reset';
 export function requestOverviewLayoutReset() {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(OVERVIEW_LAYOUT_RESET_EVENT));
 }
-export const CUSTOMISE_OVERVIEW_EVENT = 'fintrack:customise-overview';
-export const CUSTOMISE_FLAG_KEY = 'fintrack:overview-customise';
+export const CUSTOMISE_OVERVIEW_EVENT = 'fynd:customise-overview';
+export const CUSTOMISE_FLAG_KEY = 'fynd:overview-customise';
 
 export function readMotionPreference(): MotionPreference {
   if (typeof window === 'undefined') return 'system';
@@ -126,13 +126,13 @@ export interface WebWorkspacePrefs {
   showFloatingAi: boolean;
 }
 
-export const DENSITY_STORAGE_KEY = 'fintrack:density';
-export const TEXT_SIZE_STORAGE_KEY = 'fintrack:text-size';
-export const PRIVACY_STORAGE_KEY = 'fintrack:privacy';
-export const RAIL_COLLAPSED_STORAGE_KEY = 'fintrack:rail-collapsed';
-export const WORKSPACE_PREFS_KEY = 'fintrack:workspace-prefs';
-export const WORKSPACE_PREFS_EVENT = 'fintrack:workspace-prefs-changed';
-export const PRIVACY_CHANGED_EVENT = 'fintrack:privacy-changed';
+export const DENSITY_STORAGE_KEY = 'fynd:density';
+export const TEXT_SIZE_STORAGE_KEY = 'fynd:text-size';
+export const PRIVACY_STORAGE_KEY = 'fynd:privacy';
+export const RAIL_COLLAPSED_STORAGE_KEY = 'fynd:rail-collapsed';
+export const WORKSPACE_PREFS_KEY = 'fynd:workspace-prefs';
+export const WORKSPACE_PREFS_EVENT = 'fynd:workspace-prefs-changed';
+export const PRIVACY_CHANGED_EVENT = 'fynd:privacy-changed';
 
 export const WEB_MODULES_META: readonly {
   id: WebModuleId;
@@ -184,7 +184,7 @@ export const WEB_MODULES_META: readonly {
   },
   {
     id: 'ai',
-    label: 'FinTrack AI & MCP',
+    label: 'Fynd Money AI & MCP',
     description: 'In-house AI chat assistant, BYOK keys and MCP connections',
     tabIds: ['ai-agent', 'connect-ai'],
   },

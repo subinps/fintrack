@@ -121,10 +121,10 @@ export function parseSessionDeviceName(req: Pick<express.Request, 'headers'>): s
 
     // Native HTTP clients used by React Native / Expo when X-Device-Name is absent (older builds)
     if (ua) {
-        if (/fintrack/i.test(ua)) {
-            if (/android/i.test(ua)) return 'Android (FinTrack App)';
-            if (/ios|iphone|ipad|darwin|cfnetwork/i.test(ua)) return 'iOS (FinTrack App)';
-            return 'FinTrack App';
+        if (/fynd/i.test(ua)) {
+            if (/android/i.test(ua)) return 'Android (Fynd Money App)';
+            if (/ios|iphone|ipad|darwin|cfnetwork/i.test(ua)) return 'iOS (Fynd Money App)';
+            return 'Fynd Money App';
         }
         if (/expo/i.test(ua)) {
             if (/android/i.test(ua)) return 'Android (Expo App)';
@@ -163,7 +163,7 @@ export function parseSessionDeviceName(req: Pick<express.Request, 'headers'>): s
     }
 
     if (appPlatform === 'mobile') {
-        return chPlatform ? `${chPlatform} (FinTrack App)` : 'FinTrack Mobile App';
+        return chPlatform ? `${chPlatform} (Fynd Money App)` : 'Fynd Money Mobile App';
     }
     if (chPlatform) {
         return `Web Browser on ${chPlatform}`;
@@ -182,7 +182,7 @@ export function classifyDeviceKind(device?: string | null): 'mobile' | 'desktop'
         lower.includes('ipad') ||
         lower.includes('ios') ||
         lower.includes('expo') ||
-        lower.includes('fintrack app') ||
+        lower.includes('fynd money app') ||
         lower.includes('pixel') ||
         lower.includes('samsung') ||
         lower.includes('oneplus') ||

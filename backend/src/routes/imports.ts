@@ -49,7 +49,7 @@ router.get('/template.xlsx', authenticateToken, async (req: AuthRequest, res) =>
     try {
         const buffer = await accountsTemplate(req.user!.id);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', 'attachment; filename="fintrack-account-template.xlsx"');
+        res.setHeader('Content-Disposition', 'attachment; filename="fynd-money-account-template.xlsx"');
         res.send(buffer);
     } catch (error) {
         console.error('[import] template', error);

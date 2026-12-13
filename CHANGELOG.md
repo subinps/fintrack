@@ -1,4 +1,4 @@
-# Changelog — FinTrack
+# Changelog — Fynd.money
 
 ## Unreleased — people balances are per group
 
@@ -131,11 +131,11 @@
 - **Every overview card can be hidden and brought back.** Hidden cards wait in the customise bar and
   return to a free slot.
 - **Reduce motion is a setting, not only an OS query.** Profile → *Motion and the overview* offers Follow
-  the device or Reduce motion (`fintrack:motion`, mirrored to `html[data-motion]`): CSS transitions and
+  the device or Reduce motion (`fynd:motion`, mirrored to `html[data-motion]`): CSS transitions and
   animations finish at once, overview bars skip their grow-in and money figures stop counting up. The
   preference is applied before the first paint, and `prefersReducedMotion()`
   (`frontend/src/lib/ui-prefs.ts`) now backs `components/charts/bars.tsx` and `system/Money.tsx`.
-- **The overview remembers its range.** The 1M/3M/6M/1Y switch is stored under `fintrack:overview-range`
+- **The overview remembers its range.** The 1M/3M/6M/1Y switch is stored under `fynd:overview-range`
   and restored on the next visit.
 - **The automation tab guides a first run.** A "Getting started" panel marks three steps from real state
   (an automation exists, it has been rehearsed, something is live) with a progress bar and the single next
@@ -274,7 +274,7 @@
   `/api/reports/pnl` with `income`/`expenses`/`totalIncome`/`netProfit`), plus `export`, `categories`,
   `budgets/set-limit`, `recurring/:id/run`, `tax/advance`, `user-data/*` and the approve verb. Every
   documented endpoint now answers on the server.
-- **The public guide is the site root.** `/` sent a signed-out visitor to the sign-in form, so the product guide could only be reached from a "What FinTrack does" link on the login page and every check that started at the host name found a login screen. `/` now renders the guide for visitors and the dashboard for a signed-in session; `/login` is the way in.
+- **The public guide is the site root.** `/` sent a signed-out visitor to the sign-in form, so the product guide could only be reached from a "What Fynd Money does" link on the login page and every check that started at the host name found a login screen. `/` now renders the guide for visitors and the dashboard for a signed-in session; `/login` is the way in.
 - **The header menu works at every width.** The menu button and its panel were phone-only, so on a desktop the header had no control a scripted check (or a keyboard user reaching the page at a wide viewport) could open. The button is now always present, and at `md` and up the panel opens as a right-aligned card under the header.
 - **`/finscript` overflowed sideways on phones.** The editorial prose rule set `white-space: nowrap` on
   inline `code`, so the 88-character chained-query sample in the data-modules section could not wrap and

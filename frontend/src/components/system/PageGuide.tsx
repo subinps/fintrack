@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils';
 import { PAGE_HELP, type PageHelp } from '@/lib/page-help';
 
-const HELP_EVENT = 'fintrack:help';
+const HELP_EVENT = 'fynd:help';
 
 /**
  * Open the page help that carries this id, from anywhere: the "?" shortcut, a

@@ -30,7 +30,7 @@ function queryParam(url: string, key: string): string | null {
 }
 
 /**
- * Checks whether the configured FinTrack API server has Google OAuth credentials enabled.
+ * Checks whether the configured Fynd Money API server has Google OAuth credentials enabled.
  */
 export async function checkGoogleAuthAvailable(): Promise<boolean> {
   try {
@@ -42,7 +42,7 @@ export async function checkGoogleAuthAvailable(): Promise<boolean> {
 }
 
 /**
- * Launches the system browser OAuth session against the configured FinTrack backend,
+ * Launches the system browser OAuth session against the configured Fynd Money backend,
  * exchanges the short-lived callback token for access + refresh tokens, and returns the session.
  */
 export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {

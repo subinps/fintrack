@@ -16,7 +16,7 @@ jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: jest.fn(async () => 'sched-id'),
   cancelScheduledNotificationAsync: jest.fn(async () => undefined),
   getAllScheduledNotificationsAsync: jest.fn(async () => [
-    { identifier: 'old-bill-1', content: { data: { kind: 'fintrack-bill-due' } } },
+    { identifier: 'old-bill-1', content: { data: { kind: 'fynd-bill-due' } } },
     { identifier: 'daily-reminder', content: { data: { type: 'DAILY_REMINDER' } } },
   ]),
 }));
@@ -111,7 +111,7 @@ describe('pushNotifications mobile service', () => {
         content: expect.objectContaining({
           title: 'Upcoming bill: Rent',
           data: expect.objectContaining({
-            kind: 'fintrack-bill-due',
+            kind: 'fynd-bill-due',
             type: 'RECURRING_REMINDER',
             ruleId: 'rule-1',
             route: '/recurring',
@@ -123,7 +123,7 @@ describe('pushNotifications mobile service', () => {
 
   it('classifies missing Firebase google-services configuration clearly', async () => {
     (Notifications.getExpoPushTokenAsync as jest.Mock).mockRejectedValueOnce(
-      new Error('Default FirebaseApp is not initialized in this process in.subinps.fintrack.')
+      new Error('Default FirebaseApp is not initialized in this process money.fynd.app.')
     );
 
     const result = await registerForPushNotificationsDetailed({

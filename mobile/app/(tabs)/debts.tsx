@@ -299,7 +299,7 @@ function DebtsScreenContent() {
           title={isDebt ? 'No debts tracked' : 'Nothing to collect'}
           body={
             isDebt
-              ? 'Add a loan or credit card and FinTrack counts down what is left.'
+              ? 'Add a loan or credit card and Fynd Money counts down what is left.'
               : 'Add money you are owed so it does not slip through the cracks.'
           }
           actionLabel={isDebt ? 'Add a debt' : 'Add a receivable'}

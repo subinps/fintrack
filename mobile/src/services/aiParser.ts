@@ -96,7 +96,7 @@ function extractCreatedTransactionIds(executedTools: MobileExecutedTool[]): numb
 }
 
 /**
- * Processes captured bank/payment notifications autonomously through the FinTrack AI agent
+ * Processes captured bank/payment notifications autonomously through the Fynd Money AI agent
  * and MCP/local ledger tools, creating DRAFT transactions ready for user review & approval.
  */
 export async function processNotificationsWithAgenticAi(

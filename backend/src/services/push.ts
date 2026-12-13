@@ -408,7 +408,7 @@ export async function sendTestPush(
     const messages: ExpoPushMessage[] = validTokens.map((token) => ({
         to: token,
         sound: 'default',
-        title: 'FinTrack Push Active',
+        title: 'Fynd Money Push Active',
         body: 'Push notifications are configured for splits, recurring payments, and bills due.',
         channelId: 'general',
         priority: 'high',

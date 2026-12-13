@@ -405,7 +405,7 @@ export function ChartOfAccountsTab() {
             const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'fintrack-account-template.xlsx';
+            a.download = 'fynd-money-account-template.xlsx';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);

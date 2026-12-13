@@ -645,7 +645,7 @@ describe('local API: server-only surfaces', () => {
         await bootstrap();
         const response = await call('get', '/mcp/setup');
         expect(response.status).toBe(501);
-        expect((response.data as { error: string }).error).toMatch(/needs a FinTrack server/i);
+        expect((response.data as { error: string }).error).toMatch(/needs a Fynd Money server/i);
     });
 
     it('refuses MCP tokens and the call log instead of returning empty lists', async () => {
@@ -662,7 +662,7 @@ describe('local API: server-only surfaces', () => {
         ]) {
             const response = await call(method, url, { name: 'Claude', scopes: ['read'] });
             expect(response.status).toBe(501);
-            expect((response.data as { error: string }).error).toMatch(/needs a FinTrack server/i);
+            expect((response.data as { error: string }).error).toMatch(/needs a Fynd Money server/i);
         }
     });
 
@@ -681,7 +681,7 @@ describe('local API: server-only surfaces', () => {
         ]) {
             const response = await call(method, url, { script: '#finScript\nlog("ok")' });
             expect(response.status).toBe(501);
-            expect((response.data as { error: string }).error).toMatch(/needs a FinTrack server/i);
+            expect((response.data as { error: string }).error).toMatch(/needs a Fynd Money server/i);
         }
     });
 

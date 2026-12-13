@@ -121,7 +121,7 @@ export default function AutomationSettingsHubScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Ionicons name="key-outline" size={18} color={colors.warning} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="label">Connect an AI key to enable FinTrack AI</Text>
+              <Text variant="label">Connect an AI key to enable Fynd Money AI</Text>
               <Text variant="caption" tone="muted">
                 Selected: {activePreset.shortLabel}
               </Text>

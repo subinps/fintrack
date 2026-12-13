@@ -111,8 +111,8 @@ describe('Interactive 5-step initial setup wizard', () => {
     fireEvent.press(utils.getByRole('button', { name: 'Essentials only' }));
     fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
 
-    // Step 4: FinTrack AI BYOK setup (shows guide & key field when enabled, or allows skip)
-    await waitFor(() => expect(utils.getByText('Enable FinTrack AI')).toBeTruthy());
+    // Step 4: Fynd Money AI BYOK setup (shows guide & key field when enabled, or allows skip)
+    await waitFor(() => expect(utils.getByText('Enable Fynd Money AI')).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: /Enable AI assistant/i }));
     await waitFor(() => {
       expect(utils.getByText('How to get a Gemini key')).toBeTruthy();
@@ -124,7 +124,7 @@ describe('Interactive 5-step initial setup wizard', () => {
     await waitFor(() => expect(utils.getByText('Final touches')).toBeTruthy());
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Finish & open FinTrack' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Finish & open Fynd Money' }));
 
     await waitFor(() => {
       expect(utils.getTheme().modulesOnboarded).toBe(true);

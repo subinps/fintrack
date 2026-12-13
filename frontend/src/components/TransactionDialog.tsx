@@ -58,8 +58,8 @@ interface TransactionDialogProps {
 }
 
 const QUICK_AMOUNTS = [100, 500, 1000, 5000];
-const RECENT_FROM = 'fintrack.tx.recentFrom';
-const RECENT_TO = 'fintrack.tx.recentTo';
+const RECENT_FROM = 'fynd.tx.recentFrom';
+const RECENT_TO = 'fynd.tx.recentTo';
 
 const readRemembered = (key: string): string => {
   try {
@@ -889,7 +889,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         }}
                         onCreateAccount={(seed) => requestCreate('from', seed)}
                         accounts={accounts ?? []}
-                        recentKey="fintrack.tx.recent.from"
+                        recentKey="fynd.tx.recent.from"
                         invalid={Boolean(formError && !simpleForm.fromAccountId)}
                       />
                     </div>
@@ -908,7 +908,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         }}
                         onCreateAccount={(seed) => requestCreate('to', seed)}
                         accounts={accounts ?? []}
-                        recentKey="fintrack.tx.recent.to"
+                        recentKey="fynd.tx.recent.to"
                         excludeIds={[simpleForm.fromAccountId]}
                         invalid={Boolean(formError && !simpleForm.toAccountId)}
                       />
@@ -985,7 +985,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                                   }}
                                   onCreateAccount={(seed) => requestCreate('split', seed, index)}
                                   accounts={accounts ?? []}
-                                  recentKey="fintrack.tx.recent.from"
+                                  recentKey="fynd.tx.recent.from"
                                 />
                               </div>
                               <div className="col-span-2 row-start-2 grid grid-cols-2 gap-2 sm:contents">

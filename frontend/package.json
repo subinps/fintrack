@@ -1,11 +1,11 @@
 {
-  "name": "fintrack-frontend",
+  "name": "fynd-frontend",
   "private": true,
   "license": "MIT",
   "author": "SUBIN",
   "repository": {
     "type": "git",
-    "url": "https://github.com/subinps/fintrack.git"
+    "url": "https://fynd.money"
   },
   "version": "0.0.0",
   "type": "module",

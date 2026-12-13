@@ -78,7 +78,7 @@ describe('database retention & pg-boss queue policies', () => {
     });
 
     it('prunes audit/trash/oauth/snapshot tables and removes orphaned receipt files on disk', async () => {
-        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fintrack-ret-'));
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'fynd-ret-'));
         try {
             delete process.env.R2_BUCKET;
             process.env.UPLOAD_DIR = tmpDir;

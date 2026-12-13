@@ -23,7 +23,7 @@ describe('shareIntent service & plugin', () => {
         text: 'Paid ₹240 to Blue Tokai via UPI',
         files: [
           {
-            uri: 'file:///data/cache/fintrack-share/share-1.jpg',
+            uri: 'file:///data/cache/fynd-share/share-1.jpg',
             name: 'Screenshot_GPay.jpg',
             mimeType: 'image/jpeg',
             size: 98412,
@@ -134,7 +134,7 @@ describe('shareIntent service & plugin', () => {
     expect(filters[4].action[0].$['android:name']).toBe('android.intent.action.PROCESS_TEXT');
     expect(filters[4].data[0].$['android:mimeType']).toBe('text/plain');
 
-    const sampleMain = `package \`in\`.subinps.fintrack
+    const sampleMain = `package money.fynd.app
 
 import android.os.Build
 import android.os.Bundle
@@ -151,12 +151,12 @@ class MainActivity : ReactActivity() {
     const patchedOnce = shareIntentPlugin.patchMainActivityKotlin(sampleMain);
     const patchedTwice = shareIntentPlugin.patchMainActivityKotlin(patchedOnce);
     expect(patchedOnce).toContain('import android.content.Intent');
-    expect(patchedOnce).toContain('FinTrackShareStore.handleIntent(this, intent)');
+    expect(patchedOnce).toContain('FyndShareStore.handleIntent(this, intent)');
     expect(patchedOnce).toContain('override fun onNewIntent(intent: Intent)');
     expect(patchedTwice).toBe(patchedOnce);
 
-    const ktSource = shareIntentPlugin.buildShareIntentKotlinSource('`in`.subinps.fintrack');
-    expect(ktSource).toContain('override fun getName(): String = "FinTrackShareIntent"');
-    expect(ktSource).toContain('FinTrackShareIntentPackage : ReactPackage');
+    const ktSource = shareIntentPlugin.buildShareIntentKotlinSource('money.fynd.app');
+    expect(ktSource).toContain('override fun getName(): String = "FyndShareIntent"');
+    expect(ktSource).toContain('FyndShareIntentPackage : ReactPackage');
   });
 });

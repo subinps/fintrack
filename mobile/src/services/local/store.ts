@@ -331,7 +331,7 @@ export interface Db {
 }
 
 export const SCHEMA_VERSION = 1;
-const ROOT_KEY = 'fintrack.local.v1';
+const ROOT_KEY = 'fynd.local.v1';
 
 /** Old local ledgers stored category names and kept a copy per screen; fold them
  *  onto the canonical key so a feature has exactly one row to match. */
@@ -402,7 +402,7 @@ let kb: Kb | null = null;
 function nativeKb(): Kb {
     // Required lazily: the web bundle has no expo-sqlite implementation.
     const sqlite = require('expo-sqlite');
-    const database = sqlite.openDatabaseSync('fintrack.db');
+    const database = sqlite.openDatabaseSync('fynd_money.db');
     database.execSync('CREATE TABLE IF NOT EXISTS local_store (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
     return {
         async getItem(key: string) {
@@ -468,7 +468,7 @@ export async function wipeLocalStore(): Promise<void> {
     }
     try {
         const sqlite = require('expo-sqlite');
-        const database = sqlite.openDatabaseSync('fintrack.db');
+        const database = sqlite.openDatabaseSync('fynd_money.db');
         await database.runAsync('DELETE FROM local_store WHERE key = ?', [ROOT_KEY]);
     } catch {
         await storeBackend().setItem(ROOT_KEY, JSON.stringify(emptyDb())).catch(() => undefined);

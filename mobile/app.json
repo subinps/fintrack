@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "FinTrack",
-    "slug": "fintrack",
+    "name": "Fynd Money",
+    "slug": "fynd-money",
     "version": "1.0.0",
-    "scheme": "fintrack",
+    "scheme": ["fyndmoney"],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -21,7 +21,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "in.subinps.fintrack",
+      "bundleIdentifier": "money.fynd.app",
       "infoPlist": {
         "NSCameraUsageDescription": "Take photos of receipts and bills to attach to your transactions and shared groups."
       }
@@ -31,7 +31,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A0A0A"
       },
-      "package": "in.subinps.fintrack",
+      "package": "money.fynd.app",
       "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
@@ -74,7 +74,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow FinTrack to take receipt photos.",
+          "cameraPermission": "Allow Fynd Money to take receipt photos.",
           "photosPermission": false,
           "microphonePermission": false
         }

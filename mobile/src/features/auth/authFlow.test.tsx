@@ -125,7 +125,7 @@ describe('AuthFlowScreen liquid transition & auth forms', () => {
     });
   });
 
-  it('derives distinct 3D orb & gradient palettes matching any FinTrack theme accent', () => {
+  it('derives distinct 3D orb & gradient palettes matching any Fynd Money theme accent', () => {
     const rose = deriveThemeLiquidPalette('#e11d48');
     const azure = deriveThemeLiquidPalette('hsl(208, 85%, 43%)');
     const emerald = deriveThemeLiquidPalette('hsl(158, 74%, 27%)');

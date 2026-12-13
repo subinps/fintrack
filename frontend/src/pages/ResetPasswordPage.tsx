@@ -52,7 +52,7 @@ export function ResetPasswordPage() {
                         <span className="flex h-7 w-7 items-center justify-center rounded-control border border-primary/30 bg-primary-soft">
                             <BarChart3 className="h-3.5 w-3.5 text-primary" />
                         </span>
-                        <span className="text-sm font-semibold tracking-[-0.02em]">FinTrack</span>
+                        <span className="text-sm font-semibold tracking-[-0.02em]">Fynd Money</span>
                     </Link>
                     <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
                         {isSetupMode ? 'Create password' : 'Reset password'}
@@ -85,7 +85,7 @@ export function ResetPasswordPage() {
                         <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                             {isSetupMode
                                 ? 'Set a password (at least 8 characters) so you can sign in with your email alongside Google.'
-                                : 'Enter a new password (at least 8 characters) for your FinTrack account.'}
+                                : 'Enter a new password (at least 8 characters) for your Fynd Money account.'}
                         </p>
 
                         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

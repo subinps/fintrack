@@ -31,7 +31,7 @@ function isMobileDevice(device?: string | null): boolean {
     lower.includes('android') ||
     lower.includes('ios') ||
     lower.includes('expo') ||
-    lower.includes('fintrack app') ||
+    lower.includes('fynd money app') ||
     lower.includes('pixel') ||
     lower.includes('samsung') ||
     lower.includes('oneplus') ||
@@ -154,7 +154,7 @@ export default function ActiveSessionsScreen() {
           tone="info"
           icon="cloud-offline-outline"
           title="This device is your only sign-in"
-          body="In local mode the ledger lives on this phone: there are no other devices to list and nothing to revoke. Signing in elsewhere needs a FinTrack server."
+          body="In local mode the ledger lives on this phone: there are no other devices to list and nothing to revoke. Signing in elsewhere needs a Fynd Money server."
         />
       ) : (
         <Text variant="body" tone="muted">

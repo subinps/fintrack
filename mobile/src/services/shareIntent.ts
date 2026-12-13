@@ -22,7 +22,7 @@ interface NativeShareIntentModule {
   removeListeners?: (count: number) => void;
 }
 
-const SHARE_EVENT = 'FinTrackShareReceived';
+const SHARE_EVENT = 'FyndShareReceived';
 const MAX_HANDLED_IDS = 50;
 
 let queuedShare: SharedIntentPayload | null = null;
@@ -32,7 +32,7 @@ let nativeSubscription: EmitterSubscription | null = null;
 
 function getNativeModule(): NativeShareIntentModule | null {
   if (Platform.OS !== 'android') return null;
-  const mod = NativeModules.FinTrackShareIntent as NativeShareIntentModule | undefined;
+  const mod = NativeModules.FyndShareIntent as NativeShareIntentModule | undefined;
   if (!mod || typeof mod.getPendingShare !== 'function') return null;
   return mod;
 }
@@ -112,12 +112,12 @@ export function buildSharedTransactionPrompt(payload: SharedIntentPayload): stri
 
   if (imageCount > 0) {
     return imageCount === 1
-      ? 'I shared this UPI / payment screenshot directly to FinTrack. Extract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Ask a quick question only if something essential is missing.'
-      : `I shared ${imageCount} payment screenshots directly to FinTrack. Extract the details and prepare draft transactions, asking a quick question if anything is unclear.`;
+      ? 'I shared this UPI / payment screenshot directly to Fynd Money. Extract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Ask a quick question only if something essential is missing.'
+      : `I shared ${imageCount} payment screenshots directly to Fynd Money. Extract the details and prepare draft transactions, asking a quick question if anything is unclear.`;
   }
 
   return (
-    `I shared this text directly to FinTrack:\n"${sharedText}"\n\n` +
+    `I shared this text directly to Fynd Money:\n"${sharedText}"\n\n` +
     'Process this text: extract any transaction(s) (expense, income, refund, or transfer — amount, merchant/description, paying/receiving account, date, and category) and draft them. Ask a short question only if anything essential is unclear.'
   );
 }

@@ -29,7 +29,7 @@ const COLLECTIONS = [
 ] as const;
 
 export function serverOnly(feature: string): never {
-    throw new ApiError(501, `${feature} needs a FinTrack server. Connect one in Settings to use it.`);
+    throw new ApiError(501, `${feature} needs a Fynd Money server. Connect one in Settings to use it.`);
 }
 
 export async function currentUser() {
@@ -118,7 +118,7 @@ export async function chartOfAccounts() {
 export async function exportData() {
     const data = await load();
     return {
-        app: 'fintrack',
+        app: 'fynd-money',
         version: SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         data: {
@@ -161,7 +161,7 @@ function assertArray(value: unknown, name: string): unknown[] {
 
 export async function importData(input: Record<string, unknown>) {
     const payload = (input.data ?? input) as Record<string, unknown>;
-    if (!payload || typeof payload !== 'object') throw new ApiError(400, 'That file is not a FinTrack backup');
+    if (!payload || typeof payload !== 'object') throw new ApiError(400, 'That file is not a Fynd Money backup');
     if (payload.version !== undefined && Number(payload.version) > SCHEMA_VERSION) {
         throw new ApiError(400, 'That backup was made by a newer version of the app');
     }

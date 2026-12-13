@@ -196,7 +196,7 @@ export default function AiMemoriesScreen() {
     <Screen
       title="AI Memories"
       eyebrow="Saved preferences"
-      subtitle="Default accounts and categorization rules FinTrack AI remembers for you"
+      subtitle="Default accounts and categorization rules Fynd Money AI remembers for you"
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
       right={
@@ -320,7 +320,7 @@ export default function AiMemoriesScreen() {
               compact
               icon="bulb-outline"
               title="No custom rules yet"
-              body="Save a merchant rule above or tell FinTrack AI “Remember to categorize Uber as Travel” in chat."
+              body="Save a merchant rule above or tell Fynd Money AI “Remember to categorize Uber as Travel” in chat."
             />
           </Card>
         ) : (
@@ -373,7 +373,7 @@ export default function AiMemoriesScreen() {
           }
         }}
         title="Memory Rule"
-        description="View the full instruction or edit how FinTrack AI applies it."
+        description="View the full instruction or edit how Fynd Money AI applies it."
       >
         <View style={{ gap: space.md }}>
           <TextField

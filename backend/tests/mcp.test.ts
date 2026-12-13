@@ -17,7 +17,7 @@ async function connect(token: string): Promise<McpHandle> {
     const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp`), {
         requestInit: { headers: { Authorization: `Bearer ${token}` } },
     });
-    const client = new Client({ name: 'fintrack-test', version: '1.0.0' }, { capabilities: {} });
+    const client = new Client({ name: 'fynd-test', version: '1.0.0' }, { capabilities: {} });
     await client.connect(transport);
     return {
         client,
@@ -88,7 +88,7 @@ describe('mcp tokens', () => {
 
         const setup = response.body.data.setup;
         assert.equal(setup.url, 'https://ledger.example.com/mcp');
-        assert.equal(setup.claudeDesktop.mcpServers.fintrack.url, 'https://ledger.example.com/mcp');
+        assert.equal(setup.claudeDesktop.mcpServers.fynd.url, 'https://ledger.example.com/mcp');
         assert.match(setup.claudeCode, /https:\/\/ledger\.example\.com\/mcp/);
         assert.equal(JSON.stringify(setup).includes('localhost'), false);
     });

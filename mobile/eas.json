@@ -18,7 +18,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://fintrack.subinps.in/api"
+        "EXPO_PUBLIC_API_URL": "https://find.money/api"
       }
     },
     "production": {

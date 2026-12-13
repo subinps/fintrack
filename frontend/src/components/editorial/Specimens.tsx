@@ -532,7 +532,7 @@ export function McpSpecimen() {
       <div className="rounded-[8px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
         <p className="text-[10px] uppercase tracking-[0.14em] text-[hsl(24_70%_62%)]">tool · create_transaction</p>
         <p className="mt-1 text-white/60">{'{ "description": "Groceries", "splits": [ … ] }'}</p>
-        <p className="mt-1.5 text-white/55">← queued · needs your approval in FinTrack</p>
+        <p className="mt-1.5 text-white/55">← queued · needs your approval in Fynd Money</p>
       </div>
     </div>
   );

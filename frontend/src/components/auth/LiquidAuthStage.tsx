@@ -252,13 +252,13 @@ export function LiquidWaveCurtain({
       className="pointer-events-none absolute inset-0 z-30 h-full w-full"
     >
       <defs>
-        <linearGradient id="fintrack-liquid-sweep" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id="fynd-liquid-sweep" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" style={{ stopColor: 'color-mix(in srgb, hsl(var(--primary)) 82%, white 18%)' }} />
           <stop offset="52%" style={{ stopColor: 'hsl(var(--primary-solid))' }} />
           <stop offset="100%" style={{ stopColor: 'color-mix(in srgb, hsl(var(--primary-solid)) 56%, black 44%)' }} />
         </linearGradient>
       </defs>
-      <path d={pathD} fill="url(#fintrack-liquid-sweep)" />
+      <path d={pathD} fill="url(#fynd-liquid-sweep)" />
     </svg>
   );
 }

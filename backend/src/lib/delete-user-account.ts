@@ -27,14 +27,14 @@ type AttachmentRemover = (storageKey: string) => Promise<void>;
 
 /**
  * Permanently delete a user's account and all personal records while preserving
- * shared split groups for other FinTrack members.
+ * shared split groups for other Fynd Money members.
  *
- * - Groups the user created that include other FinTrack-linked members are
+ * - Groups the user created that include other Fynd Money-linked members are
  *   transferred to another linked member, and the deleted user's member row
  *   is disconnected (`userId: null`) rather than wiped out.
  * - Groups owned by others keep the deleted user as an unconnected member so
  *   historical expenses, balances, settlements, and shared receipts stay intact.
- * - Groups with no other FinTrack users cascade away with the account.
+ * - Groups with no other Fynd Money users cascade away with the account.
  */
 export async function deleteUserAccount(
     userId: string,

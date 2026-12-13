@@ -354,7 +354,7 @@ export default function SplitsScreen() {
         visible={sheet}
         onClose={() => setSheet(false)}
         title="New split group"
-        description="You are added automatically. FinTrack users get a group invite; new emails get invited to join FinTrack first, then receive the group invite."
+        description="You are added automatically. Fynd Money users get a group invite; new emails get invited to join Fynd Money first, then receive the group invite."
         footer={
           <Button
             label={busy ? 'Creating…' : 'Create group'}

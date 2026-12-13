@@ -34,8 +34,8 @@ interface WidgetBridgeNative {
 }
 
 const nativeBridge: WidgetBridgeNative | null =
-  Platform.OS === 'android' && NativeModules.FinTrackWidgetBridge
-    ? (NativeModules.FinTrackWidgetBridge as WidgetBridgeNative)
+  Platform.OS === 'android' && NativeModules.FyndWidgetBridge
+    ? (NativeModules.FyndWidgetBridge as WidgetBridgeNative)
     : null;
 
 export function hasNativeWidgetSupport(): boolean {

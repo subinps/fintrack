@@ -202,9 +202,9 @@ export function LoginPage() {
                         <BarChart3 className="h-4 w-4" />
                     </span>
                     <span className="leading-none">
-                        <span className="block text-[15px] font-bold tracking-[-0.02em]">FinTrack</span>
-                        <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                            Private ledger
+                        <span className="block text-[15px] font-bold tracking-[-0.02em]">Fynd.money</span>
+                        <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                            Finds where your money went
                         </span>
                     </span>
                 </Link>
@@ -286,8 +286,8 @@ export function LoginPage() {
                                 </h2>
                                 <p className="mt-3 text-[13.5px] leading-relaxed text-white/85">
                                     {isLogin
-                                        ? 'Your balances, cash flow and investments wait on your own ledger.'
-                                        : 'One clean workspace for daily spending, accounts, budgets and market-tracked holdings.'}
+                                        ? 'Fynd Money finds where your money went — your balances, cash flow and investments wait on your ledger.'
+                                        : 'Fynd Money finds where your money went. One clean workspace for daily spending, accounts, budgets and holdings.'}
                                 </p>
 
                                 <ul className="mt-7 space-y-2.5">
@@ -355,7 +355,7 @@ export function LoginPage() {
                                 </h1>
                                 <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                                     {isLogin
-                                        ? 'Enter your credentials to open your FinTrack workspace.'
+                                        ? 'Enter your credentials to open your Fynd Money workspace.'
                                         : 'Set up your personal double-entry ledger in seconds.'}
                                 </p>
                             </div>
@@ -562,7 +562,7 @@ export function LoginPage() {
 
                             <p className="mt-3 text-center text-[12px]">
                                 <Link to="/welcome" className="text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
-                                    What FinTrack does
+                                    What Fynd Money does
                                 </Link>
                             </p>
                         </motion.div>

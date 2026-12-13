@@ -1,5 +1,5 @@
 /**
- * finScript — the FinTrack automation language.
+ * finScript — the Fynd Money automation language.
  *
  * One statement per line, English keywords, no JavaScript. The parser builds a
  * small tree and the interpreter walks it; there is no eval surface, no

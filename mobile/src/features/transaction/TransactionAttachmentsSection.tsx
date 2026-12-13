@@ -251,7 +251,7 @@ export function TransactionAttachmentsSection({
 
       {isLocalMode ? (
         <Text variant="caption" tone="muted">
-          Receipts & document attachments sync when signed in to your FinTrack server.
+          Receipts & document attachments sync when signed in to your Fynd Money server.
         </Text>
       ) : (
         <>

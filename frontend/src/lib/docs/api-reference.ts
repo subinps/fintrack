@@ -512,7 +512,7 @@ export const API_SECTIONS: ApiSection[] = [
       label: 'client config',
       code: `{
   "mcpServers": {
-    "fintrack": {
+    "fynd": {
       "type": "http",
       "url": "https://your-host/mcp",
       "headers": { "Authorization": "Bearer ftk_live_…" }

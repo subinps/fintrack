@@ -91,7 +91,7 @@ router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => 
         );
         const name = String(body.title ?? 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename="fintrack-${name}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+        res.setHeader('Content-Disposition', `attachment; filename="fynd-money--${new Date().toISOString().slice(0, 10)}.xlsx"`);
         res.send(buffer);
     } catch (error) {
         if (error instanceof LedgerError) {
@@ -118,7 +118,7 @@ router.post('/export-csv', authenticateToken, (req: AuthRequest, res) => {
     };
     const csv = rows.map((row) => row.map(escape).join(',')).join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="fintrack-report-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="fynd-money-report-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(csv);
 });
 

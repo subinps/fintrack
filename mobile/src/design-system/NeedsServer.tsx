@@ -54,7 +54,7 @@ export function NeedsServer({
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="label" tone="muted">
-            {feature} needs a FinTrack server
+            {feature} needs a Fynd Money server
           </Text>
           <Text variant="title">{title}</Text>
         </View>

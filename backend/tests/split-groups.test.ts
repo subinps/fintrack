@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { api, chartOfAccounts, createUser, prisma, startServer, stopServer, type TestUser } from './harness';
 
 /**
- * Groups shared between FinTrack users: email invites, accept/decline, and the three
+ * Groups shared between Fynd Money users: email invites, accept/decline, and the three
  * posting modes. Every member posts into their own ledger, so each assertion checks
  * the ledger of the person whose share it is.
  */

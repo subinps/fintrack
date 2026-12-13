@@ -97,7 +97,7 @@ export function AuthScaffold({
                           <Ionicons name="wallet" size={18} color={colors.onPrimary} />
                         </View>
                         <Text variant="h2" weight="700" color={colors.foreground}>
-                          FinTrack
+                          Fynd Money
                         </Text>
                       </View>
                     )}

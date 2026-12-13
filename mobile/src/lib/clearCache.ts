@@ -42,9 +42,9 @@ export async function clearClientSessionAndCache(
     if (clearAiSecrets && Platform.OS === 'web') {
       try {
         const storage = (globalThis as { localStorage?: Storage }).localStorage;
-        storage?.removeItem('fintrack_ai_agent_config');
-        storage?.removeItem('fintrack_ai_memories');
-        (globalThis as { sessionStorage?: Storage }).sessionStorage?.removeItem('fintrack_ai_thread');
+        storage?.removeItem('fynd_ai_agent_config');
+        storage?.removeItem('fynd_ai_memories');
+        (globalThis as { sessionStorage?: Storage }).sessionStorage?.removeItem('fynd_ai_thread');
       } catch {
         // Ignore browser storage errors
       }
@@ -64,7 +64,7 @@ export async function clearClientSessionAndCache(
         const toRemove: string[] = [];
         for (let i = 0; i < storage.length; i += 1) {
           const key = storage.key(i);
-          if (key && (key.startsWith('fintrack') || key === 'accessToken' || key === 'refreshToken')) {
+          if (key && (key.startsWith('fynd') || key === 'accessToken' || key === 'refreshToken')) {
             toRemove.push(key);
           }
         }
@@ -83,7 +83,7 @@ export async function clearClientSessionAndCache(
       const entries = await FileSystem.readDirectoryAsync(cacheDir);
       await Promise.allSettled(
         entries
-          .filter((name) => name.startsWith('fintrack') || name.endsWith('.json') || name.endsWith('.pdf'))
+          .filter((name) => name.startsWith('fynd') || name.endsWith('.json') || name.endsWith('.pdf'))
           .map((name) => FileSystem.deleteAsync(`${cacheDir}${name}`, { idempotent: true }))
       );
     }

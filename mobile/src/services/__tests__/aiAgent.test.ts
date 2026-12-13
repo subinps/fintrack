@@ -102,7 +102,7 @@ describe('Mobile AI agent & BYOK providers', () => {
     expect(nvCreds.visionModel).toBe(nvPreset.defaultVisionModel);
   });
 
-  it('executes local SQLite ledger tools for offline FinTrack AI', async () => {
+  it('executes local SQLite ledger tools for offline Fynd Money AI', async () => {
     useTestBackend();
     await seedLocalData();
     await handleRequest('post', '/accounts', {

@@ -20,7 +20,7 @@ interface AuthContextType {
   user: any | null;
   token: string | null;
   isLoading: boolean;
-  /** True when the ledger lives on this device and no FinTrack server is configured. */
+  /** True when the ledger lives on this device and no Fynd Money server is configured. */
   isLocalMode: boolean;
   signIn: (accessToken: string, refreshToken: string, user: any) => Promise<void>;
   signOut: (options?: SignOutOptions) => Promise<void>;

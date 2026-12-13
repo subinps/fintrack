@@ -82,7 +82,7 @@ function makeFakeDb() {
             { id: 'm-a1', groupId: 'grp-shared-a', userId: 'user-a', name: 'You', status: 'ACTIVE', isMe: true, postAccountId: 11, accountId: 12 },
             { id: 'm-b1', groupId: 'grp-shared-a', userId: 'user-b', name: 'Bob', status: 'ACTIVE', isMe: false, postAccountId: 21, accountId: 13 },
             { id: 'm-c1', groupId: 'grp-shared-a', userId: null, name: 'Charlie', status: 'ACTIVE', isMe: false, postAccountId: null, accountId: 14 },
-            // grp-solo-a (owned by user-a, no other FinTrack users)
+            // grp-solo-a (owned by user-a, no other Fynd Money users)
             { id: 'm-a2', groupId: 'grp-solo-a', userId: 'user-a', name: 'You', status: 'ACTIVE', isMe: true, postAccountId: 11, accountId: 12 },
             { id: 'm-guest', groupId: 'grp-solo-a', userId: null, name: 'Cash Guest', status: 'ACTIVE', isMe: false, postAccountId: null, accountId: null },
             // grp-shared-b (owned by user-b, includes user-a)

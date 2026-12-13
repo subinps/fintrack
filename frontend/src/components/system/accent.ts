@@ -1,6 +1,6 @@
-export const ACCENT_STORAGE_KEY = 'fintrack.accent';
-export const CUSTOM_ACCENT_STORAGE_KEY = 'fintrack.accent.custom';
-export const PALETTE_STORAGE_KEY = 'fintrack.palette';
+export const ACCENT_STORAGE_KEY = 'fynd.accent';
+export const CUSTOM_ACCENT_STORAGE_KEY = 'fynd.accent.custom';
+export const PALETTE_STORAGE_KEY = 'fynd.palette';
 
 export const ACCENTS = [
   { id: 'azure', label: 'Azure (default)' },

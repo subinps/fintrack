@@ -777,7 +777,7 @@ export default function AiAgentScreen() {
       id: 'welcome',
       role: 'assistant',
       content:
-        'Ask FinTrack AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
+        'Ask Fynd Money AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
     },
   ]);
   const [draft, setDraft] = useState('');
@@ -1004,7 +1004,7 @@ export default function AiAgentScreen() {
           {
             id: `err_share_${Date.now()}`,
             role: 'assistant',
-            content: `Your shared ${attachments.length > 0 ? 'screenshot is attached below' : 'message is ready'}. Add your ${preset.shortLabel} API key in AI Settings so FinTrack AI can read it and draft the transaction automatically.`,
+            content: `Your shared ${attachments.length > 0 ? 'screenshot is attached below' : 'message is ready'}. Add your ${preset.shortLabel} API key in AI Settings so Fynd Money AI can read it and draft the transaction automatically.`,
           },
         ]);
         return;
@@ -1223,7 +1223,7 @@ export default function AiAgentScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AppBar
-        title="FinTrack AI"
+        title="Fynd Money AI"
         subtitle={
           engineInfo?.ready
             ? `${engineConfig?.model || engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}`
@@ -1443,7 +1443,7 @@ export default function AiAgentScreen() {
                         <AiMark size={13} color={colors.primaryStrong} />
                       </View>
                       <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>
-                        FinTrack AI
+                        Fynd Money AI
                       </Text>
                     </View>
                     <ChatMarkdown content={msg.content} />

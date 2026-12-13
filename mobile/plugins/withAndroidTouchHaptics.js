@@ -383,7 +383,7 @@ module.exports = function withAndroidTouchHaptics(config) {
   config = withDangerousMod(config, [
     'android',
     async (modConfig) => {
-      const pkg = (modConfig.android && modConfig.android.package) || 'in.subinps.fintrack';
+      const pkg = (modConfig.android && modConfig.android.package) || 'money.fynd.app';
       const safePkg = pkg
         .split('.')
         .map((seg) => (seg === 'in' ? '`in`' : seg))

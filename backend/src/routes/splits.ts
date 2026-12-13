@@ -47,7 +47,7 @@ router.get('/invites/accept', async (req, res) => {
                 status: outcome.status,
                 groupName: outcome.groupName,
                 webUrl: outcome.groupId ? `${resolveWebOrigin(req)}/?tab=shared` : webUrl,
-                mobileAppUrl: outcome.groupId ? `fintrack://splits/${outcome.groupId}` : 'fintrack://splits',
+                mobileAppUrl: outcome.groupId ? `fyndmoney://splits/${outcome.groupId}` : 'fyndmoney://splits',
             }),
         );
     } catch (error) {

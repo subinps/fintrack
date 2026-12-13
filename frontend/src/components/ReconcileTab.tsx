@@ -76,7 +76,7 @@ export function ReconcileTab() {
               <PageHelpButton pageKey="reconcile" label="Reconcile" />
             </div>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Match the bank’s version of events against your ledger, import statements from any bank, and teach FinTrack how to categorise what it sees.
+              Match the bank’s version of events against your ledger, import statements from any bank, and teach Fynd Money how to categorise what it sees.
             </p>
           </div>
           {assetAccounts.length > 0 && (
@@ -419,7 +419,7 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
       <Card>
         <CardHeader className="gap-1">
           <CardTitle className="text-base">Bring in a statement or ledger file</CardTitle>
-          <CardDescription>CSV, Excel and OFX/QFX from any bank. FinTrack reads the columns, flags duplicates and suggests a category from your rules.</CardDescription>
+          <CardDescription>CSV, Excel and OFX/QFX from any bank. Fynd Money reads the columns, flags duplicates and suggests a category from your rules.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
