@@ -1,9 +1,31 @@
+export const DEFAULT_USER_TIMEZONE = 'Asia/Kolkata';
+
 export interface ZonedDateParts {
     year: number;
     month: number;
     day: number;
     hour: number;
     minute: number;
+}
+
+export interface ZonedClockParts extends ZonedDateParts {
+    second: number;
+    millisecond: number;
+}
+
+const YYYY_MM_DD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const UTC_MIDNIGHT_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(?:\.0+)?(?:Z|\+00:00|-00:00)$/i;
+
+/** Validates an IANA timezone string, falling back to `Asia/Kolkata`. */
+export function normalizeTimeZone(timeZone?: string | null): string {
+    const candidate = timeZone?.trim();
+    if (!candidate) return DEFAULT_USER_TIMEZONE;
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+        return candidate;
+    } catch {
+        return DEFAULT_USER_TIMEZONE;
+    }
 }
 
 /** Calendar fields as read on the user's own wall clock. */
@@ -71,6 +93,144 @@ export function zonedDayStart(date: Date, timeZone: string): Date {
 export function calendarDay(date: Date, timeZone: string): Date {
     const { year, month, day } = zonedDateParts(date, timeZone);
     return new Date(Date.UTC(year, month - 1, day));
+}
+
+/** Full wall-clock fields (including seconds & ms) in the user's own timezone. */
+export function zonedClockParts(date: Date, timeZone: string): ZonedClockParts {
+    const tz = normalizeTimeZone(timeZone);
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+        }).formatToParts(date);
+        const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+        const hour = get('hour') === 24 ? 0 : get('hour');
+        const year = get('year');
+        const month = get('month');
+        const day = get('day');
+        if (year && month && day) {
+            return {
+                year,
+                month,
+                day,
+                hour,
+                minute: get('minute'),
+                second: get('second'),
+                millisecond: date.getUTCMilliseconds(),
+            };
+        }
+    } catch {
+        // fall through to UTC
+    }
+    return {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day: date.getUTCDate(),
+        hour: date.getUTCHours(),
+        minute: date.getUTCMinutes(),
+        second: date.getUTCSeconds(),
+        millisecond: date.getUTCMilliseconds(),
+    };
+}
+
+/** `YYYY-MM-DD` of the calendar day the user is in for the given timezone. */
+export function zonedDayKey(date: Date, timeZone?: string | null): string {
+    const { year, month, day } = zonedClockParts(date, normalizeTimeZone(timeZone));
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Extracts explicit calendar-day-only parts when the input carries no real time of day
+ * (`YYYY-MM-DD` or a UTC-midnight timestamp sent by date-only forms/tools).
+ */
+export function extractCalendarDateOnly(input: Date | string): { year: number; month: number; day: number } | null {
+    if (typeof input === 'string') {
+        const trimmed = input.trim();
+        const plain = YYYY_MM_DD_RE.exec(trimmed) ?? UTC_MIDNIGHT_ISO_RE.exec(trimmed);
+        if (!plain) return null;
+        return { year: Number(plain[1]), month: Number(plain[2]), day: Number(plain[3]) };
+    }
+    if (
+        input instanceof Date &&
+        !Number.isNaN(input.getTime()) &&
+        input.getUTCHours() === 0 &&
+        input.getUTCMinutes() === 0 &&
+        input.getUTCSeconds() === 0 &&
+        input.getUTCMilliseconds() === 0
+    ) {
+        return {
+            year: input.getUTCFullYear(),
+            month: input.getUTCMonth() + 1,
+            day: input.getUTCDate(),
+        };
+    }
+    return null;
+}
+
+/**
+ * Resolves a transaction `DateTime` consistently across Web, Mobile, API, MCP, AI, and jobs:
+ * - Stored timestamp keeps the user's calendar date in its `YYYY-MM-DD` component (so date-only
+ *   UI display, filters, and reports stay invariant across timezones) AND the user's wall-clock
+ *   time-of-day in `timeZone` so `orderBy: [{ date: 'desc' }, { id: 'desc' }]` sorts every entry
+ *   source chronologically without server-timezone or midnight-vs-now drift.
+ */
+export function resolveUserTransactionDate(
+    input: Date | string | null | undefined,
+    timeZone?: string | null,
+    now: Date = new Date(),
+): Date {
+    const tz = normalizeTimeZone(timeZone);
+    const clock = zonedClockParts(now, tz);
+
+    if (input === undefined || input === null || input === '') {
+        return new Date(Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second, clock.millisecond));
+    }
+
+    const calendarOnly = extractCalendarDateOnly(input);
+    if (calendarOnly) {
+        const probe = new Date(Date.UTC(calendarOnly.year, calendarOnly.month - 1, calendarOnly.day));
+        if (
+            Number.isNaN(probe.getTime()) ||
+            probe.getUTCFullYear() !== calendarOnly.year ||
+            probe.getUTCMonth() !== calendarOnly.month - 1 ||
+            probe.getUTCDate() !== calendarOnly.day
+        ) {
+            return new Date(NaN);
+        }
+        return new Date(
+            Date.UTC(
+                calendarOnly.year,
+                calendarOnly.month - 1,
+                calendarOnly.day,
+                clock.hour,
+                clock.minute,
+                clock.second,
+                clock.millisecond,
+            ),
+        );
+    }
+
+    const instant = input instanceof Date ? input : new Date(input);
+    if (Number.isNaN(instant.getTime())) return new Date(NaN);
+
+    const instantClock = zonedClockParts(instant, tz);
+    return new Date(
+        Date.UTC(
+            instantClock.year,
+            instantClock.month - 1,
+            instantClock.day,
+            instantClock.hour,
+            instantClock.minute,
+            instantClock.second,
+            instantClock.millisecond,
+        ),
+    );
 }
 
 export function utcDayStart(date: Date): Date {

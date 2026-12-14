@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { addExpense, addSettlement, createGroup, groupDetail, listGroups, personBalances, splitEqually } from '../../services/splits';
 import { formatPaise } from '../../lib/money';
-import { accountFromRef, accountRef, defaultCashAccount, isoDay, moneyInput, parseDate, rupeesToPaise, type ToolContext } from '../lib';
+import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, rupeesToPaise, type ToolContext } from '../lib';
+import { resolveUserTransactionDate } from '../../lib/dates';
 
 const groupRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Group id or name');
 
@@ -153,10 +154,11 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
                 ? input.split_with.map((name: string) => memberByName(detail, name).id)
                 : undefined;
 
+            const userTz = await getUserTimeZone(userId);
             const expense = await addExpense(userId, summary.id, {
                 description: input.description,
                 amountPaise: amount,
-                date: parseDate(input.date) ?? new Date(),
+                date: resolveUserTransactionDate(input.date, userTz),
                 category: input.category ?? null,
                 paidById: payer.id,
                 memberIds,

@@ -13,8 +13,9 @@ import {
     trialBalance,
 } from '../services/reports';
 import { dayKey, startOfUtcDay } from '../services/recurring';
+import { resolveUserTransactionDate, zonedDayKey } from '../lib/dates';
 import { canWriteAccount, hasScope, type AuthenticatedToken } from '../services/tokens';
-import { defaultCashAccount, fail, json, moneyInput, parseDate, resolveOrThrow, resolveRange, rupeesToPaise, type ToolHandler } from './lib';
+import { defaultCashAccount, fail, getUserTimeZone, json, moneyInput, parseDate, resolveOrThrow, resolveRange, rupeesToPaise, type ToolHandler } from './lib';
 import { registerBudgetTools } from './tools/budgets';
 import { registerGoalTools } from './tools/goals';
 import { registerAccountTools } from './tools/accounts';
@@ -152,9 +153,13 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
     });
 
     read('get_net_worth', 'Net worth (assets minus liabilities) now or on a past date.', { as_of: z.string().optional() }, async ({ as_of }) => {
-        const asOf = parseDate(as_of) ?? new Date();
-        const value = await netWorthNow(userId, asOf);
-        return { asOf: dayKey(asOf), netWorthPaise: value.toString(), netWorthFormatted: `₹${(Number(value) / 100).toLocaleString('en-IN')}` };
+        const userTz = await getUserTimeZone(userId);
+        const asOf = as_of
+            ? new Date(`${as_of.trim().slice(0, 10)}T23:59:59.999Z`)
+            : resolveUserTransactionDate(undefined, userTz);
+        const validAsOf = Number.isNaN(asOf.getTime()) ? resolveUserTransactionDate(undefined, userTz) : asOf;
+        const value = await netWorthNow(userId, validAsOf);
+        return { asOf: dayKey(validAsOf), netWorthPaise: value.toString(), netWorthFormatted: `₹${(Number(value) / 100).toLocaleString('en-IN')}` };
     });
 
     read(
@@ -171,7 +176,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             offset: z.number().int().min(0).optional(),
         },
         async (input: any) => {
-            const range = resolveRange(input);
+            const range = resolveRange(input, await getUserTimeZone(userId));
             const transactions = await prisma.transaction.findMany({
                 where: {
                     userId,
@@ -250,7 +255,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
         'Expense totals by category for a month (YYYY-MM) or explicit range.',
         { month: z.string().regex(/^\d{4}-\d{2}$/).optional(), from: z.string().optional(), to: z.string().optional() },
         async (input: any) => {
-            const range = resolveRange(input);
+            const range = resolveRange(input, await getUserTimeZone(userId));
             const rows = await spendingByCategory(userId, range);
             return {
                 from: dayKey(range.from),
@@ -444,11 +449,12 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
 
             const amount = rupeesToPaise(input.amount);
             const draftMode = token.writeMode !== 'DIRECT' || input.dry_run === true;
-            const date = parseDate(input.date) ?? startOfUtcDay(new Date());
+            const userTz = await getUserTimeZone(userId);
+            const previewDate = resolveUserTransactionDate(input.date, userTz);
             const description = input.description?.trim() || `${category.name} spend`;
 
             const preview = {
-                date: dayKey(date),
+                date: dayKey(previewDate),
                 description,
                 lines: [
                     { account: category.name, type: category.type, amountPaise: amount.toString() },
@@ -462,7 +468,8 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             const transaction = await postTransaction({
                 userId,
                 description,
-                date,
+                date: input.date,
+                timeZone: userTz,
                 source: 'MCP',
                 status: draftMode ? 'DRAFT' : 'COMPLETED',
                 lines: [
@@ -473,6 +480,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
 
             return {
                 ...preview,
+                date: dayKey(transaction.date),
                 id: transaction.id,
                 status: transaction.status,
                 message: draftMode ? 'Draft created. Approve it in fynd.money › Transactions › Drafts.' : 'Recorded.',
@@ -504,13 +512,14 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             if (total !== 0n) throw new Error(`Lines must sum to zero; they sum to ${total} paise`);
 
             const draftMode = token.writeMode !== 'DIRECT' || input.dry_run === true;
-            const date = parseDate(input.date) ?? startOfUtcDay(new Date());
+            const userTz = await getUserTimeZone(userId);
+            const previewDate = resolveUserTransactionDate(input.date, userTz);
 
             if (input.dry_run) {
                 return {
                     dryRun: true,
                     wouldCreate: {
-                        date: dayKey(date),
+                        date: dayKey(previewDate),
                         description: input.description,
                         lines: resolved.map((line) => ({ account: line.name, type: line.type, amountPaise: line.amount.toString() })),
                         status: draftMode ? 'DRAFT' : 'COMPLETED',
@@ -522,7 +531,8 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             const transaction = await postTransaction({
                 userId,
                 description: input.description,
-                date,
+                date: input.date,
+                timeZone: userTz,
                 source: 'MCP',
                 status: draftMode ? 'DRAFT' : 'COMPLETED',
                 lines: resolved.map((line) => ({ accountId: line.accountId, amount: line.amount })),
@@ -531,7 +541,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             return {
                 id: transaction.id,
                 status: transaction.status,
-                date: dayKey(date),
+                date: dayKey(transaction.date),
                 description: input.description,
                 lines: resolved.map((line) => ({ account: line.name, type: line.type, amountPaise: line.amount.toString() })),
                 _summary: `transaction ${transaction.id}`,
@@ -570,7 +580,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
                 userId,
                 id: input.id,
                 description: input.description,
-                date: input.date ? parseDate(input.date) ?? undefined : undefined,
+                date: input.date ?? undefined,
                 lines,
                 status: input.status,
                 actor: 'mcp',
@@ -599,13 +609,14 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
         },
         async (input: any) => {
             const { RRule } = await import('rrule');
+            const todayInTz = new Date(`${zonedDayKey(new Date(), await getUserTimeZone(userId))}T00:00:00.000Z`);
             let rule: InstanceType<typeof RRule>;
             try {
-                rule = new RRule({ ...RRule.parseString(input.rrule), dtstart: startOfUtcDay(new Date()) });
+                rule = new RRule({ ...RRule.parseString(input.rrule), dtstart: todayInTz });
             } catch {
                 throw new Error(`Could not understand the schedule "${input.rrule}". Use an RFC 5545 rule such as FREQ=MONTHLY;BYMONTHDAY=5`);
             }
-            if (!rule.after(new Date(), true)) throw new Error('That schedule never runs');
+            if (!rule.after(todayInTz, true)) throw new Error('That schedule never runs');
 
             const resolved: { accountId: number; amountPaise: string }[] = [];
             for (const line of input.lines) {
@@ -614,14 +625,14 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
             }
             if (resolved.reduce((sum, line) => sum + BigInt(line.amountPaise), 0n) !== 0n) throw new Error('Lines must sum to zero');
 
-            const nextRunAt = rule.after(new Date(), true) ?? startOfUtcDay(new Date());
+            const nextRunAt = rule.after(todayInTz, true) ?? todayInTz;
             const created = await prisma.recurringRule.create({
                 data: {
                     userId,
                     name: input.name,
                     template: { description: input.description, lines: resolved },
                     rrule: input.rrule,
-                    startDate: parseDate(input.start_date) ?? startOfUtcDay(new Date()),
+                    startDate: parseDate(input.start_date) ?? todayInTz,
                     nextRunAt,
                     mode: input.mode ?? 'AUTO_POST',
                 },

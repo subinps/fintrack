@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma';
+import { DEFAULT_USER_TIMEZONE, normalizeTimeZone, zonedDayKey } from '../lib/dates';
 import { logger } from '../lib/logger';
 import { onLedgerEvent, type LedgerEventType } from '../lib/events';
 import { postTransaction, type TransactionStatusValue } from './ledger';
@@ -345,10 +346,14 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         return { status: 'SKIPPED', logs: [], error: 'Automation not found', transactionIds: [], durationMs: 0, planned: [] };
     }
 
-    const user = await prisma.user.findUnique({ where: { id: options.userId }, select: { automationPaused: true } });
+    const user = await prisma.user.findUnique({
+        where: { id: options.userId },
+        select: { automationPaused: true, timezone: true },
+    });
     if (user?.automationPaused) {
         return { status: 'SKIPPED', logs: [], error: 'Automation is paused', transactionIds: [], durationMs: 0, planned: [] };
     }
+    const userTimeZone = normalizeTimeZone(user?.timezone ?? DEFAULT_USER_TIMEZONE);
     // A dry run writes nothing, so drafts may be rehearsed before they are switched on.
     if (!automation.isActive && !options.dryRun) {
         return { status: 'SKIPPED', logs: [], error: 'Automation is paused', transactionIds: [], durationMs: 0, planned: [] };
@@ -462,7 +467,8 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                 const created = await postTransaction({
                     userId: options.userId,
                     description: entry.description,
-                    date: entry.date ?? now.toISOString().slice(0, 10),
+                    date: entry.date ?? zonedDayKey(now, userTimeZone),
+                    timeZone: userTimeZone,
                     lines: lineInputs,
                     status: entry.status ?? 'COMPLETED',
                     source: 'AUTOMATION',

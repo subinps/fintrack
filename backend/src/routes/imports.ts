@@ -177,7 +177,6 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
                 await postTransaction({
                     userId,
                     description: 'Opening Balance',
-                    date: new Date(),
                     lines: [
                         { accountId: account.id, amount: sign * opening },
                         { accountId: equityAccount.id, amount: -sign * opening },
@@ -372,7 +371,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                         const created = await postTransaction({
                             userId,
                             description: item.row.description,
-                            date: new Date(`${item.row.date}T12:00:00Z`),
+                            date: item.row.date,
                             source: 'IMPORT',
                             idempotencyKey: item.key,
                             lines: [
@@ -404,7 +403,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                         const created = await postTransaction({
                             userId,
                             description: item.row.description,
-                            date: new Date(`${item.row.date}T12:00:00Z`),
+                            date: item.row.date,
                             source: 'IMPORT',
                             idempotencyKey: item.key,
                             lines: [

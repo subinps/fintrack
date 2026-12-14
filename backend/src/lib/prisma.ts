@@ -36,7 +36,19 @@ export function withPoolDefaults(url: string | undefined): string | undefined {
 
 const databaseUrl = withPoolDefaults(process.env.DATABASE_URL);
 
-export const prisma = global.prisma || new PrismaClient(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : undefined);
+// Match `pool_timeout=10` (default) instead of Prisma's 2000ms `maxWait` so brief
+// request bursts wait cleanly for a pooled connection rather than failing with P2028.
+export const PRISMA_TRANSACTION_OPTIONS = {
+    maxWait: 10_000,
+    timeout: 15_000,
+} as const;
+
+export const prisma =
+    global.prisma ||
+    new PrismaClient({
+        ...(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : {}),
+        transactionOptions: PRISMA_TRANSACTION_OPTIONS,
+    });
 
 if (process.env.NODE_ENV !== 'production') {
     global.prisma = prisma;

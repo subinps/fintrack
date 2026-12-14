@@ -12,7 +12,7 @@ import {
     storageKeyFor,
     writeAttachmentFile,
 } from '../src/lib/attachment-store';
-import { withPoolDefaults } from '../src/lib/prisma';
+import { PRISMA_TRANSACTION_OPTIONS, withPoolDefaults } from '../src/lib/prisma';
 
 const ENV_KEYS = [
     'UPLOAD_DIR',
@@ -51,6 +51,11 @@ describe('withPoolDefaults', () => {
         assert.equal(parsed.searchParams.get('connection_limit'), '3');
         assert.equal(parsed.searchParams.get('pool_timeout'), '20');
         assert.equal(parsed.searchParams.get('pgbouncer'), null);
+    });
+
+    it('configures interactive transaction maxWait to match pool_timeout so bursts do not hit 2000ms P2028', () => {
+        assert.ok(PRISMA_TRANSACTION_OPTIONS.maxWait >= 10_000);
+        assert.ok(PRISMA_TRANSACTION_OPTIONS.timeout >= 15_000);
     });
 });
 

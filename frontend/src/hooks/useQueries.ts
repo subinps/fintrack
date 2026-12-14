@@ -357,10 +357,10 @@ export function useGetTransactionsInfinite(
 export function useAddTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { description: string; date: Date; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
+    mutationFn: async (data: { description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
       const payload = {
         description: data.description,
-        date: data.date.toISOString(),
+        date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
         splits: data.splits.map(s => ({
           accountId: s.accountId,
           amount: s.amount.toString(), // Backend expects BigInt string
@@ -382,10 +382,10 @@ export function useAddTransaction() {
 export function useEditTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { id: number; description: string; date: Date; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
+    mutationFn: async (data: { id: number; description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
       const payload = {
         description: data.description,
-        date: data.date.toISOString(),
+        date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
         splits: data.splits.map(s => ({
           accountId: s.accountId,
           amount: s.amount.toString(),

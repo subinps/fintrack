@@ -204,6 +204,45 @@ function openingBalanceAccount(data: Db, excludeAccountId?: number): AccountDoc 
     return primary;
 }
 
+function resolveLocalTransactionDate(rawInput?: string | null, existingIso?: string): string {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    const ms = String(now.getMilliseconds()).padStart(3, '0');
+
+    if (!rawInput || !rawInput.trim()) {
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}T${hh}:${mm}:${ss}.${ms}Z`;
+    }
+
+    const trimmed = rawInput.trim();
+    const dayMatch =
+        /^(\d{4}-\d{2}-\d{2})$/.exec(trimmed) ??
+        /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?(?:Z|\+00:00|-00:00)$/i.exec(trimmed);
+    if (dayMatch) {
+        if (existingIso && existingIso.slice(0, 10) === dayMatch[1]) {
+            return existingIso;
+        }
+        return `${dayMatch[1]}T${hh}:${mm}:${ss}.${ms}Z`;
+    }
+
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+        return resolveLocalTransactionDate(undefined);
+    }
+    const py = parsed.getFullYear();
+    const pm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const pd = String(parsed.getDate()).padStart(2, '0');
+    const ph = String(parsed.getHours()).padStart(2, '0');
+    const pmin = String(parsed.getMinutes()).padStart(2, '0');
+    const ps = String(parsed.getSeconds()).padStart(2, '0');
+    const pms = String(parsed.getMilliseconds()).padStart(3, '0');
+    return `${py}-${pm}-${pd}T${ph}:${pmin}:${ps}.${pms}Z`;
+}
+
 function postTransaction(
     data: Db,
     input: { description: string; date: string; status?: 'COMPLETED' | 'DRAFT'; tags?: string[]; source?: string; sourceId?: string | null },
@@ -220,7 +259,7 @@ function postTransaction(
     const now = new Date().toISOString();
     const transaction: TransactionDoc = {
         id: nextId(data, 'transaction'),
-        date: new Date(input.date).toISOString(),
+        date: resolveLocalTransactionDate(input.date),
         description: String(input.description ?? '').trim() || 'Transaction',
         status: input.status ?? 'COMPLETED',
         tags: (input.tags ?? []).map((tag) => String(tag).trim()).filter(Boolean),
@@ -659,7 +698,9 @@ export async function updateTransaction(id: number, body: Record<string, unknown
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         if (transaction.status === 'VOIDED') throw new ApiError(409, 'Restore this transaction before editing it');
         if (body.description !== undefined) transaction.description = String(body.description).trim() || 'Transaction';
-        if (body.date !== undefined) transaction.date = new Date(String(body.date)).toISOString();
+        if (body.date !== undefined) {
+            transaction.date = resolveLocalTransactionDate(String(body.date), transaction.date);
+        }
         if (body.status === 'DRAFT' || body.status === 'COMPLETED') transaction.status = body.status;
         if (Array.isArray(body.tags)) transaction.tags = (body.tags as string[]).map((tag) => String(tag).trim()).filter(Boolean);
         if (Array.isArray(body.splits)) {

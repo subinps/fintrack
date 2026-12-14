@@ -4,7 +4,7 @@ import { canonicalSubType, CATEGORY_TYPES, isSystemCategory, subTypeLabel, syste
 import { investmentAnalytics } from '../../services/investments';
 import { postTransaction, LedgerError } from '../../services/ledger';
 import { ACCOUNT_TYPES, accountBalance, createAccount, transferBetweenAccounts, updateAccount, type AccountType } from '../../services/accounts';
-import { accountFromRef, accountRef, defaultCashAccount, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
+import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
 
 const accountType = z.enum(ACCOUNT_TYPES).describe('ASSET, LIABILITY, INCOME, EXPENSE or EQUITY');
 
@@ -168,12 +168,12 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
                 fromAccountId: from.id,
                 toAccountId: to.id,
                 amountPaise: rupeesToPaise(input.amount),
-                date: parseDate(input.date) ?? undefined,
+                date: input.date ?? undefined,
                 description: input.description,
             });
             return {
                 id: transaction.id,
-                date: transaction.date,
+                date: transaction.date.toISOString().slice(0, 10),
                 description: transaction.description,
                 amount: rupees(rupeesToPaise(input.amount)),
                 from: from.name,
@@ -221,7 +221,8 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
             const transaction = await postTransaction({
                 userId,
                 description: `${buy ? 'Buy' : 'Sell'} ${holding.name}`,
-                date: parseDate(input.date) ?? new Date(),
+                date: input.date ?? undefined,
+                timeZone: await getUserTimeZone(userId),
                 source: 'MANUAL',
                 lines: [
                     { accountId: holding.id, amount: buy ? amount : -amount, units: unitsDelta },
@@ -236,7 +237,7 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
             const unitsAfter = Number(holding.units ?? 0) + legs.reduce((sum, leg) => sum + Number(leg.units ?? 0), 0);
             return {
                 id: transaction.id,
-                date: transaction.date,
+                date: transaction.date.toISOString().slice(0, 10),
                 holding: holding.name,
                 side: input.side,
                 units: input.units,

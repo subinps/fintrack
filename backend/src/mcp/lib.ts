@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { DEFAULT_USER_TIMEZONE, normalizeTimeZone, zonedMonthKey } from '../lib/dates';
 import { formatPaise } from '../lib/money';
 import { resolveAccount } from '../services/account-resolver';
 import { liquidSubTypes } from '../lib/categories';
 import { rangeForMonth, type DateRange } from '../services/reports';
-import { dayKey, startOfUtcDay } from '../services/recurring';
+import { startOfUtcDay } from '../services/recurring';
 
 export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
@@ -73,12 +74,19 @@ export function parseDate(value: string | undefined): Date | null {
     return Number.isNaN(date.getTime()) ? null : startOfUtcDay(date);
 }
 
-export function resolveRange(input: { month?: string; from?: string; to?: string }): DateRange {
+export async function getUserTimeZone(userId: string): Promise<string> {
+    if (!userId || userId === 'catalog') return DEFAULT_USER_TIMEZONE;
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+    return normalizeTimeZone(user?.timezone);
+}
+
+export function resolveRange(input: { month?: string; from?: string; to?: string }, timeZone: string = DEFAULT_USER_TIMEZONE): DateRange {
     if (input.month) return rangeForMonth(input.month);
-    const from = parseDate(input.from) ?? rangeForMonth(dayKey(new Date()).slice(0, 7)).from;
+    const currentMonth = zonedMonthKey(new Date(), timeZone);
+    const from = parseDate(input.from) ?? rangeForMonth(currentMonth).from;
     const to = parseDate(input.to);
     if (to) return { from, to: new Date(to.getTime() + 86_400_000) };
-    return rangeForMonth(dayKey(new Date()).slice(0, 7));
+    return rangeForMonth(currentMonth);
 }
 
 export async function resolveOrThrow(userId: string, query: string, type?: string | string[]) {

@@ -561,7 +561,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     try {
       const splits: { accountId: number; amount: number; units?: number }[] = [];
       let description = '';
-      let date = new Date();
+      let date: string | Date = new Date();
 
       if (mode === 'simple') {
         if (!simpleForm.fromAccountId || !simpleForm.toAccountId) {
@@ -622,7 +622,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         }
 
         description = simpleForm.description;
-        date = new Date(simpleForm.date);
+        date = simpleForm.date;
       } else {
         const rows = advancedSplits.filter((split) => split.accountId && (split.debit || split.credit));
         if (rows.length < 2) {
@@ -651,7 +651,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         }
 
         description = advancedForm.description;
-        date = new Date(advancedForm.date);
+        date = advancedForm.date;
       }
 
       const payload = { description, date, splits, tags: tagList };

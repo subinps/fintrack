@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { emitLedgerEvent } from '../lib/events';
+import { DEFAULT_USER_TIMEZONE, extractCalendarDateOnly, normalizeTimeZone, resolveUserTransactionDate } from '../lib/dates';
 
 export class LedgerError extends Error {
     statusCode: number;
@@ -35,6 +36,7 @@ export interface PostTransactionInput {
     actor?: string;
     client?: Prisma.TransactionClient;
     skipOwnershipCheck?: boolean;
+    timeZone?: string | null;
 }
 
 export interface UpdateTransactionInput {
@@ -48,6 +50,7 @@ export interface UpdateTransactionInput {
     actor?: string;
     client?: Prisma.TransactionClient;
     skipOwnershipCheck?: boolean;
+    timeZone?: string | null;
 }
 
 type Db = Prisma.TransactionClient;
@@ -71,9 +74,28 @@ export async function assertOwnedAccounts(userId: string, accountIds: number[], 
     }
 }
 
-const toDate = (value?: Date | string | null): Date | undefined => {
-    if (value === undefined || value === null || value === '') return undefined;
-    return value instanceof Date ? value : new Date(value);
+async function resolveUserTimeZone(
+    client: Db,
+    userId: string,
+    explicit?: string | null,
+): Promise<string> {
+    if (explicit?.trim()) return normalizeTimeZone(explicit);
+    const clientWithUser = client as unknown as {
+        user?: { findUnique?: (args: { where: { id: string }; select: { timezone: boolean } }) => Promise<{ timezone?: string | null } | null> };
+    };
+    if (typeof clientWithUser.user?.findUnique === 'function') {
+        const user = await clientWithUser.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+        if (user?.timezone) return normalizeTimeZone(user.timezone);
+    }
+    return DEFAULT_USER_TIMEZONE;
+}
+
+const resolvePostDate = (value: Date | string | null | undefined, timeZone: string): Date => {
+    const resolved = resolveUserTransactionDate(value, timeZone);
+    if (Number.isNaN(resolved.getTime())) {
+        throw new LedgerError(400, 'INVALID_DATE', 'Expected a valid ISO date or datetime');
+    }
+    return resolved;
 };
 
 const toUnits = (value: LedgerLine['units']) => (value === undefined || value === null || value === '' ? null : value);
@@ -193,11 +215,12 @@ export async function postTransaction(input: PostTransactionInput) {
     }
 
     const run = async (client: Db) => {
+        const userTimeZone = await resolveUserTimeZone(client, input.userId, input.timeZone);
         const created = await client.transaction.create({
             data: {
                 userId: input.userId,
                 description: input.description,
-                date: toDate(input.date) ?? new Date(),
+                date: resolvePostDate(input.date, userTimeZone),
                 status: input.status ?? 'COMPLETED',
                 source: input.source ?? 'MANUAL',
                 sourceId: input.sourceId ?? null,
@@ -268,12 +291,22 @@ export async function updateTransaction(input: UpdateTransactionInput) {
             throw new LedgerError(409, 'TRANSACTION_VOIDED', 'A voided transaction cannot be edited. Restore it first.');
         }
 
-        const date = toDate(input.date);
+        let date: Date | undefined;
+        if (input.date !== undefined) {
+            const userTimeZone = await resolveUserTimeZone(client, input.userId, input.timeZone);
+            const resolved = resolvePostDate(input.date, userTimeZone);
+            const calendarOnly = extractCalendarDateOnly(input.date);
+            // Preserve the original time-of-day if editing without changing the calendar day.
+            date =
+                calendarOnly && resolved.toISOString().slice(0, 10) === existing.date.toISOString().slice(0, 10)
+                    ? existing.date
+                    : resolved;
+        }
         await client.transaction.update({
             where: { id: existing.id },
             data: {
                 description: input.description ?? undefined,
-                date: date ?? undefined,
+                date,
                 status: input.status ?? undefined,
                 tags: input.tags ?? undefined,
             },

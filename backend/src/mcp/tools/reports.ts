@@ -4,7 +4,8 @@ import { digest, insights, search } from '../../services/insights';
 import { taxSummary } from '../../services/tax';
 import { accountBalanceHistory } from '../../services/accounts';
 import { formatPaise } from '../../lib/money';
-import { accountFromRef, accountRef, type ToolContext } from '../lib';
+import { zonedDayKey } from '../../lib/dates';
+import { accountFromRef, accountRef, getUserTimeZone, type ToolContext } from '../lib';
 
 export function registerReportTools({ userId, read }: ToolContext) {
     read(
@@ -19,7 +20,7 @@ export function registerReportTools({ userId, read }: ToolContext) {
                 formatted: `₹${(paise / 100).toLocaleString('en-IN')}`,
             });
             return {
-                asOf: asOf ? input.as_of : new Date().toISOString().slice(0, 10),
+                asOf: asOf ? input.as_of : zonedDayKey(new Date(), await getUserTimeZone(userId)),
                 assets: money(breakdown.assets),
                 liabilities: money(breakdown.liabilities),
                 netWorth: money(breakdown.netWorth),

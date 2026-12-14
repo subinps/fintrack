@@ -318,10 +318,19 @@ export function OnboardingWizard({
         }
       }
 
-      // Post in bounded parallel chunks instead of N serial sequential awaits.
-      const CONCURRENCY = 6;
-      for (let i = 0; i < pendingPayloads.length; i += CONCURRENCY) {
-        const batch = pendingPayloads.slice(i, i + CONCURRENCY);
+      // Create accounts with opening balances sequentially first so the shared Opening Balance
+      // Equity account initializes cleanly once, then create remaining ledgers at low concurrency
+      // so we never exhaust the backend connection pool.
+      const withOpening = pendingPayloads.filter((payload) => Boolean(payload.openingBalance));
+      const withoutOpening = pendingPayloads.filter((payload) => !payload.openingBalance);
+
+      for (const payload of withOpening) {
+        await api.post('/accounts', payload);
+      }
+
+      const CONCURRENCY = 2;
+      for (let i = 0; i < withoutOpening.length; i += CONCURRENCY) {
+        const batch = withoutOpening.slice(i, i + CONCURRENCY);
         await Promise.all(batch.map((payload) => api.post('/accounts', payload)));
       }
       const createdCount = pendingPayloads.length;
