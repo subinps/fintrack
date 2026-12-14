@@ -655,4 +655,67 @@ describe('linked split groups', () => {
         assert.equal(bInAAfter?.balancePaise, '0');
         assert.equal(bInAAfter?.nature, 'SETTLED');
     });
+
+    it('marks isMe for the viewing user (not the owner) and shows A owes B when B pays', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Viewer identity test',
+            postingMode: 'DRAFT',
+            members: [{ name: 'Guest B', email: guest.email }],
+        });
+        assert.equal(created.status, 201);
+        const groupId = created.body.data.id;
+
+        const accepted = await api(`/api/splits/invites/${groupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: true },
+        });
+        assert.equal(accepted.status, 200);
+
+        const guestView = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(guestView.status, 200);
+        const aInGuestView = guestView.body.data.members.find((m: any) => m.userId === owner.id);
+        const bInGuestView = guestView.body.data.members.find((m: any) => m.userId === guest.id);
+        assert.ok(aInGuestView && bInGuestView);
+        assert.equal(guestView.body.data.myMemberId, bInGuestView.id);
+        assert.equal(aInGuestView.isMe, false, 'owner must NOT be marked isMe in guest view');
+        assert.equal(bInGuestView.isMe, true, 'guest MUST be marked isMe in guest view');
+
+        const ownerView = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        assert.equal(ownerView.status, 200);
+        const aInOwnerView = ownerView.body.data.members.find((m: any) => m.userId === owner.id);
+        const bInOwnerView = ownerView.body.data.members.find((m: any) => m.userId === guest.id);
+        assert.equal(ownerView.body.data.myMemberId, aInOwnerView.id);
+        assert.equal(aInOwnerView.isMe, true);
+        assert.equal(bInOwnerView.isMe, false);
+
+        // Guest B adds a ₹100 expense saying B paid, split equally between A and B.
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: guest.token,
+            body: {
+                description: 'Groceries paid by B',
+                amountPaise: '10000',
+                paidById: bInGuestView.id,
+                memberIds: [aInGuestView.id, bInGuestView.id],
+                date: today,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+
+        const afterExpenseGuest = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
+        assert.equal(afterExpenseGuest.status, 200);
+        const aBal = afterExpenseGuest.body.data.members.find((m: any) => m.id === aInGuestView.id);
+        const bBal = afterExpenseGuest.body.data.members.find((m: any) => m.id === bInGuestView.id);
+        assert.equal(bBal.netPaise, '5000');
+        assert.equal(aBal.netPaise, '-5000');
+        assert.deepEqual(
+            afterExpenseGuest.body.data.transfers.map((t: any) => ({
+                fromId: t.fromId,
+                toId: t.toId,
+                amountPaise: t.amountPaise,
+            })),
+            [{ fromId: aInGuestView.id, toId: bInGuestView.id, amountPaise: '5000' }],
+        );
+    });
 });

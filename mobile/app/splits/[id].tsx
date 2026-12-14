@@ -202,7 +202,10 @@ export default function SplitGroupScreen() {
     [group.data],
   );
   const me = useMemo(
-    () => activeMembers.find((member) => member.id === group.data?.myMemberId || member.isMe),
+    () =>
+      (group.data?.myMemberId
+        ? activeMembers.find((member) => member.id === group.data?.myMemberId)
+        : undefined) ?? activeMembers.find((member) => member.isMe),
     [activeMembers, group.data?.myMemberId],
   );
 
@@ -213,7 +216,7 @@ export default function SplitGroupScreen() {
     setExpenseSheet(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [add, group.data]);
-  const isOwner = group.data?.isOwner ?? true;
+  const isOwner = group.data?.isOwner ?? false;
   const memberNameById = (memberId: string) =>
     (group.data?.members ?? []).find((member) => member.id === memberId)?.name ?? 'Someone';
 
@@ -1489,7 +1492,7 @@ export default function SplitGroupScreen() {
               {activeMembers.map((member) => (
                 <Chip
                   key={member.id}
-                  label={member.isMe ? 'You' : member.name}
+                  label={member.id === me?.id ? 'You' : member.name}
                   selected={payerId === member.id}
                   onPress={() => setPaidById(member.id)}
                 />
@@ -1520,7 +1523,7 @@ export default function SplitGroupScreen() {
                 {activeMembers.map((member) => (
                   <Chip
                     key={member.id}
-                    label={member.isMe ? 'You' : member.name}
+                    label={member.id === me?.id ? 'You' : member.name}
                     selected={equalMemberIds.includes(member.id)}
                     onPress={() =>
                       setIncluded((current) =>
@@ -1562,7 +1565,7 @@ export default function SplitGroupScreen() {
               {activeMembers.map((member) => (
                 <TextField
                   key={member.id}
-                  label={member.isMe ? 'You' : member.name}
+                  label={member.id === me?.id ? 'You' : member.name}
                   prefix={symbol}
                   placeholder="0.00"
                   keyboardType="decimal-pad"

@@ -564,7 +564,9 @@ export async function listGroups(userId: string) {
             (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
         );
         const balances = balancesFor(countingMembers, group.expenses, group.settlements);
-        const mine = balances.find((member) => member.userId === userId) ?? balances.find((member) => member.isMe);
+        const mine =
+            balances.find((member) => member.userId === userId) ??
+            (group.userId === userId ? balances.find((member) => member.isMe) : undefined);
         return {
             id: group.id,
             name: group.name,
@@ -608,7 +610,9 @@ export async function groupDetail(userId: string, groupId: string) {
         (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
     );
     const balances = balancesFor(countingMembers, counted, group.settlements);
-    const mine = group.members.find((member) => member.userId === userId) ?? group.members.find((member) => member.isMe);
+    const mine =
+        group.members.find((member) => member.userId === userId) ??
+        (group.userId === userId ? group.members.find((member) => member.isMe) : undefined);
     const displayNameFor = (member: { name: string; isMe: boolean }) =>
         member.isMe && member.name === 'You' ? group.user.name : member.name;
     const namedForPlan = countingMembers.map((m) => ({ id: m.id, name: displayNameFor(m) }));
@@ -620,7 +624,8 @@ export async function groupDetail(userId: string, groupId: string) {
         select: { memberId: true, accountId: true },
     });
     const myCounterMap = new Map(myCounterRows.map((row) => [row.memberId, row.accountId]));
-    // Rows created before the owner's name was stored read “You” for everyone; show who owns the group.
+    // Rows created before the owner's name was stored read “You” for everyone; show who owns the group,
+    // and compute `isMe` relative to the current viewer (`mine`) instead of leaking the owner's DB flag.
     const named = balances.map((member) => {
         const displayName = member.isMe && member.name === 'You' ? group.user.name : member.name;
         const counterId =
@@ -629,6 +634,7 @@ export async function groupDetail(userId: string, groupId: string) {
                 : (myCounterMap.get(member.id) ?? null);
         return {
             ...member,
+            isMe: mine ? member.id === mine.id : false,
             name: displayName,
             myCounterAccountId: counterId,
         };
@@ -693,7 +699,7 @@ export async function groupDetail(userId: string, groupId: string) {
         members: named,
         invited: group.members
             .filter((member) => member.status === 'INVITED')
-            .map((member) => ({ id: member.id, name: member.name, email: member.email })),
+            .map((member) => ({ id: member.id, name: displayNameFor(member), email: member.email })),
         transfers,
         totalPaise: counted.reduce((sum, expense) => sum + expense.amountPaise, 0n).toString(),
         expenses: group.expenses.map((expense) => {
@@ -709,7 +715,7 @@ export async function groupDetail(userId: string, groupId: string) {
                 accountId: expense.accountId,
                 categoryAccountId: expense.categoryAccountId,
                 paidById: expense.paidById,
-                paidByName: expense.paidBy.name,
+                paidByName: displayNameFor(expense.paidBy),
                 status: expense.status as 'PENDING' | 'APPROVED' | 'REJECTED',
                 transactionId: expense.transactionId,
                 myShareTransactionId: myTxId,
@@ -2170,7 +2176,11 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const groupIds = [...new Set(resolved.map((entry) => entry.groupId))];
     const myGroupMembers = groupIds.length
         ? await prisma.splitMember.findMany({
-              where: { groupId: { in: groupIds }, userId, status: 'ACTIVE' },
+              where: {
+                  groupId: { in: groupIds },
+                  status: 'ACTIVE',
+                  OR: [{ userId }, { isMe: true, group: { userId } }],
+              },
               orderBy: { isMe: 'desc' },
               select: { id: true, groupId: true },
           })
