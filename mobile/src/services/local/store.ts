@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { canonicalSubType, findCategoryDef, slugify } from '../../lib/categories';
+import { getSecureRandomBytes } from '../../lib/secureRandom';
 import * as SecureStore from '../../lib/secureStore';
 
 /**
@@ -413,12 +414,7 @@ let kb: Kb | null = null;
 let nativeDbPromise: Promise<NativeSqliteHandle> | null = null;
 
 function generateRandomHexKey(): string {
-    const bytes = new Uint8Array(32);
-    const cryptoApi = (globalThis as { crypto?: { getRandomValues?: (arr: Uint8Array) => Uint8Array } }).crypto;
-    if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
-        throw new Error('CSPRNG unavailable for local database encryption');
-    }
-    cryptoApi.getRandomValues(bytes);
+    const bytes = getSecureRandomBytes(32);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -562,37 +558,37 @@ export async function load(): Promise<Db> {
     if (memory) return memory;
     if (loading) return loading;
     loading = (async () => {
-        const raw = await storeBackend().getItem(ROOT_KEY);
-        let data = emptyDb();
-        if (raw) {
-            try {
-                const parsed = JSON.parse(raw) as Partial<Db>;
-                data = { ...data, ...parsed } as Db;
-                data.sequences = parsed.sequences ?? {};
-                data.meta = parsed.meta ?? {};
-                data = normaliseCategoryKeys(data);
-            } catch {
-                data.meta = { corrupt: '1' };
+        try {
+            const raw = await storeBackend().getItem(ROOT_KEY);
+            let data = emptyDb();
+            if (raw) {
+                try {
+                    const parsed = JSON.parse(raw) as Partial<Db>;
+                    data = { ...data, ...parsed } as Db;
+                    data.sequences = parsed.sequences ?? {};
+                    data.meta = parsed.meta ?? {};
+                    data = normaliseCategoryKeys(data);
+                } catch {
+                    data.meta = { corrupt: '1' };
+                }
             }
+            memory = data;
+            return data;
+        } finally {
+            loading = null;
         }
-        memory = data;
-        return data;
     })();
     return loading;
 }
 
-/** Persist after a write. Serialised so two writes cannot interleave. */
+/** Persist after a write. Serialised so two writes cannot interleave, while surfacing disk errors. */
 export function persist(): Promise<void> {
     const snapshot = memory;
     if (!snapshot) return Promise.resolve();
-    writeChain = writeChain.then(async () => {
-        try {
-            await storeBackend().setItem(ROOT_KEY, JSON.stringify(snapshot));
-        } catch {
-            // A failed write keeps the in-memory copy; the next write retries.
-        }
-    });
-    return writeChain;
+    const payload = JSON.stringify(snapshot);
+    const next = writeChain.catch(() => undefined).then(() => storeBackend().setItem(ROOT_KEY, payload));
+    writeChain = next;
+    return next;
 }
 
 export async function mutate<T>(fn: (data: Db) => T | Promise<T>): Promise<T> {

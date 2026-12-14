@@ -308,6 +308,7 @@ patch('/import/views/[^/]+', ({ params, body: input }) => imports.updateImportVi
 del('/import/views/[^/]+', ({ params }) => imports.deleteImportView(params[1]));
 
 // --- notifications ---------------------------------------------------------
+get('/notifications/push-status', () => ({ pushEnabled: false, hasToken: false, local: true }));
 get('/notifications', () => finance.listNotifications());
 get('/notifications/unread-count', () => finance.unreadNotificationCount());
 get('/notifications/preferences', () => finance.getPushPreferences());
@@ -360,6 +361,16 @@ get('/mcp/setup', () => extra.serverOnly('MCP access'));
 post('/mcp/tokens', () => extra.serverOnly('MCP tokens'));
 patch('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
 del('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
+get('/ai/settings', () => ({ data: null }));
+put('/ai/settings', ({ body: input }) => ({ data: input }));
+get('/attachments/usage', () => ({
+    usedBytes: 0,
+    maxBytes: 50 * 1024 * 1024,
+    maxFileBytes: 5 * 1024 * 1024,
+    count: 0,
+    provider: 'local',
+}));
+get('/attachments', () => []);
 get('/connect-ai', () => extra.serverOnly('The AI assistant'));
 post('/connect-ai', () => extra.serverOnly('The AI assistant'));
 get('/automation/settings', () => extra.serverOnly('Automations'));

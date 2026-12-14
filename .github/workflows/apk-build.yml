@@ -22,7 +22,7 @@ on:
       apiUrl:
         type: string
         description: "Optional EXPO_PUBLIC_API_URL baked into the APK"
-        default: "https://fynd.money/api"
+        default: "https://www.fynd.money/api"
       otaChannel:
         type: choice
         description: "EAS Update channel embedded in the APK"

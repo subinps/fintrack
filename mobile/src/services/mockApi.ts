@@ -5,7 +5,24 @@ import { handleRequest } from './local/router';
  * Local ("no server") transport. Same shape as the REST API, executed against
  * the on-device store so every screen works offline.
  */
-function localPath(url: string): string {
+function appendParams(search: string, params: unknown): string {
+    if (!params || typeof params !== 'object') return search;
+    const usp = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    for (const [key, rawValue] of Object.entries(params as Record<string, unknown>)) {
+        if (rawValue === undefined || rawValue === null) continue;
+        if (Array.isArray(rawValue)) {
+            for (const entry of rawValue) {
+                if (entry !== undefined && entry !== null) usp.append(key, String(entry));
+            }
+        } else {
+            usp.set(key, String(rawValue));
+        }
+    }
+    const qs = usp.toString();
+    return qs ? `?${qs}` : '';
+}
+
+function localPath(url: string, params?: unknown): string {
     let path = url;
     if (/^https?:\/\//i.test(path)) {
         try {
@@ -17,7 +34,7 @@ function localPath(url: string): string {
     }
     const queryAt = path.indexOf('?');
     const pathname = queryAt >= 0 ? path.slice(0, queryAt) : path;
-    const search = queryAt >= 0 ? path.slice(queryAt) : '';
+    const search = appendParams(queryAt >= 0 ? path.slice(queryAt) : '', params);
     const trimmed = pathname.replace(/^\/api(?=\/|$)/, '');
     return `${trimmed || '/'}${search}`;
 }
@@ -25,7 +42,7 @@ function localPath(url: string): string {
 export const mockApi = {
     async handleRequest(config: InternalAxiosRequestConfig): Promise<{ data: unknown; status: number }> {
         const method = (config.method ?? 'get').toLowerCase();
-        const url = localPath(String(config.url ?? ''));
+        const url = localPath(String(config.url ?? ''), config.params);
         const response = await handleRequest(method, url, config.data);
         if (response.status >= 400) {
             const message = (response.data as { error?: string } | null)?.error ?? `Request failed (${response.status})`;

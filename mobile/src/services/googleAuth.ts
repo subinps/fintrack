@@ -1,6 +1,7 @@
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import api, { getApiBaseUrl } from '../lib/api';
+import { getSecureRandomBytes } from '../lib/secureRandom';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -142,11 +143,12 @@ function sha256AsciiBytes(input: string): Uint8Array {
 }
 
 export function generateGooglePkcePair(): { codeVerifier: string; codeChallenge: string } {
-  const randomBytes = new Uint8Array(32);
-  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
+  let randomBytes: Uint8Array;
+  try {
+    randomBytes = getSecureRandomBytes(32);
+  } catch {
     throw new Error('Secure random number generator unavailable for PKCE Google sign-in.');
   }
-  globalThis.crypto.getRandomValues(randomBytes);
   const codeVerifier = base64UrlEncode(randomBytes);
   const codeChallenge = base64UrlEncode(sha256AsciiBytes(codeVerifier));
   return { codeVerifier, codeChallenge };

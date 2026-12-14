@@ -160,15 +160,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const enterLocalMode = async (name: string) => {
-    const displayName = await startLocalSession(name).catch((error) => {
-      console.error('Local store init failed', error instanceof Error ? error.message : 'unknown');
-      return name || 'Local User';
-    });
+    const displayName = await startLocalSession(name);
     const localUser = { id: 'local', name: displayName, email: 'local@device' };
+    await SecureStore.setItemAsync('app_mode', 'local');
     setUser(localUser);
     setToken('local-token');
     setIsLocalMode(true);
-    await SecureStore.setItemAsync('app_mode', 'local');
   };
 
   const signOut = useCallback(async (options: SignOutOptions = {}) => {

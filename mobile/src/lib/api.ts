@@ -4,10 +4,16 @@ import Constants from 'expo-constants';
 import * as SecureStore from './secureStore';
 import { mockApi } from '../services/mockApi';
 
+function normalizeApiBaseUrl(rawUrl: string): string {
+    const clean = rawUrl.trim().replace(/\/+$/, '');
+    if (clean === '/api' || clean.endsWith('/api')) return clean;
+    return `${clean}/api`;
+}
+
 // Web runs behind Metro's same-origin /api proxy; native talks to the host directly.
 // The port matches PORT in backend/.env (see backend/.env.example).
 const DEFAULT_API_URL = Platform.OS === 'web' ? '/api' : 'http://localhost:3005/api';
-export const API_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL;
+export const API_URL = normalizeApiBaseUrl(process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL);
 
 const api = axios.create({
     baseURL: API_URL,
@@ -33,6 +39,7 @@ const FULL_URL = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i;
 /** Point the app at another server at runtime; pass null to fall back to the env URL. */
 export async function setApiBaseUrl(url: string | null): Promise<void> {
     if (!url) {
+        canonicalBaseOverride = null;
         await SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY);
         api.defaults.baseURL = API_URL;
         return;
@@ -46,9 +53,57 @@ export async function setApiBaseUrl(url: string | null): Promise<void> {
         throw new Error('Use https:// — plain http is only allowed for a local development server');
     }
     const base = `${protocol}://${hostWithPort}${(match[3] || '').replace(/\/+$/, '')}`;
-    const resolved = base.endsWith('/api') ? base : `${base}/api`;
+    const resolved = normalizeApiBaseUrl(base);
     await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, resolved);
     api.defaults.baseURL = resolved;
+}
+
+const SERVER_AUTH_PATH_RE =
+    /^\/?(?:api\/)?auth\/(?:login|register|resend-verification|forgot-password|request-password-setup|google(?:\/|$))/i;
+
+let canonicalBaseOverride: string | null = null;
+
+/**
+ * Detect when an HTTP client followed a cross-host redirect (e.g. apex fynd.money -> www.fynd.money).
+ * Promoting the redirected origin prevents HTTP 302 from downgrading subsequent POSTs to GET 404.
+ */
+export function resolveRedirectedApiBaseUrl(
+    requestBase: string | undefined,
+    reqUrl: string | undefined,
+    responseURL: string | undefined,
+): string | null {
+    if (!responseURL || !/^https?:\/\//i.test(responseURL)) return null;
+    if (!requestBase || !/^https?:\/\//i.test(requestBase)) return null;
+    try {
+        const baseParsed = new URL(normalizeApiBaseUrl(requestBase));
+        const respParsed = new URL(responseURL);
+        if (baseParsed.protocol === 'https:' && respParsed.protocol !== 'https:') return null;
+        if (respParsed.origin === baseParsed.origin) return null;
+
+        const cleanReqPath = `/${String(reqUrl ?? '').split('?')[0].replace(/^\/+/, '').replace(/^api\/?/i, '')}`;
+        const expectedSuffix = cleanReqPath === '/' ? '' : cleanReqPath;
+        if (expectedSuffix && !respParsed.pathname.endsWith(expectedSuffix)) return null;
+
+        const basePrefix = expectedSuffix
+            ? respParsed.pathname.slice(0, respParsed.pathname.length - expectedSuffix.length)
+            : respParsed.pathname;
+        return normalizeApiBaseUrl(`${respParsed.origin}${basePrefix}`);
+    } catch {
+        return null;
+    }
+}
+
+async function promoteRedirectedBase(canonicalBase: string): Promise<void> {
+    canonicalBaseOverride = canonicalBase;
+    api.defaults.baseURL = canonicalBase;
+    try {
+        const existingCustom = await SecureStore.getItemAsync(CUSTOM_API_URL_KEY);
+        if (existingCustom) {
+            await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, canonicalBase);
+        }
+    } catch {
+        // Ignore SecureStore update errors; in-memory defaults remain updated.
+    }
 }
 
 // Flag to prevent multiple refresh attempts
@@ -142,7 +197,9 @@ api.interceptors.request.use(
         // Handle dynamic baseURL
         const customApiUrl = await SecureStore.getItemAsync('custom_api_url');
         if (customApiUrl) {
-            config.baseURL = customApiUrl;
+            config.baseURL = normalizeApiBaseUrl(customApiUrl);
+        } else if (canonicalBaseOverride && (!config.baseURL || config.baseURL === API_URL)) {
+            config.baseURL = canonicalBaseOverride;
         }
 
         const token = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
@@ -160,7 +217,8 @@ api.interceptors.request.use(
 
         // --- MOCK API INTERCEPTION ---
         const mode = await SecureStore.getItemAsync('app_mode');
-        if (mode === 'local') {
+        const reqPath = String(config.url ?? '').split('?')[0];
+        if (mode === 'local' && !SERVER_AUTH_PATH_RE.test(reqPath)) {
             config.adapter = async (config) => {
                 const response = await mockApi.handleRequest(config);
                 return {
@@ -180,11 +238,35 @@ api.interceptors.request.use(
     }
 );
 
-// Response interceptor for error handling and token refresh
+// Response interceptor for error handling, redirect canonicalization, and token refresh
 api.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        const responseURL = (response.request as { responseURL?: string } | undefined)?.responseURL;
+        const canonical = resolveRedirectedApiBaseUrl(response.config?.baseURL, response.config?.url, responseURL);
+        if (canonical) {
+            void promoteRedirectedBase(canonical);
+        }
+        return response;
+    },
     async (error: AxiosError) => {
-        const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+        const originalRequest = (error.config ?? {}) as InternalAxiosRequestConfig & {
+            _retry?: boolean;
+            _redirectRetried?: boolean;
+        };
+
+        // If an HTTP 301/302 apex->www redirect caused XHR/OkHttp to turn POST/PUT/PATCH/DELETE into GET (returning 404),
+        // promote the canonical host and retry once with the original HTTP method intact.
+        const method = (originalRequest.method ?? 'get').toLowerCase();
+        if (error.response?.status === 404 && !originalRequest._redirectRetried && method !== 'get') {
+            const responseURL = (error.response.request as { responseURL?: string } | undefined)?.responseURL;
+            const canonical = resolveRedirectedApiBaseUrl(originalRequest.baseURL, originalRequest.url, responseURL);
+            if (canonical) {
+                originalRequest._redirectRetried = true;
+                originalRequest.baseURL = canonical;
+                await promoteRedirectedBase(canonical);
+                return api(originalRequest);
+            }
+        }
 
         // If error is 401 and we haven't already retried
         if (error.response?.status === 401 && !originalRequest._retry) {
