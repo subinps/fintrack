@@ -1,5 +1,5 @@
 /*
- * Void Instrument — the public surfaces (landing, API reference, finScript manual)
+ * Void Instrument - the public surfaces (landing, API reference, finScript manual)
  * on the same near-black canvas as the signed-in app. The dashboard keeps OLED
  * Void; this file re-declares the same token names so shared primitives (Card,
  * Button, Input) sit on this canvas without a fork.
@@ -9,7 +9,7 @@
  * JetBrains Mono labels. Every value below is a token: no component adds its own hex.
  */
 .editorial {
-  /* Light mode editorial palette — mirrors fynd.money's live background & accent tokens */
+  /* Light mode editorial palette - mirrors fynd.money's live background & accent tokens */
   --ed-paper: var(--background);
   --ed-paper-raised: var(--card);
   --ed-paper-recessed: var(--surface);
@@ -277,7 +277,7 @@
   border-top: 1px solid hsl(var(--ed-rule));
 }
 
-/* A numbered section head: 02 — the ledger */
+/* A numbered section head: 02 - the ledger */
 .ed-section-head {
   display: flex;
   align-items: baseline;

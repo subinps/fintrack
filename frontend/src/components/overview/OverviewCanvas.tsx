@@ -57,7 +57,7 @@ function clearInline(node: HTMLElement) {
  * same cards stack in reading order so nothing has to be squeezed.
  *
  * A gesture moves only the card under the finger, at pixel precision, and commits once on
- * release — so dragging a chart-heavy card never re-renders the charts on every frame.
+ * release - so dragging a chart-heavy card never re-renders the charts on every frame.
  */
 export function OverviewCanvas({
   layout,

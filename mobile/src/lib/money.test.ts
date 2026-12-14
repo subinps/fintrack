@@ -119,8 +119,8 @@ describe('formatPercent', () => {
     expect(formatPercent(-3)).toBe('-3%');
   });
 
-  it('renders an em dash for a missing value', () => {
-    expect(formatPercent(null)).toBe('—');
+  it('renders a dash for a missing value', () => {
+    expect(formatPercent(null)).toBe('-');
   });
 });
 

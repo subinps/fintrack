@@ -57,7 +57,7 @@ export function TagEditor({ id, tags, onChange, suggestions }: TagEditorProps) {
                 id={id}
                 value={draft}
                 autoComplete="off"
-                placeholder="travel, reimbursable — press Enter to add"
+                placeholder="travel, reimbursable - press Enter to add"
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ',') {

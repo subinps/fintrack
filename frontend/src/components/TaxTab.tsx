@@ -91,7 +91,7 @@ export function TaxTab() {
               <PageHelpButton pageKey="tax" label="Tax" />
             </div>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {data.fiscalYear.label} · {day(data.fiscalYear.from)} → {day(data.fiscalYear.to)}. Income, deductions and the advance tax you should set aside — all estimated from your ledger.
+              {data.fiscalYear.label} · {day(data.fiscalYear.from)} → {day(data.fiscalYear.to)}. Income, deductions and the advance tax you should set aside - all estimated from your ledger.
             </p>
           </div>
           <Badge variant="outline" className="gap-1 text-[10px] uppercase tracking-[0.12em]">
@@ -152,7 +152,7 @@ export function TaxTab() {
           <CardContent className="space-y-3">
             {data.deductions.length === 0 && (
               <p className="rounded-control border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                No deductions tracked yet. Add one below — for example 80C with a ₹1,50,000 limit tagged “80c”.
+                No deductions tracked yet. Add one below - for example 80C with a ₹1,50,000 limit tagged “80c”.
               </p>
             )}
             {data.deductions.map((deduction) => {
@@ -274,7 +274,7 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
     <div className="space-y-2">
       <div className="rounded-control border border-border bg-surface p-3 text-[11px] text-muted-foreground">
         <div className="flex items-center justify-between gap-2">
-          <p className="font-medium text-foreground">Capital gains — FIFO lot-wise from investment sales</p>
+          <p className="font-medium text-foreground">Capital gains - FIFO lot-wise from investment sales</p>
           <InfoButton label={FIELD_HELP.capitalGains.label} summary={FIELD_HELP.capitalGains.summary} align="end" />
         </div>
         <p className="mt-0.5">
@@ -284,7 +284,7 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
         {gains.skippedLegs > 0 ? <p className="mt-1">{gains.skippedLegs} leg(s) without units could not be matched to a lot.</p> : null}
       </div>
       {gains.sales.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">No investment sales this fiscal year — nothing to tax yet.</p>
+        <p className="text-[11px] text-muted-foreground">No investment sales this fiscal year - nothing to tax yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
@@ -305,7 +305,7 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
                 <tr key={`${lot.transactionId}-${lot.saleDate}-${lot.buyDate ?? 'open'}`} className="border-t border-border/60">
                   <td className="py-1 pr-3 font-sans text-foreground">{lot.accountName}</td>
                   <td className="py-1 pr-3 text-muted-foreground">{lot.saleDate}</td>
-                  <td className="py-1 pr-3 text-muted-foreground">{lot.buyDate ?? '—'}</td>
+                  <td className="py-1 pr-3 text-muted-foreground">{lot.buyDate ?? '-'}</td>
                   <td className="py-1 pr-3 text-right text-muted-foreground">{lot.units.toLocaleString('en-IN')}</td>
                   <td className="py-1 pr-3 text-right text-muted-foreground">{money(lot.proceeds)}</td>
                   <td className="py-1 pr-3 text-right text-muted-foreground">{money(lot.cost)}</td>

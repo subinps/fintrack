@@ -346,7 +346,7 @@ export function GoalsTab() {
           <Flag className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
           <h2 className="mt-3 text-[15px] font-semibold text-foreground">No goals yet</h2>
           <p className="mx-auto mt-1 max-w-[420px] text-[12.5px] text-muted-foreground">
-            Set a target and a date — an emergency fund, a trip, a laptop. Contributions post a real transfer, so the
+            Set a target and a date - an emergency fund, a trip, a laptop. Contributions post a real transfer, so the
             goal and your accounts never disagree.
           </p>
           <Button size="sm" className="mt-4 pill-glow" onClick={() => setGoalOpen(true)}>

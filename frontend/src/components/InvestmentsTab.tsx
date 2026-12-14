@@ -195,7 +195,7 @@ export function InvestmentsTab() {
     setProfile(null);
     setLookupError(null);
     if (!TICKER_PATTERN.test(symbol)) {
-      setLookupError('A ticker uses letters, digits, dots and dashes only — at most 16 characters.');
+      setLookupError('A ticker uses letters, digits, dots and dashes only - at most 16 characters.');
       return;
     }
     try {
@@ -435,7 +435,7 @@ export function InvestmentsTab() {
                       . The suffix picks the exchange: .NS NSE, .BO BSE, -USD crypto.
                     </p>
                     {!tickerValid ? (
-                      <p className="text-xs text-expense">A ticker uses letters, digits, dots and dashes only — at most 16 characters.</p>
+                      <p className="text-xs text-expense">A ticker uses letters, digits, dots and dashes only - at most 16 characters.</p>
                     ) : null}
                     {lookupError ? <p className="text-xs text-expense">{lookupError}</p> : null}
                     {profile ? (
@@ -524,7 +524,7 @@ export function InvestmentsTab() {
                           ))
                         ) : tickerSearchResults.isError ? (
                           <p className="px-3 py-2 text-[12px] text-muted-foreground">
-                            Yahoo Finance search is unreachable — type the ticker below instead.
+                            Yahoo Finance search is unreachable - type the ticker below instead.
                           </p>
                         ) : (
                           <p className="px-3 py-2 text-[12px] text-muted-foreground">

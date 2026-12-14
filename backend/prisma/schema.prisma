@@ -759,7 +759,7 @@ model SplitMember {
   group     SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   name      String
   email     String?
-  /// The owner of the ledger — their share can be posted to a real account
+  /// The owner of the ledger - their share can be posted to a real account
   isMe      Boolean  @default(false)
   /// The fynd.money user behind this member once an invite is accepted.
   userId    String?

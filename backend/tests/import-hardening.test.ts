@@ -191,7 +191,7 @@ describe('RPERF-02 backup restore scale', () => {
     });
 
     // Regression: the import used a per-row create inside a single interactive transaction, which
-    // crossed Prisma's 5 s timeout at ~20k rows — the request answered 500 and stored nothing.
+    // crossed Prisma's 5 s timeout at ~20k rows - the request answered 500 and stored nothing.
     it('restores a 20 000-transaction backup instead of timing out', async () => {
         const bulkUser = await createUser('import-scale');
         const transactions = Array.from({ length: 20_000 }, (_, index) => ({

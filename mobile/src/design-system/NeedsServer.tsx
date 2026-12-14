@@ -23,7 +23,7 @@ interface needsServerProps {
 
 /**
  * Local mode has no server, and some features genuinely need one. This card says which
- * feature, why it cannot work here, and what does — instead of a form that fails on submit.
+ * feature, why it cannot work here, and what does - instead of a form that fails on submit.
  */
 export function NeedsServer({
   feature,

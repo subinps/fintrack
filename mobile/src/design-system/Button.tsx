@@ -39,7 +39,7 @@ const labelVariant = { sm: 'label', md: 'label', lg: 'title' } as const;
 
 /**
  * Material button: 12dp corners, 40/48/56dp heights, ripple on Android and a flat press state on
- * iOS and web. No spring animation on press — the ripple is the feedback.
+ * iOS and web. No spring animation on press - the ripple is the feedback.
  */
 export function Button({
   label,

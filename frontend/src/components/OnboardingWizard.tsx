@@ -221,7 +221,7 @@ export function OnboardingWizard({
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
-    toast.success('Starter template CSV downloaded — edit balances in Excel & upload');
+    toast.success('Starter template CSV downloaded - edit balances in Excel & upload');
   };
 
   const handleImportFile = async (file: File) => {
@@ -251,7 +251,7 @@ export function OnboardingWizard({
   const handleSkipAll = () => {
     writeWebOnboarded(true);
     onOpenChange(false);
-    toast.info('Skipped setup — launch Guided Setup anytime from Overview or Settings.');
+    toast.info('Skipped setup - launch Guided Setup anytime from Overview or Settings.');
   };
 
   const handleFinish = async () => {
@@ -346,7 +346,7 @@ export function OnboardingWizard({
       writeWebOnboarded(true);
       toast.success(
         createdCount > 0
-          ? `Ledger ready — created ${createdCount} account${createdCount === 1 ? '' : 's'}`
+          ? `Ledger ready - created ${createdCount} account${createdCount === 1 ? '' : 's'}`
           : 'Setup completed',
       );
       onOpenChange(false);
@@ -497,7 +497,7 @@ export function OnboardingWizard({
                     <div>
                       <p className="text-[13px] font-semibold text-foreground">Pre-fill with a starter preset</p>
                       <p className="text-[11.5px] text-muted-foreground">
-                        Pre-populates suggested accounts &amp; ledgers below — fully editable in the next steps.
+                        Pre-populates suggested accounts &amp; ledgers below - fully editable in the next steps.
                       </p>
                     </div>
                     <Button
@@ -568,7 +568,7 @@ export function OnboardingWizard({
               <div>
                 <h3 className="text-[15px] font-semibold text-foreground">Your bank, cash &amp; card accounts</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Tell us your account names and current balances (optional — enter 0 or leave blank to set later).
+                  Tell us your account names and current balances (optional - enter 0 or leave blank to set later).
                 </p>
               </div>
 
@@ -798,7 +798,7 @@ export function OnboardingWizard({
               <div>
                 <h3 className="text-[15px] font-semibold text-foreground">Do you want to add investments now?</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Track stocks, mutual funds, FDs, gold, or crypto right alongside cash — or skip and add later from the Investments tab.
+                  Track stocks, mutual funds, FDs, gold, or crypto right alongside cash - or skip and add later from the Investments tab.
                 </p>
               </div>
 

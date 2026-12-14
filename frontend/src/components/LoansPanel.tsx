@@ -178,7 +178,7 @@ export function LoansPanel() {
               <CardContent className="space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>{loan.monthsPaid ?? 0} paid</span>
-                  <span>{loan.monthsRemaining ?? '—'} left</span>
+                  <span>{loan.monthsRemaining ?? '-'} left</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-surface">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, loan.progressPercent)}%` }} />
@@ -233,7 +233,7 @@ export function LoansPanel() {
           <DialogHeader>
             <DialogTitle>Loan and card details</DialogTitle>
             <DialogDescription>
-              {editing?.name} — these numbers drive the schedule, utilisation and reminders.
+              {editing?.name} - these numbers drive the schedule, utilisation and reminders.
             </DialogDescription>
           </DialogHeader>
           {editing && (

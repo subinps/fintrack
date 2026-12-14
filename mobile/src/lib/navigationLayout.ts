@@ -339,7 +339,7 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
     groupId: 'automation',
     title: 'Connect AI',
     subtitle: 'Tokens for MCP clients',
-    serverOnlyNote: 'MCP clients need a server — tap to see why',
+    serverOnlyNote: 'MCP clients need a server - tap to see why',
     route: '/connect-ai',
     icon: 'hardware-chip-outline',
     toneKey: 'info',

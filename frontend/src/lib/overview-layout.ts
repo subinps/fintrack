@@ -139,7 +139,7 @@ export function defaultLayout(): OverviewLayout {
 /**
  * A card the person never sized follows the default height for its card. Without this a layout
  * saved before the defaults were corrected keeps the old, too-short boxes, and the card's content
- * spills below its own frame — which reads as cards overlapping even though the boxes never do.
+ * spills below its own frame - which reads as cards overlapping even though the boxes never do.
  */
 function adoptDefaultHeights(
   boxes: Record<OverviewCardId, CardBox>,
@@ -303,7 +303,7 @@ export function serializeLayout(layout: OverviewLayout): string {
   return JSON.stringify(layout);
 }
 
-/** True when the layout is untouched — used to disable "Reset" in the UI. */
+/** True when the layout is untouched - used to disable "Reset" in the UI. */
 export function isDefaultLayout(layout: OverviewLayout): boolean {
   if (layout.hidden.length > 0) return false;
   return DEFAULT_ORDER.every((id) => {
@@ -318,7 +318,7 @@ export function visibleCards(layout: OverviewLayout): OverviewCardId[] {
   return layout.order.filter((id) => !layout.hidden.includes(id)).sort(byPosition(layout.boxes));
 }
 
-/** Hidden cards in their stable order — the order the "add back" chips read in. */
+/** Hidden cards in their stable order - the order the "add back" chips read in. */
 export function hiddenCards(layout: OverviewLayout): OverviewCardId[] {
   return layout.order.filter((id) => layout.hidden.includes(id));
 }
@@ -368,8 +368,8 @@ export function nudgeSize(layout: OverviewLayout, id: OverviewCardId, dw: number
 
 /**
  * Gives a card the height its measured content needs, then tidies the canvas so the space it
- * frees never becomes a gap. A card the person sized by hand keeps that size — `sized` is the
- * promise that their choice wins over the measurement — and a reset drops every hand size, which
+ * frees never becomes a gap. A card the person sized by hand keeps that size - `sized` is the
+ * promise that their choice wins over the measurement - and a reset drops every hand size, which
  * is what puts the sizes back to their default.
  */
 export function fitCardHeight(layout: OverviewLayout, id: OverviewCardId, pixels: number): OverviewLayout {
@@ -411,7 +411,7 @@ export function compactLayout(layout: OverviewLayout): OverviewLayout {
   return { ...layout, boxes, arranged: false };
 }
 
-/** How many rows the canvas needs — the bottom edge of the lowest card. */
+/** How many rows the canvas needs - the bottom edge of the lowest card. */
 export function canvasRows(layout: OverviewLayout): number {
   const visible = visibleCards(layout);
   if (visible.length === 0) return 0;

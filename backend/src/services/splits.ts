@@ -16,7 +16,7 @@ export interface InviteOriginOptions {
 
 /**
  * Phase 8: shared expenses. Balances and settle-up plans are derived on every
- * read from expenses, shares and settlements — nothing is cached, so an edit
+ * read from expenses, shares and settlements - nothing is cached, so an edit
  * can never leave a group with stale money.
  *
  * Phase 9: groups span fynd.money accounts. Members invited by email are linked to
@@ -360,7 +360,7 @@ export function computeCrossNetPlan(
                     .join('; ')}.`
             );
         } else {
-            explanation.push('All balances cancel out cleanly — zero payments needed.');
+            explanation.push('All balances cancel out cleanly - zero payments needed.');
         }
     }
 
@@ -521,7 +521,7 @@ async function accessibleGroup(userId: string, groupId: string) {
     return group;
 }
 
-/** This user's own row in the group — the one their shares and posts belong to. */
+/** This user's own row in the group - the one their shares and posts belong to. */
 async function myMember(groupId: string, userId: string) {
     const member = await prisma.splitMember.findFirst({
         where: { groupId, userId, status: 'ACTIVE' },
@@ -1645,7 +1645,7 @@ export async function removeMember(userId: string, groupId: string, memberId: st
         throw new LedgerError(
             409,
             'MEMBER_HAS_SHARES',
-            'This member is on existing expenses — remove those expenses first'
+            'This member is on existing expenses - remove those expenses first'
         );
     }
     await prisma.splitMember.delete({ where: { id: memberId } });
@@ -2026,7 +2026,7 @@ async function targetAccountFor(
  * Every person the user books shared spending against, read from the ledger so the
  * Debts screen and the group screen cannot disagree: works for both group owners
  * and joined members whose books hold receivable person accounts. Each row is that
- * group's balance for that person — one account can serve several groups.
+ * group's balance for that person - one account can serve several groups.
  */
 export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const [counterRows, ownedMembers, joinedMembers] = await Promise.all([
@@ -2118,8 +2118,8 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
     if (resolved.length === 0) return [];
 
     const accountIds = [...new Set(resolved.map((entry) => entry.accountId))];
-    // One person account can serve several groups — a joined member resolves it by name,
-    // and an owner may link the same account to two members — so a raw account total would
+    // One person account can serve several groups - a joined member resolves it by name,
+    // and an owner may link the same account to two members - so a raw account total would
     // be stamped on every row. Each posting carries the split behind it in `sourceId`,
     // which is what attributes it to a group.
     const splits = await prisma.transactionSplit.findMany({
@@ -2470,7 +2470,7 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
             throw new LedgerError(
                 409,
                 'EXPENSE_POSTED',
-                'A share of this is already in a ledger — delete that transaction first'
+                'A share of this is already in a ledger - delete that transaction first'
             );
         }
         await tx.splitExpense.delete({ where: { id: expenseId } });
@@ -3107,7 +3107,7 @@ export async function postSettlementToBooks(
     return groupDetail(userId, groupId);
 }
 
-/** Posts this user's own share — DRAFT groups use this; AUTO has already done it. */
+/** Posts this user's own share - DRAFT groups use this; AUTO has already done it. */
 export async function postMyShare(
     userId: string,
     groupId: string,

@@ -196,7 +196,7 @@ export default function EditInvestmentScreen() {
             ) : matches.length === 0 ? (
               <Text variant="caption" tone="muted" style={{ padding: space.md }}>
                 {tickerSearch.isError
-                  ? 'Yahoo Finance is unreachable right now — type the symbol below.'
+                  ? 'Yahoo Finance is unreachable right now - type the symbol below.'
                   : `Nothing matches “${search.trim()}”. Try the full company name.`}
               </Text>
             ) : (

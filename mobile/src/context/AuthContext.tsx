@@ -138,7 +138,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signIn = async (accessToken: string, refreshToken: string, newUser: any) => {
+  const signIn = useCallback(async (accessToken: string, refreshToken: string, newUser: any) => {
+    if (token === accessToken && user?.id && user.id === newUser?.id) {
+      return;
+    }
     try {
       const prevRaw = await SecureStore.getItemAsync('user');
       const prevUser = prevRaw ? (JSON.parse(prevRaw) as { id?: string }) : null;
@@ -149,24 +152,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       queryClient.clear();
     }
-    setToken(accessToken);
-    setUser(newUser);
-    setIsLocalMode(false);
     api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
     await setTokens(accessToken, refreshToken);
     await SecureStore.setItemAsync('user', JSON.stringify(newUser));
     await SecureStore.setItemAsync('app_mode', 'server');
+    setIsLocalMode(false);
+    setToken(accessToken);
+    setUser(newUser);
     void syncAiSettingsFromServer().catch(() => undefined);
-  };
+  }, [queryClient, token, user?.id]);
 
-  const enterLocalMode = async (name: string) => {
+  const enterLocalMode = useCallback(async (name: string) => {
     const displayName = await startLocalSession(name);
     const localUser = { id: 'local', name: displayName, email: 'local@device' };
     await SecureStore.setItemAsync('app_mode', 'local');
-    setUser(localUser);
     setToken('local-token');
     setIsLocalMode(true);
-  };
+    setUser(localUser);
+  }, []);
 
   const signOut = useCallback(async (options: SignOutOptions = {}) => {
     const { clearCache = false, skipServerLogout = false } = options;

@@ -361,7 +361,7 @@ export function SplitsTab() {
                         net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
                       )}
                     >
-                      {net === 0 ? '—' : money(group.myNetPaise)}
+                      {net === 0 ? '-' : money(group.myNetPaise)}
                     </p>
                   </div>
                 </div>
@@ -468,7 +468,7 @@ function CreateGroupDialog({
       });
       const invited = filled.filter((row) => row.email.trim()).length;
       toast.success(
-        invited > 0 ? `${group.name} is ready — ${invited} invitation${invited === 1 ? '' : 's'} sent` : `${group.name} is ready`
+        invited > 0 ? `${group.name} is ready - ${invited} invitation${invited === 1 ? '' : 's'} sent` : `${group.name} is ready`
       );
       reset();
       onOpenChange(false);
@@ -616,7 +616,7 @@ function CreateGroupDialog({
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 /**
- * The same entry as the transaction screen — what, how much, from which account — plus
+ * The same entry as the transaction screen - what, how much, from which account - plus
  * how the bill divides. Equal hands everyone the same share with the rounding paise on
  * the payer; custom takes each person's amount and must add up to the bill.
  */
@@ -979,7 +979,7 @@ function GroupExpenseDialog({
                     </span>
                     {splitMode === 'EQUAL' ? (
                       <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                        {on ? money(String(share)) : '—'}
+                        {on ? money(String(share)) : '-'}
                       </span>
                     ) : (
                       <Input
@@ -1321,7 +1321,7 @@ function PostShareDialog({
           ? `Recorded ${money(result.amountPaise)} in ${chosenPaymentName}`
           : isIncome
             ? `Recorded ${money(result.amountPaise)} income from ${chosenCounterName}`
-            : `Added ${money(result.amountPaise)} to ${chosenTargetName} — ${chosenCounterName} credited`
+            : `Added ${money(result.amountPaise)} to ${chosenTargetName} - ${chosenCounterName} credited`
       );
       onSaved();
       onClose();
@@ -1564,7 +1564,7 @@ function PostShareDialog({
                 {expense.attachments.length} attached {expense.attachments.length === 1 ? 'receipt' : 'receipts'}
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {expense.attachments.map((a) => a.filename).join(', ')} — automatically linked to this transaction in your
+                {expense.attachments.map((a) => a.filename).join(', ')} - automatically linked to this transaction in your
                 books.
               </p>
             </div>
@@ -1723,7 +1723,7 @@ export function SettleUpDialog({
               <p className="text-[11px] text-destructive">Enter an amount above zero.</p>
             ) : over ? (
               <p className="text-[11px] text-warning">
-                That is more than the {money(target.amountPaise)} suggested — the extra stays as a credit.
+                That is more than the {money(target.amountPaise)} suggested - the extra stays as a credit.
               </p>
             ) : (
               <p className="text-[11px] text-muted-foreground">
@@ -2197,7 +2197,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 Shared entries
               </h2>
               <p className="text-xs text-muted-foreground">
-                Expenses, assets, liabilities &amp; shared income — add eligible shares to your own books.
+                Expenses, assets, liabilities &amp; shared income - add eligible shares to your own books.
               </p>
             </div>
             <div className="flex flex-wrap gap-1 rounded-full border border-border bg-surface p-0.5">

@@ -185,7 +185,7 @@ export function ScriptExplorerPanel({ context, onInsert }: ScriptExplorerPanelPr
                           <button
                             key={field.name}
                             type="button"
-                            title={`${field.name} (${field.type}) — ${field.description}`}
+                            title={`${field.name} (${field.type}) - ${field.description}`}
                             onClick={() =>
                               onInsert(
                                 mod.name === 'event'

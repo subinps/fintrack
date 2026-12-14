@@ -172,7 +172,7 @@ export default function AutomationDetailScreen() {
 
             {item.failCount > 0 ? (
               <Text variant="caption" tone="expense">
-                {item.failCount} consecutive failure{item.failCount === 1 ? '' : 's'} — check recent logs below.
+                {item.failCount} consecutive failure{item.failCount === 1 ? '' : 's'} - check recent logs below.
               </Text>
             ) : null}
 

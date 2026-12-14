@@ -415,7 +415,7 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
     let failure: string | null = null;
 
     if (!isFinScript(automation.script)) {
-        failure = 'Start the script with #finScript on the first line — finScript is the only automation language now.';
+        failure = 'Start the script with #finScript on the first line - finScript is the only automation language now.';
     } else {
         const wealth = await wealthSnapshot(options.userId, now);
         const result = await runFinScriptInWorker(

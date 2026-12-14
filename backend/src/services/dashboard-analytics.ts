@@ -645,7 +645,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
                       description: largestRow.transaction.description,
                       category: largestRow.account.name,
                       categoryId: largestRow.accountId,
-                      counterpart: '—',
+                      counterpart: '-',
                       amount: kind === 'income' ? toRupees(-largestRow.amount) : toRupees(largestRow.amount),
                       tags: largestRow.transaction.tags,
                   };

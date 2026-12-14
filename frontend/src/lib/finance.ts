@@ -152,7 +152,7 @@ export function flowEntries(transactions: Transaction[], kind: FlowKind): FlowEn
   for (const tx of transactions) {
     const counterpart =
       tx.splits?.find((split) => split.account?.type === 'ASSET' || split.account?.type === 'LIABILITY')?.account?.name ??
-      '—';
+      '-';
     for (const split of tx.splits ?? []) {
       if (split.account?.type !== target) continue;
       const raw = num(split.amount);
@@ -614,7 +614,7 @@ export function buildSignals(input: {
       title: `${soon.account.name} payment ${
         cycle.days < 0 ? 'is overdue' : cycle.days === 0 ? 'is due today' : `is due in ${cycle.days} day${cycle.days === 1 ? '' : 's'}`
       }`,
-      detail: `Outstanding ${formatINR(Math.abs(num(soon.account.balance)))}. ${dueLabel} at ${soon.account.interestRate ?? '—'}% interest. ${evidence}`,
+      detail: `Outstanding ${formatINR(Math.abs(num(soon.account.balance)))}. ${dueLabel} at ${soon.account.interestRate ?? '-'}% interest. ${evidence}`,
       action: { label: 'Open debts', tab: 'debts' },
     });
   }
@@ -628,7 +628,7 @@ export function buildSignals(input: {
       title:
         health.bufferMonths >= 3
           ? `Liquid cash covers ${health.bufferMonths.toFixed(1)} months of spending`
-          : `Cash buffer is ${health.bufferMonths.toFixed(1)} months — a thin margin`,
+          : `Cash buffer is ${health.bufferMonths.toFixed(1)} months - a thin margin`,
       detail: `${formatINR(summary.liquid)} across bank and wallet accounts against ${formatINR(summary.monthlyBurn)} average monthly spend.`,
       action: { label: 'Open accounts', tab: 'accounts' },
     });

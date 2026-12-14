@@ -5,7 +5,7 @@ import { featureKeys, matchesAnyKey } from '../lib/categories';
 
 /**
  * Phase 6: financial statements. Everything is derived from TransactionSplit,
- * so any transaction — manual, imported, recurring or automated — is included.
+ * so any transaction - manual, imported, recurring or automated - is included.
  */
 
 export type AccountType = 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE' | 'EQUITY';

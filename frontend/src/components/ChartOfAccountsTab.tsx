@@ -137,7 +137,7 @@ function CategoryManager() {
                         </div>
                     ) : filteredCategories.length === 0 ? (
                         <p className="p-6 text-center text-sm text-muted-foreground">
-                            {search.trim() ? `No ${selectedType.toLowerCase()} categories match "${search.trim()}".` : `No ${selectedType.toLowerCase()} categories yet — add one above.`}
+                            {search.trim() ? `No ${selectedType.toLowerCase()} categories match "${search.trim()}".` : `No ${selectedType.toLowerCase()} categories yet - add one above.`}
                         </p>
                     ) : (
                         <ul className="divide-y">
@@ -411,7 +411,7 @@ export function ChartOfAccountsTab() {
             a.click();
             document.body.removeChild(a);
             window.URL.revokeObjectURL(url);
-            toast.success('Template downloaded — fill it in and import it back.');
+            toast.success('Template downloaded - fill it in and import it back.');
         } catch {
             toast.error('Could not build the template.');
         }

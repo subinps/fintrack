@@ -189,7 +189,7 @@ export function LiquidAuthHeroHeader({
           { paddingTop: insets.top + space.md, paddingBottom: 52 },
         ]}
       >
-        {/* Shaded Floating Orbs — mirror sides when toggling Sign In <-> Create Account */}
+        {/* Shaded Floating Orbs - mirror sides when toggling Sign In <-> Create Account */}
         <FloatingSphereOrb
           size={156}
           variant="hero"

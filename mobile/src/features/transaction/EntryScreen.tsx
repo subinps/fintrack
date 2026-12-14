@@ -174,7 +174,7 @@ export function EntryScreen({
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const nameOf = (id: number | null) =>
     id === null
-      ? '—'
+      ? '-'
       : id === REALIZED_GAIN_PREVIEW_ID
         ? REALIZED_GAIN_ACCOUNT
         : accountById.get(id)?.name ?? `Account ${id}`;
@@ -944,7 +944,7 @@ export function EntryScreen({
                 value={tab}
                 onChange={(next) => {
                   if (next === 'simple' && !canUseSimple) {
-                    notifyError('This entry has more than two postings — keep it in Journal mode.');
+                    notifyError('This entry has more than two postings - keep it in Journal mode.');
                     return;
                   }
                   switchMode(next);
@@ -953,7 +953,7 @@ export function EntryScreen({
               />
               {!canUseSimple ? (
                 <Text variant="caption" tone="warning">
-                  Three or more postings — Journal mode only.
+                  Three or more postings - Journal mode only.
                 </Text>
               ) : null}
             </View>

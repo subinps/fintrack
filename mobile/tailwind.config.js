@@ -49,8 +49,8 @@ module.exports = {
         savings: 'rgb(var(--color-savings) / <alpha-value>)',
       },
       borderRadius: {
-        '3xl': '1.375rem', // 22px — the panel radius in the token file
-        '4xl': '1.75rem',  // 28px — sheets and feature cards
+        '3xl': '1.375rem', // 22px - the panel radius in the token file
+        '4xl': '1.75rem',  // 28px - sheets and feature cards
       },
     },
   },

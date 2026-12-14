@@ -256,7 +256,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// Distinct tags used by this user, most used first — powers the filter chips.
+// Distinct tags used by this user, most used first - powers the filter chips.
 // Counting happens in Postgres; the earlier version pulled 5,000 tag arrays into
 // Node and folded them in a Map on every filter-chip render.
 router.get('/tags', authenticateToken, async (req: AuthRequest, res) => {
@@ -310,7 +310,7 @@ router.get('/dates', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// Where the postings in the ledger came from, with counts — powers the source filter and the drafts inbox.
+// Where the postings in the ledger came from, with counts - powers the source filter and the drafts inbox.
 router.get('/sources', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const rows = await prisma.transaction.groupBy({
@@ -646,7 +646,7 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
         }
 
         if (req.file.mimetype === 'application/vnd.ms-excel') {
-            return res.status(400).json({ error: 'Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.' });
+            return res.status(400).json({ error: 'Legacy .xls files are not supported - save the sheet as .xlsx or CSV and upload it again.' });
         }
 
         const workbook = await loadSafeWorkbook(req.file.buffer);

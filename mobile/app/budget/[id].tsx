@@ -352,7 +352,7 @@ export default function BudgetDetailScreen() {
                         ? `Tracks ${item.accountName}`
                         : item.tag
                           ? `Tracks #${item.tag}`
-                          : 'No category or tag linked yet — tap to link'}
+                          : 'No category or tag linked yet - tap to link'}
                     </Text>
                   </View>
                 </Pressable>

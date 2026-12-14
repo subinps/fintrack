@@ -805,7 +805,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">←</kbd>
                 <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">→</kbd> switches mode
               </p>
-              {!canUseSimple && <p className="text-[11px] text-warning">Three or more postings — Multi only.</p>}
+              {!canUseSimple && <p className="text-[11px] text-warning">Three or more postings - Multi only.</p>}
             </div>
 
             <div className="space-y-3">

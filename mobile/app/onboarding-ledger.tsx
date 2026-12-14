@@ -592,7 +592,7 @@ export default function LedgerOnboardingScreen() {
       }
     } catch {
       snackbar.show({
-        message: 'Could not download .xlsx template — use a CSV starter pack below instead.',
+        message: 'Could not download .xlsx template - use a CSV starter pack below instead.',
         tone: 'expense',
       });
     } finally {
@@ -745,7 +745,7 @@ export default function LedgerOnboardingScreen() {
         message:
           createdCount > 0
             ? `Workspace ready with ${createdCount} new accounts & ledgers`
-            : 'Onboarding complete — ready whenever you add accounts',
+            : 'Onboarding complete - ready whenever you add accounts',
       });
       await exitOnboarding();
     } finally {
@@ -840,7 +840,7 @@ export default function LedgerOnboardingScreen() {
                 />
                 <ChoiceCard
                   title="Import from Excel or CSV"
-                  subtitle="Skip manual entry — upload an existing spreadsheet or download a sample sheet."
+                  subtitle="Skip manual entry - upload an existing spreadsheet or download a sample sheet."
                   badge="Fastest"
                   icon="document-text-outline"
                   tone={colors.investments}
@@ -1172,7 +1172,7 @@ export default function LedgerOnboardingScreen() {
             <View style={styles.cardStack}>
               <ChoiceCard
                 title="Skip investments for now"
-                subtitle="Focus on spending first — you can add investments anytime from Wealth"
+                subtitle="Focus on spending first - you can add investments anytime from Wealth"
                 icon="time-outline"
                 tone={colors.mutedForeground}
                 selected={!wantsInvestments}
@@ -1429,7 +1429,7 @@ export default function LedgerOnboardingScreen() {
                 <Text variant="caption" tone="muted">
                   {importSummary && importSummary.createdCount > 0
                     ? `${importSummary.createdCount} accounts imported from your spreadsheet.`
-                    : 'No rows queued here — you can launch fynd.money now and add accounts anytime.'}
+                    : 'No rows queued here - you can launch fynd.money now and add accounts anytime.'}
                 </Text>
               )}
             </Card>

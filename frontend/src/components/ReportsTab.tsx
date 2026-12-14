@@ -573,8 +573,8 @@ function TrialPanel({ asOf, onExport }: { asOf: string; onExport: (rows: (string
                 <tr key={row.accountId}>
                   <td className="px-3 py-2 text-foreground">{row.name}</td>
                   <td className="px-3 py-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{row.type}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{Number(row.debit) ? money(row.debit) : '—'}</td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{Number(row.credit) ? money(row.credit) : '—'}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{Number(row.debit) ? money(row.debit) : '-'}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{Number(row.credit) ? money(row.credit) : '-'}</td>
                 </tr>
               ))}
             </tbody>

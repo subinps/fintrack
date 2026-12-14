@@ -55,7 +55,7 @@ const SLIDES: Slide[] = [
     id: 'ledger',
     eyebrow: 'EVERYDAY LEDGER',
     title: 'fynd.money finds where your money went.',
-    subtitle: 'Track daily spending, cards, cash and goals in one fast app — balanced behind the scenes.',
+    subtitle: 'Track daily spending, cards, cash and goals in one fast app - balanced behind the scenes.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
@@ -91,7 +91,7 @@ const SLIDES: Slide[] = [
     id: 'wealth',
     eyebrow: 'WEALTH & SPLITS',
     title: 'Portfolios, debts & trips',
-    subtitle: 'Track holdings, EMIs, and shared group settlements — hide modules you do not need.',
+    subtitle: 'Track holdings, EMIs, and shared group settlements - hide modules you do not need.',
     icon: 'trending-up-outline',
     accentKey: 'investments',
     highlights: [

@@ -1,10 +1,59 @@
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import api, { getApiBaseUrl } from '../lib/api';
+import * as SecureStore from '../lib/secureStore';
 import { getSecureRandomBytes } from '../lib/secureRandom';
 import { detectDeviceTimeZone } from '../lib/timezone';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const PENDING_GOOGLE_PKCE_KEY = 'fynd_google_pkce_verifier';
+const GOOGLE_PKCE_TTL_MS = 10 * 60 * 1000;
+
+let inMemoryPendingPkce: { verifier: string; createdAt: number } | null = null;
+const exchangeInFlight = new Map<string, Promise<GoogleSessionResult>>();
+
+async function savePendingGooglePkceVerifier(verifier: string): Promise<void> {
+  const record = { verifier, createdAt: Date.now() };
+  inMemoryPendingPkce = record;
+  try {
+    await SecureStore.setItemAsync(PENDING_GOOGLE_PKCE_KEY, JSON.stringify(record));
+  } catch {
+    // In-memory verifier still handles active flows cleanly if SecureStore fails.
+  }
+}
+
+async function readPendingGooglePkceVerifier(): Promise<string | undefined> {
+  if (inMemoryPendingPkce && Date.now() - inMemoryPendingPkce.createdAt <= GOOGLE_PKCE_TTL_MS) {
+    return inMemoryPendingPkce.verifier;
+  }
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_GOOGLE_PKCE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { verifier?: string; createdAt?: number };
+    if (
+      typeof parsed?.verifier === 'string' &&
+      parsed.verifier.length > 0 &&
+      typeof parsed?.createdAt === 'number' &&
+      Date.now() - parsed.createdAt <= GOOGLE_PKCE_TTL_MS
+    ) {
+      inMemoryPendingPkce = { verifier: parsed.verifier, createdAt: parsed.createdAt };
+      return parsed.verifier;
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return undefined;
+}
+
+async function clearPendingGooglePkceVerifier(): Promise<void> {
+  inMemoryPendingPkce = null;
+  try {
+    await SecureStore.deleteItemAsync(PENDING_GOOGLE_PKCE_KEY);
+  } catch {
+    // Ignore delete failures
+  }
+}
 
 export interface GoogleSessionResult {
   accessToken: string;
@@ -180,6 +229,7 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
 
   const redirectUri = Linking.createURL('auth/google');
   const { codeVerifier, codeChallenge } = generateGooglePkcePair();
+  await savePendingGooglePkceVerifier(codeVerifier);
   const startUrl =
     `${baseUrl}/auth/google/start?redirect=${encodeURIComponent(redirectUri)}` +
     `&timezone=${encodeURIComponent(detectDeviceTimeZone())}` +
@@ -193,6 +243,7 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
 
   const errCode = queryParam(authResult.url, 'error');
   if (errCode) {
+    await clearPendingGooglePkceVerifier();
     throw new Error(
       errCode === 'email_not_verified'
         ? 'Your Google account email is not verified.'
@@ -214,12 +265,29 @@ export async function exchangeGoogleCode(
   exchange: string,
   codeVerifier?: string,
 ): Promise<GoogleSessionResult> {
-  const res = await api.post<GoogleSessionResult>('/auth/google/exchange', {
-    exchange,
-    ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
-  });
-  if (!res.data?.accessToken || !res.data?.refreshToken || !res.data?.user) {
-    throw new Error('Invalid session payload returned after Google sign-in.');
+  const existing = exchangeInFlight.get(exchange);
+  if (existing) {
+    return existing;
   }
-  return res.data;
+
+  const run = (async () => {
+    const resolvedVerifier = codeVerifier || (await readPendingGooglePkceVerifier());
+    const res = await api.post<GoogleSessionResult>('/auth/google/exchange', {
+      exchange,
+      ...(resolvedVerifier ? { code_verifier: resolvedVerifier } : {}),
+    });
+    if (!res.data?.accessToken || !res.data?.refreshToken || !res.data?.user) {
+      throw new Error('Invalid session payload returned after Google sign-in.');
+    }
+    await clearPendingGooglePkceVerifier();
+    return res.data;
+  })();
+
+  exchangeInFlight.set(exchange, run);
+  try {
+    return await run;
+  } catch (error) {
+    exchangeInFlight.delete(exchange);
+    throw error;
+  }
 }

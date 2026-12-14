@@ -1719,7 +1719,7 @@ export function AiAgentWorkspace({
                     }}
                     placeholder={
                       activeEntry.hasApiKey
-                        ? `Saved (${activeEntry.maskedApiKey || 'encrypted'}) — paste new key to replace`
+                        ? `Saved (${activeEntry.maskedApiKey || 'encrypted'}) - paste new key to replace`
                         : 'Paste your provider API key'
                     }
                     className="h-10 rounded-xl bg-card pr-10"
@@ -2208,7 +2208,7 @@ export function AiAgentWorkspace({
                               {draftTx.description}
                             </div>
                             <div className="text-[11px] text-muted-foreground">
-                              {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts — ready to post'}
+                              {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts - ready to post'}
                             </div>
                           </div>
                           {posted ? (

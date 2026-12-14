@@ -192,7 +192,7 @@ export default function AlertAppsSettingsScreen() {
         />
         <Text variant="caption" style={{ flex: 1 }}>
           {whitelisted.length === 0
-            ? 'Capture paused — select at least 1 app below.'
+            ? 'Capture paused - select at least 1 app below.'
             : `Capturing alerts from ${whitelisted.length} selected app${whitelisted.length > 1 ? 's' : ''}.`}
         </Text>
       </Card>

@@ -27,7 +27,7 @@ export const CUSTOM_API_URL_KEY = 'custom_api_url';
 
 /** The server URL in force right now (runtime override wins over the build-time env). */
 export async function getApiBaseUrl(): Promise<string> {
-    const resolved = (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || API_URL;
+    const resolved = (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || canonicalBaseOverride || API_URL;
     api.defaults.baseURL = resolved;
     return resolved;
 }
@@ -50,7 +50,7 @@ export async function setApiBaseUrl(url: string | null): Promise<void> {
     const hostWithPort = match[2];
     const hostname = hostWithPort.replace(/:\d+$/, '').toLowerCase();
     if (protocol === 'http' && !LOCAL_HOST.test(hostname)) {
-        throw new Error('Use https:// — plain http is only allowed for a local development server');
+        throw new Error('Use https:// - plain http is only allowed for a local development server');
     }
     const base = `${protocol}://${hostWithPort}${(match[3] || '').replace(/\/+$/, '')}`;
     const resolved = normalizeApiBaseUrl(base);
@@ -270,9 +270,11 @@ api.interceptors.response.use(
 
         // If error is 401 and we haven't already retried
         if (error.response?.status === 401 && !originalRequest._retry) {
-            // Don't try to refresh on auth/refresh or auth/login endpoints
+            // Never refresh or wipe an active session when an unauthenticated auth endpoint returns 401.
             if (originalRequest.url?.includes('/auth/refresh') ||
-                originalRequest.url?.includes('/auth/login')) {
+                originalRequest.url?.includes('/auth/login') ||
+                originalRequest.url?.includes('/auth/register') ||
+                originalRequest.url?.includes('/auth/google')) {
                 return Promise.reject(error);
             }
 

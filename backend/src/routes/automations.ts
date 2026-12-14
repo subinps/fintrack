@@ -338,7 +338,7 @@ else
 end
 
 if target == null
-  log("No goals yet — create one on the Goals page")
+  log("No goals yet - create one on the Goals page")
 else
   if target.status == "COMPLETED"
     log(target.name + " is already complete")
@@ -347,7 +347,7 @@ else
       log(target.name + " has no target date, so there is no monthly amount to move")
     else
       if target.account == null
-        log(target.name + " needs a linked account — link one on the Goals page")
+        log(target.name + " needs a linked account - link one on the Goals page")
       else
         goalContribute(target.name, target.requiredMonthlyPaise)
         log("Topped up " + target.name + " with " + formatINR(target.requiredMonthlyPaise))
@@ -565,7 +565,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     if (!isFinScript(parsed.data.script)) {
         return badRequest(
             res,
-            'Start the script with #finScript on the first line — finScript is the automation language.',
+            'Start the script with #finScript on the first line - finScript is the automation language.',
             'INVALID_SCRIPT',
             { field: 'script' }
         );
@@ -635,7 +635,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         if (!isFinScript(parsed.data.script)) {
             return badRequest(
                 res,
-                'Start the script with #finScript on the first line — finScript is the automation language.',
+                'Start the script with #finScript on the first line - finScript is the automation language.',
                 'INVALID_SCRIPT',
                 { field: 'script' }
             );

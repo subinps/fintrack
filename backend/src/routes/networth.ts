@@ -6,7 +6,7 @@ import { enqueue, QUEUES } from '../lib/queue';
 
 const router = createAsyncRouter();
 
-// POST /api/networth/recompute — recompute now, persist today's snapshot, and re-queue.
+// POST /api/networth/recompute - recompute now, persist today's snapshot, and re-queue.
 router.post('/recompute', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const userId = req.user!.id;
@@ -33,7 +33,7 @@ router.post('/recompute', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// GET /api/networth — current totals without writing a snapshot.
+// GET /api/networth - current totals without writing a snapshot.
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
         res.json(await computeNetWorth(req.user!.id));
@@ -43,7 +43,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// GET /api/networth/breakdown?date=YYYY-MM-DD — totals and every account balance at that date.
+// GET /api/networth/breakdown?date=YYYY-MM-DD - totals and every account balance at that date.
 router.get('/breakdown', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const raw = typeof req.query.date === 'string' ? req.query.date : '';
@@ -58,7 +58,7 @@ router.get('/breakdown', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// GET /api/networth/timeline?months=12 — month-end net worth rebuilt from the ledger.
+// GET /api/networth/timeline?months=12 - month-end net worth rebuilt from the ledger.
 router.get('/timeline', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const parsed = Number(req.query.months ?? 12);

@@ -77,7 +77,7 @@ export function Fab({
   );
 }
 
-/** FAB that fans out into actions — the "quick add" entry point on Home. */
+/** FAB that fans out into actions - the "quick add" entry point on Home. */
 export function FabMenu({
   label,
   actions,

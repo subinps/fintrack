@@ -114,7 +114,7 @@ for a in accounts
 end`;
 
 const STUDIO_STARTER = `#finScript
-// Script Studio — rehearse against live balances or simulate an event transaction.
+// Script Studio - rehearse against live balances or simulate an event transaction.
 
 for a in accounts
   log(a.name + " (" + a.type + "): " + formatINR(a.balancePaise))
@@ -573,7 +573,7 @@ export function AutomationsTab() {
                                   ? run.error ?? 'Nothing to rehearse'
                                   : (() => {
                                       const count = run.planned?.length ?? 0;
-                                      return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed — nothing was posted`;
+                                      return `${count} ${count === 1 ? 'entry' : 'entries'} rehearsed - nothing was posted`;
                                     })()
                               ),
                             onError: () => toast.error('Rehearsal failed to start'),
@@ -694,7 +694,7 @@ function TabScriptStudio({
           <div>
             <h2 className="text-[14px] font-semibold text-foreground">Script Studio</h2>
             <p className="text-[11px] text-muted-foreground">
-              Sandbox with live attribute typehinting — simulate runs before saving.
+              Sandbox with live attribute typehinting - simulate runs before saving.
             </p>
           </div>
         </div>

@@ -30,7 +30,7 @@ export type Tone =
 export interface AppTextProps extends TextProps {
   variant?: TextRole;
   tone?: Tone;
-  /** JetBrains Mono tabular figures — use for every number. */
+  /** JetBrains Mono tabular figures - use for every number. */
   tabular?: boolean;
   monoSize?: keyof typeof figures;
   weight?: TextStyle['fontWeight'];

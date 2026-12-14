@@ -200,7 +200,7 @@ describe('overview layout', () => {
   it('never changes a card box on its own: only a move or a resize does', () => {
     const layout = defaultLayout();
     // A reload returns the same boxes, an already-tidy layout has nothing to close, and asking for
-    // the size a card already has is a no-op — the canvas no longer grows or shrinks cards itself.
+    // the size a card already has is a no-op - the canvas no longer grows or shrinks cards itself.
     expect(parseLayout(serializeLayout(layout))).toEqual(layout);
     expect(compactLayout(layout)).toBe(layout);
     expect(resizeBox(layout, 'signals', OVERVIEW_CARDS.signals.box.w, OVERVIEW_CARDS.signals.box.h)).toBe(layout);

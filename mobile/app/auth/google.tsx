@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Button, Text, useTheme } from '../../src/design-system';
@@ -8,19 +8,24 @@ import { exchangeGoogleCode } from '../../src/services/googleAuth';
 
 export default function GoogleAuthCallbackScreen() {
   const { exchange, error } = useLocalSearchParams<{ exchange?: string; error?: string }>();
-  const { signIn } = useAuth();
+  const { user, signIn } = useAuth();
   const router = useRouter();
   const { colors } = useTheme();
+  const attemptedRef = useRef<string | null>(null);
   const [message, setMessage] = useState<string | null>(
     error ? `Google sign-in could not finish (${String(error)}).` : null,
   );
 
   useEffect(() => {
     let active = true;
-    if (!exchange || error) return;
+    const rawExchange = typeof exchange === 'string' ? exchange.trim() : '';
+    if (!rawExchange || error || user) return;
+    if (attemptedRef.current === rawExchange) return;
+    attemptedRef.current = rawExchange;
+
     void (async () => {
       try {
-        const session = await exchangeGoogleCode(String(exchange));
+        const session = await exchangeGoogleCode(rawExchange);
         if (!active) return;
         await signIn(session.accessToken, session.refreshToken, session.user);
       } catch (err: unknown) {
@@ -31,7 +36,7 @@ export default function GoogleAuthCallbackScreen() {
     return () => {
       active = false;
     };
-  }, [exchange, error, signIn]);
+  }, [exchange, error, signIn, user]);
 
   return (
     <View

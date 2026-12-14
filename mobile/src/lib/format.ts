@@ -2,7 +2,7 @@ import { formatPaise, minor, minorToDecimal, Paise } from './money';
 
 /**
  * Legacy formatting helpers kept for older screens. All API amounts are minor units (paise), so a
- * value goes straight into the BigInt formatter — no parseFloat, no divide-by-100 drift.
+ * value goes straight into the BigInt formatter - no parseFloat, no divide-by-100 drift.
  */
 export function formatCurrency(value: number | string | bigint | null | undefined, symbol?: string): string {
   const currency = symbol === '$' ? 'USD' : symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : 'INR';
@@ -47,7 +47,7 @@ export function transactionTotal(input: Ledgerish | Ledgerish[]): bigint {
   }, 0n);
 }
 
-const FALLBACK_DATE = '—';
+const FALLBACK_DATE = '-';
 
 // Same reason as money.ts: one cached formatter per locale and option set.
 const dateFormats = new Map<string, Intl.DateTimeFormat>();

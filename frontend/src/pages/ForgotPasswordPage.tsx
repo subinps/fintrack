@@ -76,7 +76,7 @@ export function ForgotPasswordPage() {
                     <>
                         <h1 className="text-xl font-semibold tracking-[-0.02em]">Reset or create password</h1>
                         <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-                            Enter your account email and we&apos;ll send a link to reset your password — or create one if you signed up with Google.
+                            Enter your account email and we&apos;ll send a link to reset your password - or create one if you signed up with Google.
                         </p>
 
                         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

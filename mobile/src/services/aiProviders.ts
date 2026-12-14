@@ -67,7 +67,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     keyPortalLabel: 'Get OpenRouter key',
     howToGetKey: [
       'Sign in at openrouter.ai and open Keys.',
-      'Create a key and paste it below — no Base URL setup needed.',
+      'Create a key and paste it below - no Base URL setup needed.',
       'Uses openrouter/free for both text & vision by default, or pick any live model.',
     ],
     hint: 'Free Router (text & vision) + live model catalog with one key.',

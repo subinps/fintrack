@@ -443,7 +443,7 @@ export default function SetupModulesScreen() {
       setAiStatus({ ok: true, message: `Verified & saved (${res.model})` });
       snackbar.show({ message: `${activeAiPreset.shortLabel} connected`, tone: 'income' });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Verification failed — check your key';
+      const msg = err instanceof Error ? err.message : 'Verification failed - check your key';
       setAiStatus({ ok: false, message: msg });
     } finally {
       setAiTesting(false);

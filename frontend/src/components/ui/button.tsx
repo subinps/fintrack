@@ -19,7 +19,7 @@ const buttonVariants = cva(
         /* The primary action across the app: a white pill with blueprint-blue bold text */
         default:
           "bg-white text-primary-solid shadow-[0_1px_0_0_hsl(0_0%_100%/0.6)_inset,0_10px_24px_-16px_hsl(0_0%_0%/0.8)] hover:bg-white/92 hover:text-primary-solid",
-        /* Solid blue, white label — header CTAs. #1170CC clears 4.5:1 under white text */
+        /* Solid blue, white label - header CTAs. #1170CC clears 4.5:1 under white text */
         cta:
           "bg-primary-solid text-white shadow-[inset_0_1px_0_0_hsl(0_0%_100%/0.16),0_8px_20px_-10px_hsl(var(--primary)/0.8)] hover:bg-primary-solid/90",
         destructive:

@@ -74,7 +74,7 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
     ? 'Target reached.'
     : current.projectedDate && Number(current.pacePaise) > 0
       ? `${new Date(current.projectedDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} at ${rupees(current.pacePaise)} a month${
-          current.planDeltaMonths === null ? '' : current.planDeltaMonths > 0 ? ` — ${current.planDeltaMonths} month${current.planDeltaMonths === 1 ? '' : 's'} behind plan` : current.planDeltaMonths < 0 ? ` — ${-current.planDeltaMonths} month${current.planDeltaMonths === -1 ? '' : 's'} ahead of plan` : ' — right on plan'
+          current.planDeltaMonths === null ? '' : current.planDeltaMonths > 0 ? ` - ${current.planDeltaMonths} month${current.planDeltaMonths === 1 ? '' : 's'} behind plan` : current.planDeltaMonths < 0 ? ` - ${-current.planDeltaMonths} month${current.planDeltaMonths === -1 ? '' : 's'} ahead of plan` : ' - right on plan'
         }`
       : current.linkedAccountName
         ? 'Add contributions to see a projected funding date.'
@@ -127,21 +127,21 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
             <div>
               <p className="eyebrow text-muted-foreground">Needed</p>
               <p className="mono mt-0.5 text-[24px] font-semibold tabular-nums text-foreground">
-                {current.requiredMonthlyPaise ? `${rupees(current.requiredMonthlyPaise)}` : '—'}
+                {current.requiredMonthlyPaise ? `${rupees(current.requiredMonthlyPaise)}` : '-'}
               </p>
               <p className="mt-0.5 text-[11.5px] text-muted-foreground">per month</p>
             </div>
             <div>
               <p className="eyebrow text-muted-foreground">Your pace</p>
               <p className="mono mt-0.5 text-[24px] font-semibold tabular-nums text-foreground">
-                {Number(current.pacePaise) > 0 ? rupees(current.pacePaise) : '—'}
+                {Number(current.pacePaise) > 0 ? rupees(current.pacePaise) : '-'}
               </p>
               <p className="mt-0.5 text-[11.5px] text-muted-foreground">per month, last {current.paceWindowMonths} months</p>
             </div>
             <div className="min-w-[140px] flex-1">
               <p className="eyebrow text-muted-foreground">Projected</p>
               <p className="mono mt-0.5 text-[15px] font-semibold tabular-nums text-foreground">
-                {current.projectedDate ? new Date(current.projectedDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—'}
+                {current.projectedDate ? new Date(current.projectedDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '-'}
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">{projectionCopy}</p>
             </div>
@@ -200,7 +200,7 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
             </div>
             {current.history.length === 0 ? (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                Nothing dated yet{Number(current.untrackedPaise) > 0 ? ` — ${rupees(current.untrackedPaise)} is held as a running total; link a savings account to record dated history` : ''}.
+                Nothing dated yet{Number(current.untrackedPaise) > 0 ? ` - ${rupees(current.untrackedPaise)} is held as a running total; link a savings account to record dated history` : ''}.
               </p>
             ) : (
               <ul className="mt-1 divide-y divide-border/60">

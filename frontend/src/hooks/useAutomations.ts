@@ -174,7 +174,7 @@ export function useKillSwitch() {
 }
 
 export function describeTrigger(triggerType: TriggerType, config: { cron?: string; events?: string[] }): string {
-  if (triggerType === 'SCHEDULE') return `Cron ${config.cron ?? '—'}`;
+  if (triggerType === 'SCHEDULE') return `Cron ${config.cron ?? '-'}`;
   if (triggerType === 'EVENT') return `After ${(config.events ?? []).map((event) => event.replace('transaction.', '')).join(', ') || 'ledger events'}`;
   if (triggerType === 'WEBHOOK') return 'On webhook call';
   return 'Manual only';

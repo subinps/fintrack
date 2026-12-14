@@ -124,22 +124,22 @@ export default function PushChannelsSettingsScreen() {
       await triggerLocalTestNotification();
       if (reg.status === 'missing_firebase') {
         snackbar.show({
-          message: 'Local preview shown — Android remote push needs google-services.json + Expo FCM credentials',
+          message: 'Local preview shown - Android remote push needs google-services.json + Expo FCM credentials',
           tone: 'expense',
         });
       } else if (result.errors && result.errors.length > 0) {
         snackbar.show({
-          message: `Local preview shown — remote push failed: ${result.errors[0]}`,
+          message: `Local preview shown - remote push failed: ${result.errors[0]}`,
           tone: 'expense',
         });
       } else if (reg.errorMessage) {
         snackbar.show({
-          message: `Local preview shown — push registration failed: ${reg.errorMessage}`,
+          message: `Local preview shown - push registration failed: ${reg.errorMessage}`,
           tone: 'expense',
         });
       } else {
         snackbar.show({
-          message: 'Local preview shown — no active push token registered for remote push',
+          message: 'Local preview shown - no active push token registered for remote push',
           tone: 'expense',
         });
       }
@@ -161,7 +161,7 @@ export default function PushChannelsSettingsScreen() {
           ? 'Push delivery needs attention'
           : pushStatus && pushStatus.activeTokenCount > 0
             ? `Active on ${pushStatus.activeTokenCount} ${pushStatus.activeTokenCount === 1 ? 'device' : 'devices'}`
-            : 'Ready — send a test alert below';
+            : 'Ready - send a test alert below';
 
   return (
     <Screen

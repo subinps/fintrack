@@ -83,7 +83,7 @@ export function TransactionsTab({
     }
   }, [initialAddOpen, onInitialAddConsumed]);
 
-  // Server-filtered cursor pagination — never fetches unbounded history.
+  // Server-filtered cursor pagination - never fetches unbounded history.
   const isFiltered = filterAccountId !== 'all' || !!startDate || !!endDate || !!searchQuery || !!minAmount || !!maxAmount || transactionType !== 'all' || filterTag !== 'all' || sourceFilter !== 'all';
 
   const serverFilters = useMemo(

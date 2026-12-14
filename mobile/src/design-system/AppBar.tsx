@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 10.5, lineHeight: 13 },
 });
 
-/** 40dp round action for app bars — smaller than IconButton's tonal pill, Material spacing. */
+/** 40dp round action for app bars - smaller than IconButton's tonal pill, Material spacing. */
 export function AppBarAction({
   icon,
   label,

@@ -1,5 +1,5 @@
 /**
- * Money is a BigInt count of minor units (paise for INR) — exactly the unit the API uses
+ * Money is a BigInt count of minor units (paise for INR) - exactly the unit the API uses
  * (`amountPaise: "123456"` means ₹1,234.56). Keeping every balance, transfer and split remainder in
  * integer minor units means no float drift, ever.
  *
@@ -158,7 +158,7 @@ export interface FormatOptions {
   bare?: boolean;
   /** Force a fixed decimal count; defaults to the currency's own. */
   decimals?: number;
-  /** `compact` gives `1.2L` / `48K` (or `1.2M` / `48K`) — axis labels, hero captions. */
+  /** `compact` gives `1.2L` / `48K` (or `1.2M` / `48K`) - axis labels, hero captions. */
   compact?: boolean;
   /** Replaces the amount while privacy mode is on. */
   privacy?: boolean;
@@ -280,7 +280,7 @@ export function formatPaise(value: Paise, options: FormatOptions = {}): string {
 
 /** `12.5` -> `"12.5%"`; null -> an em dash so empty states never show `NaN`. */
 export function formatPercent(value: number | null, locale = 'en-IN', digits = 1): string {
-  if (value === null || !Number.isFinite(value)) return '—';
+  if (value === null || !Number.isFinite(value)) return '-';
   try {
     return cachedNumberFormat(locale, {
       style: 'percent',

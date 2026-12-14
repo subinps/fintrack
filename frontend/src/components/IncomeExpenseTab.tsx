@@ -140,7 +140,7 @@ export function IncomeExpenseTab() {
               ? 'No income recorded in this period yet.'
               : savingsRate >= 20
                 ? 'Above the 20% line most households aim for.'
-                : 'Below the 20% line — the expense breakdown shows where it goes.'}
+                : 'Below the 20% line - the expense breakdown shows where it goes.'}
           </p>
         </div>
       </section>

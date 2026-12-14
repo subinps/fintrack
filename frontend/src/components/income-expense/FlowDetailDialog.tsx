@@ -403,7 +403,7 @@ export function FlowDetailDialog({
               </button>
             </div>
           ) : visible.length > 200 ? (
-            <p className="mt-2 text-[11px] text-muted-foreground">Showing the first 200 postings — narrow the period or search to see the rest.</p>
+            <p className="mt-2 text-[11px] text-muted-foreground">Showing the first 200 postings - narrow the period or search to see the rest.</p>
           ) : null}
         </section>
 
@@ -413,8 +413,8 @@ export function FlowDetailDialog({
             {formatINR(stats.largest.amount)} on {calendarDay(stats.largest.day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Top three
             categories are {Math.round(stats.topThreeShare)}% of the total
             {stats.topThreeShare >= 70
-              ? ' — concentrated, so trimming one big line moves the needle.'
-              : ' — spread out, so small cuts add up faster than one big one.'}{' '}
+              ? ' - concentrated, so trimming one big line moves the needle.'
+              : ' - spread out, so small cuts add up faster than one big one.'}{' '}
             This month is {formatPct(stats.monthOverMonthPct)} against last month.
           </p>
         ) : null}

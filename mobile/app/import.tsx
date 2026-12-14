@@ -70,7 +70,7 @@ export default function StatementImportScreen() {
     if (!accountId || !result) return;
     const usable = result.rows.filter((row) => !row.error && !row.duplicate && !row.match);
     if (usable.length === 0) {
-      snackbar.show({ message: 'Nothing new to import — every row is a duplicate or unmatched' });
+      snackbar.show({ message: 'Nothing new to import - every row is a duplicate or unmatched' });
       return;
     }
     try {

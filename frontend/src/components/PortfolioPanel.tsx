@@ -19,7 +19,7 @@ const signedMoney = (value: string | number | null | undefined) => {
   return `${n < 0 ? '−' : '+'}${money(n)}`;
 };
 
-const pct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`);
+const pct = (value: number | null | undefined) => (value === null || value === undefined ? '-' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`);
 
 const LEVEL_COPY = {
   low: { label: 'Spread out', className: 'border-income/30 bg-income/10 text-income' },
@@ -102,7 +102,7 @@ export function PortfolioPanel() {
             <div>
               <CardTitle className="text-base">Allocation</CardTitle>
               <CardDescription>
-                {allocationView === 'class' ? 'Share of value by asset class — funds, crypto, bonds and fixed deposits included.' : 'Share of value held in each position.'}
+                {allocationView === 'class' ? 'Share of value by asset class - funds, crypto, bonds and fixed deposits included.' : 'Share of value held in each position.'}
               </CardDescription>
             </div>
             <div className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface p-0.5" role="group" aria-label="Allocation view">
@@ -188,7 +188,7 @@ export function PortfolioPanel() {
               </ul>
             ) : (
               <p className="rounded-control border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                Nicely spread — no holding is above 25%.
+                Nicely spread - no holding is above 25%.
               </p>
             )}
           </CardContent>
@@ -224,7 +224,7 @@ export function PortfolioPanel() {
                     <td className="px-3 py-2">
                       <p className="truncate font-medium text-foreground">{holding.name}</p>
                       <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                        {holding.symbol ?? 'no ticker'} · since {holding.firstBuy ?? '—'}
+                        {holding.symbol ?? 'no ticker'} · since {holding.firstBuy ?? '-'}
                       </p>
                     </td>
                     <td className="px-3 py-2 text-[11.5px] text-muted-foreground">
@@ -234,7 +234,7 @@ export function PortfolioPanel() {
                       {holding.kind === 'units' ? holding.units : <span className="text-[10px] uppercase tracking-[0.1em]">balance</span>}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">
-                      {holding.kind === 'units' ? money(holding.averageCost) : '—'}
+                      {holding.kind === 'units' ? money(holding.averageCost) : '-'}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">{money(holding.marketValue)}</td>
                     <td className={cn('px-3 py-2 text-right font-mono tabular-nums', Number(holding.unrealised) >= 0 ? 'text-success' : 'text-warning')}>

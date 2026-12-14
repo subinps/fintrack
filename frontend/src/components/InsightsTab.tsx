@@ -43,7 +43,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
         liveLabel={warningCount > 0 ? `${warningCount} warning${warningCount === 1 ? '' : 's'}` : 'All signals clear'}
         title="Insights"
         info={<PageHelpButton pageKey="insights" label="Insights" />}
-        description="A short, honest read of your month — savings rate, spending shifts, runway, and what needs a decision this week."
+        description="A short, honest read of your month - savings rate, spending shifts, runway, and what needs a decision this week."
         stats={[
           {
             label: 'Active insights',
@@ -67,7 +67,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
           },
           {
             label: 'Digest net',
-            value: digest ? compactMoney(digest.net, { signed: true }) : '—',
+            value: digest ? compactMoney(digest.net, { signed: true }) : '-',
             icon: <Compass className="h-4 w-4" />,
             tone: digest && Number(digest.net) < 0 ? 'expense' : 'income',
             badge: digest ? monthName(digest.month) : undefined,

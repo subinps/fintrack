@@ -147,7 +147,7 @@ export function DateField({ id, label, value, onChange, invalid }: DateFieldProp
           <PopoverTrigger asChild>
             <button
               type="button"
-              aria-label={`${label}: ${describeDate(value)} — open calendar`}
+              aria-label={`${label}: ${describeDate(value)} - open calendar`}
               aria-expanded={open}
               className="grid size-9 shrink-0 place-items-center rounded-[10px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
             >

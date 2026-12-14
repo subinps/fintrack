@@ -181,7 +181,7 @@ export function describeDraft(input: {
   const { amountPaise, fromName, toName, splitCount, format } = input;
   if (!amountPaise) return 'Enter an amount to see the entry';
   if (splitCount && splitCount > 2) return `${format(amountPaise)} split across ${splitCount} accounts`;
-  if (!fromName && !toName) return `${format(amountPaise)} — choose the two accounts`;
+  if (!fromName && !toName) return `${format(amountPaise)} - choose the two accounts`;
   if (!fromName) return `${format(amountPaise)} into ${toName}`;
   if (!toName) return `${format(amountPaise)} out of ${fromName}`;
   return `${format(amountPaise)} from ${fromName} → ${toName}`;

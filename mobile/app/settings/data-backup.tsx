@@ -505,7 +505,7 @@ function SensitiveActionAuthFields({
         />
       ) : (
         <Text variant="caption" tone="muted">
-          Signed in via Google with no password set — verify via email OTP, or create a password in Account Settings.
+          Signed in via Google with no password set - verify via email OTP, or create a password in Account Settings.
         </Text>
       )}
 

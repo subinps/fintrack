@@ -71,7 +71,7 @@ end`,
 let rows = spending(30)
 let total = 0
 for row in rows
-  log(row.name + " — " + formatINR(row.amountPaise) + " (" + text(row.share) + "%)")
+  log(row.name + " - " + formatINR(row.amountPaise) + " (" + text(row.share) + "%)")
   total = total + row.amountPaise
 end
 log("Total: " + formatINR(total))`,
@@ -110,7 +110,7 @@ const REFERENCE_GROUPS: {
       },
       {
         sig: 'formatINR(paise)',
-        desc: 'Readable money with the rupee sign and Indian grouping. For messages and logs only — it returns text, so never add it to an amount. A numeric text is accepted: formatINR(vars.cap) reads ₹250.00 from "25000" because those are 25000 paise, not 25000 rupees.',
+        desc: 'Readable money with the rupee sign and Indian grouping. For messages and logs only - it returns text, so never add it to an amount. A numeric text is accepted: formatINR(vars.cap) reads ₹250.00 from "25000" because those are 25000 paise, not 25000 rupees.',
         ret: 'text',
         ex: { code: 'formatINR(250000)', output: '₹2,500.00' },
       },
@@ -130,9 +130,9 @@ const REFERENCE_GROUPS: {
       { sig: 'floor(n)  ceil(n)  abs(n)', desc: 'Round down, round up, drop the sign.', ret: 'number', ex: { code: 'floor(2.9)   ceil(2.1)   abs(-45)', output: '2   3   45' } },
       { sig: 'clamp(n, low, high)', desc: 'Keep n inside low…high. A cap applied to a projection or a sweep amount.', ret: 'number', ex: { code: 'clamp(120, 0, 100)', output: '100' } },
       { sig: 'min(a, b, …)  max(a, b, …)', desc: 'Smallest or largest of the arguments, or of a single list.', ret: 'number', ex: { code: 'max([100, 250, 50])', output: '250' } },
-      { sig: 'number(value)', desc: 'Text, a variable or a boolean to a number. 0 when the text is not numeric at all, which hides a typo — assert() on the value first when it matters.', ret: 'number', ex: { code: 'number("42")   number("12abc")', output: '42   0' } },
+      { sig: 'number(value)', desc: 'Text, a variable or a boolean to a number. 0 when the text is not numeric at all, which hides a typo - assert() on the value first when it matters.', ret: 'number', ex: { code: 'number("42")   number("12abc")', output: '42   0' } },
       { sig: 'type(value)', desc: 'The type name, for logs and assertions. A number is “number”, text is “string”, a list is “a list”, a record is “object”, a boolean is “boolean” and nothing is “nothing”.', ret: 'text', ex: { code: 'type(1)   type("a")   type([1])', output: 'number   string   a list' } },
-      { sig: 'isEmpty(value)  isNull(value)', desc: 'Whether text or a list has nothing in it, or whether a value is nothing — the difference between a field that is absent and one that holds 0.', ret: 'boolean' },
+      { sig: 'isEmpty(value)  isNull(value)', desc: 'Whether text or a list has nothing in it, or whether a value is nothing - the difference between a field that is absent and one that holds 0.', ret: 'boolean' },
     ],
   },
   {
@@ -140,19 +140,19 @@ const REFERENCE_GROUPS: {
     blurb: 'Text is joined with +, compared letter by letter, and never indexed by position: slice() is how you take a piece.',
     items: [
       { sig: 'text(value)', desc: 'Anything to text for joining messages. A number keeps its own text, and nothing becomes the word “nothing”.', ret: 'text', ex: { code: '"Total: " + text(250000)', output: 'Total: 250000' } },
-      { sig: '"{expr}" in a string', desc: 'Interpolation: "Spent {formatINR(total)} this month" puts the value inline. The expression may call functions, but it may not contain a quote — build that piece in a variable first.', ret: 'text' },
+      { sig: '"{expr}" in a string', desc: 'Interpolation: "Spent {formatINR(total)} this month" puts the value inline. The expression may call functions, but it may not contain a quote - build that piece in a variable first.', ret: 'text' },
       { sig: 'upper(s)  lower(s)  trim(s)', desc: 'Case changes and surrounding spaces removed.', ret: 'text', ex: { code: 'upper("rent due")   trim("  padded  ")', output: 'RENT DUE   padded' } },
       { sig: 'split(s, sep?)  join(list, sep?)', desc: 'Text to list and back. split defaults to a single space, join to ", ".', ret: 'list · text', ex: { code: 'join(split("a,b,c", ","), " | ")', output: 'a | b | c' } },
       { sig: 'replace(s, find, with)', desc: 'Replace every occurrence, not just the first.', ret: 'text', ex: { code: 'replace("a-b-c", "-", " ")', output: 'a b c' } },
-      { sig: 'startsWith(s, p)  endsWith(s, p)', desc: 'Case-insensitive prefix and suffix checks — “SWIGGY” and “swiggy” answer the same.', ret: 'boolean', ex: { code: 'startsWith("EMI December", "emi")', output: 'true' } },
-      { sig: 'contains(s, x)', desc: 'On text: is the piece in there. Case-insensitive, like the checks above. Text has no indexOf() — that one is for lists.', ret: 'boolean', ex: { code: 'contains("EMI December", "december")', output: 'true' } },
+      { sig: 'startsWith(s, p)  endsWith(s, p)', desc: 'Case-insensitive prefix and suffix checks - “SWIGGY” and “swiggy” answer the same.', ret: 'boolean', ex: { code: 'startsWith("EMI December", "emi")', output: 'true' } },
+      { sig: 'contains(s, x)', desc: 'On text: is the piece in there. Case-insensitive, like the checks above. Text has no indexOf() - that one is for lists.', ret: 'boolean', ex: { code: 'contains("EMI December", "december")', output: 'true' } },
       { sig: 'slice(s, from, to?)', desc: 'A piece of text or list, positions starting at 0, the end excluded. A negative from counts back from the end: slice(name, -4) is the last four characters.', ret: 'text · list', ex: { code: 'slice("1234567890", 0, 4)', output: '1234' } },
       { sig: 'len(text)', desc: 'Characters, not bytes: len("₹") is 1.', ret: 'number', ex: { code: 'len("EMI")', output: '3' } },
     ],
   },
   {
     group: 'Lists',
-    blurb: 'A list keeps its order. Most list functions return a new list, so they chain — cards.sortBy("daysToDue").map("name").',
+    blurb: 'A list keeps its order. Most list functions return a new list, so they chain - cards.sortBy("daysToDue").map("name").',
     items: [
       { sig: 'len(list)  count(list)', desc: 'How many items. len() is the same call by another name.', ret: 'number', ex: { code: 'count(transactions({ days: 90 }))', output: 'the number of entries in the window' } },
       { sig: 'sum(list)  avg(list)', desc: 'Total and average of a list of numbers. Text numbers are read as numbers; a record in the list stops the run.', ret: 'number', ex: { code: 'sum([100, 250, 50])   avg([100, 250, 50])', output: '400   133.33' } },
@@ -160,7 +160,7 @@ const REFERENCE_GROUPS: {
       { sig: 'sort(list)  reverse(list)  unique(list, field?)', desc: 'Ordered, flipped, or without duplicates. sort() is numeric when every value looks like a number and alphabetical otherwise; unique() compares whole values, or one field when you name it.', ret: 'list', ex: { code: 'sort(["10", 9, "100", 20])   sort(["Delta", "alpha", "Bravo"])', output: '9, 10, 20, 100   alpha, Bravo, Delta' } },
       { sig: 'sortBy(list, field)', desc: 'Sort records by one of their fields, smallest first. A record missing the field sorts as nothing and lands first.', ret: 'list', ex: { code: 'cards.sortBy("outstandingPaise").map("name")', output: 'names, smallest balance first' } },
       { sig: 'where(list, field, value)', desc: 'Only the records whose field equals value, exactly. Works on text fields, numbers and dates alike, and keeps nothing at all when no record matches.', ret: 'list', ex: { code: 'count(accounts.where("nope", 1))', output: '0' } },
-      { sig: 'map(list, field)', desc: 'Pluck one field from every record — the input to sum(), join() and a message.', ret: 'list', ex: { code: 'cards.map("outstandingPaise")', output: 'list of amounts' } },
+      { sig: 'map(list, field)', desc: 'Pluck one field from every record - the input to sum(), join() and a message.', ret: 'list', ex: { code: 'cards.map("outstandingPaise")', output: 'list of amounts' } },
       { sig: 'first(list)  last(list)', desc: 'The ends of a list. An empty list stops the run rather than handing back nothing, so guard with len(list) > 0.', ret: 'any' },
       { sig: 'contains(list, v)  indexOf(list, v)', desc: 'Is the value in the list, and at which position, counting from 0 (-1 when it is not there).', ret: 'boolean · number', ex: { code: 'indexOf([5, 6, 7], 6)   contains([5, 6, 7], 9)', output: '1   false' } },
       { sig: 'join(list, sep?)  slice(list, from, to?)', desc: 'A list to text with a separator (", " by default), or a sub-list. slice() accepts a negative start.', ret: 'text · list', ex: { code: 'join(slice([1, 2, 3, 4], -2), ", ")', output: '3, 4' } },
@@ -173,12 +173,12 @@ const REFERENCE_GROUPS: {
     blurb: 'A date is text in YYYY-MM-DD, which is why dates compare and sort like text. Nothing here reads a timezone or a clock other than today().',
     items: [
       { sig: 'today()', desc: 'The run date as YYYY-MM-DD, in the account timezone. Stable for the whole run, so every line agrees on “today”.', ret: 'text', ex: { code: 'today()', output: '2026-12-06' } },
-      { sig: 'date(text)', desc: 'Check a date and give it back. Strict: it must be YYYY-MM-DD with the zeros, so "2026-2-6" stops the run with “is not a date — write dates as "YYYY-MM-DD"”. Use it on a date that came out of a variable.', ret: 'text' },
+      { sig: 'date(text)', desc: 'Check a date and give it back. Strict: it must be YYYY-MM-DD with the zeros, so "2026-2-6" stops the run with “is not a date - write dates as "YYYY-MM-DD"”. Use it on a date that came out of a variable.', ret: 'text' },
       { sig: 'addDays(date, n)  addMonths(date, n)', desc: 'Move a date forward (positive) or back (negative). Month arithmetic clamps to the end of the month: 31 January plus one month is 28 February.', ret: 'text', ex: { code: 'addDays("2026-12-06", 10)   addMonths("2026-01-31", 1)', output: '2026-12-16   2026-02-28' } },
       { sig: 'daysBetween(from, to)', desc: 'Whole days from one date to another; negative when to is earlier.', ret: 'number' },
-      { sig: 'startOfMonth(d)  endOfMonth(d)', desc: 'The first and last day of that month — the usual pair for a monthly window.', ret: 'text', ex: { code: 'startOfMonth("2026-12-18")   endOfMonth("2026-02-10")', output: '2026-12-01   2026-02-28' } },
+      { sig: 'startOfMonth(d)  endOfMonth(d)', desc: 'The first and last day of that month - the usual pair for a monthly window.', ret: 'text', ex: { code: 'startOfMonth("2026-12-18")   endOfMonth("2026-02-10")', output: '2026-12-01   2026-02-28' } },
       { sig: 'dayOfMonth(d)  monthOf(d)  yearOf(d)', desc: 'The pieces of a date, as numbers, for comparisons like monthOf(x) == monthOf(today()).', ret: 'number', ex: { code: 'dayOfMonth("2026-12-06")   monthOf("2026-12-06")   yearOf("2026-12-06")', output: '6   12   2026' } },
-      { sig: 'monthName(n)  dayName(d)', desc: '"March" for a month number, "Friday" for a date — for messages a person reads.', ret: 'text', ex: { code: 'monthName(12)', output: 'December' } },
+      { sig: 'monthName(n)  dayName(d)', desc: '"March" for a month number, "Friday" for a date - for messages a person reads.', ret: 'text', ex: { code: 'monthName(12)', output: 'December' } },
     ],
   },
   {
@@ -186,7 +186,7 @@ const REFERENCE_GROUPS: {
     blurb: 'These read the snapshot taken when the run started. A post made earlier in the same script does not change what they return.',
     items: [
       { sig: 'account(name)  hasAccount(name)', desc: 'One account record by name, or whether an account with that name exists. Names are matched case-insensitively; a miss on account() names the accounts you do have.', ret: 'record · boolean', ex: { code: 'hasAccount("hdfc savings")   hasAccount("ICICI")', output: 'true   false' } },
-      { sig: 'balance(accountName)', desc: 'Current balance in paise. Positive on an asset or an expense, positive owe on a liability — the account’s own sign, not an absolute value.', ret: 'number', ex: { code: 'formatINR(balance("HDFC Savings"))', output: '₹12,845.00' } },
+      { sig: 'balance(accountName)', desc: 'Current balance in paise. Positive on an asset or an expense, positive owe on a liability - the account’s own sign, not an absolute value.', ret: 'number', ex: { code: 'formatINR(balance("HDFC Savings"))', output: '₹12,845.00' } },
       { sig: 'budget(name)  goal(name)', desc: 'One budget or goal record by exact plan or goal name; an error listing nothing when no such plan exists.', ret: 'record' },
       { sig: 'loan(name)  investment(name)', desc: 'One loan or holding record by name, for rates, dues and gains.', ret: 'record' },
       { sig: 'netWorth()', desc: 'A record with assetsPaise, liabilitiesPaise and netWorthPaise, the same figures as the overview.', ret: 'record', ex: { code: 'formatINR(netWorth().netWorthPaise)', output: '-₹26,375.00' } },
@@ -199,7 +199,7 @@ const REFERENCE_GROUPS: {
       },
       {
         sig: 'spending(days?, categories?)',
-        desc: 'Spend per category over the window (30 days when omitted), biggest first, each row with name, amountPaise and share — the percentage of the window’s total. Pass a category name or a list of names to narrow it.',
+        desc: 'Spend per category over the window (30 days when omitted), biggest first, each row with name, amountPaise and share - the percentage of the window’s total. Pass a category name or a list of names to narrow it.',
         ret: 'list of records',
       },
       { sig: 'forecast(days?)', desc: 'The balance projected forward from recurring rules: one row per day with date, inflowPaise, outflowPaise and balancePaise.', ret: 'list of records' },
@@ -211,21 +211,21 @@ const REFERENCE_GROUPS: {
     items: [
       {
         sig: 'post(description, lines, options?)',
-        desc: 'A balanced entry. lines is [{ account, amount }] and must sum to zero with at least two lines; amount is paise, positive on the debit side. options is { date?, status? } — date defaults to today, status to COMPLETED; "DRAFT" posts an entry you can finish in the UI. A misspelt key reads as 0, so rehearse before letting a script post a pair of zero lines.',
+        desc: 'A balanced entry. lines is [{ account, amount }] and must sum to zero with at least two lines; amount is paise, positive on the debit side. options is { date?, status? } - date defaults to today, status to COMPLETED; "DRAFT" posts an entry you can finish in the UI. A misspelt key reads as 0, so rehearse before letting a script post a pair of zero lines.',
         ret: 'nothing (queues the entry)',
         ex: {
           code: 'post("Rent", [ { account: "Rent", amount: paise(25000) }, { account: "HDFC Savings", amount: -paise(25000) } ], { date: "2026-12-01" })',
           output: 'one entry, ₹25,000.00 from HDFC Savings to Rent, dated 1 December',
         },
       },
-      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut for money leaving account into an expense account or category. The amount is paise and positive; without a description the entry is named “Spend — category”.', ret: 'nothing', ex: { code: 'spend("HDFC Card", "Food", paise(450), "Lunch")', output: 'Food +₹4.50 · HDFC Card -₹4.50' } },
-      { sig: 'earn(account, category, amount, description?)', desc: 'The mirror of spend(): money arrives in account, credited from an income account. Without a description the entry is named “Earn — category”.', ret: 'nothing', ex: { code: 'earn("HDFC Savings", "Salary", paise(50000), "December salary")', output: 'HDFC Savings +₹500.00 · Salary -₹500.00' } },
+      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut for money leaving account into an expense account or category. The amount is paise and positive; without a description the entry is named “Spend - category”.', ret: 'nothing', ex: { code: 'spend("HDFC Card", "Food", paise(450), "Lunch")', output: 'Food +₹4.50 · HDFC Card -₹4.50' } },
+      { sig: 'earn(account, category, amount, description?)', desc: 'The mirror of spend(): money arrives in account, credited from an income account. Without a description the entry is named “Earn - category”.', ret: 'nothing', ex: { code: 'earn("HDFC Savings", "Salary", paise(50000), "December salary")', output: 'HDFC Savings +₹500.00 · Salary -₹500.00' } },
       { sig: 'transfer(from, to, amount, description?)', desc: 'Move money between two accounts, postings on both sides. The first account loses the amount, the second gains it.', ret: 'nothing' },
       { sig: 'goalContribute(goalName, amount, fromAccount?)', desc: 'Move money into the goal’s linked account, or into your largest asset account when the goal has none. The goal’s saved amount follows the account balance, so this is the way to fund one from a script.', ret: 'nothing' },
       { sig: 'notify(title, message)', desc: 'A notification in your inbox, with the automation as the source. At most 20 per run; the rest are dropped.', ret: 'nothing' },
       { sig: 'log(value, …)', desc: 'A line in the run log, joined with spaces. Cut at 500 characters, and at most 200 lines per run. The quickest way to see what a script thinks.', ret: 'nothing', ex: { code: 'log("Card used", formatINR(45900), "today")', output: 'Card used ₹459.00 today' } },
-      { sig: 'assert(value, message?)', desc: 'Stop with your message when value is falsy — the guard that turns “the account is missing” into a sentence you wrote. It fails the real run and the rehearsal alike.', ret: 'nothing', ex: { code: 'assert(balance("HDFC Card") <= 0, "Card should be paid off")', output: 'line 2: Card should be paid off' } },
-      { sig: 'throw message', desc: 'A statement, not a function: stop the script immediately with your own error. Useful at the end of a check that found something.', ret: '—' },
+      { sig: 'assert(value, message?)', desc: 'Stop with your message when value is falsy - the guard that turns “the account is missing” into a sentence you wrote. It fails the real run and the rehearsal alike.', ret: 'nothing', ex: { code: 'assert(balance("HDFC Card") <= 0, "Card should be paid off")', output: 'line 2: Card should be paid off' } },
+      { sig: 'throw message', desc: 'A statement, not a function: stop the script immediately with your own error. Useful at the end of a check that found something.', ret: '-' },
     ],
   },
 ];
@@ -344,7 +344,7 @@ log("At the last three months' pace you have " + text(months) + " months of cash
   },
   {
     title: 'Pace report for every budget',
-    blurb: 'Uses the pace the app computes — ON_TRACK, WATCH or OVER — instead of guessing from the percentage.',
+    blurb: 'Uses the pace the app computes - ON_TRACK, WATCH or OVER - instead of guessing from the percentage.',
     script: `#finScript
 for b in budgets
   if b.pace != "ON_TRACK"
@@ -363,14 +363,14 @@ const TROUBLES: { message: string; fix: string }[] = [
   { message: 'Start the script with #finScript on the first line', fix: 'Add #finScript as line 1. It marks the file as finScript and saving is blocked without it.' },
   { message: 'Block needs a closing "end"', fix: 'Every if, for, while and fn closes with end on its own line. The error names the block still open.' },
   { message: 'Expected ), got "…" · Expected end, got "…"', fix: 'A bracket or a block was left open. A quote inside {…} of a string also breaks the call it sits in: build that piece in a variable first.' },
-  { message: 'Unexpected "…"', fix: 'A word where a value belongs — usually a missing and or or between two conditions, or a keyword misspelt.' },
-  { message: 'Unterminated string — close the quote', fix: 'A " was opened and never closed on that line.' },
+  { message: 'Unexpected "…"', fix: 'A word where a value belongs - usually a missing and or or between two conditions, or a keyword misspelt.' },
+  { message: 'Unterminated string - close the quote', fix: 'A " was opened and never closed on that line.' },
   { message: 'Bad number', fix: 'Two dots in one number, or a minus in the wrong place. Write 0.5 as 0.5, not .5.' },
-  { message: 'Unknown name "x" — check the spelling, or define it with let', fix: 'Names are case-sensitive and must be defined before use. The reference lists every built-in.' },
-  { message: 'Unknown name "x" — define it with let first', fix: 'You assigned to a name that was never declared. Declare it once with let, then assign.' },
-  { message: '"x" is already defined here — use a different name or assign it', fix: 'let declares a name once. To change it, write x = … without let.' },
+  { message: 'Unknown name "x" - check the spelling, or define it with let', fix: 'Names are case-sensitive and must be defined before use. The reference lists every built-in.' },
+  { message: 'Unknown name "x" - define it with let first', fix: 'You assigned to a name that was never declared. Declare it once with let, then assign.' },
+  { message: '"x" is already defined here - use a different name or assign it', fix: 'let declares a name once. To change it, write x = … without let.' },
   { message: 'Only variables and vars.<name> can be assigned', fix: 'Only variables and automation variables are assignable. Records are read-only snapshots; post() is how you change the ledger.' },
-  { message: 'Unknown function "print" — check the manual, or define it with fn print(...)…end', fix: 'Printing is log(). The message lists the nearest names the language does have.' },
+  { message: 'Unknown function "print" - check the manual, or define it with fn print(...)…end', fix: 'Printing is log(). The message lists the nearest names the language does have.' },
   { message: 'Unknown method ".toFixed()" on number', fix: 'The method does not exist for that value, or the value on the left is not the type the method needs. Use the function form from the reference.' },
   { message: '"value" has no field "len"', fix: 'Reading .field only works on a record. Lists count with len(list), not accounts.len.' },
   { message: 'No field "nope"', fix: 'record["key"] must name a real key. record.key answers nothing instead, which is how an optional field is checked.' },
@@ -384,21 +384,21 @@ const TROUBLES: { message: string; fix: string }[] = [
   { message: 'first() was given an empty list · last() was given an empty list', fix: 'An empty list has no ends. Guard with len(list) > 0.' },
   { message: 'keys() needs a record · slice() needs text or a list', fix: 'The value on the left is not what the function reads. Look at the type with type(value).' },
   { message: 'for needs a list to loop over, for example for a in accounts', fix: 'A for loop needs a list. Loop over split(text, " ") or range(0, len(text)) instead.' },
-  { message: 'range() needs a step other than 0 · range() produced more than 10,000 values', fix: 'Give range a real step and a span under 10,000 — a bigger list is a loop, not a range.' },
+  { message: 'range() needs a step other than 0 · range() produced more than 10,000 values', fix: 'Give range a real step and a span under 10,000 - a bigger list is a loop, not a range.' },
   { message: 'f() takes 2 values, you passed 1', fix: 'Call your fn with every parameter it names. There are no optional parameters.' },
-  { message: '"2026-2-6" is not a date — write dates as "YYYY-MM-DD"', fix: 'Dates are strictly YYYY-MM-DD with leading zeros. Format the pieces first: yearOf(…) + "-0" + monthOf(…).' },
-  { message: 'No account named "HDFC" — you have HDFC Savings, HDFC Card', fix: 'Use an account name exactly as the Accounts page shows it. The message names the closest ones you have.' },
+  { message: '"2026-2-6" is not a date - write dates as "YYYY-MM-DD"', fix: 'Dates are strictly YYYY-MM-DD with leading zeros. Format the pieces first: yearOf(…) + "-0" + monthOf(…).' },
+  { message: 'No account named "HDFC" - you have HDFC Savings, HDFC Card', fix: 'Use an account name exactly as the Accounts page shows it. The message names the closest ones you have.' },
   { message: 'No budget / goal / loan / investment named "X"', fix: 'The plan or holding name must match exactly what the page shows. Look it up once in a rehearsal.' },
-  { message: 'The goal "Goa trip" has no linked account — link one on the Goals page', fix: 'goalContribute() moves real money, so the goal needs an account to move it into.' },
-  { message: 'goalContribute() needs a source account — you have no other asset account', fix: 'Name the account to take the money from, or create a second asset account.' },
+  { message: 'The goal "Goa trip" has no linked account - link one on the Goals page', fix: 'goalContribute() moves real money, so the goal needs an account to move it into.' },
+  { message: 'goalContribute() needs a source account - you have no other asset account', fix: 'Name the account to take the money from, or create a second asset account.' },
   { message: 'The transaction lines must sum to zero (debits positive, credits negative)', fix: 'Debits are positive and credits negative, and both sides must be equal. paise() both sides from one amount.' },
   { message: 'A transaction needs at least two lines (one debit, one credit)', fix: 'post() needs both sides, even when one amount is 0.' },
-  { message: 'Each post() line needs { account, amount } · needs an account name · needs a numeric amount', fix: 'Each line is a record with exactly those two keys. amountPaise is not read — the key is amount, in paise.' },
+  { message: 'Each post() line needs { account, amount } · needs an account name · needs a numeric amount', fix: 'Each line is a record with exactly those two keys. amountPaise is not read - the key is amount, in paise.' },
   { message: 'post() needs (description, lines) or a record { description, lines }', fix: 'Pass the description and the list, or one record with both keys.' },
-  { message: 'notify() needs a title', fix: 'notify(title, message) — the title is required, the message may be empty.' },
+  { message: 'notify() needs a title', fix: 'notify(title, message) - the title is required, the message may be empty.' },
   { message: 'A run may post at most 100 transactions · may send at most 20 notifications', fix: 'The cap protects the ledger from a loop that posts on every pass. Batch inside the script instead of posting per row.' },
-  { message: 'Script exceeded its step budget of 100000 steps — check for a loop that never ends', fix: 'A while condition never becomes false. Change a variable inside the loop and confirm the exit on a rehearsal.' },
-  { message: 'Too many nested calls while running f() — is it calling itself forever?', fix: 'Calls may nest 32 deep. Give the recursion a base case that returns before it calls itself.' },
+  { message: 'Script exceeded its step budget of 100000 steps - check for a loop that never ends', fix: 'A while condition never becomes false. Change a variable inside the loop and confirm the exit on a rehearsal.' },
+  { message: 'Too many nested calls while running f() - is it calling itself forever?', fix: 'Calls may nest 32 deep. Give the recursion a base case that returns before it calls itself.' },
   { message: 'break only works inside a loop · continue only works inside a loop · return only works inside a function', fix: 'Move the statement into the block it belongs to, or take it out.' },
 ];
 
@@ -504,7 +504,7 @@ const DATA_MODULES: DataModule[] = [
       { code: 'for a in accounts … end', note: 'One account per pass.' },
       { code: 'account("HDFC Savings")', note: 'One record by exact name, case-insensitive. On a miss the error lists the names you do have.' },
       { code: 'balance("HDFC Savings")', note: 'Just that account balancePaise, as a number.' },
-      { code: 'hasAccount("HDFC Savings")', note: 'true or false — the guard to put before a post().' },
+      { code: 'hasAccount("HDFC Savings")', note: 'true or false - the guard to put before a post().' },
       { code: 'accounts.where("type", "LIABILITY")', note: 'Filter with an exact match. where() is exact, not a substring search.' },
     ],
     fields: [
@@ -856,7 +856,7 @@ export function FinScriptManualPage() {
             <Section id="start" title="Start here" icon={<Sparkles className="h-5 w-5" />}>
               <p>
                 Every script begins with <code className="whitespace-nowrap font-mono text-foreground">#finScript</code> on line 1. That line is
-                required — a script without it is rejected at save time, so pasted JavaScript can never run by accident.
+                required - a script without it is rejected at save time, so pasted JavaScript can never run by accident.
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {[
@@ -918,11 +918,11 @@ log("Joined: " + join(names, ", "))`}
             <Section id="operators" title="Operators, precedence and truth" icon={<Code2 className="h-5 w-5" />}>
               <p>
                 The operators are the arithmetic ones, the comparisons and the three word operators. They bind in a fixed order, so you rarely need
-                brackets — but when two readings are possible, brackets are cheaper than a bug.
+                brackets - but when two readings are possible, brackets are cheaper than a bug.
               </p>
               <div className="ed-hair my-1" />
               {[
-                { op: 'not', binds: 'tightest — one value to its right', ex: 'not false and true  →  true' },
+                { op: 'not', binds: 'tightest - one value to its right', ex: 'not false and true  →  true' },
                 { op: '-  (unary)', binds: 'one value to its right', ex: 'text(-3 + 1)  →  -2' },
                 { op: '*  /  %', binds: 'left to right, over + and -', ex: '1 + 2 * 3  →  7' },
                 { op: '+  -', binds: 'left to right', ex: '10 - 4 - 3  →  3' },
@@ -955,7 +955,7 @@ log("Joined: " + join(names, ", "))`}
                 <code className="whitespace-nowrap font-mono text-foreground">+</code> does read numeric text:{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">"5" * 2</code> is{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">10</code>, which is why a variable typed as{' '}
-                <code className="whitespace-nowrap font-mono text-foreground">"25000"</code> still multiplies — but{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">"25000"</code> still multiplies - but{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">number()</code> says what you mean.
               </p>
               <p className="text-[12.5px]">
@@ -979,7 +979,7 @@ if null
   log("never")
 end
 
-// everything else is true — including the text "0" and -1
+// everything else is true - including the text "0" and -1
 if "0"
   log("text zero is true")
 end
@@ -987,7 +987,7 @@ end
 // the classic trap: text + number is text
 log(2 + 3 + "!" )                // 5!      numbers add, then the text joins
 log("Total: " + 250000)          // Total: 250000   a text left side joins
-log("100" + 50)                  // 10050   — not 150
+log("100" + 50)                  // 10050   - not 150
 log(formatINR(250000))           // ₹2,500.00  (formatINR wants paise)`}
               />
             </Section>
@@ -1056,7 +1056,7 @@ log(text(shareOfTotal(2500, 10000)) + "%")`}
                     ['for row in module … end', 'Walk the whole list, one record per pass.'],
                     [
                       '.where("field", value)  .sortBy("field")  .map("field")  .sumBy("field")  .unique("field")',
-                      'List methods — the full table is under Methods. where() matches exactly; len(), first() and last() take any list.',
+                      'List methods - the full table is under Methods. where() matches exactly; len(), first() and last() take any list.',
                     ],
                   ].map(([code, note]) => (
                     <div key={code} className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[330px_1fr]">
@@ -1095,7 +1095,7 @@ end`}
                       <code className="font-mono text-[12px] text-foreground">{module.name}</code>
                       <span className="text-[11.5px] text-muted-foreground">
                         <span className="font-mono uppercase tracking-[0.06em]">{module.kind}</span>
-                        {' — '}
+                        {' - '}
                         {module.access[0].note}
                       </span>
                     </a>
@@ -1110,8 +1110,8 @@ end`}
               <div className="rounded-panel border border-border bg-surface px-3 py-2.5 text-[12.5px]">
                 <span className="font-medium text-foreground">Rules that hold everywhere.</span> Money is always a whole number
                 of paise, dates are always YYYY-MM-DD text, and a field never changes name or type during a run. A module with no
-                data (no goals, no loans) is an empty list, not an error. A name lookup that misses — account, budget, goal, loan,
-                investment — stops the run and lists the names you do have. Modules are read-only snapshots: the only way to change
+                data (no goals, no loans) is an empty list, not an error. A name lookup that misses - account, budget, goal, loan,
+                investment - stops the run and lists the names you do have. Modules are read-only snapshots: the only way to change
                 your money is <code className="whitespace-nowrap font-mono text-foreground">post()</code>.
               </div>
             </Section>
@@ -1120,7 +1120,7 @@ end`}
               <p>
                 A method is a function written after a dot. <code className="whitespace-nowrap font-mono text-foreground">x.upper()</code> is exactly
                 the same call as <code className="whitespace-nowrap font-mono text-foreground">upper(x)</code>: the value on the left becomes the first
-                argument. That is the whole rule — nothing else changes, and there are no lambdas, so a step that a function cannot express is a{' '}
+                argument. That is the whole rule - nothing else changes, and there are no lambdas, so a step that a function cannot express is a{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">for</code> loop with an accumulator.
               </p>
               <div className="overflow-hidden rounded-panel border border-border">
@@ -1129,7 +1129,7 @@ end`}
                     {
                       kind: 'Text',
                       items: '.upper()  .lower()  .trim()  .split(sep?)  .replace(find, with)  .startsWith(p)  .endsWith(p)  .contains(x)  .slice(from, to?)',
-                      note: 'split() defaults to a single space and returns a list; slice() counts characters from 0 and accepts a negative start. Text has contains() but no indexOf() — that one is for lists.',
+                      note: 'split() defaults to a single space and returns a list; slice() counts characters from 0 and accepts a negative start. Text has contains() but no indexOf() - that one is for lists.',
                     },
                     {
                       kind: 'List',
@@ -1139,7 +1139,7 @@ end`}
                     {
                       kind: 'List of records',
                       items: '.map("field")  .where("field", value)  .sortBy("field")  .sumBy("field")  .avgBy("field")  .unique("field"?)',
-                      note: 'map() turns a list of records into a list of that field. where() keeps the records whose field equals the value exactly — the same field on the text side is fine, so where("date", today()) works.',
+                      note: 'map() turns a list of records into a list of that field. where() keeps the records whose field equals the value exactly - the same field on the text side is fine, so where("date", today()) works.',
                     },
                     {
                       kind: 'Numbers',
@@ -1183,7 +1183,7 @@ end
 log("Due this week: " + formatINR(due))`}
               />
               <p className="text-[12.5px]">
-                A method that the value does not have stops the run —{' '}
+                A method that the value does not have stops the run -{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">[1].keys()</code> answers “Unknown method ".keys()" on a list”
                 rather than returning nothing, because a typo should be visible.
               </p>
@@ -1192,7 +1192,7 @@ log("Due this week: " + formatINR(due))`}
             <Section id="actions" title="Actions: make something happen" icon={<Zap className="h-5 w-5" />}>
               <p>
                 A rehearsal reports what would happen and writes nothing. A real run checks every account name in the script first, then
-                hands each post to the ledger as a complete double-entry transaction — so a misspelled account name means nothing is
+                hands each post to the ledger as a complete double-entry transaction - so a misspelled account name means nothing is
                 written at all, while a post that fails later leaves the entries before it applied and stops the rest.
               </p>
               <CodeBlock
@@ -1259,10 +1259,10 @@ goalContribute("Goa trip", paise(2000))`}
                 ))
               )}
               <p className="text-[12.5px]">
-                The same functions are available as methods — <code className="whitespace-nowrap font-mono text-foreground">"a,b".split(",")</code>,{' '}
+                The same functions are available as methods - <code className="whitespace-nowrap font-mono text-foreground">"a,b".split(",")</code>,{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">names.join(", ")</code>,{' '}
                 <code className="whitespace-nowrap font-mono text-foreground">rows.sortBy("amountPaise")</code>,{' '}
-                <code className="whitespace-nowrap font-mono text-foreground">rows.where("name", "Food")</code> — with the full list under{' '}
+                <code className="whitespace-nowrap font-mono text-foreground">rows.where("name", "Food")</code> - with the full list under{' '}
                 <a href="#methods" className="text-primary underline underline-offset-2 hover:no-underline">
                   Methods
                 </a>
@@ -1293,7 +1293,7 @@ goalContribute("Goa trip", paise(2000))`}
             <Section id="trouble" title="When it breaks" icon={<AlertTriangle className="h-5 w-5" />}>
               <p>
                 finScript always names the line and says what it expected. These are the messages the interpreter can throw,
-                with the fix that clears each one — a rehearsal is the fastest way to meet the ones your script can reach.
+                with the fix that clears each one - a rehearsal is the fastest way to meet the ones your script can reach.
               </p>
               <div className="overflow-hidden rounded-panel border border-border">
                 <div className="divide-y divide-border/60 px-3">
@@ -1317,7 +1317,7 @@ goalContribute("Goa trip", paise(2000))`}
                   steps”.
                 </li>
                 <li>
-                  Blocks may nest 64 deep and function calls 32 deep — recursion is allowed, runaway recursion is not.
+                  Blocks may nest 64 deep and function calls 32 deep - recursion is allowed, runaway recursion is not.
                 </li>
                 <li>
                   A script is at most 20,000 characters. An automation variable holds text up to 200 characters or a number; a secret
@@ -1326,7 +1326,7 @@ goalContribute("Goa trip", paise(2000))`}
                 <li>
                   Account names are resolved once, before anything is written: one unknown name in any line means the whole run posts
                   nothing and fails with <code className="whitespace-nowrap font-mono text-foreground">No account matches "…"</code>. After
-                  that, each post is its own ledger transaction — posts already made stay if a later one fails, and the run is marked
+                  that, each post is its own ledger transaction - posts already made stay if a later one fails, and the run is marked
                   FAILED with the message that stopped it.
                 </li>
                 <li>
@@ -1336,7 +1336,7 @@ goalContribute("Goa trip", paise(2000))`}
                 </li>
                 <li>Three failed real runs in a row pause the automation; a rehearsal never counts, and success resets the count.</li>
                 <li>The kill switch pauses schedules, events and webhooks for the whole account; rehearsals still work.</li>
-                <li>Secrets are injected per automation and are never shown again in the UI. Printing one writes it to the run log — do not do that.</li>
+                <li>Secrets are injected per automation and are never shown again in the UI. Printing one writes it to the run log - do not do that.</li>
                 <li>Saving is blocked while the script has no <code className="whitespace-nowrap font-mono text-foreground">#finScript</code> line or has a syntax error, so a broken script never replaces a working one.</li>
               </ul>
             </Section>
@@ -1492,7 +1492,7 @@ end`}
                             <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Would notify</p>
                             {result.notifications.map((entry, index) => (
                               <p key={`${entry.title}-${index}`} className="text-[12px] text-foreground">
-                                {entry.title} — {entry.message}
+                                {entry.title} - {entry.message}
                               </p>
                             ))}
                           </div>

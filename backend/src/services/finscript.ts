@@ -2,7 +2,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 /**
- * finScript — the fynd.money automation language.
+ * finScript - the fynd.money automation language.
  *
  * One statement per line, English keywords, no JavaScript. The parser builds a
  * small tree and the interpreter walks it; there is no eval surface, no
@@ -184,11 +184,11 @@ class FinError extends Error {
     }
 }
 
-/** Thrown by `break` — caught by the enclosing loop, an error at the root. */
+/** Thrown by `break` - caught by the enclosing loop, an error at the root. */
 class BreakSignal {}
-/** Thrown by `continue` — caught by the enclosing loop. */
+/** Thrown by `continue` - caught by the enclosing loop. */
 class ContinueSignal {}
-/** Thrown by `return` — caught by the call that entered the function. */
+/** Thrown by `return` - caught by the call that entered the function. */
 class ReturnSignal {
     constructor(readonly value: Value) {}
 }
@@ -259,7 +259,7 @@ function tokenise(source: string): Token[] {
                         cursor += 1;
                     }
                 }
-                if (cursor >= rest.length) throw new FinError('Unterminated string — close the quote', line);
+                if (cursor >= rest.length) throw new FinError('Unterminated string - close the quote', line);
                 tokens.push({ kind: 'str', value: body, line });
                 rest = rest.slice(cursor + 1);
                 continue;
@@ -716,7 +716,7 @@ class Parser {
     }
 
     /**
-     * "You spent {formatINR(spent)} on food" — the braces hold any expression.
+     * "You spent {formatINR(spent)} on food" - the braces hold any expression.
      * A literal brace is written `\{`.
      */
     private stringExpr(raw: string, line: number): Expr {
@@ -807,7 +807,7 @@ function formatPaiseAsINR(paise: number): string {
 
 function parseIsoDate(text: string, line: number): Date {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text.trim());
-    if (!match) throw new FinError(`"${text}" is not a date — write dates as "YYYY-MM-DD"`, line);
+    if (!match) throw new FinError(`"${text}" is not a date - write dates as "YYYY-MM-DD"`, line);
     const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
     if (Number.isNaN(date.getTime())) throw new FinError(`"${text}" is not a date`, line);
     return date;
@@ -869,7 +869,7 @@ class Interpreter {
     private tick(line: number, cost = 1): void {
         this.steps += Math.max(1, Math.trunc(cost));
         if (this.steps > this.maxSteps) {
-            throw new FinError(`Script exceeded its step budget of ${this.maxSteps} steps — check for a loop that never ends`, line);
+            throw new FinError(`Script exceeded its step budget of ${this.maxSteps} steps - check for a loop that never ends`, line);
         }
         if (Date.now() - this.startedAt > this.maxWallMs) {
             throw new FinError(`Script exceeded wall-clock time limit of ${this.maxWallMs}ms`, line);
@@ -925,7 +925,7 @@ class Interpreter {
         switch (statement.t) {
             case 'let': {
                 if (scope.values.has(statement.name)) {
-                    throw new FinError(`"${statement.name}" is already defined here — use a different name or assign it`, statement.line);
+                    throw new FinError(`"${statement.name}" is already defined here - use a different name or assign it`, statement.line);
                 }
                 const value = this.evaluate(statement.value, scope);
                 // A name declared in an enclosing block keeps its home there:
@@ -938,7 +938,7 @@ class Interpreter {
             case 'assign': {
                 const [root, ...rest] = statement.path;
                 const found = lookup(scope, root);
-                if (!found.ok) throw new FinError(`Unknown name "${root}" — define it with let first`, statement.line);
+                if (!found.ok) throw new FinError(`Unknown name "${root}" - define it with let first`, statement.line);
                 if (rest.length === 0) {
                     let target: Scope | null = scope;
                     while (target && !target.values.has(root)) target = target.parent;
@@ -1025,12 +1025,12 @@ class Interpreter {
 
     private callUserFunction(name: string, args: Value[], line: number): Value {
         const fn = this.functions.get(name);
-        if (!fn) throw new FinError(`Unknown function "${name}" — check the manual for the list of functions`, line);
+        if (!fn) throw new FinError(`Unknown function "${name}" - check the manual for the list of functions`, line);
         if (args.length !== fn.params.length) {
             throw new FinError(`${name}() takes ${fn.params.length} value${fn.params.length === 1 ? '' : 's'}, you passed ${args.length}`, line);
         }
         if (this.callDepth >= MAX_CALL_DEPTH) {
-            throw new FinError(`Too many nested calls while running ${name}() — is it calling itself forever?`, line);
+            throw new FinError(`Too many nested calls while running ${name}() - is it calling itself forever?`, line);
         }
         const local: Scope = { values: new Map(), parent: this.globals };
         fn.params.forEach((param, index) => local.values.set(param, args[index]));
@@ -1095,7 +1095,7 @@ class Interpreter {
         const account = this.env.accounts.find((row) => row.name.toLowerCase() === query.toLowerCase());
         if (!account) {
             const known = this.env.accounts.slice(0, 8).map((row) => `"${row.name}"`).join(', ');
-            throw new FinError(`No account named "${query}"${known ? ` — you have ${known}` : ''}`, line);
+            throw new FinError(`No account named "${query}"${known ? ` - you have ${known}` : ''}`, line);
         }
         return account;
     }
@@ -1605,7 +1605,7 @@ class Interpreter {
                 const account = this.stringify(first);
                 const category = this.stringify(args[1] ?? '');
                 const amount = this.requireNumber(args[2] ?? 0, line, 'spend() third value');
-                const description = this.stringify(args[3] ?? `Spend — ${category}`);
+                const description = this.stringify(args[3] ?? `Spend - ${category}`);
                 this.buildPost(description, [
                     { account: category, amountPaise: BigInt(Math.round(amount)) },
                     { account, amountPaise: BigInt(-Math.round(amount)) },
@@ -1617,7 +1617,7 @@ class Interpreter {
                 const account = this.stringify(first);
                 const category = this.stringify(args[1] ?? '');
                 const amount = this.requireNumber(args[2] ?? 0, line, 'earn() third value');
-                const description = this.stringify(args[3] ?? `Income — ${category}`);
+                const description = this.stringify(args[3] ?? `Income - ${category}`);
                 this.buildPost(description, [
                     { account, amountPaise: BigInt(Math.round(amount)) },
                     { account: category, amountPaise: BigInt(-Math.round(amount)) },
@@ -1640,14 +1640,14 @@ class Interpreter {
                 const query = this.stringify(first);
                 const goal = this.findRecord(env.goals, query);
                 if (!goal) throw new FinError(`No goal named "${query}"`, line);
-                if (!goal.account) throw new FinError(`The goal "${goal.name}" has no linked account — link one on the Goals page`, line);
+                if (!goal.account) throw new FinError(`The goal "${goal.name}" has no linked account - link one on the Goals page`, line);
                 const amount = this.requireNumber(args[1] ?? 0, line, 'goalContribute() second value');
                 const from = typeof args[2] === 'string'
                     ? args[2]
                     : [...env.accounts]
                         .filter((account) => account.type === 'ASSET' && account.name !== goal.account)
                         .sort((a, b) => b.balancePaise - a.balancePaise)[0]?.name;
-                if (!from) throw new FinError('goalContribute() needs a source account — you have no other asset account', line);
+                if (!from) throw new FinError('goalContribute() needs a source account - you have no other asset account', line);
                 this.buildPost(`Goal: ${goal.name}`, [
                     { account: goal.account, amountPaise: BigInt(Math.round(amount)) },
                     { account: from, amountPaise: BigInt(-Math.round(amount)) },
@@ -1674,7 +1674,7 @@ class Interpreter {
                 const result = this.pure(name, args, line);
                 if (result === NOT_BUILTIN) {
                     if (this.functions.has(name)) return this.callUserFunction(name, args, line);
-                    throw new FinError(`Unknown function "${name}" — check the manual, or define it with fn ${name}(...)...end`, line);
+                    throw new FinError(`Unknown function "${name}" - check the manual, or define it with fn ${name}(...)...end`, line);
                 }
                 return result;
             }
@@ -1810,7 +1810,7 @@ class Interpreter {
                 const [root, ...rest] = expr.path;
                 const found = lookup(scope, root);
                 if (!found.ok) {
-                    throw new FinError(`Unknown name "${root}" — check the spelling, or define it with let`, expr.line);
+                    throw new FinError(`Unknown name "${root}" - check the spelling, or define it with let`, expr.line);
                 }
                 let value: Value = found.value;
                 for (const field of rest) {
@@ -1964,7 +1964,7 @@ function makeGlobals(env: FinScriptEnv): Scope {
 
 /**
  * Parses and runs one finScript program. All host data comes in through `env`
- * and every write leaves through the returned logs, posts and notifications —
+ * and every write leaves through the returned logs, posts and notifications -
  * the interpreter holds no reference to the database or the file system.
  */
 function stripDirective(source: string): { body: string } {

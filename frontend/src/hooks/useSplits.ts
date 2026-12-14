@@ -250,7 +250,7 @@ export function useRespondToInvite() {
       const unposted = data.unpostedSharedCount ?? 0;
       toast.success(
         unposted > 0
-          ? `Joined the group — ${unposted} existing shared ${unposted === 1 ? 'expense is' : 'expenses are'} ready to post to your books`
+          ? `Joined the group - ${unposted} existing shared ${unposted === 1 ? 'expense is' : 'expenses are'} ready to post to your books`
           : 'Joined the group'
       );
     },
@@ -271,7 +271,7 @@ export function useInviteByEmail() {
     onSuccess: (data) => {
       invalidate(queryClient);
       if (data.inviteStatus === 'fynd_invite_sent') {
-        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join fynd.money first — group invite sends automatically once they join.`);
+        toast.success(`Invited ${data.invitedEmail ?? 'them'} to join fynd.money first - group invite sends automatically once they join.`);
       } else {
         toast.success(`Invitation sent to ${data.invitedEmail ?? 'member'}`);
       }

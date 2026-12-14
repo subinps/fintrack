@@ -892,7 +892,7 @@ export function ProfileTab({
                   <div className="space-y-0.5">
                     <p className="text-sm font-medium text-foreground">Privacy mode (blur amounts)</p>
                     <p className="text-xs text-muted-foreground">
-                      Blurs rupee totals on screen until hovered — handy when screen sharing.
+                      Blurs rupee totals on screen until hovered - handy when screen sharing.
                     </p>
                   </div>
                   <Switch
@@ -1806,7 +1806,7 @@ function SensitiveVerificationBlock({
         </div>
       ) : (
         <p className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-xs text-muted-foreground">
-          Signed in via Google with no password set — verify via email OTP, or create a password in Account & Security.
+          Signed in via Google with no password set - verify via email OTP, or create a password in Account & Security.
         </p>
       )}
 

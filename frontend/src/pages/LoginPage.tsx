@@ -313,7 +313,7 @@ export function LoginPage() {
                                 </h2>
                                 <p className="mt-3 text-[13.5px] leading-relaxed text-white/85">
                                     {isLogin
-                                        ? 'fynd.money finds where your money went — your balances, cash flow and investments wait on your ledger.'
+                                        ? 'fynd.money finds where your money went - your balances, cash flow and investments wait on your ledger.'
                                         : 'fynd.money finds where your money went. One clean workspace for daily spending, accounts, budgets and holdings.'}
                                 </p>
 

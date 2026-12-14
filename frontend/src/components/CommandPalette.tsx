@@ -54,7 +54,7 @@ const inr = new Intl.NumberFormat('en-IN', {
 
 const money = (value: string | number | null | undefined) => {
   const numeric = Number(value ?? 0);
-  return Number.isFinite(numeric) ? inr.format(numeric) : '—';
+  return Number.isFinite(numeric) ? inr.format(numeric) : '-';
 };
 
 export function CommandPalette({

@@ -279,7 +279,7 @@ export function RecurringTab() {
         />
         <StatCard
           label={`Balance in ${days} days`}
-          value={endBalance === null ? '—' : formatINR(Math.round(endBalance * 100), { compact: true })}
+          value={endBalance === null ? '-' : formatINR(Math.round(endBalance * 100), { compact: true })}
           hint="After scheduled money"
           onClick={() => setStatView('balance')}
         />
@@ -436,7 +436,7 @@ export function RecurringTab() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        title={rule.isActive ? 'Pause this rule — nothing more is posted until you resume' : 'Resume this rule — it picks up the next scheduled date'}
+                        title={rule.isActive ? 'Pause this rule - nothing more is posted until you resume' : 'Resume this rule - it picks up the next scheduled date'}
                         aria-label={rule.isActive ? `Pause ${rule.name}` : `Resume ${rule.name}`}
                         onClick={() => runAction(rule.id, rule.isActive ? 'pause' : 'resume')}
                       >
@@ -445,7 +445,7 @@ export function RecurringTab() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        title="Skip the next date only — the rule stays active from the one after"
+                        title="Skip the next date only - the rule stays active from the one after"
                         aria-label={`Skip next ${rule.name}`}
                         onClick={() => runAction(rule.id, 'skip-next')}
                       >
@@ -653,7 +653,7 @@ export function RecurringTab() {
                 <div className="flex items-baseline justify-between gap-3 pt-3">
                   <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-muted-foreground">In {days} days</span>
                   <span className={`mono text-[13px] font-semibold ${(endBalance ?? 0) < 0 ? 'text-destructive' : 'text-foreground'}`}>
-                    {endBalance === null ? '—' : formatINR(Math.round(endBalance * 100))}
+                    {endBalance === null ? '-' : formatINR(Math.round(endBalance * 100))}
                   </span>
                 </div>
               </>

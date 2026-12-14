@@ -29,7 +29,7 @@ You get:
 - **Shared expenses**: groups, members, expenses and settlements that post back to the ledger.
 - **Statement import** from XLSX, with preview, commit, auto-categorisation rules and saved filter views.
 - **Attachments** (receipts) on transactions and a full export/import of your data.
-- **MCP server** exposing 68 tools to Claude, Cursor or any MCP client — every feature, not just the ledger — with draft writes you approve in the app.
+- **MCP server** exposing 68 tools to Claude, Cursor or any MCP client - every feature, not just the ledger - with draft writes you approve in the app.
 - **Mobile app** with offline-first SQLite, biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
 
 ## Who it is for
@@ -185,51 +185,51 @@ AI provider API keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, 
 
 The web dashboard has 18 sections, in the order the sidebar shows them.
 
-**Overview** — net worth, allocation, momentum, recent activity. A help panel ("How this page works") sits at the top of every section.
+**Overview** - net worth, allocation, momentum, recent activity. A help panel ("How this page works") sits at the top of every section.
 
-**Income & Expenses** — month-over-month flow, category breakdown, trend against budget.
+**Income & Expenses** - month-over-month flow, category breakdown, trend against budget.
 
-**Budgets & Goals** — budgets with per-category items and templates, a summary of remaining amounts, safe-to-spend for the rest of the period, and threshold alerts. Goals track contributions, with an auto-contribute option.
+**Budgets & Goals** - budgets with per-category items and templates, a summary of remaining amounts, safe-to-spend for the rest of the period, and threshold alerts. Goals track contributions, with an auto-contribute option.
 
-**Investments** — holdings per investment account, market value, gain/loss, portfolio performance, price refresh.
+**Investments** - holdings per investment account, market value, gain/loss, portfolio performance, price refresh.
 
-**Bank & Cash** — balances per account, account detail with ledger and export.
+**Bank & Cash** - balances per account, account detail with ledger and export.
 
-**Insights** — global search across transactions and notes, generated observations, and a digest.
+**Insights** - global search across transactions and notes, generated observations, and a digest.
 
-**Transactions** — filtered list with tags, date range, bulk actions; create and edit with multi-split support; history per transaction; soft delete and restore from Trash.
+**Transactions** - filtered list with tags, date range, bulk actions; create and edit with multi-split support; history per transaction; soft delete and restore from Trash.
 
-**Reconcile** — pick an account, tick the ledger lines that appear on your statement, enter the statement balance, and complete the reconciliation. Completing writes one adjustment entry for the difference so the ledger matches the statement; undo reverses it.
+**Reconcile** - pick an account, tick the ledger lines that appear on your statement, enter the statement balance, and complete the reconciliation. Completing writes one adjustment entry for the difference so the ledger matches the statement; undo reverses it.
 
-**Recurring** — rules with a forecast of upcoming occurrences, suggestions derived from existing transactions, pause/resume, skip the next occurrence, run now, and edits to a single occurrence without touching the rule.
+**Recurring** - rules with a forecast of upcoming occurrences, suggestions derived from existing transactions, pause/resume, skip the next occurrence, run now, and edits to a single occurrence without touching the rule.
 
-**Automations** — trigger/condition/action scripts evaluated on ledger events, with template starters, a settings panel, version history with restore, a manual run, a per-automation run log, and a sweep endpoint for catching up.
+**Automations** - trigger/condition/action scripts evaluated on ledger events, with template starters, a settings panel, version history with restore, a manual run, a per-automation run log, and a sweep endpoint for catching up.
 
-**Chart of Accounts** — the categories and accounts that structure every report; reorder accounts to control presentation.
+**Chart of Accounts** - the categories and accounts that structure every report; reorder accounts to control presentation.
 
-**Trash** — soft-deleted transactions, restorable in one click.
+**Trash** - soft-deleted transactions, restorable in one click.
 
-**Debts** — loan and credit-card accounts in one view, amortisation schedules with an extra-payment scenario, rate and tenure edits, and per-account terms (EMI, due day, statement day, credit limit).
+**Debts** - loan and credit-card accounts in one view, amortisation schedules with an extra-payment scenario, rate and tenure edits, and per-account terms (EMI, due day, statement day, credit limit).
 
-**Shared** — expense groups: members, shared expenses, settlements, and posting a group expense into your own ledger.
+**Shared** - expense groups: members, shared expenses, settlements, and posting a group expense into your own ledger.
 
-**Reports** — profit and loss, balance sheet, cash flow, trial balance, each exportable to XLSX or CSV.
+**Reports** - profit and loss, balance sheet, cash flow, trial balance, each exportable to XLSX or CSV.
 
-**Tax** — Indian financial-year profile, regime comparison, deduction tracking, summary for filing.
+**Tax** - Indian financial-year profile, regime comparison, deduction tracking, summary for filing.
 
-**Connect AI** — create MCP tokens, copy a ready-made client config, and review pending draft writes under Drafts.
+**Connect AI** - create MCP tokens, copy a ready-made client config, and review pending draft writes under Drafts.
 
-**Profile** — password change, email verification state, data export, and account deletion.
+**Profile** - password change, email verification state, data export, and account deletion.
 
 ### Platform capabilities worth knowing
 
-- **Attachments** — receipts uploaded per transaction, stored and served through the API.
-- **Statement import** — XLSX template, account import, preview then commit, rules that auto-categorise on import, and saved views.
-- **Data export/import** — a full JSON export and a matching import, for migration and backups.
-- **Notifications** — in-app inbox with unread counts and per-item read state; budget alerts and recurring reminders land here.
-- **Price cache** — market prices are cached for 15 minutes before an external lookup.
-- **Health** — `/health` and `/api/health` for uptime probes.
-- **Customisation** — theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser.
+- **Attachments** - receipts uploaded per transaction, stored and served through the API.
+- **Statement import** - XLSX template, account import, preview then commit, rules that auto-categorise on import, and saved views.
+- **Data export/import** - a full JSON export and a matching import, for migration and backups.
+- **Notifications** - in-app inbox with unread counts and per-item read state; budget alerts and recurring reminders land here.
+- **Price cache** - market prices are cached for 15 minutes before an external lookup.
+- **Health** - `/health` and `/api/health` for uptime probes.
+- **Customisation** - theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser.
 
 ## API
 

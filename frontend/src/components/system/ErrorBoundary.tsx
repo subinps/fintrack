@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
                     </div>
                     <h2 className="text-lg font-semibold tracking-tight text-foreground">This screen hit an error</h2>
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                        Your data is safe. Reload to try this window again — if it keeps happening, tell us what you were doing.
+                        Your data is safe. Reload to try this window again - if it keeps happening, tell us what you were doing.
                     </p>
                     <button
                         type="button"

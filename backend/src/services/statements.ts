@@ -203,7 +203,7 @@ export function sheetToRows(sheet: ExcelJS.Worksheet): string[][] {
 export async function readFile(file: { buffer: Buffer; originalname: string }): Promise<Reading> {
     const name = (file.originalname || '').toLowerCase();
     if (name.endsWith('.xls') && !name.endsWith('.xlsx')) {
-        throw new Error('Legacy .xls files are not supported — save the sheet as .xlsx or CSV and upload it again.');
+        throw new Error('Legacy .xls files are not supported - save the sheet as .xlsx or CSV and upload it again.');
     }
     if (name.endsWith('.xlsx')) {
         const workbook = await loadSafeWorkbook(file.buffer);

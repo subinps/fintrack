@@ -192,7 +192,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
       if (typeof result.balanced === 'boolean') {
         toast.success(
           result.balanced
-            ? `Reconciled ${result.reconciled} ${result.reconciled === 1 ? 'line' : 'lines'} — your balance matches the statement.`
+            ? `Reconciled ${result.reconciled} ${result.reconciled === 1 ? 'line' : 'lines'} - your balance matches the statement.`
             : `Reconciled ${result.reconciled} lines. Still ${money(result.difference)} off the statement.`
         );
       } else {
@@ -210,7 +210,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
         <Stat label="Cleared balance" value={summaryLoading ? null : money(summary?.clearedBalance)} hint="matches the bank so far" />
         <Stat
           label="Statement difference"
-          value={summaryLoading ? null : difference === null ? '—' : money(difference)}
+          value={summaryLoading ? null : difference === null ? '-' : money(difference)}
           hint={difference === null ? 'enter the closing balance' : difference === 0 ? 'balanced' : 'adjust or find the gap'}
           tone={difference === null ? 'neutral' : difference === 0 ? 'positive' : 'warning'}
         />
@@ -220,7 +220,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
         <CardHeader className="gap-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base">Uncleared lines — {accountName}</CardTitle>
+              <CardTitle className="text-base">Uncleared lines - {accountName}</CardTitle>
               <CardDescription>Tick the lines that appear on your statement, then enter the closing balance.</CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -508,10 +508,10 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 <tbody className="divide-y divide-border">
                   {preview.rows.slice(0, 200).map((row) => (
                     <tr key={row.index} className={cn(row.error && 'bg-danger-soft/40', row.duplicate && !row.error && 'bg-warning-soft/30')}>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">{row.date || '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">{row.date || '-'}</td>
                       <td className="max-w-[18rem] truncate px-3 py-2 text-foreground">{row.description}</td>
                       <td className={cn('whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums', Number(row.amount) < 0 ? 'text-foreground' : 'text-success')}>
-                        {row.amount ? signed(row.amount) : '—'}
+                        {row.amount ? signed(row.amount) : '-'}
                       </td>
                       <td className="px-3 py-2">
                         {row.error ? (

@@ -304,7 +304,7 @@ export function useRespondToInvite() {
       const unposted = data.unpostedSharedCount ?? 0;
       notify(
         unposted > 0
-          ? `Joined group — ${unposted} existing shared ${unposted === 1 ? 'expense' : 'expenses'} ready to post`
+          ? `Joined group - ${unposted} existing shared ${unposted === 1 ? 'expense' : 'expenses'} ready to post`
           : 'Joined the group',
       );
     },

@@ -112,7 +112,7 @@ export function ErrorState({
           {title}
         </Text>
         <Text variant="body" tone="muted" align="center" style={{ maxWidth: 320 }}>
-          {message ?? 'Check your connection — your data is safe and nothing was changed.'}
+          {message ?? 'Check your connection - your data is safe and nothing was changed.'}
         </Text>
       </View>
       {onRetry ? (

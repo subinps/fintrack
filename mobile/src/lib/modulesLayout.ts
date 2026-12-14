@@ -92,7 +92,7 @@ export const MODULE_PRESETS: readonly {
   {
     id: 'essential',
     label: 'Essentials only',
-    hint: 'Just Overview, Activity & Accounts — zero clutter',
+    hint: 'Just Overview, Activity & Accounts - zero clutter',
     modules: {
       budgets: false,
       investments: false,

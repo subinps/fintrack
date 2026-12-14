@@ -17,8 +17,8 @@ const isOpeningBalance = (account: { name: string; subType: string | null }): bo
 /**
  * The one equity account opening balances post to.
  *
- * Older builds found it by exact name — "Opening Balance Equity" on the server,
- * "Opening Balances" in the phone's local ledger — so a rename or a second client
+ * Older builds found it by exact name - "Opening Balance Equity" on the server,
+ * "Opening Balances" in the phone's local ledger - so a rename or a second client
  * quietly created another one and split equity across both. Match the canonical
  * `opening-balance` key instead, keep the row that already holds the postings, and
  * create the account only when none exists.

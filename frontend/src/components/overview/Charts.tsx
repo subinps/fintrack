@@ -223,7 +223,7 @@ export function NetWorthTrendCard({ months }: { months: number }) {
         <div className="mt-4 flex h-[248px] flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-border/80 text-center">
           <p className="text-[13px] font-medium text-foreground">No history yet</p>
           <p className="max-w-[280px] text-[11.5px] leading-relaxed text-muted-foreground">
-            The line starts with your first transaction — as soon as money moves, every month end shows here.
+            The line starts with your first transaction - as soon as money moves, every month end shows here.
           </p>
         </div>
       ) : (
@@ -346,7 +346,7 @@ export function NetWorthTrendCard({ months }: { months: number }) {
 
           <p className="mt-3 border-t border-border/70 pt-3 text-[11px] leading-snug text-muted-foreground">
             {points.length === 1
-              ? `Only ${first.label} so far — pick a longer window once your ledger has more months.`
+              ? `Only ${first.label} so far - pick a longer window once your ledger has more months.`
               : `Every month end from ${first.label} to now. Balances include liabilities, so a loan payment that moves money does not look like growth.`}
             {data?.liveValuation ? ' Past months value investments at cost; today uses the last market price.' : ''}
           </p>
@@ -453,7 +453,7 @@ export function SpendingDonutCard({
                   slice.change > 5 ? 'text-destructive' : slice.change < -5 ? 'text-success' : 'text-muted-foreground'
                 )}
               >
-                {slice.previous && !slice.name.startsWith('Other') ? formatPct(slice.change, 0) : '—'}
+                {slice.previous && !slice.name.startsWith('Other') ? formatPct(slice.change, 0) : '-'}
               </span>
             </li>
           ))}

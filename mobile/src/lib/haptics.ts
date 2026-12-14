@@ -192,19 +192,19 @@ export async function testHapticChannel(channel: HapticTestChannel): Promise<str
         await selectionHaptic();
         return nativeTouchHaptics()
             ? 'Triggered TouchHaptics.selection()'
-            : 'Triggered JS Vibration(42ms) — TouchHaptics native module NOT loaded in this APK';
+            : 'Triggered JS Vibration(42ms) - TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'impact') {
         await impactHaptic(ExpoHaptics.ImpactFeedbackStyle.Medium);
         return nativeTouchHaptics()
             ? 'Triggered TouchHaptics.impact(medium)'
-            : 'Triggered JS Vibration(48ms) — TouchHaptics native module NOT loaded in this APK';
+            : 'Triggered JS Vibration(48ms) - TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'success') {
         await successHaptic();
         return nativeTouchHaptics()
             ? 'Triggered TouchHaptics.success()'
-            : 'Triggered JS Vibration waveform — TouchHaptics native module NOT loaded in this APK';
+            : 'Triggered JS Vibration waveform - TouchHaptics native module NOT loaded in this APK';
     }
     if (channel === 'rawVibration') {
         const ok = vibrateAndroid(80);

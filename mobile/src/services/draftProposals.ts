@@ -152,7 +152,7 @@ function matchNotificationContext(
       best = n;
     }
   }
-  const combinedText = [best.title?.trim(), best.text?.trim()].filter(Boolean).join(' — ');
+  const combinedText = [best.title?.trim(), best.text?.trim()].filter(Boolean).join(' - ');
   return {
     sourceApp: best.appName?.trim() || undefined,
     notificationText: combinedText || undefined,

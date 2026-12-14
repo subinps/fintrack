@@ -119,7 +119,7 @@ export default function McpAuditScreen() {
             <EmptyState
               icon="terminal-outline"
               title="No MCP calls logged"
-              body={auditEnabled ? 'Tool calls from connected MCP clients appear here.' : 'Logging is paused — new calls are not saved.'}
+              body={auditEnabled ? 'Tool calls from connected MCP clients appear here.' : 'Logging is paused - new calls are not saved.'}
             />
           </Card>
         ) : (
@@ -128,7 +128,7 @@ export default function McpAuditScreen() {
               <ListItem
                 key={entry.id}
                 title={entry.tool}
-                subtitle={entry.summary ?? entry.error ?? '—'}
+                subtitle={entry.summary ?? entry.error ?? '-'}
                 meta={`${new Date(entry.createdAt).toLocaleString('en-IN', {
                   day: '2-digit',
                   month: 'short',

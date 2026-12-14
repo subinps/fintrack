@@ -108,8 +108,8 @@ function text(value: unknown): string | null {
 
 /**
  * Maps a Yahoo search payload to the rows the ticker picker shows. Split out from the network
- * call so the filtering rules — no news entries, no rows without a symbol, no duplicates and a
- * fixed cap — can be tested without Yahoo.
+ * call so the filtering rules - no news entries, no rows without a symbol, no duplicates and a
+ * fixed cap - can be tested without Yahoo.
  */
 export function tickerMatchesFromSearch(payload: unknown, limit = 8): TickerMatch[] {
     const quotes = (payload as { quotes?: unknown } | null)?.quotes;

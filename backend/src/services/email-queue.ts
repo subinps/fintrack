@@ -4,8 +4,8 @@ import { enqueue, isQueueStarted, QUEUES } from '../lib/queue';
 
 /**
  * Hands an email to the pg-boss queue so SMTP latency (or an SMTP outage) never
- * sits inside a sign-up or password-reset request. With no queue running — tests,
- * or a single process started without the worker — it sends inline instead of
+ * sits inside a sign-up or password-reset request. With no queue running - tests,
+ * or a single process started without the worker - it sends inline instead of
  * dropping the message, and still never throws.
  */
 export async function queueEmail(to: string, subject: string, html: string): Promise<void> {

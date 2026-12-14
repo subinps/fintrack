@@ -28,7 +28,7 @@ export function coalescedPriceFetch(
     return req;
 }
 
-// GET /api/price/lookup/:symbol — resolve a Yahoo Finance ticker before it is saved.
+// GET /api/price/lookup/:symbol - resolve a Yahoo Finance ticker before it is saved.
 // Declared before '/:symbol' so "lookup" is never treated as a ticker.
 router.get('/lookup/:symbol', authenticateToken, async (req, res) => {
     try {
@@ -44,12 +44,12 @@ router.get('/lookup/:symbol', authenticateToken, async (req, res) => {
     } catch (error) {
         console.error('Error looking up symbol:', error);
         res.status(404).json({
-            error: `Yahoo Finance has no ticker "${String(req.params.symbol).toUpperCase()}". Check the exchange suffix — RELIANCE.NS, BTC-USD, 0P0000YWL1.BO.`,
+            error: `Yahoo Finance has no ticker "${String(req.params.symbol).toUpperCase()}". Check the exchange suffix - RELIANCE.NS, BTC-USD, 0P0000YWL1.BO.`,
         });
     }
 });
 
-// GET /api/price/search?q=reliance — name-to-ticker suggestions for the add-investment form.
+// GET /api/price/search?q=reliance - name-to-ticker suggestions for the add-investment form.
 // Declared before '/:symbol' so "search" is never treated as a ticker.
 router.get('/search', authenticateToken, async (req, res) => {
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';

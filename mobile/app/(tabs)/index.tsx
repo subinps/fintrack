@@ -491,7 +491,7 @@ function HomeScreenContent() {
             {digest.data
               ? digest.data.changePercent === null
                 ? `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent this month.`
-                : `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent — ${formatPercent(digest.data.changePercent)} versus last month.`
+                : `Income ${formatPaise(decimalToMinor(digest.data.income))} against ${formatPaise(decimalToMinor(digest.data.expense))} spent - ${formatPercent(digest.data.changePercent)} versus last month.`
               : trend === null
                 ? 'Six months of cash flow. No prior month to compare.'
                 : `Six months of cash flow. Spending ${formatPercent(trend)} vs last month.`}

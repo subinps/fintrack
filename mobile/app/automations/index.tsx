@@ -281,7 +281,7 @@ export default function AutomationsScreen() {
           if (info.webhookSecret) {
             showAlert(
               'Save your webhook key',
-              `Copy this key now — it will not be shown again:\n\n${info.webhookSecret}`,
+              `Copy this key now - it will not be shown again:\n\n${info.webhookSecret}`,
               [{ text: 'OK' }],
             );
           }

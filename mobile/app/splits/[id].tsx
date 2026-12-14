@@ -1480,8 +1480,8 @@ export default function SplitGroupScreen() {
           {payerId === me?.id ? null : (
             <Text variant="caption" color={colors.mutedForeground}>
               {entryType === 'INCOME'
-                ? `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} received it — they owe you your share.`
-                : `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid — your share is booked to your chosen account and they are credited what they fronted.`}
+                ? `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} received it - they owe you your share.`
+                : `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid - your share is booked to your chosen account and they are credited what they fronted.`}
             </Text>
           )}
           <View style={{ gap: space.sm }}>

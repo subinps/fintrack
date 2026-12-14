@@ -66,7 +66,7 @@ type Panel = 'keys' | 'drafts' | 'activity';
 const dateTime = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-    : '—';
+    : '-';
 
 const relative = (iso: string | null) => {
   if (!iso) return 'never';
@@ -100,7 +100,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
           setCopied(true);
           window.setTimeout(() => setCopied(false), 1600);
         } catch {
-          toast.error('Could not copy — select the text instead');
+          toast.error('Could not copy - select the text instead');
         }
       }}
     >
@@ -239,7 +239,7 @@ function KeyEditorDialog({
         onSuccess: (data) => {
           onCreated(data);
           onOpenChange(false);
-          toast.success('Key created — copy it now, it is shown once');
+          toast.success('Key created - copy it now, it is shown once');
         },
         onError: () => toast.error('Could not create the key'),
       }
@@ -597,7 +597,7 @@ export function ConnectAiTab() {
                 <KeyRound className="mx-auto h-6 w-6 text-muted-foreground" />
                 <p className="mt-3 text-sm font-medium">No keys yet</p>
                 <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                  Create a key and ask Claude “how much did I spend on food this month?” — it reads straight from your ledger.
+                  Create a key and ask Claude “how much did I spend on food this month?” - it reads straight from your ledger.
                 </p>
                 <Button onClick={openCreate} variant="outline" className="mt-4 gap-2">
                   <Plus className="h-4 w-4" /> Create the first key
@@ -747,7 +747,7 @@ export function ConnectAiTab() {
                               <p className="mt-0.5 line-clamp-1 text-[11px] text-destructive">{entry.error}</p>
                             ) : null}
                           </td>
-                          <td className="px-2 py-2.5 text-xs text-muted-foreground">{entry.tokenName ?? '—'}</td>
+                          <td className="px-2 py-2.5 text-xs text-muted-foreground">{entry.tokenName ?? '-'}</td>
                           <td className="px-2 py-2.5">
                             <span
                               className={cn(

@@ -170,7 +170,7 @@ export function AppearanceSettings() {
           </div>
           <p className="mt-2 text-caption text-muted-foreground">
             {accent === 'custom'
-              ? `Custom ${customHex.toUpperCase()} — auto-tuned to stay readable.`
+              ? `Custom ${customHex.toUpperCase()} - auto-tuned to stay readable.`
               : 'Tap the pipette to use any colour you like.'}
           </p>
         </div>

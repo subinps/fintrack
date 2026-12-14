@@ -146,7 +146,7 @@ export interface AccountPickerSheetProps {
 
 /**
  * Searchable bottom-sheet account selector rendered in a non-virtualized ScrollView with
- * `keyboardShouldPersistTaps="always"` so every row — including bottom items in "All" — registers
+ * `keyboardShouldPersistTaps="always"` so every row - including bottom items in "All" - registers
  * taps cleanly on the first touch on Android Fabric.
  */
 export const AccountPickerSheet = React.memo(function AccountPickerSheet({

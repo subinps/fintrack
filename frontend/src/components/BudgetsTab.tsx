@@ -925,7 +925,7 @@ export function BudgetsTab() {
               <div className="space-y-1">
                 {plan.lines.length === 0 ? (
                   <p className="px-2 py-6 text-center text-[12.5px] text-muted-foreground">
-                    No lines yet. Add categories in the editor — percentages follow this month's income automatically.
+                    No lines yet. Add categories in the editor - percentages follow this month's income automatically.
                   </p>
                 ) : (
                   plan.lines.map((line) => (

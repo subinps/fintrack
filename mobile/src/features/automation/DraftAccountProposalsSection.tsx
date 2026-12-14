@@ -300,7 +300,7 @@ export function DraftAccountProposalsSection({
     <View style={styles.section}>
       <SectionHeader
         title={`${title} (${proposals.length})`}
-        hint="Detected in alerts — approve to create the account and auto-stage its draft"
+        hint="Detected in alerts - approve to create the account and auto-stage its draft"
       />
       {proposals.map((proposal) => (
         <ProposalCard

@@ -55,7 +55,7 @@ export default function PreferencesSettingsScreen() {
 
   const currencyOptions = CURRENCIES.map((entry) => ({
     value: entry.code,
-    label: `${entry.code} — ${entry.label}`,
+    label: `${entry.code} - ${entry.label}`,
     icon: 'cash-outline' as const,
   }));
 

@@ -93,7 +93,7 @@ export default function KeywordFilterSettingsScreen() {
               ? keywordList.length > 0
                 ? `Must match at least 1 of ${keywordList.length} keywords`
                 : 'Add a keyword below or turn off to capture all alerts'
-              : 'Off — captures every notification from selected apps'
+              : 'Off - captures every notification from selected apps'
           }
           icon="funnel-outline"
           iconTone={keywordFilterEnabled ? colors.primary : colors.mutedForeground}
@@ -181,7 +181,7 @@ export default function KeywordFilterSettingsScreen() {
                   size="sm"
                   onPress={() => {
                     void persistKeywords([], false).then(() =>
-                      snackbar.show({ message: 'Keyword filter cleared — capturing all selected app alerts' }),
+                      snackbar.show({ message: 'Keyword filter cleared - capturing all selected app alerts' }),
                     );
                   }}
                 />

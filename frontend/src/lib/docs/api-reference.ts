@@ -38,7 +38,7 @@ export const API_SECTIONS: ApiSection[] = [
     rows: {
       head: ['Convention', 'Rule'],
       body: [
-        ['Base path', '/api — for example GET /api/accounts'],
+        ['Base path', '/api - for example GET /api/accounts'],
         ['Money', 'Integer paise, passed as a string: "248000" is ₹2,480.00. Never a float.'],
         ['Dates', 'Calendar dates are YYYY-MM-DD; timestamps are ISO 8601 in UTC.'],
         ['Lists', 'Cursor based: ?limit=50&cursor=<id>. Responses carry pagination.'],
@@ -231,7 +231,7 @@ export const API_SECTIONS: ApiSection[] = [
       { method: 'GET', path: '/api/transactions/:id', note: 'One entry with its splits and attachments.' },
       { method: 'PUT', path: '/api/transactions/:id', note: 'Edit an entry; the ledger stores a reversal plus a repost.' },
       { method: 'DELETE', path: '/api/transactions/:id', note: 'Void an entry. It stays visible in Trash and can be restored.' },
-      { method: 'POST', path: '/api/transactions/:id/restore', note: 'Restore a voided entry — a new posting, same original.' },
+      { method: 'POST', path: '/api/transactions/:id/restore', note: 'Restore a voided entry - a new posting, same original.' },
       { method: 'POST', path: '/api/transactions/bulk', note: 'Tag, categorise, approve or void many entries at once.' },
       { method: 'PUT', path: '/api/transactions/:id/approve', note: 'Promote a DRAFT to POSTED (this is what an assistant’s draft waits for).' },
       { method: 'GET', path: '/api/transactions/tags', note: 'Tags in use, with counts.' },
@@ -243,13 +243,13 @@ export const API_SECTIONS: ApiSection[] = [
     group: 'Money',
     title: 'Budget plans',
     paragraphs: [
-      'A plan is a month of intentions: income, a set of lines that group expense accounts, and a type — FIXED, PERCENT_INCOME, ZERO_BASED or ENVELOPE. The plan is the budget; the lines are what you actually cap.',
+      'A plan is a month of intentions: income, a set of lines that group expense accounts, and a type - FIXED, PERCENT_INCOME, ZERO_BASED or ENVELOPE. The plan is the budget; the lines are what you actually cap.',
     ],
     endpoints: [
       { method: 'GET', path: '/api/budget-plans', note: 'Plans with their lines, spend and health.' },
       { method: 'POST', path: '/api/budget-plans', note: 'Create a plan for a month with its line set.' },
       { method: 'GET', path: '/api/budget-plans/:id', note: 'One plan, with each line’s limit, spent, remaining and pace.' },
-      { method: 'PUT', path: '/api/budget-plans/:id/lines', note: 'Replace the line set in one call — the editor’s save.' },
+      { method: 'PUT', path: '/api/budget-plans/:id/lines', note: 'Replace the line set in one call - the editor’s save.' },
       { method: 'PATCH', path: '/api/budget-plans/:id/lines/:lineId', note: 'Change one line’s limit.' },
       { method: 'GET', path: '/api/budget-plans/:id/weekly', note: 'The weekly spine: what each week’s share is, and what was actually spent.' },
       { method: 'GET', path: '/api/budget-plans/:id/summary', note: 'Rollup: planned, spent, remaining, days left, projected overspend.' },
@@ -296,7 +296,7 @@ export const API_SECTIONS: ApiSection[] = [
     group: 'Money',
     title: 'Goals',
     paragraphs: [
-      'A goal is a target, an optional target date and an optional linked asset account. Progress comes from dated contributions, so the projection — months left, required monthly amount, the date at your current pace — is arithmetic over real movements.',
+      'A goal is a target, an optional target date and an optional linked asset account. Progress comes from dated contributions, so the projection - months left, required monthly amount, the date at your current pace - is arithmetic over real movements.',
     ],
     endpoints: [
       { method: 'GET', path: '/api/goals', note: 'All goals with saved, target and progress.' },
@@ -329,7 +329,7 @@ export const API_SECTIONS: ApiSection[] = [
     group: 'Portfolio',
     title: 'Investments',
     paragraphs: [
-      'Holdings are accounts whose category is an investment category — mutual funds, equities, gold, fixed deposits and the rest of the catalog. Value is units × latest price; return is XIRR over the account’s postings, not a stored percentage.',
+      'Holdings are accounts whose category is an investment category - mutual funds, equities, gold, fixed deposits and the rest of the catalog. Value is units × latest price; return is XIRR over the account’s postings, not a stored percentage.',
     ],
     endpoints: [
       { method: 'GET', path: '/api/investments/analytics', note: 'Portfolio value, allocation by category, XIRR and per-holding gain.' },
@@ -360,7 +360,7 @@ export const API_SECTIONS: ApiSection[] = [
     group: 'Portfolio',
     title: 'Debts and cards',
     paragraphs: [
-      'Loans and credit cards are liability accounts with terms: interest rate, EMI, due day and limit. The schedule is computed, not stored — so paying early changes the remaining term immediately.',
+      'Loans and credit cards are liability accounts with terms: interest rate, EMI, due day and limit. The schedule is computed, not stored - so paying early changes the remaining term immediately.',
     ],
     endpoints: [
       { method: 'GET', path: '/api/loans', note: 'Every loan with outstanding, EMI and next due date.' },
@@ -427,7 +427,7 @@ export const API_SECTIONS: ApiSection[] = [
       { method: 'GET', path: '/api/reports/pnl', note: 'Income and expense for the range, as account lines and grouped totals.' },
       { method: 'GET', path: '/api/reports/balance-sheet', note: 'Assets, liabilities and equity at a date, with the balancing equity line.' },
       { method: 'GET', path: '/api/reports/cash-flow', note: 'Money in and out by month, with the net line.' },
-      { method: 'GET', path: '/api/reports/trial-balance', note: 'Every account’s debit and credit totals — the proof that the book balances.' },
+      { method: 'GET', path: '/api/reports/trial-balance', note: 'Every account’s debit and credit totals - the proof that the book balances.' },
       { method: 'POST', path: '/api/reports/export-csv', note: 'CSV of the profit and loss for the same range; export-xlsx gives the workbook.' },
     ],
     code: {
@@ -501,12 +501,12 @@ export const API_SECTIONS: ApiSection[] = [
       'The API also speaks Model Context Protocol at POST /mcp (streamable HTTP). Keys are created in Connect AI: a name, scopes, a write mode, optional expiry and an account allow-list. Writes create drafts unless the key is allowed to post directly, and every call is written to the audit log.',
     ],
     endpoints: [
-      { method: 'GET', path: '/api/mcp/setup', note: 'Endpoint, tool catalog, client snippets and your key state — read off the live server, so it cannot drift.' },
+      { method: 'GET', path: '/api/mcp/setup', note: 'Endpoint, tool catalog, client snippets and your key state - read off the live server, so it cannot drift.' },
       { method: 'GET', path: '/api/mcp/tokens', note: 'Keys you have created: name, scopes, last use.' },
       { method: 'POST', path: '/api/mcp/tokens', note: 'Create a key. The secret is returned once.', auth: 'Bearer access token' },
       { method: 'DELETE', path: '/api/mcp/tokens/:id', note: 'Revoke immediately; sessions using it fail on the next tool call.' },
       { method: 'GET', path: '/api/mcp/audit', note: 'One row per tool call: tool, arguments, outcome and time.' },
-      { method: 'POST', path: '{base}/mcp', note: 'The protocol endpoint itself: initialize, tools/list, tools/call. There is no page at this address — it speaks JSON-RPC over HTTP only.', auth: 'MCP key' },
+      { method: 'POST', path: '{base}/mcp', note: 'The protocol endpoint itself: initialize, tools/list, tools/call. There is no page at this address - it speaks JSON-RPC over HTTP only.', auth: 'MCP key' },
     ],
     code: {
       label: 'client config',
@@ -552,7 +552,7 @@ export const API_SECTIONS: ApiSection[] = [
     endpoints: [
       { method: 'GET', path: '/api/automations', note: 'Automations with trigger, status and last result.' },
       { method: 'POST', path: '/api/automations', note: 'Create one from a template or a script.' },
-      { method: 'POST', path: '/api/automations/finscript/eval', note: 'Run a script against your data without saving it — the manual’s sandbox.' },
+      { method: 'POST', path: '/api/automations/finscript/eval', note: 'Run a script against your data without saving it - the manual’s sandbox.' },
       { method: 'GET', path: '/api/automations/templates', note: 'Starting points, each with its code and description.' },
       { method: 'POST', path: '/api/automations/:id/run', note: 'Run now and return the log.' },
       { method: 'GET', path: '/api/automations/:id/runs', note: 'Execution history with output, duration and errors.' },

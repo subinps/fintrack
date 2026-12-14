@@ -35,7 +35,7 @@ export default function CustomizeModulesScreen() {
       <Card variant="tonal" padding={space.md} style={{ gap: space.xs }}>
         <Text variant="title">Quick workspace presets</Text>
         <Text variant="caption" tone="muted">
-          Disabled modules stay safe in your database — re-enable them any time.
+          Disabled modules stay safe in your database - re-enable them any time.
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
           {MODULE_PRESETS.map((preset) => (

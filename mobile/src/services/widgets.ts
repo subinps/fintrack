@@ -83,7 +83,7 @@ export function buildWidgetSnapshot({
     liquid: fmt(totals.liquid),
     monthIn: fmt(flow.income),
     monthOut: fmt(flow.expense),
-    safeToSpend: safeToSpend ? fmt(safeRaw) : '—',
+    safeToSpend: safeToSpend ? fmt(safeRaw) : '-',
     safeSubtitle: safeToSpend
       ? `${safeDays}d budget pulse`
       : `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'} tracked`,

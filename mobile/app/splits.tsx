@@ -202,7 +202,7 @@ export default function SplitsScreen() {
           {net > 0n
             ? 'Friends are holding money for you across these groups.'
             : net < 0n
-              ? 'You are behind across these groups — settle up when you can.'
+              ? 'You are behind across these groups - settle up when you can.'
               : 'Everything is even.'}
         </Text>
         {(groups.data?.length ?? 0) > 0 ? (

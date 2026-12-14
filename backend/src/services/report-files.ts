@@ -208,7 +208,7 @@ export async function accountsTemplate(userId: string): Promise<Buffer> {
     sheet.getRow(1).height = 28;
 
     const help = sheet.getCell('A2');
-    help.value = `One account per row. Group: ${IMPORT_GROUPS.join(', ')}. Type: pick from the list — for income and expense rows this is the category the account belongs to. Opening balance is optional.`;
+    help.value = `One account per row. Group: ${IMPORT_GROUPS.join(', ')}. Type: pick from the list - for income and expense rows this is the category the account belongs to. Opening balance is optional.`;
     help.font = { size: 10, color: { argb: MUTED } };
     help.alignment = { wrapText: true, vertical: 'top' };
     sheet.mergeCells('A2:D2');

@@ -24,7 +24,7 @@ export const PAGE_HELP = {
     steps: [
       'Each tab is one account type: Assets and Liabilities are what you own and owe; Income, Expense, and Equity track inflows, spending, and opening/balancing equity.',
       'Search by name or group to find an account, then edit it, open its GL ledger, or record a transfer.',
-      'Managing categories changes the quick-pick labels inside transactions — deleting a category never deletes historical entries.',
+      'Managing categories changes the quick-pick labels inside transactions - deleting a category never deletes historical entries.',
     ],
     tip: 'Group accounts by purpose (Bank, Cards, Loans, People) rather than cluttering top-level types. Use tags for trips or tax sections.',
   },
@@ -50,7 +50,7 @@ export const PAGE_HELP = {
     title: 'How goals work',
     steps: [
       'A goal holds a target amount and optional target date.',
-      'Linking a savings or asset account derives progress directly from its real balance — contributing creates a real transfer rather than duplicate numbers.',
+      'Linking a savings or asset account derives progress directly from its real balance - contributing creates a real transfer rather than duplicate numbers.',
       'Unlinked goals track standalone contributions for savings held outside fynd.money.',
     ],
     tip: 'Setting a target date calculates the required monthly savings pace automatically.',
@@ -59,7 +59,7 @@ export const PAGE_HELP = {
     title: 'In-House fynd.money AI Agent',
     steps: [
       'Choose any supported AI provider (Google Gemini, OpenAI, Anthropic Claude, or any OpenAI-compatible URL like OpenRouter, Groq, DeepSeek, or local Ollama) and paste your own API key.',
-      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth — it calls fynd.money’s live MCP tools directly.',
+      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth - it calls fynd.money’s live MCP tools directly.',
       'Keep "Ask for approval card first" enabled to review every write action before it creates a Draft or posts to your books.',
     ],
     tip: 'Your API key is kept only in browser storage and is wiped automatically when you sign out or delete your account.',
@@ -84,7 +84,7 @@ export const PAGE_HELP = {
   overview: {
     title: 'How the overview works',
     steps: [
-      'Net worth sums every active Asset and Liability account balance by actual sign — negative asset or receivable balances reduce net worth accurately.',
+      'Net worth sums every active Asset and Liability account balance by actual sign - negative asset or receivable balances reduce net worth accurately.',
       'Change the range (1M, 3M, 6M, 1Y) to inspect net-worth trends and monthly cash flow from the double-entry ledger.',
       'Use Customise Layout to reorder, resize, or hide cards per your workflow.',
     ],
@@ -174,7 +174,7 @@ export const PAGE_HELP = {
     title: 'How shared groups & splits work',
     example: 'Buy a ₹60,000 laptop split 3 ways (Expense or Asset), attach the invoice receipt, or settle A -> B -> C chains in one Cross-Net step.',
     steps: [
-      'Record any shared Expense, Asset purchase, Liability payment, or Income — you do not have to restrict splits to expenses.',
+      'Record any shared Expense, Asset purchase, Liability payment, or Income - you do not have to restrict splits to expenses.',
       'Receipts attach directly to the shared entry so every group member can view and link them to their own posted transaction.',
       'Cross-net settlement simplifies indirect chains (e.g. A -> B and B -> C becomes A -> C and B -> C) and posts balanced GL counterparty adjustments.',
       'Deleting a group removes only the group container; already-posted ledger entries remain untouched in every member’s books.',
@@ -217,7 +217,7 @@ export const FIELD_HELP = {
   crossNet: {
     label: 'Cross-net settlement',
     summary: 'Group-level debt simplification that cancels circular or chain IOUs across all members and posts balanced counterparty GL adjustments.',
-    example: 'If A owes B ₹100 and B owes C ₹200, Cross-Net replaces them with A pays C ₹100 and B pays C ₹100 — zero extra transfers needed, with full calculation steps shown.',
+    example: 'If A owes B ₹100 and B owes C ₹200, Cross-Net replaces them with A pays C ₹100 and B pays C ₹100 - zero extra transfers needed, with full calculation steps shown.',
   },
   splitEntryTypes: {
     label: 'Shared entry type',
@@ -248,7 +248,7 @@ export const FIELD_HELP = {
   },
   accountDeletion: {
     label: 'Delete account safely',
-    summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches — while transferring shared groups you own with other fynd.money users and disconnecting your profile so others keep their shared history.',
+    summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches - while transferring shared groups you own with other fynd.money users and disconnecting your profile so others keep their shared history.',
   },
   netWorthCalc: {
     label: 'Net worth',

@@ -31,7 +31,7 @@ import { radius, space, typeScale } from '../src/design-system/tokens';
 import { formatPaise, formatPercent, splitEvenly } from '../src/lib/money';
 
 /**
- * Living style guide — every token and primitive in one screen, so a design change can be checked
+ * Living style guide - every token and primitive in one screen, so a design change can be checked
  * on a device in all three themes without hunting through features.
  */
 export default function DesignGallery() {

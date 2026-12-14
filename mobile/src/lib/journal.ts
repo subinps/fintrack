@@ -259,7 +259,7 @@ export function keypadReduce(current: string, key: KeypadKey, currency = 'INR'):
   return append(current, key);
 }
 
-/** `"1234567"` typed with no decimal point reads as ₹12,34,567 — not ₹1,234,567. */
+/** `"1234567"` typed with no decimal point reads as ₹12,34,567 - not ₹1,234,567. */
 export function groupWhole(whole: string, locale = 'en-IN'): string {
   const digits = whole.replace(/\D/g, '');
   if (digits.length <= 3) return digits;

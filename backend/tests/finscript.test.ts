@@ -186,7 +186,7 @@ describe('finScript', () => {
 
     it('parses multi-line post() calls and comments', () => {
         const check = checkFinScript([
-            '#finScript — automation: weekend sweep',
+            '#finScript - automation: weekend sweep',
             '// sweep everything above the buffer',
             'post("Sweep", [',
             '  { account: "HDFC Sweep-In", amount: -100 },  // debit',

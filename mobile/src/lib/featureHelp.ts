@@ -71,8 +71,8 @@ export const FEATURE_HELP = {
     summary:
       'Assets (banks, cash, investments) show what you own; Liabilities (credit cards, loans) show what you owe; Person accounts represent shared balances with friends.',
     bullets: [
-      'Receivable balance (> 0): They owe you — counts as an Asset.',
-      'Payable balance (< 0): You owe them — behaves like a payable.',
+      'Receivable balance (> 0): They owe you - counts as an Asset.',
+      'Payable balance (< 0): You owe them - behaves like a payable.',
     ],
   },
   splitEntryTypes: {
@@ -115,7 +115,7 @@ export const FEATURE_HELP = {
       'Receipts attach directly to shared entries (stored on Cloudflare R2/disk) so all members can view them.',
     bullets: [
       'Unregistered emails receive a fynd.money join invite first, then the group invite automatically.',
-      'Deleting a group removes only the group container — already-posted transactions remain safely in everyone’s ledger.',
+      'Deleting a group removes only the group container - already-posted transactions remain safely in everyone’s ledger.',
     ],
   },
   connectAi: {
@@ -144,7 +144,7 @@ export const FEATURE_HELP = {
     bullets: [
       'Ask before saving: Shows an interactive preview card in chat where you can confirm or change the paying bank/card and category.',
       'Run automatically: Saves matched entries right away when both paying account and category are clear.',
-      'Save as Draft: Holds new entries in Drafts until you tap Post to Ledger — recommended while trying out a new model.',
+      'Save as Draft: Holds new entries in Drafts until you tap Post to Ledger - recommended while trying out a new model.',
     ],
   },
   modulesAndNav: {
@@ -158,7 +158,7 @@ export const FEATURE_HELP = {
       'Both sensitive actions verify with your Password or a 6-digit Email OTP.',
     bullets: [
       'Reset financial data: Clears personal transactions, accounts, budgets, and goals while keeping your login active.',
-      'Delete account permanently: Wipes all personal data, receipts, sessions, MCP logs, and device caches and logs you out — while safely transferring shared groups you created with other fynd.money members so their group history remains intact.',
+      'Delete account permanently: Wipes all personal data, receipts, sessions, MCP logs, and device caches and logs you out - while safely transferring shared groups you created with other fynd.money members so their group history remains intact.',
     ],
   },
 } as const satisfies Record<string, FeatureHelpItem>;

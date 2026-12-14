@@ -210,7 +210,7 @@ export default function TaxScreen() {
 
                   {sales.length === 0 ? (
                     <Text variant="caption" tone="muted">
-                      No investment sales this fiscal year — nothing to tax yet.
+                      No investment sales this fiscal year - nothing to tax yet.
                     </Text>
                   ) : (
                     <View style={{ gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.sm }}>
@@ -244,7 +244,7 @@ export default function TaxScreen() {
                                 </View>
                               </View>
                               <Text variant="caption" tone="muted">
-                                Sold {lot.saleDate} · Bought {lot.buyDate ?? '—'} · {lot.units.toLocaleString(locale)} units
+                                Sold {lot.saleDate} · Bought {lot.buyDate ?? '-'} · {lot.units.toLocaleString(locale)} units
                               </Text>
                               <Text variant="caption" tone="muted">
                                 Proceeds {fmt(decimalToMinor(lot.proceeds))} · Cost {fmt(decimalToMinor(lot.cost))}

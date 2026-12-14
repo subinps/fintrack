@@ -23,7 +23,7 @@ const accountsOf = (draft: Transaction) =>
 /**
  * Everything a machine wrote and a person still has to accept: automation runs,
  * recurring rules set to ask first, MCP/API calls and imports. Editing first is
- * the point — the draft is a proposal, not history.
+ * the point - the draft is a proposal, not history.
  */
 export function DraftsInbox({ onEdit }: { onEdit: (draft: Transaction) => void }) {
     const drafts = useTransactionDrafts();
@@ -91,7 +91,7 @@ export function DraftsInbox({ onEdit }: { onEdit: (draft: Transaction) => void }
                 <p className="mt-4 text-[15px] font-semibold text-foreground">Nothing is waiting for you</p>
                 <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-muted-foreground">
                     Automation runs, recurring rules set to “ask first”, and MCP or API calls land here as drafts. You approve them, edit
-                    them first, or reject them — nothing reaches the ledger until you do.
+                    them first, or reject them - nothing reaches the ledger until you do.
                 </p>
             </div>
         );
@@ -188,7 +188,7 @@ export function DraftsInbox({ onEdit }: { onEdit: (draft: Transaction) => void }
                                                 Approve
                                             </Button>
                                         </Hint>
-                                        <Hint label="Reject — never posts" side="top">
+                                        <Hint label="Reject - never posts" side="top">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"

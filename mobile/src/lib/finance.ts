@@ -290,7 +290,7 @@ export function flowEntries(transactions: Transaction[], kind: FlowKind): FlowEn
   for (const tx of transactions) {
     const counterpart =
       tx.splits?.find((split) => split.account?.type === 'ASSET' || split.account?.type === 'LIABILITY')?.account?.name ??
-      '—';
+      '-';
     for (const split of tx.splits ?? []) {
       if (split.account?.type !== target) continue;
       const raw = Number(minor(split.amount));

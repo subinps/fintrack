@@ -179,7 +179,7 @@ export default function ConnectAiScreen() {
         <NeedsServer
           feature="External MCP access"
           title="External MCP clients need a server address"
-          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect — use the in-house fynd.money AI above instead."
+          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect - use the in-house fynd.money AI above instead."
           offlineNotes={[
             'Everything you record, plan and report on still works without a server.',
             'Automation and In-House AI run directly on your device ledger.',

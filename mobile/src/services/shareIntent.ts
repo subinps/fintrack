@@ -99,7 +99,7 @@ export function parseSharedIntentPayload(raw: unknown): SharedIntentPayload | nu
  */
 export function buildSharedTransactionPrompt(payload: SharedIntentPayload): string {
   const imageCount = payload.files.length;
-  const sharedText = [payload.subject, payload.text].filter(Boolean).join(' — ');
+  const sharedText = [payload.subject, payload.text].filter(Boolean).join(' - ');
 
   if (imageCount > 0 && sharedText) {
     return (
@@ -118,7 +118,7 @@ export function buildSharedTransactionPrompt(payload: SharedIntentPayload): stri
 
   return (
     `I shared this text directly to fynd.money:\n"${sharedText}"\n\n` +
-    'Process this text: extract any transaction(s) (expense, income, refund, or transfer — amount, merchant/description, paying/receiving account, date, and category) and draft them. Ask a short question only if anything essential is unclear.'
+    'Process this text: extract any transaction(s) (expense, income, refund, or transfer - amount, merchant/description, paying/receiving account, date, and category) and draft them. Ask a short question only if anything essential is unclear.'
   );
 }
 

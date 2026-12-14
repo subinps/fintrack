@@ -527,7 +527,7 @@ export function McpSpecimen() {
         <p className="mt-1 text-white/60">{'{ "from": "2026-11-01", "to": "2026-11-30", "category": "food" }'}</p>
         <p className="mt-1.5 text-white/55">← ₹14,820.00 across 31 entries</p>
       </div>
-      <p className="text-white/85">You spent ₹14,820 on food in November — 18% of the month.</p>
+      <p className="text-white/85">You spent ₹14,820 on food in November - 18% of the month.</p>
       <p className="text-white/55"># propose, then confirm in the app</p>
       <div className="rounded-[8px] border border-white/10 bg-white/[0.03] px-2.5 py-2">
         <p className="text-[10px] uppercase tracking-[0.14em] text-[hsl(24_70%_62%)]">tool · create_transaction</p>
@@ -544,7 +544,7 @@ export function IntegrityRow() {
   const items = [
     { icon: Landmark, label: 'Double-entry, always balanced', note: 'Posts reject at the database when lines do not sum to zero.' },
     { icon: Target, label: '68 MCP tools, one scope', note: 'Read tools and write tools share the same services as the UI.' },
-    { icon: Sparkles, label: 'finScript runs sandboxed', note: 'No eval, no network, no host objects — a parser and an interpreter.' },
+    { icon: Sparkles, label: 'finScript runs sandboxed', note: 'No eval, no network, no host objects - a parser and an interpreter.' },
   ];
   return (
     <ul className="grid gap-px overflow-hidden rounded-[4px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-rule))] sm:grid-cols-3">

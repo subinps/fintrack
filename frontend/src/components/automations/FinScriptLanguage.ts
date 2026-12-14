@@ -1093,7 +1093,7 @@ export function validateFinScriptDraft(source: string): DiagnosticMarker[] {
         startColumn: stringStartCol,
         endLineNumber: lineNum,
         endColumn: rawLine.length + 1,
-        message: 'Unterminated string — close the quote with ".',
+        message: 'Unterminated string - close the quote with ".',
         severity: 'error',
       });
     }
@@ -1108,7 +1108,7 @@ export function validateFinScriptDraft(source: string): DiagnosticMarker[] {
         startColumn: 1,
         endLineNumber: lineNum,
         endColumn: rawLine.length + 1,
-        message: 'finScript has no semicolons, arrows or JS keywords — use fn / let / const / end.',
+        message: 'finScript has no semicolons, arrows or JS keywords - use fn / let / const / end.',
         severity: 'warning',
       });
     }

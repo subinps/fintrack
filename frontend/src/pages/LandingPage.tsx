@@ -45,7 +45,7 @@ const SHOWCASE: {
     figure: 'net worth over the period',
     specimen: <NetWorthSpecimen />,
     frame: { title: 'Overview · net worth', meta: '12 months' },
-    caption: 'The chart is a month-end rebuild from postings, not a stored snapshot — a corrected entry moves history with it.',
+    caption: 'The chart is a month-end rebuild from postings, not a stored snapshot - a corrected entry moves history with it.',
   },
   {
     id: 'budgets',
@@ -56,7 +56,7 @@ const SHOWCASE: {
     figure: 'spent vs limit, with today’s pace',
     specimen: <BudgetSpecimen />,
     frame: { title: 'Budgets · this month', meta: '3 lines' },
-    caption: 'A budget line groups accounts, so a plan with sub-lines is still one record — the grouped spend is never counted twice.',
+    caption: 'A budget line groups accounts, so a plan with sub-lines is still one record - the grouped spend is never counted twice.',
   },
   {
     id: 'goals',
@@ -84,7 +84,7 @@ const SHOWCASE: {
     id: 'shared',
     n: '05',
     name: 'Shared',
-    line: 'Split a bill across people and settle up — each settlement posts two ledger lines instead of editing the original.',
+    line: 'Split a bill across people and settle up - each settlement posts two ledger lines instead of editing the original.',
     reads: 'groups · receivable accounts',
     figure: 'who owes whom, and what is settled',
     specimen: <SplitsSpecimen />,
@@ -95,7 +95,7 @@ const SHOWCASE: {
     id: 'reports',
     n: '06',
     name: 'Reports',
-    line: 'Cash flow, profit and loss, balance sheet and category breakdown for any range — printable and exportable.',
+    line: 'Cash flow, profit and loss, balance sheet and category breakdown for any range - printable and exportable.',
     reads: 'every posting in the range',
     figure: 'P&L, balance sheet, cash flow',
     specimen: <ReportsSpecimen />,
@@ -118,7 +118,7 @@ const REMAINING: { name: string; group: string; line: string }[] = [
   {
     name: 'Insights',
     group: 'Position',
-    line: 'Savings rate, runway, anomalies and a monthly digest — each signal links to the entries it came from.',
+    line: 'Savings rate, runway, anomalies and a monthly digest - each signal links to the entries it came from.',
   },
   {
     name: 'Transactions',
@@ -148,7 +148,7 @@ const REMAINING: { name: string; group: string; line: string }[] = [
   {
     name: 'Trash',
     group: 'Ledger',
-    line: 'Voided entries stay visible and restorable — voiding reverses, it never erases history.',
+    line: 'Voided entries stay visible and restorable - voiding reverses, it never erases history.',
   },
   {
     name: 'Debts',
@@ -168,7 +168,7 @@ const REMAINING: { name: string; group: string; line: string }[] = [
   {
     name: 'Notifications',
     group: 'Account',
-    line: 'Budget alerts, due dates and reconciliation nudges — clear them one by one or all at once.',
+    line: 'Budget alerts, due dates and reconciliation nudges - clear them one by one or all at once.',
   },
   {
     name: 'Connect AI',
@@ -380,7 +380,7 @@ function Figures() {
 function Doctrine() {
   const principles = [
     { n: '01', title: 'Post, never overwrite', body: 'An edit is a reversal plus a repost. The Trash tab is a ledger view, not an undo stack.' },
-    { n: '02', title: 'Every line balances', body: 'A transaction is refused when its lines do not sum to zero — in the service, and again at the database.' },
+    { n: '02', title: 'Every line balances', body: 'A transaction is refused when its lines do not sum to zero - in the service, and again at the database.' },
     { n: '03', title: 'One write path', body: 'Budgets, goals, splits and scripts call the same services as the REST API. MCP included.' },
   ];
   return (
@@ -410,8 +410,8 @@ function Doctrine() {
         <h2 className="ed-h2 mt-3 text-foreground">A total is a claim. A posting is a fact.</h2>
         <div className="ed-prose mt-5">
           <p>
-            Most finance apps store totals and hope they stay true. fynd.money stores postings — a date, an account, a
-            side — and derives every figure on screen from them. Change how a month is read and the numbers change;
+            Most finance apps store totals and hope they stay true. fynd.money stores postings - a date, an account, a
+            side - and derives every figure on screen from them. Change how a month is read and the numbers change;
             nothing is nudged to fit a chart.
           </p>
           <p>
@@ -674,11 +674,11 @@ function Automations() {
             <p>
               Automations are not a rule builder with four dropdowns. They are short scripts in finScript, a small
               language with English keywords, no JavaScript and no network: a parser, an interpreter and a set of data
-              modules — <code>accounts</code>, <code>budgets</code>, <code>transactions()</code>, <code>spending()</code>, <code>goals</code>,
+              modules - <code>accounts</code>, <code>budgets</code>, <code>transactions()</code>, <code>spending()</code>, <code>goals</code>,
               <code>loans</code>.
             </p>
             <p>
-              A script reads what the screens read. When it acts — <code>post()</code>, <code>transfer()</code>, <code>goalContribute()</code> — it
+              A script reads what the screens read. When it acts - <code>post()</code>, <code>transfer()</code>, <code>goalContribute()</code> - it
               goes through the same services, so every line it writes balances like any other.
             </p>
           </div>
@@ -731,7 +731,7 @@ function Assistant() {
               </p>
               <p>
                 Writes land as drafts by default and wait for your approval in the app. A key can be read-only, limited
-                to named accounts, expired on a date, and revoked in one tap — and every call is logged in Connect AI.
+                to named accounts, expired on a date, and revoked in one tap - and every call is logged in Connect AI.
               </p>
             </div>
             <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
@@ -778,7 +778,7 @@ function Pocket() {
           <div className="ed-prose mt-5">
             <p>
               The phone app is not a viewer. It keeps a local SQLite ledger so an entry written on a train survives the
-              tunnel, then syncs when the connection returns — with the same categories, budgets and splits as the web.
+              tunnel, then syncs when the connection returns - with the same categories, budgets and splits as the web.
             </p>
           </div>
           {!pwaInstall.standalone ? (
@@ -935,7 +935,7 @@ function Closing() {
             Start with <em>one entry.</em>
           </h2>
           <p className="ed-lede mt-4 text-[15px]">
-            fynd.money finds where your money went. Sign in, add an account, post one entry — everything else reads from that row.
+            fynd.money finds where your money went. Sign in, add an account, post one entry - everything else reads from that row.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row lg:justify-end">

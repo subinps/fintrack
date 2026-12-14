@@ -49,7 +49,7 @@ async function main() {
 
         const itemIdToLine = new Map<string, string>();
         for (const [index, item] of budget.items.entries()) {
-            const notes = item.tag && !item.accountId ? `Migrated from tag "${item.tag}" — pick an account` : null;
+            const notes = item.tag && !item.accountId ? `Migrated from tag "${item.tag}" - pick an account` : null;
             const line = await prisma.budgetLine.create({
                 data: {
                     planId: plan.id,

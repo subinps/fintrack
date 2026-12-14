@@ -40,8 +40,8 @@ jest.mock('expo-sharing', () => ({
 }));
 
 import * as WebBrowser from 'expo-web-browser';
-import api, { setApiBaseUrl } from '../../lib/api';
-import { signInWithGoogleBrowser } from '../googleAuth';
+import api, { setApiBaseUrl, setSessionExpiredHandler } from '../../lib/api';
+import { exchangeGoogleCode, GoogleAuthCancelledError, signInWithGoogleBrowser } from '../googleAuth';
 import {
   filenameToDescription,
   formatFileBytes,
@@ -85,6 +85,63 @@ describe('mobile googleAuth custom server URL & attachment helpers', () => {
     getSpy.mockRestore();
     postSpy.mockRestore();
     await setApiBaseUrl(null);
+  });
+
+  it('preserves PKCE verifier across deep-link fallback when openAuthSessionAsync dismisses and deduplicates concurrent exchange calls', async () => {
+    await setApiBaseUrl('https://finance.example.com');
+    const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { enabled: true } });
+    (WebBrowser.openAuthSessionAsync as jest.Mock).mockResolvedValueOnce({ type: 'dismiss' });
+
+    await expect(signInWithGoogleBrowser()).rejects.toBeInstanceOf(GoogleAuthCancelledError);
+    const [calledStartUrl] = (WebBrowser.openAuthSessionAsync as jest.Mock).mock.calls.at(-1) as [string, string];
+    const challenge = new URL(calledStartUrl).searchParams.get('code_challenge') ?? '';
+
+    const postSpy = jest.spyOn(api, 'post').mockResolvedValueOnce({
+      data: {
+        accessToken: 'acc-deep',
+        refreshToken: 'ref-deep',
+        user: { id: 'u-deep', name: 'Deep', email: 'deep@example.com' },
+      },
+    });
+
+    const [first, second] = await Promise.all([
+      exchangeGoogleCode('ex-deep-123'),
+      exchangeGoogleCode('ex-deep-123'),
+    ]);
+
+    expect(first).toBe(second);
+    expect(first.user.email).toBe('deep@example.com');
+    expect(postSpy).toHaveBeenCalledTimes(1);
+
+    const [, exchangeBody] = postSpy.mock.calls[0] as [string, { exchange: string; code_verifier?: string }];
+    expect(exchangeBody.code_verifier).toMatch(/^[A-Za-z0-9_-]{43,}$/);
+    const expectedChallenge = require('crypto')
+      .createHash('sha256')
+      .update(exchangeBody.code_verifier)
+      .digest('base64url');
+    expect(challenge).toBe(expectedChallenge);
+
+    getSpy.mockRestore();
+    postSpy.mockRestore();
+    await setApiBaseUrl(null);
+  });
+
+  it('does not trigger sessionExpiredHandler when an /auth/google endpoint returns 401', async () => {
+    const expiredSpy = jest.fn();
+    setSessionExpiredHandler(expiredSpy);
+    const responseHandlers = (api.interceptors.response as unknown as { handlers: Array<{ rejected?: (err: unknown) => Promise<unknown> }> }).handlers;
+    const rejectedHandler = responseHandlers[0]?.rejected;
+    expect(typeof rejectedHandler).toBe('function');
+
+    await expect(
+      rejectedHandler!({
+        config: { url: '/auth/google/exchange', headers: {} },
+        response: { status: 401, data: { error: 'Invalid or missing PKCE code verifier' } },
+      }),
+    ).rejects.toBeTruthy();
+
+    expect(expiredSpy).not.toHaveBeenCalled();
+    setSessionExpiredHandler(null);
   });
 
   it('detects image and PDF receipt formats and formats descriptions & byte sizes', () => {

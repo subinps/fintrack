@@ -34,7 +34,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
     const safeExpiry = options.expiryNotice ? escapeHtml(options.expiryNotice) : '';
     const safeSecurity = options.securityNote
         ? escapeHtml(options.securityNote)
-        : "If you didn't request this email, you can safely ignore it — no changes were made to your account.";
+        : "If you didn't request this email, you can safely ignore it - no changes were made to your account.";
 
     const bodyParagraphs = options.paragraphs
         .filter((p) => p.trim().length > 0)

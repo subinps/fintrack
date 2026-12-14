@@ -4,7 +4,7 @@ import { ApiError, accountBalance, buildLedgerIndex } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** A credit card is any liability whose category the cards feature owns — never a name match. */
+/** A credit card is any liability whose category the cards feature owns - never a name match. */
 const isCard = (account: AccountDoc): boolean => featureFor(account.type, account.subType ?? null) === 'Credit cards';
 
 /** Reports, insights and tax serialise money as rupee decimals, unlike the ledger's paise. */

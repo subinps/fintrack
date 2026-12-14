@@ -33,7 +33,7 @@ export function PageHeader({
           <span className="eyebrow">Net worth · this month</span>
           <InfoButton
             label="Overview"
-            summary="Your net worth, this month's cash flow and the signals that need a look — all read straight from the double-entry ledger."
+            summary="Your net worth, this month's cash flow and the signals that need a look - all read straight from the double-entry ledger."
             steps={PAGE_HELP.overview.steps}
             tip={PAGE_HELP.overview.tip}
             shortcut="?"
@@ -43,7 +43,7 @@ export function PageHeader({
           Your money, in one calm, honest view.
         </h1>
         <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-          Every double-entry ledger behind one clear number — assets, debts and this month&apos;s
+          Every double-entry ledger behind one clear number - assets, debts and this month&apos;s
           spending grouped by what they mean, so the next decision starts from evidence.
         </p>
       </div>
@@ -350,7 +350,7 @@ export function PulseGrid({
         value={formatINR(current?.income ?? 0, { compact: true })}
         change={current && previous ? pct(current.income, previous.income) : null}
         series={cashflow.map((month) => month.income)}
-        hint={current?.label ?? '—'}
+        hint={current?.label ?? '-'}
         onOpen={() => onOpen?.('in')}
       />
       <PulseCard
@@ -358,7 +358,7 @@ export function PulseGrid({
         value={formatINR(current?.expense ?? 0, { compact: true })}
         change={current && previous ? pct(current.expense, previous.expense) : null}
         series={cashflow.map((month) => month.expense)}
-        hint={current?.label ?? '—'}
+        hint={current?.label ?? '-'}
         onOpen={() => onOpen?.('out')}
       />
       <PulseCard
