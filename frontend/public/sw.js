@@ -1,6 +1,6 @@
 // Lightweight PWA Service Worker for fynd.money.
 // Keeps financial API & auth traffic network-only while caching static app-shell assets.
-const CACHE_NAME = 'fynd-shell-v2';
+const CACHE_NAME = 'fynd-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

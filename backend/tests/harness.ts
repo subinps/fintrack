@@ -44,7 +44,7 @@ let server: ChildProcess | null = null;
 /** Fresh random signing key per test run; never a real secret and never committed. */
 const ephemeralJwtSecret = randomBytes(32).toString('hex');
 
-export const env = {
+export const env: NodeJS.ProcessEnv = {
     ...process.env,
     DATABASE_URL: POOLED_DATABASE_URL,
     PORT: String(PORT),

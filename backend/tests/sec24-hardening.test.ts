@@ -26,8 +26,8 @@ describe('SEC-24 validation, upload magic/quota, logging redaction, and proxy IP
         'R2_ENDPOINT',
         'R2_KEY_PREFIX',
     ] as const;
-    const previousDir = process.env.UPLOAD_DIR;
-    const previousR2 = Object.fromEntries(r2Keys.map((k) => [k, process.env[k]]));
+    const previousDir = env.UPLOAD_DIR;
+    const previousR2 = Object.fromEntries(r2Keys.map((k) => [k, env[k]]));
     let user: TestUser;
 
     before(async () => {
@@ -40,8 +40,8 @@ describe('SEC-24 validation, upload magic/quota, logging redaction, and proxy IP
 
     after(async () => {
         await stopServer();
-        if (previousDir === undefined) delete process.env.UPLOAD_DIR;
-        else process.env.UPLOAD_DIR = previousDir;
+        if (previousDir === undefined) delete env.UPLOAD_DIR;
+        else env.UPLOAD_DIR = previousDir;
         for (const k of r2Keys) {
             if (previousR2[k] === undefined) delete env[k];
             else env[k] = previousR2[k];

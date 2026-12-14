@@ -13,7 +13,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { FYND_BRAND_COPPER, FyndFullLogo } from '../src/components/FyndLogo';
+import { FyndFullLogo } from '../src/components/FyndLogo';
 import { alpha, space } from '../src/design-system/tokens';
 import { Text, useTheme } from '../src/design-system';
 
@@ -143,7 +143,7 @@ export default function IndexScreen() {
             ]}
           />
           <Animated.View style={[styles.logoStage, logoStyle]}>
-            <FyndFullLogo width={164} height={148} color={FYND_BRAND_COPPER} />
+            <FyndFullLogo width={186} height={148} dark={dark} />
           </Animated.View>
         </View>
 

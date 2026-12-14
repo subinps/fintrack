@@ -333,8 +333,8 @@ describe('attachment storage', () => {
     // The API runs in its own process: point it at a temp dir and clear any R2
     // credentials from host .env so the attachment storage suite runs deterministically on disk.
     const r2Keys = ['R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ACCOUNT_ID', 'R2_ENDPOINT', 'R2_KEY_PREFIX'] as const;
-    const previousDir = process.env.UPLOAD_DIR;
-    const previousR2 = Object.fromEntries(r2Keys.map((k) => [k, process.env[k]]));
+    const previousDir = env.UPLOAD_DIR;
+    const previousR2 = Object.fromEntries(r2Keys.map((k) => [k, env[k]]));
     env.UPLOAD_DIR = uploadDir;
     for (const k of r2Keys) env[k] = '';
     // A 1x1 PNG: small, but real bytes the route must hand back untouched.
@@ -344,8 +344,8 @@ describe('attachment storage', () => {
     );
 
     after(async () => {
-        if (previousDir === undefined) delete process.env.UPLOAD_DIR;
-        else process.env.UPLOAD_DIR = previousDir;
+        if (previousDir === undefined) delete env.UPLOAD_DIR;
+        else env.UPLOAD_DIR = previousDir;
         for (const k of r2Keys) {
             if (previousR2[k] === undefined) delete env[k];
             else env[k] = previousR2[k];

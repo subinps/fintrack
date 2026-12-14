@@ -143,19 +143,35 @@ function getInitials(name?: string | null): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function ProfileTab({ onOpenOverview }: { onOpenOverview?: () => void } = {}) {
+export type ProfileSectionTab = 'workspace' | 'appearance' | 'account' | 'data';
+
+export function ProfileTab({
+  onOpenOverview,
+  initialSection,
+  sectionTrigger,
+}: {
+  onOpenOverview?: () => void;
+  initialSection?: ProfileSectionTab;
+  sectionTrigger?: number;
+} = {}) {
   const { user, logout, refreshUser } = useAuth();
   const { motion, setMotion } = useMotionPreference();
   const resetData = useResetData();
   const queryClient = useQueryClient();
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'workspace' | 'appearance' | 'account' | 'data'>('workspace');
+  const [activeTab, setActiveTab] = useState<ProfileSectionTab>(initialSection ?? 'workspace');
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
   const [density, setDensityState] = useState<DensityMode>(() => readDensityPreference());
   const [textSize, setTextSizeState] = useState<TextSizeMode>(() => readTextSizePreference());
   const [privacyMode, setPrivacyModeState] = useState<boolean>(() => readPrivacyMode());
   const [setupWizardOpen, setSetupWizardOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveTab(initialSection);
+    }
+  }, [initialSection, sectionTrigger]);
 
   useEffect(() => {
     const onWorkspace = (event: Event) => {

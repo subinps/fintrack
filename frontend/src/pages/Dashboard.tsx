@@ -10,23 +10,30 @@ import {
   BadgeCheck,
   BadgeIndianRupee,
   BarChart3,
+  Bot,
+  ChevronDown,
   Compass,
   CreditCard,
+  Database,
   Eye,
   EyeOff,
   HelpCircle,
   Landmark,
+  LayoutGrid,
   LineChart,
   ListTree,
   LogOut,
   Repeat,
   Menu,
   MoreHorizontal,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   PiggyBank,
   ReceiptText,
   Search,
+  Shield,
+  SlidersHorizontal,
   Sparkles,
   Smartphone,
   Target,
@@ -36,7 +43,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import type { ProfileSectionTab } from '../components/ProfileTab';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { NotificationBell } from '../components/NotificationBell';
 import { InstallAppBanner, IosInstallGuideDialog, usePwaInstall } from '../components/system/InstallAppPrompt';
@@ -245,6 +263,7 @@ export function Dashboard() {
   activeTabRef.current = activeTab;
   const [pendingReport, setPendingReport] = useState<{ id: string; at: number } | null>(null);
   const [pendingAccountType, setPendingAccountType] = useState<string | null>(null);
+  const [profileSection, setProfileSection] = useState<{ section: ProfileSectionTab; seq: number } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const reduceMotion = useReducedMotion();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -313,6 +332,11 @@ export function Dashboard() {
   const handleNavigate = (id: string) => {
     setActiveTab(id);
     setMobileNavOpen(false);
+  };
+
+  const openSettingsSection = (section: ProfileSectionTab) => {
+    setProfileSection((prev) => ({ section, seq: (prev?.seq ?? 0) + 1 }));
+    handleNavigate('profile');
   };
 
   const openNewTransaction = () => {
@@ -743,19 +767,137 @@ export function Dashboard() {
                 <div className="hidden sm:block lg:hidden">
                   <ThemeToggle />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('profile')}
-                  title="Workspace & Profile settings"
-                  className="hidden items-center gap-2 rounded-full border border-border/80 bg-surface/90 py-1 pl-1 pr-2.5 text-left transition-colors hover:border-border-strong sm:flex"
-                >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-[10px] font-semibold uppercase leading-none text-primary-strong">
-                    {initials || 'FT'}
-                  </span>
-                  <span className="hidden max-w-[8rem] truncate text-[12px] font-medium leading-none text-foreground xl:block">
-                    {user?.name?.split(' ')[0] || user?.email?.split('@')[0]}
-                  </span>
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Account and settings menu"
+                      title="Account & settings"
+                      className="flex items-center gap-2 rounded-full border border-border/80 bg-surface/90 py-1 pl-1 pr-2 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:border-primary/50 sm:pr-2.5"
+                    >
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-[10px] font-semibold uppercase leading-none text-primary-strong">
+                        {initials || 'FT'}
+                      </span>
+                      <span className="hidden max-w-[8rem] truncate text-[12px] font-medium leading-none text-foreground xl:block">
+                        {user?.name?.split(' ')[0] || user?.email?.split('@')[0]}
+                      </span>
+                      <ChevronDown className="hidden h-3.5 w-3.5 text-muted-foreground sm:block" aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={8}
+                    className="w-64 rounded-[18px] border border-border/85 bg-popover/95 p-1.5 shadow-lifted backdrop-blur-xl"
+                  >
+                    <DropdownMenuLabel className="px-2.5 py-2 font-normal">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-[11px] font-semibold uppercase text-primary-strong">
+                          {initials || 'FT'}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-foreground">
+                            {user?.name || 'Signed in'}
+                          </p>
+                          <p className="truncate font-mono text-[11px] text-muted-foreground">
+                            {user?.email}
+                          </p>
+                        </div>
+                      </div>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => openSettingsSection('workspace')}
+                      >
+                        <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                        <span>Workspace & modules</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => openSettingsSection('appearance')}
+                      >
+                        <Palette className="h-4 w-4 text-muted-foreground" />
+                        <span>Appearance & theme</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => openSettingsSection('account')}
+                      >
+                        <Shield className="h-4 w-4 text-muted-foreground" />
+                        <span>Account & security</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => openSettingsSection('data')}
+                      >
+                        <Database className="h-4 w-4 text-muted-foreground" />
+                        <span>Data & backup</span>
+                      </DropdownMenuItem>
+                      {workspacePrefs.modules.ai && (
+                        <DropdownMenuItem
+                          className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                          onSelect={() => handleNavigate('connect-ai')}
+                        >
+                          <Bot className="h-4 w-4 text-muted-foreground" />
+                          <span>AI providers & keys</span>
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => writePrivacyMode(!privacyMode)}
+                      >
+                        {privacyMode ? (
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <EyeOff className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        <span>{privacyMode ? 'Show balances' : 'Privacy mode'}</span>
+                        <span className="ml-auto rounded-full bg-surface px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
+                          {privacyMode ? 'On' : 'Off'}
+                        </span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => {
+                          handleNavigate('overview');
+                          requestOverviewCustomise();
+                        }}
+                      >
+                        <LayoutGrid className="h-4 w-4 text-muted-foreground" />
+                        <span>Customize overview</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                        onSelect={() => setShortcutsOpen(true)}
+                      >
+                        <HelpCircle className="h-4 w-4 text-muted-foreground" />
+                        <span>Keyboard shortcuts</span>
+                        <DropdownMenuShortcut>?</DropdownMenuShortcut>
+                      </DropdownMenuItem>
+                      {!pwaInstall.standalone && (
+                        <DropdownMenuItem
+                          className="cursor-pointer gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]"
+                          onSelect={() => void pwaInstall.triggerInstall()}
+                        >
+                          <Smartphone className="h-4 w-4 text-muted-foreground" />
+                          <span>Install fynd.money app</span>
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px] text-destructive focus:bg-destructive/10 focus:text-destructive"
+                      onSelect={() => setLogoutOpen(true)}
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Sign out</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
           </header>
@@ -796,6 +938,8 @@ export function Dashboard() {
                   {activeTab === 'income-expense' && <IncomeExpenseTab />}
                   {activeTab === 'profile' && (
                     <ProfileTab
+                      initialSection={profileSection?.section}
+                      sectionTrigger={profileSection?.seq}
                       onOpenOverview={() => {
                         setActiveTab('overview');
                         requestOverviewCustomise();
