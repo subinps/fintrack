@@ -211,7 +211,7 @@ export const FIELD_HELP = {
     steps: [
       'Draft: Everyone posts their own share manually from the group screen when ready.',
       'Auto post: Posts immediately if you added the entry (or for other members when a category account applies cleanly); otherwise prompts them to pick the right category account.',
-      'Approve first: Holds every entry as Pending until every active fynd.money member approves it.',
+      'Approve first: Holds every entry as Pending until every fynd.money member approves it (requires all members to have a registered fynd.money account; non-fynd users are not allowed).',
     ],
   },
   crossNet: {

@@ -99,7 +99,7 @@ export const FEATURE_HELP = {
     bullets: [
       'Draft: Everyone posts their own share manually when ready.',
       'Auto post: Immediately posts the creator’s share (and others’ shares when an explicit category account applies).',
-      'Approve first: Holds new items until every active fynd.money member approves.',
+      'Approve first: Holds new items until every fynd.money member approves (requires all members to have a registered fynd.money account; non-fynd users are not allowed).',
     ],
   },
   crossNet: {

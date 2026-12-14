@@ -53,8 +53,11 @@ describe('linked split groups', () => {
 
         assert.equal(created.body.data.invited.length, 1);
         assert.equal(created.body.data.invited[0].email, guest.email);
-        // An invitation is not a membership yet: only the owner counts.
-        assert.equal(created.body.data.members.length, 1);
+        // Invited members appear in the owner's group roster immediately so bills can be split
+        // before they join, while the group itself remains hidden from the invitee until accept.
+        assert.equal(created.body.data.members.length, 2);
+        const invitedRow = created.body.data.members.find((m: any) => m.email === guest.email);
+        assert.equal(invitedRow.status, 'INVITED');
 
         const inviteeView = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
         assert.equal(inviteeView.status, 404);
@@ -717,5 +720,140 @@ describe('linked split groups', () => {
             })),
             [{ fromId: aInGuestView.id, toId: bInGuestView.id, amountPaise: '5000' }],
         );
+    });
+
+    it('lets the owner add expenses with invited members before they join and post to owner books immediately', async () => {
+        const created = await createGroup(owner.token, {
+            name: 'Pre-join Split',
+            postingMode: 'DRAFT',
+            members: [{ name: 'Guest', email: guest.email, createAccount: true }],
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        const groupId = created.body.data.id;
+        assert.equal(created.body.data.members.length, 2);
+
+        const listRes = await api('/api/splits/groups', { token: owner.token });
+        const listedGroup = listRes.body.data.find((g: any) => g.id === groupId);
+        assert.equal(listedGroup.memberCount, 2);
+
+        const ownerMember = created.body.data.members.find((m: any) => m.isMe);
+        const guestMember = created.body.data.members.find((m: any) => !m.isMe);
+        assert.equal(guestMember.status, 'INVITED');
+
+        const guestBeforeCount = (await splitTransactions(guest.id)).length;
+        const added = await api(`/api/splits/groups/${groupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                description: 'Cab before guest joined',
+                amountPaise: '60000',
+                paidById: ownerMember.id,
+                memberIds: [ownerMember.id, guestMember.id],
+                accountId: owner.accounts.bank,
+                categoryAccountId: owner.accounts.transport,
+                postMine: true,
+                date: today,
+            },
+        });
+        assert.equal(added.status, 201, JSON.stringify(added.body));
+        const guestAfterOwnerPost = (await splitTransactions(guest.id)).length;
+        assert.equal(guestAfterOwnerPost, guestBeforeCount, 'invitee books must stay untouched until they accept');
+
+        const ownerDetail = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
+        assert.equal(ownerDetail.body.data.totalPaise, '60000');
+        assert.ok(ownerDetail.body.data.expenses[0].myShareTransactionId, 'owner books recorded immediately');
+
+        // Guest accepts later and sees 1 waiting expense to add to their own books.
+        const accepted = await api(`/api/splits/invites/${groupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: true },
+        });
+        assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+        assert.equal(accepted.body.data.unpostedSharedCount, 1);
+    });
+
+    it('rejects non-fynd users in APPROVE mode on create, switch, and member add, and handles declined approver cleanly', async () => {
+        const offlineCreate = await createGroup(owner.token, {
+            name: 'Invalid Approve',
+            postingMode: 'APPROVE',
+            members: [{ name: 'Offline Friend' }],
+        });
+        assert.equal(offlineCreate.status, 400);
+        assert.equal(offlineCreate.body.code, 'APPROVE_REQUIRES_FYND_USERS');
+
+        const unknownEmailCreate = await createGroup(owner.token, {
+            name: 'Unknown Approve',
+            postingMode: 'APPROVE',
+            members: [{ name: 'Unregistered', email: 'not-on-fynd@example.test' }],
+        });
+        assert.equal(unknownEmailCreate.status, 400);
+        assert.equal(unknownEmailCreate.body.code, 'APPROVE_REQUIRES_FYND_USERS');
+
+        // Switching an existing group that has an offline member to APPROVE is rejected.
+        const draftGroup = await createGroup(owner.token, {
+            name: 'Draft With Offline',
+            postingMode: 'DRAFT',
+            members: [{ name: 'Offline Buddy' }],
+        });
+        assert.equal(draftGroup.status, 201);
+        const switchToApprove = await api(`/api/splits/groups/${draftGroup.body.data.id}`, {
+            method: 'PATCH',
+            token: owner.token,
+            body: { postingMode: 'APPROVE' },
+        });
+        assert.equal(switchToApprove.status, 400);
+        assert.equal(switchToApprove.body.code, 'APPROVE_REQUIRES_FYND_USERS');
+
+        // Registered fynd.money user in APPROVE mode: if they decline after a pending expense is created,
+        // the owner's approval alone can finalize it without deadlocking.
+        const validApprove = await createGroup(owner.token, {
+            name: 'Registered Approve',
+            postingMode: 'APPROVE',
+            members: [{ name: 'Guest', email: guest.email }],
+        });
+        assert.equal(validApprove.status, 201, JSON.stringify(validApprove.body));
+        const appGroupId = validApprove.body.data.id;
+
+        const addOffline = await api(`/api/splits/groups/${appGroupId}/members`, {
+            method: 'POST',
+            token: owner.token,
+            body: { name: 'Offline Extra' },
+        });
+        assert.equal(addOffline.status, 400);
+        assert.equal(addOffline.body.code, 'APPROVE_REQUIRES_FYND_USERS');
+
+        const ownerMem = validApprove.body.data.members.find((m: any) => m.isMe);
+        const guestMem = validApprove.body.data.members.find((m: any) => !m.isMe);
+        const pendingAdd = await api(`/api/splits/groups/${appGroupId}/expenses`, {
+            method: 'POST',
+            token: owner.token,
+            body: {
+                description: 'Approve Check',
+                amountPaise: '40000',
+                paidById: ownerMem.id,
+                memberIds: [ownerMem.id, guestMem.id],
+                date: today,
+            },
+        });
+        assert.equal(pendingAdd.status, 201);
+
+        const ownerApprove = await api(`/api/splits/groups/${appGroupId}/expenses/${pendingAdd.body.expenseId}/respond`, {
+            method: 'POST',
+            token: owner.token,
+            body: { decision: 'APPROVE' },
+        });
+        assert.equal(ownerApprove.status, 200);
+        assert.equal(ownerApprove.body.data.expenses[0].status, 'PENDING');
+
+        // Guest declines group invite -> pending approval cleans up and expense finalizes as APPROVED.
+        const guestDecline = await api(`/api/splits/invites/${appGroupId}/respond`, {
+            method: 'POST',
+            token: guest.token,
+            body: { accept: false },
+        });
+        assert.equal(guestDecline.status, 200);
+        const afterDecline = await api(`/api/splits/groups/${appGroupId}`, { token: owner.token });
+        assert.equal(afterDecline.body.data.expenses[0].status, 'APPROVED');
     });
 });

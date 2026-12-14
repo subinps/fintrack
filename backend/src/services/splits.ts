@@ -496,22 +496,6 @@ async function ownedGroup(userId: string, groupId: string) {
     return group;
 }
 
-function buildActivitySet(
-    expenses: { paidById: string; shares: { memberId: string }[] }[],
-    settlements: { fromId: string; toId: string }[],
-): Set<string> {
-    const activeIds = new Set<string>();
-    for (const e of expenses) {
-        activeIds.add(e.paidById);
-        for (const s of e.shares) activeIds.add(s.memberId);
-    }
-    for (const s of settlements) {
-        activeIds.add(s.fromId);
-        activeIds.add(s.toId);
-    }
-    return activeIds;
-}
-
 /** Anything an accepted member may read or add to. */
 async function accessibleGroup(userId: string, groupId: string) {
     const group = await prisma.splitGroup.findFirst({
@@ -559,11 +543,7 @@ export async function listGroups(userId: string) {
     });
 
     return groups.map((group) => {
-        const activityIds = buildActivitySet(group.expenses, group.settlements);
-        const countingMembers = group.members.filter(
-            (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
-        );
-        const balances = balancesFor(countingMembers, group.expenses, group.settlements);
+        const balances = balancesFor(group.members, group.expenses, group.settlements);
         const mine =
             balances.find((member) => member.userId === userId) ??
             (group.userId === userId ? balances.find((member) => member.isMe) : undefined);
@@ -573,7 +553,7 @@ export async function listGroups(userId: string) {
             emoji: group.emoji,
             postingMode: group.postingMode as PostingMode,
             isOwner: group.userId === userId,
-            memberCount: group.members.filter((member) => member.status === 'ACTIVE').length,
+            memberCount: group.members.length,
             expenseCount: group.expenses.length,
             totalPaise: group.expenses.reduce((sum, expense) => sum + expense.amountPaise, 0n).toString(),
             myNetPaise: mine?.netPaise ?? '0',
@@ -603,12 +583,10 @@ export async function groupDetail(userId: string, groupId: string) {
 
     // Only approved spending moves balances: pending or rejected expenses are not owed by anyone.
     const counted = group.expenses.filter((expense) => expense.status === 'APPROVED');
-    // Keep INVITED members who already have group activity (e.g. offline friends who just registered
-    // and haven't clicked Accept yet) in balances so existing ledgers never zero out mid-join.
-    const activityIds = buildActivitySet(group.expenses, group.settlements);
-    const countingMembers = group.members.filter(
-        (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && activityIds.has(member.id))
-    );
+    // Include every non-declined member (ACTIVE and INVITED) so the owner/members can record
+    // shared bills in their own books right away; invitees still cannot open the group or post
+    // to their own ledger until they accept the invitation.
+    const countingMembers = group.members;
     const balances = balancesFor(countingMembers, counted, group.settlements);
     const mine =
         group.members.find((member) => member.userId === userId) ??
@@ -918,6 +896,15 @@ async function linkOrInvite(
         ? { id: matchedUser.id, name: matchedUser.name, email: matchedUser.email }
         : null;
 
+    const groupRecord = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true, postingMode: true } });
+    if (groupRecord?.postingMode === 'APPROVE' && !user) {
+        throw new LedgerError(
+            400,
+            'APPROVE_REQUIRES_FYND_USERS',
+            'Approve-first mode only supports registered fynd.money users. Switch to Draft or Auto-post mode to add offline or unregistered people.',
+        );
+    }
+
     if (user && user.id !== ownerId) {
         const existing = await prisma.splitMember.findFirst({ where: { groupId, userId: user.id } });
         if (existing) {
@@ -926,8 +913,7 @@ async function linkOrInvite(
                     where: { id: existing.id },
                     data: { status: 'INVITED', invitedAt: new Date(), respondedAt: null },
                 });
-                const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true } });
-                await notifyInvite(user.id, groupId, existing.id, group?.name ?? 'a group', ownerName, origins);
+                await notifyInvite(user.id, groupId, existing.id, groupRecord?.name ?? 'a group', ownerName, origins);
             }
             return existing.id;
         }
@@ -941,8 +927,7 @@ async function linkOrInvite(
                 invitedAt: new Date(),
             },
         });
-        const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { name: true } });
-        await notifyInvite(user.id, groupId, created.id, group?.name ?? 'a group', ownerName, origins);
+        await notifyInvite(user.id, groupId, created.id, groupRecord?.name ?? 'a group', ownerName, origins);
         return created.id;
     }
 
@@ -1005,6 +990,21 @@ export async function createGroup(
     },
     origins?: InviteOriginOptions,
 ) {
+    const requestedMode = input.postingMode ?? 'DRAFT';
+    if (requestedMode === 'APPROVE') {
+        for (const entry of input.members ?? []) {
+            const email = entry.email?.trim().toLowerCase() ?? '';
+            const matchedUser = email ? await findUserByEmail(email) : null;
+            if (!matchedUser) {
+                throw new LedgerError(
+                    400,
+                    'APPROVE_REQUIRES_FYND_USERS',
+                    'Approve-first mode requires every member to have a registered fynd.money account. Invite registered users by email or choose Draft / Auto-post mode.',
+                );
+            }
+        }
+    }
+
     const owner = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const created = await prisma.splitGroup.create({
         data: {
@@ -1272,6 +1272,8 @@ export async function respondToInvite(userId: string, groupId: string, accept: b
                 })
                 .catch(() => undefined);
         }
+    } else {
+        await finalizePendingApprovalsAfterMemberDeparture(groupId, member.id);
     }
 
     const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { userId: true, name: true } });
@@ -1354,6 +1356,19 @@ export async function updateGroup(
     input: { name?: string; emoji?: string | null; postingMode?: PostingMode; crossNetEnabled?: boolean }
 ) {
     await ownedGroup(userId, groupId);
+    if (input.postingMode === 'APPROVE') {
+        const members = await prisma.splitMember.findMany({
+            where: { groupId, status: { not: 'DECLINED' } },
+            select: { userId: true },
+        });
+        if (members.some((member) => !member.userId)) {
+            throw new LedgerError(
+                400,
+                'APPROVE_REQUIRES_FYND_USERS',
+                'Approve-first mode requires every member to have a registered fynd.money account. Remove or link offline members first, or stay on Draft / Auto-post mode.',
+            );
+        }
+    }
     await prisma.splitGroup.update({
         where: { id: groupId },
         data: {
@@ -1469,6 +1484,13 @@ export async function updateMember(
     }
 
     const nextUserId = matchedUser ? matchedUser.id : emailProvided ? null : existing.userId;
+    if (group.postingMode === 'APPROVE' && !nextUserId) {
+        throw new LedgerError(
+            400,
+            'APPROVE_REQUIRES_FYND_USERS',
+            'Approve-first mode requires every member to have a registered fynd.money account.',
+        );
+    }
     const userChanged = existing.userId !== nextUserId;
     const nextName = input.name?.trim() || existing.name;
     const shouldInvite =
@@ -1649,7 +1671,33 @@ export async function removeMember(userId: string, groupId: string, memberId: st
         );
     }
     await prisma.splitMember.delete({ where: { id: memberId } });
+    await finalizePendingApprovalsAfterMemberDeparture(groupId);
     return groupDetail(userId, groupId);
+}
+
+/**
+ * Removes any lingering approval rows for a departing member and auto-promotes
+ * pending APPROVE-mode expenses whose remaining approvers have all signed off.
+ */
+async function finalizePendingApprovalsAfterMemberDeparture(groupId: string, removedMemberId?: string): Promise<void> {
+    if (typeof prisma.splitApproval?.deleteMany === 'function' && removedMemberId) {
+        await prisma.splitApproval
+            .deleteMany({
+                where: { memberId: removedMemberId, expense: { groupId, status: 'PENDING' } },
+            })
+            .catch(() => undefined);
+    }
+    if (typeof prisma.splitExpense?.findMany !== 'function') return;
+    const pendingExpenses = await prisma.splitExpense.findMany({
+        where: { groupId, status: 'PENDING' },
+        include: { approvals: true },
+    });
+    for (const exp of pendingExpenses) {
+        if (exp.approvals.length > 0 && exp.approvals.every((approval) => approval.status === 'APPROVED')) {
+            await prisma.splitExpense.update({ where: { id: exp.id }, data: { status: 'APPROVED' } });
+            await autoPost(groupId, exp.id);
+        }
+    }
 }
 
 /** The ledger account a member's shares post to; AUTO needs it before it can post for them. */
@@ -2276,27 +2324,9 @@ export async function addExpense(
         throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount must be greater than zero');
     }
 
-    const allGroupMembers = await prisma.splitMember.findMany({
+    const members = await prisma.splitMember.findMany({
         where: { groupId, status: { not: 'DECLINED' } },
     });
-    const hasInvited = allGroupMembers.some((member) => member.status === 'INVITED');
-    let members = allGroupMembers;
-    if (hasInvited) {
-        const activeRows = await prisma.$queryRaw<{ memberId: string }[]>`
-            SELECT DISTINCT e."paidById" AS "memberId" FROM "SplitExpense" e WHERE e."groupId" = ${groupId}
-            UNION
-            SELECT DISTINCT sh."memberId" AS "memberId" FROM "SplitShare" sh
-            JOIN "SplitExpense" e ON e."id" = sh."expenseId" WHERE e."groupId" = ${groupId}
-            UNION
-            SELECT DISTINCT s."fromId" AS "memberId" FROM "SplitSettlement" s WHERE s."groupId" = ${groupId}
-            UNION
-            SELECT DISTINCT s."toId" AS "memberId" FROM "SplitSettlement" s WHERE s."groupId" = ${groupId}
-        `;
-        const priorActivity = new Set(activeRows.map((row) => row.memberId));
-        members = allGroupMembers.filter(
-            (member) => member.status === 'ACTIVE' || (member.status === 'INVITED' && priorActivity.has(member.id))
-        );
-    }
     const memberIds = new Set(members.map((member) => member.id));
     if (!memberIds.has(input.paidById)) {
         throw new LedgerError(400, 'UNKNOWN_PAYER', 'Whoever paid must be a member of this group');
@@ -2420,7 +2450,7 @@ export async function addExpense(
         const payerName = members.find((m) => m.id === expense.paidById)?.name ?? me.name;
         const isIncome = resolvedEntryType === 'INCOME';
         for (const member of members) {
-            if (!member.userId || member.id === me.id) continue;
+            if (!member.userId || member.status !== 'ACTIVE' || member.id === me.id) continue;
             const memberShare = expense.shares.find((s) => s.memberId === member.id);
             const shareText =
                 memberShare && memberShare.amountPaise > 0n && expense.paidById !== member.id
@@ -2439,7 +2469,7 @@ export async function addExpense(
     }
     if (mode === 'APPROVE') {
         for (const member of members) {
-            if (!member.userId || member.id === me.id) continue;
+            if (!member.userId || member.status !== 'ACTIVE' || member.id === me.id) continue;
             await createNotification({
                 userId: member.userId,
                 type: 'split_approval',
@@ -2707,7 +2737,7 @@ async function applyCrossNetInternal(
             where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
             include: {
                 user: { select: { name: true } },
-                members: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } },
+                members: { where: { status: { not: 'DECLINED' } }, orderBy: { createdAt: 'asc' } },
                 expenses: { where: { status: 'APPROVED' }, include: { shares: true } },
                 settlements: true,
                 adjustments: { include: { legs: true } },
@@ -2761,6 +2791,7 @@ async function applyCrossNetInternal(
     const { group, plan, memberMap, createdAdj } = createdState;
 
     for (const member of group.members) {
+        if (member.status !== 'ACTIVE') continue;
         const mUserId = member.userId ?? (member.isMe ? group.userId : null);
         if (!mUserId) continue;
         const memberLegs = plan.legs.filter((l) => l.memberId === member.id);

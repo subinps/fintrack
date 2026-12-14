@@ -198,7 +198,7 @@ export default function SplitGroupScreen() {
   );
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const activeMembers = useMemo(
-    () => (group.data?.members ?? []).filter((member) => !member.status || member.status === 'ACTIVE'),
+    () => (group.data?.members ?? []).filter((member) => member.status !== 'DECLINED'),
     [group.data],
   );
   const me = useMemo(
@@ -1492,7 +1492,13 @@ export default function SplitGroupScreen() {
               {activeMembers.map((member) => (
                 <Chip
                   key={member.id}
-                  label={member.id === me?.id ? 'You' : member.name}
+                  label={
+                    member.id === me?.id
+                      ? 'You'
+                      : member.status === 'INVITED'
+                        ? `${member.name} (invited)`
+                        : member.name
+                  }
                   selected={payerId === member.id}
                   onPress={() => setPaidById(member.id)}
                 />
@@ -1523,7 +1529,13 @@ export default function SplitGroupScreen() {
                 {activeMembers.map((member) => (
                   <Chip
                     key={member.id}
-                    label={member.id === me?.id ? 'You' : member.name}
+                    label={
+                      member.id === me?.id
+                        ? 'You'
+                        : member.status === 'INVITED'
+                          ? `${member.name} (invited)`
+                          : member.name
+                    }
                     selected={equalMemberIds.includes(member.id)}
                     onPress={() =>
                       setIncluded((current) =>
@@ -1565,7 +1577,13 @@ export default function SplitGroupScreen() {
               {activeMembers.map((member) => (
                 <TextField
                   key={member.id}
-                  label={member.id === me?.id ? 'You' : member.name}
+                  label={
+                    member.id === me?.id
+                      ? 'You'
+                      : member.status === 'INVITED'
+                        ? `${member.name} (invited)`
+                        : member.name
+                  }
                   prefix={symbol}
                   placeholder="0.00"
                   keyboardType="decimal-pad"
@@ -1632,7 +1650,11 @@ export default function SplitGroupScreen() {
         visible={memberSheet}
         onClose={() => setMemberSheet(false)}
         title="Add a person"
-        description="fynd.money users get a group invite right away; new emails receive a fynd.money signup invite first, then receive the group invite."
+        description={
+          group.data?.postingMode === 'APPROVE'
+            ? 'Approve-first mode requires every member to already have a registered fynd.money account.'
+            : 'fynd.money users get a group invite right away; new emails receive a fynd.money signup invite first, then receive the group invite.'
+        }
         footer={
           <Button
             label={busy ? 'Adding…' : 'Add person'}
@@ -1646,7 +1668,11 @@ export default function SplitGroupScreen() {
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
           <TextField label="Name" placeholder="Asha" value={memberName} onChangeText={setMemberName} autoFocus />
           <TextField
-            label="Email (optional, to invite)"
+            label={
+              group.data?.postingMode === 'APPROVE'
+                ? 'Email (required for Approve-first mode)'
+                : 'Email (optional, to invite)'
+            }
             placeholder="asha@example.com"
             value={memberEmail}
             onChangeText={setMemberEmail}

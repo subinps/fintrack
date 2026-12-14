@@ -454,6 +454,10 @@ function CreateGroupDialog({
       toast.error(`${badEmail.email.trim()} is not an email address`);
       return;
     }
+    if (mode === 'APPROVE' && filled.some((row) => !row.email.trim())) {
+      toast.error('Approve-first mode requires every member to have a registered fynd.money email');
+      return;
+    }
     try {
       const group = await create.mutateAsync({
         name: name.trim(),
@@ -600,6 +604,11 @@ function CreateGroupDialog({
               </SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{POSTING_MODES.find((e) => e.value === mode)?.hint}</p>
+            {mode === 'APPROVE' ? (
+              <p className="text-[11px] text-warning">
+                Approve-first mode requires every member to have a registered fynd.money account (no offline or unregistered members).
+              </p>
+            ) : null}
           </div>
         </div>
         <DialogFooter>
@@ -901,7 +910,11 @@ function GroupExpenseDialog({
                 <SelectContent>
                   {members.map((member) => (
                     <SelectItem key={member.id} value={member.id}>
-                      {isMine(member.id) ? 'You' : member.name}
+                      {isMine(member.id)
+                        ? 'You'
+                        : member.status === 'INVITED'
+                          ? `${member.name} (Invited)`
+                          : member.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -976,6 +989,9 @@ function GroupExpenseDialog({
                     )}
                     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                       {isMine(member.id) ? 'You' : member.name}
+                      {!isMine(member.id) && member.status === 'INVITED' ? (
+                        <span className="mono ml-1.5 text-[9.5px] uppercase tracking-[0.06em] text-warning">invited</span>
+                      ) : null}
                     </span>
                     {splitMode === 'EQUAL' ? (
                       <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -2157,7 +2173,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             { id: 'entries', label: 'Entries', count: group.expenses.length, badge: actionExpenses.length },
             { id: 'settle', label: 'Settle & Payments', count: mySettlements.length, badge: myTransfers.length },
             { id: 'balances', label: 'Balances', count: group.members.length, badge: 0 },
-            { id: 'people', label: 'People & Settings', count: group.members.length + group.invited.length, badge: 0 },
+            { id: 'people', label: 'People & Settings', count: group.members.length, badge: 0 },
           ] as const
         ).map((tab) => {
           const selected = activeTab === tab.id;
@@ -3005,28 +3021,36 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     Invite
                   </Button>
                 </div>
-                <div className="flex gap-2">
-                  <Input
-                    value={newMember}
-                    onChange={(event) => setNewMember(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') handleAddMember();
-                    }}
-                    placeholder="Add offline person by name"
-                    aria-label="New person name or email"
-                  />
-                  <Button
-                    variant="outline"
-                    className="min-h-10 shrink-0"
-                    onClick={handleAddMember}
-                    disabled={addMember.isPending}
-                  >
-                    Add
-                  </Button>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  fynd.money users get a group invite immediately. New emails get invited to join fynd.money first, then receive the group invite once they sign up.
-                </p>
+                {group.postingMode !== 'APPROVE' ? (
+                  <>
+                    <div className="flex gap-2">
+                      <Input
+                        value={newMember}
+                        onChange={(event) => setNewMember(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') handleAddMember();
+                        }}
+                        placeholder="Add offline person by name"
+                        aria-label="New person name or email"
+                      />
+                      <Button
+                        variant="outline"
+                        className="min-h-10 shrink-0"
+                        onClick={handleAddMember}
+                        disabled={addMember.isPending}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      fynd.money users get a group invite immediately. New emails get invited to join fynd.money first, then receive the group invite once they sign up.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Approve-first mode requires every member to already have a fynd.money account, so offline or unregistered people cannot be added here.
+                  </p>
+                )}
               </section>
             ) : null}
 

@@ -125,6 +125,10 @@ export default function SplitsScreen() {
       notify(`${badEmail.email.trim()} is not an email address`);
       return;
     }
+    if (postingMode === 'APPROVE' && filled.some((row) => !row.email.trim())) {
+      notify('Approve-first mode requires every member to have a registered fynd.money email');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -396,6 +400,9 @@ export default function SplitsScreen() {
             />
             <Text variant="caption" tone="muted">
               {POSTING_MODES.find((m) => m.value === postingMode)?.hint}
+              {postingMode === 'APPROVE'
+                ? ' Requires all members to have a registered fynd.money account.'
+                : ''}
             </Text>
           </View>
 
@@ -436,7 +443,7 @@ export default function SplitsScreen() {
                     ) : null}
                   </View>
                   <TextField
-                    label="Email (optional, to invite)"
+                    label={postingMode === 'APPROVE' ? 'Email (required, fynd.money account)' : 'Email (optional, to invite)'}
                     placeholder="asha@example.com"
                     value={row.email}
                     onChangeText={(text) => updateRow(index, { email: text })}
