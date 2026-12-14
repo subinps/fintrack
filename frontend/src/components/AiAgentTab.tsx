@@ -5,23 +5,29 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  Coffee,
   Copy,
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   ImagePlus,
   KeyRound,
   Loader2,
   Maximize2,
+  MessageSquareText,
   Pencil,
+  PieChart,
   Plus,
   RefreshCw,
   RotateCcw,
+  ScanLine,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
@@ -121,10 +127,30 @@ async function encodeReceiptImageFile(file: File): Promise<AiImageAttachment> {
 }
 
 const QUICK_PROMPTS = [
-  'Record ₹240 coffee expense',
-  'What is my net worth breakdown?',
-  'How much is safe to spend?',
-  'Show my last 5 transactions',
+  {
+    prompt: 'Record ₹240 coffee expense',
+    title: 'Record ₹240 coffee expense',
+    hint: 'Log from plain English',
+    icon: Coffee,
+  },
+  {
+    prompt: 'What is my net worth breakdown?',
+    title: 'What is my net worth breakdown?',
+    hint: 'Assets vs. liabilities',
+    icon: PieChart,
+  },
+  {
+    prompt: 'How much is safe to spend?',
+    title: 'How much is safe to spend?',
+    hint: 'Monthly budget room',
+    icon: Wallet,
+  },
+  {
+    prompt: 'Show my last 5 transactions',
+    title: 'Show my last 5 transactions',
+    hint: 'Latest ledger entries',
+    icon: History,
+  },
 ] as const;
 
 type WorkspaceView = 'chat' | 'setup' | 'memories';
@@ -826,8 +852,17 @@ export function AiAgentWorkspace({
   const [modelFilter, setModelFilter] = useState<'ALL' | 'VISION' | 'FREE'>('ALL');
   const [fetchedModels, setFetchedModels] = useState<WebProviderModelInfo[]>([]);
   const [modelSource, setModelSource] = useState<'live' | 'preset'>('preset');
+  const [quickPickTarget, setQuickPickTarget] = useState<'text' | 'vision'>('text');
   const bottomRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [draft]);
 
   const handleCopyMessage = async (msgId: string, content: string) => {
     try {
@@ -1356,12 +1391,12 @@ export function AiAgentWorkspace({
     >
       <div
         className={cn(
-          'flex items-center justify-between gap-2.5 border-b border-border/80 bg-surface/65 px-4 py-3 backdrop-blur-md',
+          'flex items-center justify-between gap-2.5 border-b border-border/75 bg-surface/70 px-4 py-3 backdrop-blur-md',
           compact && 'pr-14',
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="ft-orb flex h-9 w-9 items-center justify-center text-white">
+          <div className="ft-orb flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs">
             <AiAssistantMark className="h-[18px] w-[18px]" />
           </div>
           <div className="min-w-0">
@@ -1370,7 +1405,7 @@ export function AiAgentWorkspace({
                 {isConfigured ? activePreset?.label : 'fynd.money AI'}
               </span>
               {isConfigured && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em] text-success">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em] text-success">
                   <span className="ft-live-dot h-1.5 w-1.5" aria-hidden="true" />
                   Ready
                 </span>
@@ -1379,7 +1414,7 @@ export function AiAgentWorkspace({
             <div className="truncate text-[11px] text-muted-foreground">
               {isConfigured
                 ? `${activeEntry.model || activePreset?.defaultModel} · ${memories.length} ${memories.length === 1 ? 'memory' : 'memories'}`
-                : 'Connect any API key to start chatting'}
+                : 'Connect an API key to start chatting'}
             </div>
           </div>
         </div>
@@ -1409,13 +1444,15 @@ export function AiAgentWorkspace({
               <Maximize2 className="h-3.5 w-3.5" />
             </Button>
           ) : null}
-          <div className="ml-1 inline-flex items-center rounded-full border border-border/80 bg-card/80 p-0.5 text-[11.5px] font-medium">
+          <div className="ml-0.5 inline-flex items-center rounded-full border border-border/80 bg-card/85 p-0.5 text-[11.5px] font-medium shadow-2xs">
             <button
               type="button"
               onClick={() => setView('chat')}
               className={cn(
                 'rounded-full px-2.5 py-1 transition-all',
-                view === 'chat' ? 'bg-primary-soft text-primary-strong font-semibold' : 'text-muted-foreground hover:text-foreground',
+                view === 'chat'
+                  ? 'bg-primary-soft text-primary-strong font-semibold shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
               Chat
@@ -1423,9 +1460,13 @@ export function AiAgentWorkspace({
             <button
               type="button"
               onClick={() => setView('memories')}
+              title="Saved AI memories"
+              aria-label="Saved AI memories"
               className={cn(
                 'inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-all',
-                view === 'memories' ? 'bg-primary-soft text-primary-strong font-semibold' : 'text-muted-foreground hover:text-foreground',
+                view === 'memories'
+                  ? 'bg-primary-soft text-primary-strong font-semibold shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
               <Bookmark className="h-3 w-3" />
@@ -1441,7 +1482,9 @@ export function AiAgentWorkspace({
               aria-label="Provider & safety setup"
               className={cn(
                 'inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-all',
-                view === 'setup' ? 'bg-primary-soft text-primary-strong font-semibold' : 'text-muted-foreground hover:text-foreground',
+                view === 'setup'
+                  ? 'bg-primary-soft text-primary-strong font-semibold shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
               <SlidersHorizontal className="h-3 w-3" />
@@ -1540,170 +1583,173 @@ export function AiAgentWorkspace({
           </div>
         </div>
       ) : view === 'setup' ? (
-        <div className="flex-1 overflow-y-auto p-5">
-          <div className="mx-auto max-w-xl space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-primary" />
-                <div>
-                  <h2 className="text-[15px] font-semibold text-foreground">AI Provider Setup (BYOK)</h2>
-                  <p className="text-[11.5px] text-muted-foreground">
-                    Synced encrypted to your fynd.money account across Web &amp; Mobile
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="mx-auto max-w-xl space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/75 bg-surface/65 px-3.5 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                  <KeyRound className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-[14px] font-semibold tracking-tight text-foreground">
+                    Provider &amp; Models (BYOK)
+                  </h2>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    Encrypted per user across Web &amp; Mobile
                   </p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[11px] font-medium text-success">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Encrypted sync
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2.5 py-1 text-[10.5px] font-semibold text-success">
+                <ShieldCheck className="h-3 w-3" />
+                Synced
               </span>
             </div>
 
-            {/* Provider Dropdown Selector */}
-            <div className="space-y-2">
-              <Label htmlFor="ai-provider-select" className="text-xs text-muted-foreground">
-                AI Provider
-              </Label>
-              <Select
-                value={config.provider}
-                onValueChange={(next) =>
-                  setConfig((prev) => ({ ...prev, provider: next as WebLlmProviderId }))
-                }
-              >
-                <SelectTrigger id="ai-provider-select" className="w-full bg-surface">
-                  <SelectValue placeholder="Choose provider" />
-                </SelectTrigger>
-                <SelectContent>
-                  {providers.map((preset) => {
-                    const entry = config.entries[preset.id];
-                    const ready = preset.requiresApiKey
-                      ? Boolean(entry?.apiKey?.trim() || entry?.hasApiKey)
-                      : Boolean(entry?.baseUrl?.trim());
-                    return (
-                      <SelectItem key={preset.id} value={preset.id}>
-                        <span className="flex items-center gap-2">
-                          <span>{preset.label}</span>
-                          <span
-                            className={cn(
-                              'text-[10.5px]',
-                              ready ? 'text-success font-medium' : 'text-muted-foreground',
-                            )}
-                          >
-                            {ready ? '· Connected' : ''}
-                          </span>
-                        </span>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-              {activePreset ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/65 px-3 py-2">
-                  <p className="text-[11.5px] text-muted-foreground">{activePreset.hint}</p>
-                  {activePreset.keyUrl ? (
+            {/* Provider & Key Card */}
+            <div className="space-y-3.5 rounded-2xl border border-border/80 bg-surface/50 p-3.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="ai-provider-select" className="text-[12px] font-medium text-foreground">
+                    AI Provider
+                  </Label>
+                  {activePreset?.keyUrl ? (
                     <a
                       href={activePreset.keyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold text-primary hover:underline"
+                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                     >
                       {activePreset.keyPortalLabel || 'Get API key'}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   ) : null}
                 </div>
-              ) : null}
-            </div>
-
-            {activePreset?.supportsBaseUrl ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <Label htmlFor={compact ? 'ai-base-url-drawer' : 'ai-base-url'}>Base URL</Label>
-                  <div className="flex flex-wrap gap-1">
-                    {CUSTOM_HOST_PRESETS.map((host) => (
-                      <button
-                        key={host.label}
-                        type="button"
-                        onClick={() => {
-                          updateActiveEntry({ baseUrl: host.baseUrl });
-                          void handleFetchModels(config.provider, activeEntry.apiKey, host.baseUrl, true);
-                        }}
-                        className={cn(
-                          'rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors',
-                          activeEntry.baseUrl.trim().replace(/\/+$/, '') === host.baseUrl
-                            ? 'border-primary bg-primary-soft text-primary-strong'
-                            : 'border-border bg-surface text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        {host.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <Input
-                  id={compact ? 'ai-base-url-drawer' : 'ai-base-url'}
-                  value={activeEntry.baseUrl}
-                  onChange={(e) => updateActiveEntry({ baseUrl: e.target.value })}
-                  placeholder="https://api.groq.com/openai/v1"
-                />
-              </div>
-            ) : null}
-
-            <div className="space-y-1.5">
-              <Label htmlFor={compact ? 'ai-api-key-drawer' : 'ai-api-key'}>
-                {activePreset?.shortLabel || activePreset?.label} API Key{' '}
-                {activePreset?.requiresApiKey ? '' : '(optional for local endpoints)'}
-              </Label>
-              <div className="relative flex items-center">
-                <Input
-                  id={compact ? 'ai-api-key-drawer' : 'ai-api-key'}
-                  type={showApiKey ? 'text' : 'password'}
-                  value={activeEntry.apiKey}
-                  onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
-                  onBlur={() => {
-                    if (activeEntry.apiKey.trim().length >= 8) {
-                      void handleFetchModels(
-                        config.provider,
-                        activeEntry.apiKey,
-                        activeEntry.baseUrl,
-                        false,
-                      );
-                    }
-                  }}
-                  placeholder={
-                    activeEntry.hasApiKey
-                      ? `Saved (${activeEntry.maskedApiKey || 'encrypted'}) — paste new key to replace`
-                      : 'Paste your provider API key'
+                <Select
+                  value={config.provider}
+                  onValueChange={(next) =>
+                    setConfig((prev) => ({ ...prev, provider: next as WebLlmProviderId }))
                   }
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey((prev) => !prev)}
-                  aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-                  className="absolute right-2.5 text-muted-foreground hover:text-foreground"
                 >
-                  {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+                  <SelectTrigger id="ai-provider-select" className="h-10 w-full rounded-xl bg-card">
+                    <SelectValue placeholder="Choose provider" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {providers.map((preset) => {
+                      const entry = config.entries[preset.id];
+                      const ready = preset.requiresApiKey
+                        ? Boolean(entry?.apiKey?.trim() || entry?.hasApiKey)
+                        : Boolean(entry?.baseUrl?.trim());
+                      return (
+                        <SelectItem key={preset.id} value={preset.id}>
+                          <span className="flex items-center gap-2">
+                            <span>{preset.label}</span>
+                            {ready ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-1.5 py-0.5 text-[10px] font-medium text-success">
+                                Connected
+                              </span>
+                            ) : null}
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {activePreset?.hint ? (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{activePreset.hint}</p>
+                ) : null}
+              </div>
+
+              {activePreset?.supportsBaseUrl ? (
+                <div className="space-y-2 border-t border-border/60 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <Label htmlFor={compact ? 'ai-base-url-drawer' : 'ai-base-url'} className="text-[12px] font-medium">
+                      Base URL
+                    </Label>
+                    <div className="flex flex-wrap gap-1">
+                      {CUSTOM_HOST_PRESETS.map((host) => (
+                        <button
+                          key={host.label}
+                          type="button"
+                          onClick={() => {
+                            updateActiveEntry({ baseUrl: host.baseUrl });
+                            void handleFetchModels(config.provider, activeEntry.apiKey, host.baseUrl, true);
+                          }}
+                          className={cn(
+                            'rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                            activeEntry.baseUrl.trim().replace(/\/+$/, '') === host.baseUrl
+                              ? 'border-primary bg-primary-soft text-primary-strong'
+                              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {host.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Input
+                    id={compact ? 'ai-base-url-drawer' : 'ai-base-url'}
+                    value={activeEntry.baseUrl}
+                    onChange={(e) => updateActiveEntry({ baseUrl: e.target.value })}
+                    placeholder="https://api.groq.com/openai/v1"
+                    className="h-9 rounded-xl bg-card font-mono text-[12px]"
+                  />
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5 border-t border-border/60 pt-3">
+                <Label htmlFor={compact ? 'ai-api-key-drawer' : 'ai-api-key'} className="text-[12px] font-medium text-foreground">
+                  {activePreset?.shortLabel || activePreset?.label} API Key{' '}
+                  {activePreset?.requiresApiKey ? '' : '(optional for local endpoints)'}
+                </Label>
+                <div className="relative flex items-center">
+                  <Input
+                    id={compact ? 'ai-api-key-drawer' : 'ai-api-key'}
+                    type={showApiKey ? 'text' : 'password'}
+                    value={activeEntry.apiKey}
+                    onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
+                    onBlur={() => {
+                      if (activeEntry.apiKey.trim().length >= 8) {
+                        void handleFetchModels(
+                          config.provider,
+                          activeEntry.apiKey,
+                          activeEntry.baseUrl,
+                          false,
+                        );
+                      }
+                    }}
+                    placeholder={
+                      activeEntry.hasApiKey
+                        ? `Saved (${activeEntry.maskedApiKey || 'encrypted'}) — paste new key to replace`
+                        : 'Paste your provider API key'
+                    }
+                    className="h-10 rounded-xl bg-card pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey((prev) => !prev)}
+                    aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                    className="absolute right-2.5 rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Dual Model Pickers: Text & Receipt/Image Vision */}
-            <div className="space-y-3 rounded-xl border border-border bg-surface/50 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[12.5px] font-semibold text-foreground">Models (Text &amp; Vision)</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Source:{' '}
-                    <span className="font-medium text-foreground">
-                      {modelSource === 'live' ? `Live API (${catalogModels.length})` : 'Curated presets'}
-                    </span>
-                  </p>
+            <div className="space-y-3 rounded-2xl border border-border/80 bg-surface/50 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <p className="text-[12.5px] font-semibold text-foreground">Model Routing</p>
+                  <span className="inline-flex items-center rounded-full border border-border/80 bg-card px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {modelSource === 'live' ? `Live · ${catalogModels.length}` : 'Curated'}
+                  </span>
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 gap-1.5 text-[11px]"
+                  className="h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-[11px]"
                   disabled={listModelsMutation.isPending}
                   onClick={() =>
                     void handleFetchModels(config.provider, activeEntry.apiKey, activeEntry.baseUrl, true)
@@ -1714,92 +1760,131 @@ export function AiAgentWorkspace({
                   ) : (
                     <RefreshCw className="h-3 w-3" />
                   )}
-                  Fetch live models
+                  Fetch models
                 </Button>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor={compact ? 'ai-model-drawer' : 'ai-model'} className="text-[11.5px]">
-                      Text &amp; Tools Model
+              <div className={cn('grid gap-2.5', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>
+                <div className="space-y-1.5 rounded-xl border border-border/75 bg-card/75 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor={compact ? 'ai-model-drawer' : 'ai-model'}
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium text-foreground"
+                    >
+                      <MessageSquareText className="h-3.5 w-3.5 text-primary" />
+                      Text &amp; Tools
                     </Label>
                     <button
                       type="button"
                       onClick={() => {
                         setModelFilter('ALL');
+                        setQuickPickTarget('text');
                         setModelPickerTarget((prev) => (prev === 'text' ? null : 'text'));
                       }}
-                      className="text-[11px] font-medium text-primary hover:underline"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
                     >
-                      {modelPickerTarget === 'text' ? 'Close list' : 'Browse'}
+                      {modelPickerTarget === 'text' ? 'Done' : 'Browse'}
                     </button>
                   </div>
                   <Input
                     id={compact ? 'ai-model-drawer' : 'ai-model'}
                     value={activeEntry.model}
+                    onFocus={() => setQuickPickTarget('text')}
                     onChange={(e) => updateActiveEntry({ model: e.target.value })}
                     placeholder={activePreset?.defaultModel}
-                    className="h-8 font-mono text-[12px]"
+                    className="h-9 rounded-lg bg-surface/60 font-mono text-[12px]"
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor={compact ? 'ai-vision-model-drawer' : 'ai-vision-model'} className="text-[11.5px]">
-                      Receipt / Image Model
+                <div className="space-y-1.5 rounded-xl border border-border/75 bg-card/75 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor={compact ? 'ai-vision-model-drawer' : 'ai-vision-model'}
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium text-foreground"
+                    >
+                      <ScanLine className="h-3.5 w-3.5 text-primary" />
+                      Receipt / Vision
                     </Label>
                     <button
                       type="button"
                       onClick={() => {
                         setModelFilter('VISION');
+                        setQuickPickTarget('vision');
                         setModelPickerTarget((prev) => (prev === 'vision' ? null : 'vision'));
                       }}
-                      className="text-[11px] font-medium text-primary hover:underline"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
                     >
-                      {modelPickerTarget === 'vision' ? 'Close list' : 'Browse Vision'}
+                      {modelPickerTarget === 'vision' ? 'Done' : 'Browse'}
                     </button>
                   </div>
                   <Input
                     id={compact ? 'ai-vision-model-drawer' : 'ai-vision-model'}
                     value={activeEntry.visionModel || ''}
+                    onFocus={() => setQuickPickTarget('vision')}
                     onChange={(e) => updateActiveEntry({ visionModel: e.target.value })}
                     placeholder={activePreset?.defaultVisionModel || activePreset?.defaultModel}
-                    className="h-8 font-mono text-[12px]"
+                    className="h-9 rounded-lg bg-surface/60 font-mono text-[12px]"
                   />
                 </div>
               </div>
 
               {/* Quick Suggested Pills */}
               {activePreset?.suggestedModels.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {activePreset.suggestedModels.map((candidate) => (
-                    <button
-                      key={candidate}
-                      type="button"
-                      onClick={() =>
-                        updateActiveEntry(
-                          modelPickerTarget === 'vision'
-                            ? { visionModel: candidate }
-                            : { model: candidate },
-                        )
-                      }
-                      className={cn(
-                        'rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors',
-                        (modelPickerTarget === 'vision' ? activeEntry.visionModel : activeEntry.model) === candidate
-                          ? 'border-primary bg-primary-soft text-primary-strong font-semibold'
-                          : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {candidate}
-                    </button>
-                  ))}
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-medium text-muted-foreground">
+                      Quick picks
+                    </span>
+                    <div className="inline-flex rounded-full border border-border/80 bg-card p-0.5 text-[10px]">
+                      {(['text', 'vision'] as const).map((slot) => (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => setQuickPickTarget(slot)}
+                          className={cn(
+                            'rounded-full px-2 py-0.5 font-medium transition-colors',
+                            (modelPickerTarget ?? quickPickTarget) === slot
+                              ? 'bg-primary-soft text-primary-strong font-semibold'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {slot === 'text' ? 'For Text' : 'For Vision'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activePreset.suggestedModels.slice(0, 4).map((candidate) => {
+                      const target = modelPickerTarget ?? quickPickTarget;
+                      const selected =
+                        (target === 'vision' ? activeEntry.visionModel : activeEntry.model) === candidate;
+                      return (
+                        <button
+                          key={candidate}
+                          type="button"
+                          onClick={() =>
+                            updateActiveEntry(
+                              target === 'vision' ? { visionModel: candidate } : { model: candidate },
+                            )
+                          }
+                          className={cn(
+                            'rounded-full border px-2.5 py-1 font-mono text-[10.5px] transition-colors',
+                            selected
+                              ? 'border-primary/60 bg-primary-soft text-primary-strong font-semibold'
+                              : 'border-border/80 bg-card text-muted-foreground hover:border-border hover:text-foreground',
+                          )}
+                        >
+                          {candidate}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
 
               {/* Interactive Searchable Live Model Picker */}
               {modelPickerTarget ? (
-                <div className="space-y-2 rounded-xl border border-border bg-card p-2.5">
+                <div className="space-y-2 rounded-xl border border-border bg-card p-2.5 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-foreground">
                       Select {modelPickerTarget === 'vision' ? 'Receipt / Vision' : 'Text & Tools'} model
@@ -1824,12 +1909,12 @@ export function AiAgentWorkspace({
                   </div>
 
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                     <Input
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
                       placeholder="Search model ID or name…"
-                      className="h-7.5 pl-8 text-[12px]"
+                      className="h-8 rounded-lg pl-8 text-[12px]"
                     />
                   </div>
 
@@ -1897,21 +1982,21 @@ export function AiAgentWorkspace({
               ) : null}
             </div>
 
-            <div className="space-y-3 border-t border-border pt-3">
-              <div className="flex items-center gap-2 text-[12px] font-medium text-foreground">
+            <div className="space-y-3 rounded-2xl border border-border/80 bg-surface/50 p-3.5">
+              <div className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
                 <ShieldCheck className="h-4 w-4 text-primary" />
                 <span>Write Safety</span>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>
                 <div className="space-y-1.5">
-                  <Label>Approval</Label>
+                  <Label className="text-[11.5px] text-muted-foreground">Approval</Label>
                   <Select
                     value={config.writePolicy}
                     onValueChange={(value) =>
                       setConfig((prev) => ({ ...prev, writePolicy: value as AiWritePolicy }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="h-9 rounded-xl bg-card">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1921,14 +2006,14 @@ export function AiAgentWorkspace({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Status</Label>
+                  <Label className="text-[11.5px] text-muted-foreground">Entry Status</Label>
                   <Select
                     value={config.writeMode}
                     onValueChange={(value) =>
                       setConfig((prev) => ({ ...prev, writeMode: value as AiWriteMode }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="h-9 rounded-xl bg-card">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1940,11 +2025,11 @@ export function AiAgentWorkspace({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex items-center gap-2.5 pt-1">
               <Button
                 type="button"
                 variant="outline"
-                className="gap-2"
+                className="h-10 gap-2 rounded-xl px-4"
                 disabled={testProvider.isPending || !isConfigured}
                 onClick={() => void handleTest()}
               >
@@ -1957,42 +2042,72 @@ export function AiAgentWorkspace({
               </Button>
               <Button
                 type="button"
-                className="flex-1 gap-1.5"
+                className="h-10 flex-1 gap-1.5 rounded-xl"
                 disabled={!isConfigured}
                 onClick={handleDoneSetup}
               >
                 <Check className="h-4 w-4" />
-                Save & chat
+                Save &amp; chat
               </Button>
             </div>
           </div>
         </div>
       ) : (
         <>
-          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-5">
             {messages.length === 1 ? (
-              <div className="mx-auto flex h-full max-w-lg flex-col items-center justify-center py-8 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
-                  <AiAssistantMark className="h-6 w-6" />
-                </span>
+              <div className="mx-auto flex min-h-full max-w-lg flex-col items-center justify-center py-4 text-center">
+                <div className="relative flex items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-5 rounded-full bg-primary/15 blur-xl"
+                  />
+                  <span className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/12 text-primary-strong shadow-xs">
+                    <AiAssistantMark className="h-6 w-6" />
+                  </span>
+                </div>
                 <h2 className="mt-4 text-[17px] font-bold tracking-tight text-foreground">
                   How can I help with your ledger?
                 </h2>
-                <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
-                  Record expenses from plain English, inspect balances, or save default account rules.
+                <p className="mt-1.5 max-w-sm text-[12.5px] leading-relaxed text-muted-foreground">
+                  Record expenses in plain words, scan a receipt, or inspect your balances.
                 </p>
-                <div className="mt-5 grid w-full gap-2 sm:grid-cols-2">
-                  {QUICK_PROMPTS.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => void handleSend(item)}
-                      disabled={runAgent.isPending}
-                      className="rounded-[14px] border border-border/80 bg-card/85 px-3.5 py-2.5 text-left text-[12.5px] font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-surface disabled:opacity-50"
-                    >
-                      {item}
-                    </button>
-                  ))}
+
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={runAgent.isPending}
+                  className="mt-4 inline-flex items-center gap-2 rounded-full border border-dashed border-primary/45 bg-primary/8 px-3.5 py-1.5 text-[12px] font-semibold text-primary-strong transition-all hover:border-primary hover:bg-primary/12 disabled:opacity-50"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Scan or upload a receipt photo
+                </button>
+
+                <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                  {QUICK_PROMPTS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.prompt}
+                        type="button"
+                        onClick={() => void handleSend(item.prompt)}
+                        disabled={runAgent.isPending}
+                        className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-card/85 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:bg-surface disabled:opacity-50"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15">
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-medium leading-snug text-foreground">
+                            {item.title}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            {item.hint}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -2231,21 +2346,10 @@ export function AiAgentWorkspace({
                 e.preventDefault();
                 void handleSend();
               }}
-              className="flex items-end gap-2 rounded-[22px] border border-border/85 bg-card p-1.5 pl-2 shadow-xs transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-ring/20"
+              className="overflow-hidden rounded-[20px] border border-border/85 bg-card/95 shadow-xs transition-all focus-within:border-primary/55 focus-within:ring-2 focus-within:ring-ring/20"
             >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Upload receipt or bill image"
-                title="Upload receipt or bill image"
-                disabled={runAgent.isPending || pendingImages.length >= 3}
-                onClick={() => imageInputRef.current?.click()}
-                className="h-9 w-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-              >
-                <ImagePlus className="h-4 w-4" />
-              </Button>
               <textarea
+                ref={composerRef}
                 rows={1}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -2263,27 +2367,68 @@ export function AiAgentWorkspace({
                     }
                   }
                 }}
-                placeholder="Record ₹350 lunch, paste/upload a receipt, or ask…"
+                placeholder="Ask anything, log an expense, or paste a receipt…"
                 disabled={runAgent.isPending}
-                className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[13.5px] leading-snug text-foreground outline-none placeholder:text-muted-foreground/70 disabled:opacity-50"
+                className="min-h-[42px] max-h-[140px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground/65 disabled:opacity-50"
               />
-              <Button
-                type="submit"
-                size="icon"
-                variant="cta"
-                aria-label="Send message"
-                disabled={(!draft.trim() && pendingImages.length === 0) || runAgent.isPending}
-                className="h-9 w-9 shrink-0 rounded-full"
-              >
-                <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
-              </Button>
+              <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-0.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Upload receipt or bill image"
+                    title="Upload receipt or bill image"
+                    disabled={runAgent.isPending || pendingImages.length >= 3}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-surface/80 px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>Receipt</span>
+                    {pendingImages.length > 0 ? (
+                      <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">
+                        {pendingImages.length}/3
+                      </span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView('setup')}
+                    title="Configure write approval and model routing"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/70 bg-surface/50 px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/35 hover:text-foreground"
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        config.writeMode === 'DIRECT' ? 'bg-amber-400' : 'bg-emerald-400',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>{config.writeMode === 'DIRECT' ? 'Auto-post' : 'Draft mode'}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!compact && (
+                    <span className="hidden text-[10.5px] text-muted-foreground sm:inline">
+                      <kbd className="font-mono">Enter</kbd> to send
+                    </span>
+                  )}
+                  <Button
+                    type="submit"
+                    size="icon"
+                    variant="cta"
+                    aria-label="Send message"
+                    disabled={(!draft.trim() && pendingImages.length === 0) || runAgent.isPending}
+                    className="h-8 w-8 shrink-0 rounded-full shadow-xs"
+                  >
+                    {runAgent.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
+                    )}
+                  </Button>
+                </div>
+              </div>
             </form>
-            {!compact && (
-              <p className="mt-1.5 px-1 text-[10.5px] text-muted-foreground">
-                Upload or paste receipt photos · Press <kbd className="font-mono">Enter</kbd> to send ·{' '}
-                <kbd className="font-mono">Shift + Enter</kbd> for a new line
-              </p>
-            )}
           </div>
         </>
       )}

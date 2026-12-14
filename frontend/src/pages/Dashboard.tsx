@@ -1044,7 +1044,7 @@ export function Dashboard() {
       <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
         <SheetContent
           side="right"
-          className="flex h-full w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[460px] sm:rounded-[26px] sm:pb-0 sm:pt-0"
+          className="flex h-full w-full flex-col gap-0 p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[500px] sm:rounded-[26px] sm:pb-0 sm:pt-0"
         >
           <SheetTitle className="sr-only">fynd.money AI Assistant</SheetTitle>
           <Suspense fallback={<TabLoading />}>
