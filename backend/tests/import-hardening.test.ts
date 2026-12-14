@@ -180,3 +180,48 @@ describe('SEC-10 user JSON import & statement zip-bomb hardening', () => {
         assert.equal(exp.status, 200);
     });
 });
+
+describe('RPERF-02 backup restore scale', () => {
+    before(async () => {
+        await startServer();
+    });
+
+    after(async () => {
+        await stopServer();
+    });
+
+    // Regression: the import used a per-row create inside a single interactive transaction, which
+    // crossed Prisma's 5 s timeout at ~20k rows — the request answered 500 and stored nothing.
+    it('restores a 20 000-transaction backup instead of timing out', async () => {
+        const bulkUser = await createUser('import-scale');
+        const transactions = Array.from({ length: 20_000 }, (_, index) => ({
+            description: `Bulk transaction ${index}`,
+            date: '2026-12-01T00:00:00.000Z',
+            status: 'COMPLETED',
+            splits: [
+                { accountId: 10, amount: '-100' },
+                { accountId: 20, amount: '100' },
+            ],
+        }));
+        const backup = JSON.stringify({
+            accounts: [
+                { id: 10, name: 'Bulk Cash', type: 'ASSET' },
+                { id: 20, name: 'Bulk Coffee', type: 'EXPENSE' },
+            ],
+            transactions,
+        });
+
+        const form = new FormData();
+        form.append('file', new Blob([backup], { type: 'application/json' }), 'backup.json');
+        const response = await fetch(`${BASE_URL}/api/user/import`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${bulkUser.token}` },
+            body: form,
+        });
+        assert.equal(response.status, 200, await response.text());
+
+        const exported = await api<{ transactions: unknown[] }>('/api/user/export', { token: bulkUser.token });
+        assert.equal(exported.status, 200);
+        assert.equal(exported.body.transactions.length, transactions.length);
+    });
+});

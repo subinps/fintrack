@@ -311,6 +311,8 @@ The local SQLite database lives on the device, while user-configured AI provider
 
 ## Testing
 
+Security and performance re-audit: [`docs/audit/`](docs/audit/) — threat surface, scanner output, findings with fix commits, and the before/after measurements (`docs/audit/evidence/`).
+
 | Suite | Command | Needs |
 | --- | --- | --- |
 | Backend integration | `cd backend && npm test` | A reachable Postgres; the suite uses `TEST_DATABASE_URL` (default `postgresql://postgres:postgres@localhost:5432/fynd_test?schema=public`) and applies migrations to it |

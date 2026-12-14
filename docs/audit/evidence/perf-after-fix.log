@@ -1,0 +1,52 @@
+
+SIZE	ENDPOINT	MEDIAN_MS	STATUS	BYTES
+1000	transactions list (50)	15	200	38279
+1000	transactions search	13	200	38279
+1000	account ledger (50)	19	200	9562
+1000	accounts list	11	200	2722
+1000	analytics overview	12	200	5811
+1000	analytics income-expense	15	200	1523
+1000	analytics bank-cashflow	5	200	331
+1000	analytics liability-cycles	2	200	2
+1000	report pnl (all time)	8	200	442
+1000	report balance-sheet	8	200	521
+1000	report trial-balance	11	200	262
+1000	networth history	88	200	53
+1000	tax summary	8	200	1096
+10000	transactions list (50)	25	200	38330
+10000	transactions search	31	200	38330
+10000	account ledger (50)	47	200	9663
+10000	accounts list	50	200	2724
+10000	analytics overview	19	200	5891
+10000	analytics income-expense	92	200	1602
+10000	analytics bank-cashflow	10	200	345
+10000	analytics liability-cycles	2	200	2
+10000	report pnl (all time)	48	200	447
+10000	report balance-sheet	54	200	527
+10000	report trial-balance	54	200	266
+10000	networth history	100	200	55
+10000	tax summary	94	200	1101
+100000	transactions list (50)	224	200	38378
+100000	transactions search	230	200	38378
+100000	account ledger (50)	354	200	9761
+100000	accounts list	272	200	2726
+100000	analytics overview	127	200	5919
+100000	analytics income-expense	374	200	1626
+100000	analytics bank-cashflow	72	200	350
+100000	analytics liability-cycles	2	200	2
+100000	report pnl (all time)	414	200	452
+100000	report balance-sheet	453	200	533
+100000	report trial-balance	498	200	270
+100000	networth history	282	200	57
+100000	tax summary	555	200	1102
+▶ reaudit performance bench
+  ✔ measures endpoints across data sizes (24085.211488ms)
+✔ reaudit performance bench (30296.460914ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30613.523307

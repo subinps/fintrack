@@ -1,0 +1,4 @@
+[AI-BODY] unauth 17MB POST /api/ai/chat -> 401 in 62ms body={"error":"Access denied. No token provided."}
+[IMPORT] 20000 tx -> 200 in 4934ms body={"message":"Import successful"}
+[IMPORT] stored rows after: 20000
+[LEDGER] 10000 tx, limit=50 -> 200 in 64ms bytes=9610

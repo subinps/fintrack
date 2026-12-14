@@ -1,0 +1,706 @@
+
+> fynd-backend@1.0.0 test
+> node --import tsx --test --test-concurrency=1 tests/*.test.ts
+
+✔ deleteUserAccount wipes personal data while keeping shared groups and receipts intact for others (2.18365ms)
+✔ validateProviderBaseUrl accepts valid https/localhost URLs and rejects metadata SSRF hosts (3.761541ms)
+✔ sanitizeGeminiSchema strips unsupported JSON Schema keys and converts nullable arrays (1.81679ms)
+✔ callProviderTurn handles Gemini function calls (4.66817ms)
+✔ callProviderTurn handles OpenAI & OpenAI-compatible tool calls (1.80951ms)
+✔ callProviderTurn handles Anthropic tool_use blocks (1.28108ms)
+✔ parseNotificationsWithByok extracts transaction JSON using any provider (1.91981ms)
+✔ describeToolActivity returns human-readable live status and completion labels (0.37872ms)
+✔ encryptSecrets and decryptSecrets roundtrip preserves multi-provider AI settings and memories (2.07592ms)
+✔ callProviderTurn routes first-class openrouter requests and prefers visionModel for image turns (1.126051ms)
+✔ openrouter defaults to openrouter/free and live model merge drops retired slugs (2.62404ms)
+✔ callProviderTurn routes first-class nvidia NIM requests to integrate.api.nvidia.com (0.67746ms)
+✔ parseNotificationsWithByok wraps untrusted notifications and escapes tag breakout attempts (0.46082ms)
+▶ SEC-13 backend AI settings redaction & server-side key resolution
+  ✔ never returns plaintext API keys from GET or PUT /api/ai/settings and preserves saved keys on __KEEP__ (61.998926ms)
+✔ SEC-13 backend AI settings redaction & server-side key resolution (68.871136ms)
+▶ withPoolDefaults
+  ✔ adds connection_limit=5, pool_timeout=10, and pgbouncer=true for port 6543 (0.93627ms)
+  ✔ preserves explicit pool parameters without overwriting them (0.2685ms)
+✔ withPoolDefaults (2.16158ms)
+▶ attachment-store
+  ✔ defaults to disk storage and detects Cloudflare R2 when credentials are set (0.425431ms)
+  ✔ writes, reads, and deletes files on local disk fallback and rejects path traversal (30.208794ms)
+  ✔ sanitizes renamed filenames while preserving extension and normalizes pdf mime types (0.51427ms)
+✔ attachment-store (31.520904ms)
+▶ auth email normalization & linking helpers
+  ✔ normalizes email case and Gmail dot aliases while preserving +tags and non-Gmail dots (1.0009ms)
+  ✔ links an existing email-password user when signing in with Google instead of creating a duplicate (1.66814ms)
+  ✔ creates brand-new Google users with hasPassword=false so email auth asks them to set a password (296.817935ms)
+  ✔ falls back to Gmail canonical query when exact insensitive lookup misses a dot variant (0.36253ms)
+✔ auth email normalization & linking helpers (301.135885ms)
+▶ email templates & verification result pages
+  ✔ renders structured auth emails without escaping <br> tags into raw entities and blocks unsafe URLs (0.69865ms)
+  ✔ renders CSP-safe verification result pages for verified, expired, resent, and invalid links (0.28392ms)
+✔ email templates & verification result pages (1.14657ms)
+▶ automations sweep tenant isolation (SEC-12)
+  ✔ POST /api/automations/sweep scopes scheduled automations to the caller userId only (32.978693ms)
+✔ automations sweep tenant isolation (SEC-12) (33.876313ms)
+▶ automations
+  ✔ creates an automation without storing script version history and lists it (40.190604ms)
+  ✔ rejects a schedule without a usable cron expression (3.42018ms)
+  ✔ dry run reports the post without writing anything (199.245068ms)
+  ✔ rehearses an inactive draft with a dry run but refuses a real run (139.636723ms)
+  ✔ every shipped template dry-runs without a sandbox error (1232.249254ms)
+  ✔ a real run posts a balanced transaction through the ledger (172.238124ms)
+  ✔ fails an unbalanced script and records the error (142.141061ms)
+  ✔ runs a script in a sandbox without host access (311.366294ms)
+  ✔ updates scripts directly without storing edit history snapshots (12.81316ms)
+  ✔ the kill switch stops every automation of the user (18.984301ms)
+  ✔ archived automations disappear from the list and cannot run (9.862271ms)
+  ✔ webhook triggers need the automation key (199.482008ms)
+  ✔ never returns stored secrets back to the client (207.344769ms)
+  ✔ does not leak another user’s automation (637.380221ms)
+  ✔ rehearses a finScript snippet without writing anything (147.288242ms)
+  ✔ rejects a rehearsal that is not finScript (2.58377ms)
+  ✔ triggers transaction.created event automations when recording shared group expenses and settlements (343.093797ms)
+✔ automations (9113.672139ms)
+▶ budget-plans tenant isolation (SEC-03)
+  ✔ rejects foreign accountIds on PATCH /:id/lines/:lineId (66.928247ms)
+  ✔ scopes spendInWindow in computePlanStatus to userId (23.683052ms)
+✔ budget-plans tenant isolation (SEC-03) (92.137989ms)
+▶ budget plans
+  ✔ creates a plan and computes percent targets, spend and remaining (111.58773ms)
+  ✔ blocks a bulk save above 100% and reports version conflicts (22.553642ms)
+  ✔ rolls over unspent budget into the next month with a cap (34.115003ms)
+  ✔ never counts an account twice when a parent and children share it (38.476083ms)
+  ✔ groups several expense accounts under one line (41.183173ms)
+  ✔ names an unlabelled grouped line by every account it covers (54.186982ms)
+  ✔ counts only top-level lines toward the 100% of income (23.853111ms)
+  ✔ respects the user timezone at the month boundary (31.303781ms)
+  ✔ keeps weekly income entries and reads them back (24.269751ms)
+  ✔ creates deduplicated warnings per line, month and level (69.065934ms)
+  ✔ names a warning line by its account when the line carries no label (47.134133ms)
+  ✔ registers a webhook and returns its secret once (13.217931ms)
+  ✔ isolates plans between users (9.812861ms)
+  ✔ accepts lines on any owned account type and rejects foreign accounts (25.239771ms)
+  ✔ counts what is paid into an investment line (33.421032ms)
+  ✔ billing overview returns the first plan for the block (6.19989ms)
+✔ budget plans (6794.515222ms)
+▶ budget windows follow the user calendar, not UTC
+  ✔ labels the month the user is in at local month start (18.822521ms)
+  ✔ keeps the 1st of the month inside its own window west of UTC (2.06992ms)
+  ✔ starts weeks on Monday in the user timezone (2.47164ms)
+  ✔ abuts the previous month window at the boundary (2.075471ms)
+✔ budget windows follow the user calendar, not UTC (25.936291ms)
+▶ budgets service tenant isolation (SEC-01)
+  ✔ scopes tag-based budget spendInWindow queries to the budget owner userId (16.296702ms)
+✔ budgets service tenant isolation (SEC-01) (17.012642ms)
+▶ budgets
+  ✔ counts only completed spending inside the current period (102.215609ms)
+  ✔ notifies once per threshold per period and never repeats (74.591007ms)
+  ✔ carries unspent money forward when rollover is on (28.066222ms)
+  ✔ rolls child categories into their parent and blocks foreign accounts (31.112173ms)
+  ✔ keeps budgets private to their owner (21.795552ms)
+  ✔ turns a 50/30/20 template into limits from period income (18.031412ms)
+  ✔ reports monthly summary with unbudgeted categories (45.747365ms)
+  ✔ reserves budget money and upcoming bills in safe-to-spend (37.988463ms)
+  ✔ reads the current budget period on the user's calendar, not the UTC day (259.517172ms)
+  ✔ rejects malformed custom budgets (8.448231ms)
+✔ budgets (6696.707759ms)
+▶ goals
+  ✔ tracks progress from the linked account and moves real money (25.562412ms)
+  ✔ increments manual progress when no account is linked (8.732211ms)
+  ✔ schedules an auto contribution as a monthly recurring transfer (19.516381ms)
+  ✔ does not expose another user's goals (2.52394ms)
+✔ goals (56.729825ms)
+{"level":50,"time":1797197492781,"service":"fynd-api","err":{"type":"Error","message":"ENCRYPTION_KEY environment variable is required","stack":"Error: ENCRYPTION_KEY environment variable is required\n    at encryptionKey (/vercel/sandbox/repo/backend/src/services/automation.ts:70:15)\n    at decryptSecrets (/vercel/sandbox/repo/backend/src/services/automation.ts:93:65)\n    at TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/crypto-secrets.test.ts:33:26)\n    at Test.runInAsyncScope (node:internal/test_runner/test:882:14)\n    at Test.run (node:internal/test_runner/test:1432:25)\n    at Test.start (node:internal/test_runner/test:1292:17)\n    at node:internal/test_runner/test:1933:71\n    at node:internal/per_context/primordials:504:82\n    at new Promise (<anonymous>)\n    at new SafePromise (node:internal/per_context/primordials:478:3)"},"msg":"could not decrypt encrypted secrets"}
+▶ secret handling & key separation (SEC-08)
+  ✔ fails closed in encryptSecrets and decryptSecrets when ENCRYPTION_KEY is missing even if JWT_SECRET is set (6.5311ms)
+  ✔ separates ENCRYPTION_KEY from JWT_SECRET so rotating JWT_SECRET preserves encrypted secrets (1.401649ms)
+  ✔ rejects legacy SHA256(JWT_SECRET) and HKDF(JWT_SECRET) ciphertexts without legacy fallback (3.63764ms)
+  ✔ refuses dev-secret fallback and legacy raw JWT verification in split invite tokens (3.5737ms)
+  ✔ requires JWT_SECRET and production ENCRYPTION_KEY in validateRuntimeEnv (0.71453ms)
+✔ secret handling & key separation (SEC-08) (18.320101ms)
+{"level":50,"time":1797197492790,"service":"fynd-api","err":{"type":"Error","message":"Unsupported state or unable to authenticate data","stack":"Error: Unsupported state or unable to authenticate data\n    at Decipheriv.final (node:internal/crypto/cipher:204:29)\n    at decryptSecrets (/vercel/sandbox/repo/backend/src/services/automation.ts:95:70)\n    at TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/crypto-secrets.test.ts:58:27)\n    at Test.runInAsyncScope (node:internal/test_runner/test:882:14)\n    at Test.run (node:internal/test_runner/test:1432:25)\n    at Suite.processPendingSubtests (node:internal/test_runner/test:1004:18)\n    at Test.postRun (node:internal/test_runner/test:1572:19)\n    at Test.run (node:internal/test_runner/test:1497:12)\n    at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7)"},"msg":"could not decrypt encrypted secrets"}
+{"level":40,"time":1797197493562,"service":"fynd-api","to":"us**@example.com","msg":"SMTP is not configured; skipped notification email"}
+▶ delete account email OTP
+  ✔ verifies a valid 6-digit OTP once and prevents replay (3.5446ms)
+  ✔ rejects wrong codes and locks challenge after 5 failed attempts (1.156251ms)
+  ✔ isolates reset_data OTP challenges from delete_account challenges (0.605891ms)
+  ✔ fails closed if challenge row is absent from DB store (no stateless fallback) (0.42992ms)
+  ✔ reports detailed SMTP configuration failure from sendMailDetailed (0.71566ms)
+✔ delete account email OTP (7.429251ms)
+▶ split invite token & email landing pages
+  ✔ signs and verifies invite payload and rejects tampered tokens (1.48555ms)
+  ✔ renders escaped group name and web + mobile app links on invite result pages (0.29079ms)
+✔ split invite token & email landing pages (1.98949ms)
+▶ updateMember email correction & selective historical sharing
+  ✔ re-links member to corrected fynd.money user, invites them, and toggles shareForBooks per expense (2.64838ms)
+✔ updateMember email correction & selective historical sharing (2.80708ms)
+{"level":30,"time":1797197493566,"service":"fynd-api","notificationId":1,"userId":"bob-user","type":"split_invite","msg":"notification created"}
+{"level":50,"time":1797197495103,"service":"fynd-api","err":{"type":"Error","message":"simulated transient DB outage","stack":"Error: simulated transient DB outage\n    at Proxy.import_prisma.prisma.budget.findMany (/vercel/sandbox/repo/backend/tests/express-hardening.test.ts:32:19)\n    at budgetOverview (/vercel/sandbox/repo/backend/src/services/budgets.ts:440:41)\n    at <anonymous> (/vercel/sandbox/repo/backend/src/routes/budgets.ts:125:27)\n    at <anonymous> (/vercel/sandbox/repo/backend/src/lib/async-handler.ts:15:28)\n    at Layer.handle [as handle_request] (/vercel/sandbox/repo/backend/node_modules/express/lib/router/layer.js:95:5)\n    at next (/vercel/sandbox/repo/backend/node_modules/express/lib/router/route.js:149:13)\n    at /vercel/sandbox/repo/backend/node_modules/express-rate-limit/dist/index.cjs:1098:7\n    at async /vercel/sandbox/repo/backend/node_modules/express-rate-limit/dist/index.cjs:883:5"},"msg":"unhandled request error"}
+▶ Express async error & auth hardening (SEC-20)
+  ✔ turns rejected async route promises into HTTP 500 JSON instead of hanging requests (31.140502ms)
+  ✔ maps malformed JSON to 400 INVALID_JSON and oversized bodies to 413 PAYLOAD_TOO_LARGE (28.175262ms)
+  ✔ revokes other sessions when changing an existing password and rate-limits failed attempts (352.776965ms)
+✔ Express async error & auth hardening (SEC-20) (413.121499ms)
+▶ finScript
+  ✔ flags the directive (0.92305ms)
+  ✔ does arithmetic, comparison and precedence (3.45025ms)
+  ✔ supports text concatenation, interpolation-free building and methods (1.11426ms)
+  ✔ reads dotted fields and array length (0.54931ms)
+  ✔ loops with for and accumulates (0.51353ms)
+  ✔ runs if / else if / else (0.52383ms)
+  ✔ captures balanced posts and rejects unbalanced ones (0.68635ms)
+  ✔ reads the account name from an account record in a post line (0.86221ms)
+  ✔ exposes balance(), budget(), today() and secrets (0.80237ms)
+  ✔ formats INR amounts (0.76403ms)
+  ✔ reports errors with line numbers and keeps earlier logs (0.47098ms)
+  ✔ rejects unknown names, functions and writes to runtime data (0.55814ms)
+  ✔ enforces the step budget and nesting depth (2.011651ms)
+  ✔ lets scripts write into vars (0.38142ms)
+  ✔ parses multi-line post() calls and comments (0.522791ms)
+  ✔ checkFinScript reports the first syntax error (0.23914ms)
+  ✔ keeps transactions(), len(), round(), number() and text() honest (0.94923ms)
+  ✔ concatenates lists with + and reads missing record fields as null (0.83753ms)
+✔ finScript (18.542252ms)
+▶ finScript: control flow
+  ✔ runs while loops with break and continue (0.91744ms)
+  ✔ defines functions, returns values and may be called before their line (1.04078ms)
+  ✔ stops runaway recursion with a readable error (2.32795ms)
+  ✔ rejects break outside a loop (0.25568ms)
+✔ finScript: control flow (4.93731ms)
+▶ finScript: text and helpers
+  ✔ interpolates expressions inside strings (1.51429ms)
+  ✔ handles money, lists, records and dates (1.147271ms)
+✔ finScript: text and helpers (2.79869ms)
+▶ finScript: actions and whole-app data
+  ✔ spend, earn and transfer build balanced entries (0.7541ms)
+  ✔ reads goals, loans, cards, investments and net worth (0.72348ms)
+  ✔ contributes to a goal through its linked account (0.42666ms)
+  ✔ summarises spending and notifies through the host (0.40236ms)
+  ✔ projects the balance from recurring rules (6.32666ms)
+  ✔ accumulates with let inside a loop instead of shadowing the outer variable (0.25838ms)
+  ✔ still rejects redeclaring a name in the same block (0.12486ms)
+  ✔ exposes event.transaction and transaction() for round-up goal automations (0.43004ms)
+  ✔ isolates objects from JS prototype chain lookups and prototype pollution (SEC-09) (0.36117ms)
+  ✔ enforces string and array growth caps to prevent doubling OOM (SEC-09) (1.101549ms)
+  ✔ rejects deeply nested expressions and oversized sources without crashing the stack (SEC-09) (6.4223ms)
+  ✔ charges weighted step costs for expensive list operations like sort/unique (SEC-09) (1.89727ms)
+  ✔ hard-kills an infinite loop in a worker thread after timeoutMs (SEC-09) (84.183538ms)
+✔ finScript: actions and whole-app data (104.4024ms)
+▶ auth input validation
+  ✔ rejects a malformed email instead of creating an account (3.95865ms)
+  ✔ rejects a password shorter than eight characters (3.50806ms)
+  ✔ answers 409 for an address that is already registered (4.49397ms)
+  ✔ rejects a login with no password (3.80831ms)
+  ✔ keeps two sign-ins in the same second apart instead of colliding on the session token (635.903592ms)
+✔ auth input validation (6620.009013ms)
+▶ routing
+  ✔ answers unknown API paths with JSON 404, not the SPA shell (3.62155ms)
+✔ routing (3.87519ms)
+▶ public tool catalog
+  ✔ serves the registered MCP tool list without a session (29.875723ms)
+  ✔ matches the tool list the server registers (17.320291ms)
+✔ public tool catalog (47.617694ms)
+▶ public route catalog
+  ✔ lists the routes the server answers, without a session (4.224801ms)
+  ✔ contains no route the app does not serve (3.685101ms)
+✔ public route catalog (8.158291ms)
+▶ transaction list bounds
+  ✔ rejects a non-numeric limit with 400 (3.67578ms)
+  ✔ clamps an oversized page size to 200 (17.392252ms)
+  ✔ clamps limit=-1 instead of serving unbounded history (3.93466ms)
+✔ transaction list bounds (25.291742ms)
+▶ xlsx import
+  ✔ imports a workbook written by exceljs and posts the row (115.25844ms)
+  ✔ rejects a legacy .xls upload with a clear message (5.79737ms)
+✔ xlsx import (121.34663ms)
+▶ chart of accounts import
+  ✔ creates the accounts, skips duplicates and reports bad rows (71.540436ms)
+  ✔ rejects a file without a name column (19.418702ms)
+✔ chart of accounts import (91.167968ms)
+▶ tag aggregate
+  ✔ counts tags in SQL and orders them by use (23.343472ms)
+  ✔ counts only transactions that match the tag filter in pagination total (8.224281ms)
+✔ tag aggregate (31.820903ms)
+▶ attachment storage
+  ✔ keeps the bytes on disk and only a pointer in the row (18.374261ms)
+  ✔ deletes the file from disk with the row (15.967912ms)
+  ✔ requires external storageKey and returns 404 when storageKey is missing (6.83273ms)
+✔ attachment storage (44.098953ms)
+▶ diffTransactionSnapshots
+  ✔ records only changed fields when editing description (1.36628ms)
+  ✔ detects no changes when splits are identical regardless of order (0.15081ms)
+  ✔ records only status and voidReason on void/restore (0.18921ms)
+  ✔ records split diffs when amounts change without duplicating untouched fields (0.18077ms)
+✔ diffTransactionSnapshots (2.784331ms)
+▶ SEC-10 user JSON import & statement zip-bomb hardening
+  ✔ rejects non-JSON MIME/extension and malformed/unbalanced /api/user/import payloads (44.859113ms)
+  ✔ rejects oversized XLSX zip bombs and >10k CSV rows while reading normal XLSX cleanly (259.032079ms)
+✔ SEC-10 user JSON import & statement zip-bomb hardening (6565.227634ms)
+▶ loan nextDueDate calculation
+  ✔ stays in the current month when dueDay is today (1.261231ms)
+  ✔ advances to next month when dueDay has passed (0.15303ms)
+  ✔ clamps dueDay 31 to the last day of short months (0.10462ms)
+✔ loan nextDueDate calculation (2.754511ms)
+▶ MCP OAuth consent, password submit, CSP & Google Sign-In
+  ✔ serves /authorize with permissive form-action CSP, Google button, and Authorize before Deny in DOM order (91.861997ms)
+  ✔ issues an authorization code on password confirm and exchanges it for tokens (64.487403ms)
+  ✔ redirects POST /authorize/google to Google OAuth start and completes passwordless user auth at /authorize/google/complete (23.221121ms)
+  ✔ rejects cross-site CSRF submissions without matching fynd_oauth_csrf cookie and blocks unverified users (SEC-05) (19.69303ms)
+✔ MCP OAuth consent, password submit, CSP & Google Sign-In (223.090444ms)
+▶ mcp tokens
+  ✔ issues a token once, stores only its hash and lists it without the secret (21.657272ms)
+  ✔ reports the endpoint on the host the key was created from, not the internal one (7.06611ms)
+  ✔ advertises exactly the tools the server registers, each with its scope (165.796687ms)
+  ✔ rejects requests without a valid token (7.86585ms)
+✔ mcp tokens (6795.706941ms)
+▶ mcp tools
+  ✔ advertises the read and write tool surface (57.571315ms)
+  ✔ reads accounts and a balanced trial balance (115.467542ms)
+  ✔ creates a draft spend that appears in list_drafts and the audit log (83.662448ms)
+  ✔ honours dry runs without writing anything (48.571325ms)
+  ✔ blocks writes from a read-only token and records the denial (51.345595ms)
+  ✔ posts directly when the token is allowed to (33.713223ms)
+  ✔ stops working after the token is revoked (29.234013ms)
+  ✔ cannot read another user’s transaction (50.871094ms)
+✔ mcp tools (471.675016ms)
+mcp eval: 9/9 passed (100%) · p50 15ms · max 34ms
+▶ mcp evaluation
+  ✔ answers a golden set of ledger questions with the right tool and the right figures (888.571143ms)
+✔ mcp evaluation (888.792553ms)
+▶ mcp feature tools
+  ✔ sets up a budget plan, reads its progress and adjusts one line (170.008384ms)
+  ✔ creates a goal, moves real money into it and schedules a contribution (203.634117ms)
+  ✔ moves money between accounts and records an investment trade (103.936739ms)
+  ✔ lists debts with a repayment schedule and reports net worth (130.932981ms)
+  ✔ records a shared expense and settles it between members (152.974493ms)
+✔ mcp feature tools (762.073554ms)
+▶ mcp key editing, deletion, and audit log controls
+  ✔ edits permissions of an issued key and applies them on the next call (57.599655ms)
+  ✔ permanently deletes a key from the database when permanent=true (13.818701ms)
+  ✔ toggles audit logging and clears audit logs for the current user only (72.289686ms)
+  ✔ creates a key with never expiry when expiresInDays is null (3.38868ms)
+  ✔ supports MCP OAuth 2.1 discovery, DCR, PKCE authorize, token exchange, refresh and revoke (362.476444ms)
+  ✔ advertises https discovery URLs under proxy headers, sanitizes empty metadata on DCR, and supports pre-registered OAuth clients (10.08682ms)
+✔ mcp key editing, deletion, and audit log controls (520.140316ms)
+▶ transaction tags
+  ✔ stores tags sent with a transaction (18.350512ms)
+  ✔ normalises case and spacing (12.380691ms)
+  ✔ lists distinct tags with counts and filters by one (18.579302ms)
+✔ transaction tags (6546.939084ms)
+▶ posting days
+  ✔ groups the user postings by day inside the window (7.49533ms)
+  ✔ leaves other users out of the answer (684.600086ms)
+  ✔ rejects an empty or oversized window (5.839531ms)
+✔ posting days (698.838658ms)
+▶ categories
+  ✔ lists the default categories for every type, not just used ones (24.316092ms)
+  ✔ renames a category and the accounts that use it (35.477043ms)
+  ✔ does not resurrect a renamed or deleted default on later reads (8.050071ms)
+  ✔ rejects a rename that collides with an existing category (18.749451ms)
+  ✔ keeps one mutual fund category however the investment was added (20.755282ms)
+  ✔ posts every opening balance to one equity account, whatever it is called (134.582301ms)
+  ✔ locks the opening balance category features post to (14.744661ms)
+  ✔ refuses to rename or delete a category a feature reads (20.625752ms)
+✔ categories (278.310843ms)
+▶ reports
+  ✔ builds a profit and loss from the ledger (23.033072ms)
+  ✔ balances the balance sheet (5.34587ms)
+  ✔ returns a trial balance that nets to zero (4.513001ms)
+  ✔ leaves unapproved drafts out of the statements (16.736271ms)
+✔ reports (50.050314ms)
+▶ tax and insights
+  ✔ summarises tax against the stored profile (15.667721ms)
+  ✔ searches transactions and returns insight cards (21.717062ms)
+  ✔ formats insight money for reading, not as a raw number (14.860332ms)
+✔ tax and insights (52.683405ms)
+▶ investments and loans
+  ✔ computes holdings and gains for a priced account (28.063092ms)
+  ✔ lists loans and amortises a schedule (19.726282ms)
+✔ investments and loans (48.201054ms)
+▶ balance sheet signs
+  ✔ shows equity credit-positive when the ledger carries it as a debit (619.383119ms)
+✔ balance sheet signs (619.721959ms)
+▶ report spreadsheet export
+  ✔ answers an empty export with a 400 instead of dropping the server (3.842871ms)
+  ✔ returns a real xlsx for sections with rows (40.763363ms)
+  ✔ accepts a plain grid of rows, which is what the web client sends (13.493241ms)
+✔ report spreadsheet export (58.536235ms)
+▶ loan due dates
+  ✔ clamps a 31st due day to the end of a short month (15.030941ms)
+  ✔ keeps "due today" on today for the whole day (7.113281ms)
+✔ loan due dates (22.343252ms)
+▶ transaction date contract
+  ✔ sends a calendar day, not a midnight instant (16.282711ms)
+✔ transaction date contract (16.577761ms)
+▶ balance history
+  ✔ files each split under the user's calendar day, not the UTC day (22.163082ms)
+✔ balance history (22.400782ms)
+▶ net worth history
+  ✔ returns one point per calendar day even when rows share a day (10.706581ms)
+  ✔ values today's point the same way as the headline net worth (16.990961ms)
+✔ net worth history (28.011142ms)
+▶ capital gains from investment sales
+  ✔ matches sale legs FIFO and splits STCG from LTCG (13.208991ms)
+  ✔ feeds the same lot-wise numbers into the tax summary (9.872931ms)
+  ✔ leaves sales outside the window out of the statement (12.231701ms)
+  ✔ serves parallel tax requests for a brand-new user without a profile race (627.412605ms)
+✔ capital gains from investment sales (678.193829ms)
+▶ net worth timeline
+  ✔ walks every month in the window and ends on the headline net worth (18.267691ms)
+  ✔ rejects a window outside the supported range (2.87197ms)
+✔ net worth timeline (21.400141ms)
+▶ goal detail
+  ✔ reads dated history from the ledger for a goal linked to an account (26.533491ms)
+  ✔ reports a running total as untracked for a goal with no linked account (15.90853ms)
+  ✔ refuses a dated contribution on a goal with no linked account instead of dropping the date (8.797851ms)
+✔ goal detail (51.476933ms)
+▶ portfolio analytics across investment types
+  ✔ values a units holding at cost and a balance-only holding at its ledger balance (15.950781ms)
+  ✔ reads a mutual fund account saved with a display-label sub type (old database) (8.186581ms)
+  ✔ reports the realised gain on a sale as proceeds minus the cost of the units sold (11.22762ms)
+✔ portfolio analytics across investment types (35.594122ms)
+▶ SEC-07 Google OAuth redirect & PKCE hardening
+  ✔ rejects exp://, exps://, localhost, and arbitrary fyndmoney:// paths in production unless opted in (63.713663ms)
+  ✔ permits exp:// and localhost redirects in non-production or when ALLOW_DEV_OAUTH_REDIRECTS=true (4.66807ms)
+  ✔ rejects malformed or non-S256 PKCE challenges on /google/start (22.118911ms)
+✔ SEC-07 Google OAuth redirect & PKCE hardening (96.215264ms)
+▶ SEC-11 OTP DB backing, rate limits, query secret rejection, and mailer redaction
+  ✔ keeps OTP out of email subjects, ignores req.query OTP/tokens, and blocks multi-worker replay via DB (360.339167ms)
+  ✔ strictly rate-limits send-otp including successful 200 responses (686.792783ms)
+  ✔ redacts recipient email and subject in mailer logs when SMTP fails or is missing (0.592391ms)
+✔ SEC-11 OTP DB backing, rate limits, query secret rejection, and mailer redaction (7072.953676ms)
+[PERF-01 measurement] limit=-1&history=all -> rows=1, bytes=899, limit=1
+▶ PERF-01 bounded pagination, server filtering & analytics aggregation
+  ✔ never allows limit=-1 or history=all to exceed MAX_PAGE=200 (103.939909ms)
+  ✔ paginates all 260 rows via cursor and applies server-side filters strictly scoped to userA (115.0988ms)
+[PERF-01 measurement] /api/analytics/overview -> 80.3ms, 6289 bytes
+  ✔ serves compact bounded dashboard analytics scoped to the authenticated user (117.868309ms)
+✔ PERF-01 bounded pagination, server filtering & analytics aggregation (8142.889794ms)
+▶ PERF-03 database indexes & squashed baseline migration
+  ✔ creates missing hot-predicate and FK indexes and removes duplicate leading-prefix indexes (73.211627ms)
+  ✔ keeps Prisma migrations squashed into a single clean init baseline with DB balance trigger and case-insensitive account uniqueness (3.87523ms)
+✔ PERF-03 database indexes & squashed baseline migration (5673.295358ms)
+[PERF-04 measurement] ledger=34.8ms, reports+loans+history=45.4ms
+▶ PERF-04 SQL aggregation, streaming export, no write-on-GET & deduped computations
+  ✔ computes account ledger with opening balance, reports, loans, and balance-history accurately and fast (84.209507ms)
+[PERF-04 measurement] export=18.2ms, bytes=91289
+  ✔ streams valid /api/user/export JSON and keeps GET /analytics/net-worth-history read-only (33.322612ms)
+  ✔ adds shared expense cleanly when no INVITED members exist (22.504472ms)
+✔ PERF-04 SQL aggregation, streaming export, no write-on-GET & deduped computations (7442.116671ms)
+[PERF-05 measurement] goals=5.1ms, plans=11.5ms, safeToSpend=8.0ms, commit60=307.8ms
+▶ PERF-05 N+1 query elimination and batching
+  ✔ batches budget-plan status, goals list, safe-to-spend, and statement commit without leaking tenants (336.07928ms)
+✔ PERF-05 N+1 query elimination and batching (7289.899364ms)
+[PERF-11 measurement] mcpToolCatalog x100 = 0.1656ms
+▶ PERF-11 runtime memoization, bounds & singleflight
+  ✔ serves mcpToolCatalog from memoized cache after first build (85.586613ms)
+  ✔ bounds failedLogins map to MAX_FAILED_LOGIN_ENTRIES while evicting idle/expired entries (82.138072ms)
+  ✔ coalesces concurrent price fetches for the same symbol via singleflight (40.195611ms)
+✔ PERF-11 runtime memoization, bounds & singleflight (6599.49225ms)
+▶ last closing price from a Yahoo chart
+  ✔ takes the newest bar with a close, skipping empty bars (0.84261ms)
+  ✔ falls back to the market price when every bar is empty (0.11676ms)
+  ✔ throws instead of inventing a price when Yahoo has none (0.29652ms)
+✔ last closing price from a Yahoo chart (7347.048748ms)
+▶ GET /api/price/:symbol
+  ✔ rejects a malformed symbol without calling the provider (5.74639ms)
+  ✔ serves a fresh cached close from PostgreSQL (6.729611ms)
+  ✔ refreshes a stale symbol from Yahoo and persists the new close (125.216899ms)
+  ✔ falls back to the stale close when Yahoo cannot answer (61.350476ms)
+✔ GET /api/price/:symbol (199.794246ms)
+▶ ticker search payload mapping
+  ✔ keeps the fields the picker shows and upper-cases the symbol (1.03171ms)
+  ✔ drops news entries, rows without a symbol, duplicates and anything past the cap (0.36175ms)
+  ✔ answers an empty list for a payload with no quotes (0.14392ms)
+✔ ticker search payload mapping (1.77577ms)
+▶ GET /api/price/search
+  ✔ asks for search text (3.852801ms)
+  ✔ refuses a very long query (3.79614ms)
+  ✔ requires a signed-in user (1.98515ms)
+  ✔ returns Yahoo matches for a company name (171.520869ms)
+✔ GET /api/price/search (181.58852ms)
+{"level":40,"time":1797197591751,"service":"fynd-api","token":"ExponentPushToken[fcm_error_token_12345]","ticket":{"status":"error","message":"FCM server key missing","details":{"error":"InvalidCredentials"}},"msg":"Expo push ticket error"}
+▶ push notification service helpers
+  ✔ normalizes partial or invalid preference payloads with defaults (1.34984ms)
+  ✔ maps notification types to preference categories and Android channels (0.26267ms)
+  ✔ resolves deep-link mobile routes from notification types and href hints (0.15693ms)
+  ✔ validates Expo push token format (0.10709ms)
+  ✔ chunks messages and counts sent vs failed Expo tickets (0.62465ms)
+  ✔ surfaces non-registration Expo ticket errors such as InvalidCredentials (0.98467ms)
+✔ push notification service helpers (4.85731ms)
+▶ ledger invariants
+  ✔ rejects a transaction whose splits do not sum to zero (4.407481ms)
+  ✔ accepts a balanced transaction and derives the balance from splits (25.112312ms)
+  ✔ keeps DRAFT and VOIDED transactions out of balances (38.321343ms)
+✔ ledger invariants (5750.641905ms)
+▶ recurring rules
+  ✔ supports the full rule lifecycle and posts through the ledger exactly once (133.323229ms)
+  ✔ catches up every missed occurrence with catchUp=ALL (126.254339ms)
+  ✔ skips missed occurrences with catchUp=SKIP (31.702543ms)
+  ✔ creates DRAFT transactions plus a notification in CONFIRM mode (58.160495ms)
+  ✔ does not let one user read another user's rule (650.492367ms)
+  ✔ rejects a rule whose template is unbalanced (2.3459ms)
+✔ recurring rules (1003.149193ms)
+▶ phase 1 pure logic
+  ✔ allocates scaled amounts without losing paise (0.382411ms)
+  ✔ moves weekend dates according to the policy (0.1397ms)
+  ✔ computes daily interest in paise without float drift (0.093249ms)
+  ✔ takes accrual days from the schedule (3.481271ms)
+  ✔ distributes a total into percent shares plus the rest (0.39088ms)
+  ✔ distributes fixed paise and gives the remainder to the rest row (0.10712ms)
+  ✔ refuses a distribution that leaves accounts without a share (0.34108ms)
+✔ phase 1 pure logic (5.167361ms)
+▶ recurring extras
+  ✔ forecasts cash flow for the requested number of days (13.988191ms)
+  ✔ suggests a recurring rule from repeated history (690.651282ms)
+  ✔ builds a rule from an existing transaction (14.234001ms)
+✔ recurring extras (719.165314ms)
+▶ recurring interest with a distribution
+  ✔ estimates the split before saving (14.882111ms)
+  ✔ posts interest on the closing balance, 10% to one account and the rest to the other (43.192874ms)
+  ✔ mirrors the entry when the balance is negative, taking the interest out of the accounts (18.643241ms)
+  ✔ rejects a distribution that does not add up (6.202551ms)
+  ✔ rejects a distribution on a fixed amount (2.7751ms)
+✔ recurring interest with a distribution (686.109977ms)
+▶ recurring custom formula
+  ✔ estimates a two-account rule from a formula over the closing balance (16.357711ms)
+  ✔ rounds inside the formula and stays inside its floor and cap (28.291402ms)
+  ✔ posts the formula amount with the two legs summing to zero (37.476363ms)
+  ✔ rejects a formula it cannot parse and one that reads a balance without an account (8.307111ms)
+✔ recurring custom formula (733.895718ms)
+▶ repository OSS hygiene (SEC-18)
+  ✔ does not keep tracked scratch tests or bundled agent skills (0.8132ms)
+  ✔ protects all .env variants except .env.example in .gitignore (0.6971ms)
+  ✔ contains no personal email/author test PII in backend test files (6.61514ms)
+  ✔ keeps README free of broken relative links and inaccurate single-user / local-only claims (0.666851ms)
+✔ repository OSS hygiene (SEC-18) (10.284901ms)
+▶ SEC-06 request origin & forwarded-host hardening
+  ✔ rejects untrusted X-Forwarded-Host when allowlist/proxy is not configured (1.79969ms)
+  ✔ ignores X-Forwarded-Host even for allowlisted hosts when trust proxy is disabled (0.4262ms)
+  ✔ ignores X-Forwarded-Host from an untrusted remote socket IP even if trust proxy is loopback (0.60452ms)
+  ✔ accepts allowlisted X-Forwarded-Host when behind a trusted proxy (0.81296ms)
+  ✔ allows loopback hosts in non-production and blocks unallowlisted localhost in production (0.38468ms)
+✔ SEC-06 request origin & forwarded-host hardening (5.5264ms)
+▶ database retention & pg-boss queue policies
+  ✔ uses compact retentionPolicy defaults and honors overrides including 0 to disable (1.663931ms)
+  ✔ configures short deleteAfterSeconds and retentionSeconds on pg-boss queues (0.67733ms)
+{"level":30,"time":1797197603864,"service":"fynd-api","transactionHistory":2,"mcpAudit":2,"automationRuns":2,"notifications":2,"unreadNotifications":2,"sessions":2,"oauthCodes":2,"oauthRefreshTokens":2,"staleDcrClients":2,"otpChallenges":2,"trashedTransactions":2,"trashedBudgets":2,"trashedBudgetPlans":2,"trashedRecurringRules":2,"orphanedReceiptFiles":1,"thinnedSnapshots":2,"msg":"retention sweep finished"}
+  ✔ prunes audit/trash/oauth/snapshot tables and removes orphaned receipt files on disk (30.488122ms)
+✔ database retention & pg-boss queue policies (34.330393ms)
+▶ safe-export CSV & XLSX formula escaping (SEC-19)
+  ✔ neutralizes dangerous spreadsheet formula prefixes across CSV and ExcelJS cells (0.79568ms)
+  ✔ escapes formulas inside generated reportWorkbook (.xlsx) sections and grid rows (79.941516ms)
+✔ safe-export CSV & XLSX formula escaping (SEC-19) (81.966546ms)
+▶ safe-regex (SEC-14)
+  ✔ rejects catastrophic ReDoS patterns in O(pattern) time (0.967769ms)
+  ✔ permits normal import rule patterns (0.24348ms)
+✔ safe-regex (SEC-14) (1.98627ms)
+▶ SEC-15 business logic, savepoints, locks & invite confirmation
+  ✔ rejects negative split shares and duplicate memberIds on split expense creation (109.926155ms)
+  ✔ prevents budget-plan concurrent lost updates even when two updates race (65.946763ms)
+{"level":50,"time":1797197611658,"service":"fynd-api","err":{"type":"PrismaClientKnownRequestError","message":"\nInvalid `client.transaction.create()` invocation in\n/vercel/sandbox/repo/backend/src/services/ledger.ts:196:50\n\n  193 }\n  194 \n  195 const run = async (client: Db) => {\n→ 196     const created = await client.transaction.create(\nUnique constraint failed on the fields: (`userId`,`idempotencyKey`)","stack":"PrismaClientKnownRequestError: \nInvalid `client.transaction.create()` invocation in\n/vercel/sandbox/repo/backend/src/services/ledger.ts:196:50\n\n  193 }\n  194 \n  195 const run = async (client: Db) => {\n→ 196     const created = await client.transaction.create(\nUnique constraint failed on the fields: (`userId`,`idempotencyKey`)\n    at $n.handleRequestError (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:7315)\n    at $n.handleAndLogRequestError (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:6623)\n    at $n.request (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:6307)\n    at async l (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:130:9633)\n    at async run (/vercel/sandbox/repo/backend/src/services/ledger.ts:196:25)\n    at async <anonymous> (/vercel/sandbox/repo/backend/src/services/recurring.ts:553:37)\n    at async Proxy._transactionWithCallback (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:130:8000)\n    at async processRecurringRule (/vercel/sandbox/repo/backend/src/services/recurring.ts:460:5)\n    at async TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/sec15-logic-concurrency.test.ts:134:21)\n    at async Test.run (node:internal/test_runner/test:1439:7)","name":"PrismaClientKnownRequestError","code":"P2002","clientVersion":"5.22.0","meta":{"modelName":"Transaction","target":["userId","idempotencyKey"]}},"ruleId":"f2a5a496-57e3-4fa2-961d-2d786ae95162","dueDate":"2026-12-01T00:00:00.000Z","msg":"recurring occurrence failed"}
+  ✔ recovers from Postgres 25P02 inside processRecurringRule via SAVEPOINT and skips zero formula runCount (215.302585ms)
+  ✔ excludes DRAFT and VOIDED transactions from tax saveCashPosition (707.626954ms)
+  ✔ requires POST confirmation on split email invite links instead of mutating on GET (768.754484ms)
+✔ SEC-15 business logic, savepoints, locks & invite confirmation (8582.238192ms)
+▶ SEC-18 follow-up: OAuth DCR hardening & /catalog production gating
+  ✔ rejects dangerous DCR redirect_uris (javascript:, metadata IP, plaintext non-local http) and caps client_name (21.316471ms)
+  ✔ supports MCP_DCR_ENABLED=false and gates unauthenticated /api/catalog/routes in production (114.639435ms)
+✔ SEC-18 follow-up: OAuth DCR hardening & /catalog production gating (6591.677511ms)
+▶ SEC-24 validation, upload magic/quota, logging redaction, and proxy IP hardening
+  ✔ rejects invalid price on PATCH /api/accounts/:id/price and oversized/empty names on PUT /api/auth/me (8.200751ms)
+  ✔ returns a uniform 200 anti-enumeration response from POST /api/auth/resend-verification (6.818711ms)
+  ✔ clamps negative page/limit queries cleanly on /transactions and /notifications (23.590092ms)
+  ✔ rejects magic-byte spoofed uploads (e.g. HTML disguised as image/png) (7.031961ms)
+  ✔ redacts api keys, secrets, OTPs, and password hashes in logger config (0.51939ms)
+  ✔ ignores spoofed proxy forwarding headers when trust proxy is disabled (0.35747ms)
+✔ SEC-24 validation, upload magic/quota, logging redaction, and proxy IP hardening (6447.807727ms)
+▶ session device & IP helpers
+  ✔ strips ::ffff: IPv4-mapped IPv6 prefixes and ::1 cleanly (0.98986ms)
+  ✔ extracts public forwarded IP over ::ffff: proxy IP when available (0.42511ms)
+  ✔ parses mobile client header, okhttp fallback, and browser user agents without Unknown Device (0.75334ms)
+  ✔ parses major desktop, mobile, and native UAs accurately without AGPL ua-parser-js (0.6242ms)
+  ✔ classifies device kinds accurately for mobile and desktop labels (0.28204ms)
+✔ session device & IP helpers (4.40715ms)
+▶ resetUserFinancialData
+  ✔ deletes recurring occurrences before transactions and resets categoriesSeeded (1.17006ms)
+✔ resetUserFinancialData (1.40888ms)
+▶ registration control (SEC-18)
+  ✔ defaults to first-user when ALLOW_SIGNUP is unset and blocks second signup (43.230944ms)
+  ✔ rejects email registration with 403 SIGNUP_DISABLED when ALLOW_SIGNUP=closed (25.145053ms)
+  ✔ rejects email and new-user Google signups once a first user exists under ALLOW_SIGNUP=first-user (14.402291ms)
+  ✔ still allows existing Google users to sign in when ALLOW_SIGNUP=closed (51.066095ms)
+✔ registration control (SEC-18) (135.414353ms)
+▶ linked split groups
+  ✔ invites a registered email and hides the group until it is accepted (98.970097ms)
+  ✔ keeps the group hidden when an invite is declined and sends signup invite for unknown emails (75.882746ms)
+  ✔ AUTO posts creator share with explicit category account and asks other members to choose theirs (240.309628ms)
+  ✔ APPROVE holds an expense until the invited member signs off (223.337978ms)
+  ✔ rejects an expense outright when one member declines it (81.692973ms)
+  ✔ DRAFT leaves shares unposted until each member posts their own (62.511912ms)
+  ✔ lets only the owner change the posting mode (29.721821ms)
+  ✔ books a paid shared bill as expense + receivables against the paying account (74.447453ms)
+  ✔ reads a person account as payable once the owner owes them (71.614373ms)
+  ✔ refuses a person account that is not in the owner books (8.254131ms)
+  ✔ syncs both ledgers symmetrically when a non-owner member pays in AUTO mode and settles up (165.339627ms)
+  ✔ records payer immediately with postMine while other members add to books with custom category and settle both sides (187.854778ms)
+✔ linked split groups (8035.50245ms)
+▶ splits: recording a settlement
+  ✔ leaves a remainder when only part of the share is paid (72.465554ms)
+  ✔ clears a debt i owe the other person (36.268025ms)
+  ✔ keeps the payment after the group is read again (52.677918ms)
+  ✔ entries the payment in the chosen account and clears the person (130.15896ms)
+  ✔ posts a share someone else paid against that person, with no account asked (86.007052ms)
+  ✔ tracks a person who already has an account under their name (73.014011ms)
+  ✔ marks settled without an account when asked to only update the group (36.547045ms)
+  ✔ refuses to entry a payment between two other people (28.895025ms)
+✔ splits: recording a settlement (7320.831462ms)
+▶ splits service unit flows (A+B+C shared ledger effects)
+  ✔ records A books immediately when postMine=true (Expense + B + C Dr to Bank Cr) while keeping B/C unposted (68.048624ms)
+  ✔ lets B choose expense category & description on postMyShare and posts Expense Dr to A Cr with linked receipt (2.33312ms)
+  ✔ supports shared ASSET purchase: A records Asset + B Dr to Bank Cr, B records Asset Dr to A Cr (10.96988ms)
+{"level":40,"time":1797197647538,"service":"fynd-api","to":"ne******@gmail.com","msg":"SMTP is not configured; skipped notification email"}
+  ✔ supports shared INCOME received by A: Bank Dr to Income & B Cr, and balances show A owes B (4.05216ms)
+  ✔ invites unregistered emails to join fynd.money first, then promotes to group INVITED upon account claim (7.73501ms)
+  ✔ AUTO mode posts creator share with explicit categoryAccountId and skips other members without dumping to random account (2.36713ms)
+  ✔ computes cross-net plan (A owes B 100, B owes C 200 => A pays C 100, B pays C 100) with hops and balanced adjustment legs (1.22298ms)
+  ✔ applyCrossNetSettlement records SplitAdjustment and posts balanced counterparty GL entry for caller (4.02186ms)
+  ✔ deleteGroup allows deleting by owner even with posted transactions and allows non-owner member to remove group from their list (1.17474ms)
+  ✔ preserves balances in groupDetail for INVITED members with existing activity while keeping zero-activity invites out of balances (1.45837ms)
+  ✔ listInvites claims pending unregistered invites (excluding DECLINED) for verified users without re-sending emails (1.31434ms)
+  ✔ respondToInvite backfills SplitApproval rows for pending APPROVE-mode expenses and returns unpostedSharedCount (1.32147ms)
+✔ splits service unit flows (A+B+C shared ledger effects) (108.946487ms)
+▶ settlement derivation
+  ✔ clears the debt once the whole share is settled (0.41707ms)
+  ✔ leaves the remainder after a partial settlement (0.29601ms)
+✔ settlement derivation (0.90916ms)
+{"level":30,"time":1797197647540,"service":"fynd-api","notificationId":1,"userId":"user-new","type":"split_invite","msg":"notification created"}
+{"level":40,"time":1797197647541,"service":"fynd-api","err":{"type":"Error","message":"JWT_SECRET environment variable is required","stack":"Error: JWT_SECRET environment variable is required\n    at derivedInviteSecret (/vercel/sandbox/repo/backend/src/lib/split-invite-token.ts:15:15)\n    at signSplitInviteToken (/vercel/sandbox/repo/backend/src/lib/split-invite-token.ts:26:9)\n    at notifyInvite (/vercel/sandbox/repo/backend/src/services/splits.ts:834:23)\n    at async claimPendingSplitInvitesForUser (/vercel/sandbox/repo/backend/src/services/splits.ts:1198:13)\n    at async TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/splits-unit.test.ts:610:25)\n    at async Test.run (node:internal/test_runner/test:1439:7)\n    at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7)"},"userId":"user-new","groupId":"grp-trip","msg":"Failed to send split invite email"}
+{"level":40,"time":1797197647543,"service":"fynd-api","err":{"type":"LedgerError","message":"Choose which expense account to book this share into","stack":"LedgerError: Choose which expense account to book this share into\n    at postEntryForMember (/vercel/sandbox/repo/backend/src/services/splits.ts:1791:15)\n    at async autoPost (/vercel/sandbox/repo/backend/src/services/splits.ts:2225:28)\n    at async addExpense (/vercel/sandbox/repo/backend/src/services/splits.ts:2396:9)\n    at async TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/splits-unit.test.ts:710:9)\n    at async Test.run (node:internal/test_runner/test:1439:7)\n    at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7)","name":"LedgerError","statusCode":400,"code":"CATEGORY_ACCOUNT_REQUIRED"},"expenseId":"exp-auto-1","memberId":"mem-a","msg":"auto-post skipped for member"}
+{"level":30,"time":1797197647543,"service":"fynd-api","notificationId":1,"userId":"user-a","type":"split_expense","msg":"notification created"}
+{"level":30,"time":1797197647554,"service":"fynd-api","notificationId":1,"userId":"user-new","type":"split_invite","msg":"notification created"}
+{"level":30,"time":1797197647555,"service":"fynd-api","notificationId":1,"userId":"user-a","type":"split_invite_accepted","msg":"notification created"}
+{"level":50,"time":1797197647561,"service":"fynd-api","err":{"type":"PrismaClientInitializationError","message":"\nInvalid `prisma.user.findUnique()` invocation in\n/vercel/sandbox/repo/backend/src/services/push.ts:323:25\n\n  320 export async function sendPushForNotification(payload: PushDispatchPayload): Promise<void> {\n  321     try {\n  322         const [user, tokens] = await Promise.all([\n→ 323             prisma.user.findUnique(\nerror: Environment variable not found: DATABASE_URL.\n  -->  schema.prisma:7\n   | \n 6 |   provider = \"postgresql\"\n 7 |   url      = env(\"DATABASE_URL\")\n   | \n\nValidation Error Count: 1","stack":"PrismaClientInitializationError: \nInvalid `prisma.user.findUnique()` invocation in\n/vercel/sandbox/repo/backend/src/services/push.ts:323:25\n\n  320 export async function sendPushForNotification(payload: PushDispatchPayload): Promise<void> {\n  321     try {\n  322         const [user, tokens] = await Promise.all([\n→ 323             prisma.user.findUnique(\nerror: Environment variable not found: DATABASE_URL.\n  -->  schema.prisma:7\n   | \n 6 |   provider = \"postgresql\"\n 7 |   url      = env(\"DATABASE_URL\")\n   | \n\nValidation Error Count: 1\n    at $n.handleRequestError (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:7615)\n    at $n.handleAndLogRequestError (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:6623)\n    at $n.request (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:121:6307)\n    at async l (/vercel/sandbox/repo/backend/node_modules/@prisma/client/runtime/library.js:130:9633)\n    at async Promise.all (index 0)\n    at async sendPushForNotification (/vercel/sandbox/repo/backend/src/services/push.ts:322:32)","name":"PrismaClientInitializationError","clientVersion":"5.22.0"},"userId":"user-a","msg":"sendPushForNotification failed"}
+▶ split groups
+  ✔ creates a group with the owner first and extra people after (47.699486ms)
+  ✔ rejects a group with no name (6.839291ms)
+  ✔ does not let another user read a group (29.373623ms)
+✔ split groups (7670.486563ms)
+▶ expense splitting
+  ✔ splits an expense equally and derives balances (48.395382ms)
+  ✔ keeps everyone in balance when the amount does not divide evenly (29.175581ms)
+  ✔ refuses shares that do not add up to the expense (6.835271ms)
+  ✔ refuses a payer who is not in the group (6.07772ms)
+  ✔ clears a balance once the payment is recorded (25.409421ms)
+  ✔ posts only my share into my own ledger (50.278273ms)
+  ✔ will not remove a member who is on an expense (5.88398ms)
+✔ expense splitting (195.366481ms)
+▶ SSRF protection (SEC-04)
+  ✔ blocks RFC1918, link-local IMDS, IPv4-mapped IPv6, and production localhost in validateProviderBaseUrl (7.401991ms)
+  ✔ blocks private IP ranges, metadata hosts, and IPv4-mapped IPv6 on budget-plan webhook registration (66.507017ms)
+  ✔ rejects DNS rebinding to private IPs and blocks HTTP 3xx redirects (1.2736ms)
+✔ SSRF protection (SEC-04) (76.299448ms)
+
+SIZE	ENDPOINT	MEDIAN_MS	STATUS	BYTES
+1000	transactions list (50)	11	200	38079
+1000	transactions search	10	200	38079
+1000	account ledger (50)	87	200	186453
+1000	accounts list	8	200	2716
+1000	analytics overview	8	200	5787
+1000	analytics income-expense	14	200	1522
+1000	analytics bank-cashflow	6	200	331
+1000	analytics liability-cycles	2	200	2
+1000	report pnl (all time)	7	200	440
+1000	report balance-sheet	7	200	519
+1000	report trial-balance	6	200	260
+1000	networth history	8	200	53
+1000	tax summary	9	200	1096
+10000	transactions list (50)	16	200	38130
+10000	transactions search	17	200	38130
+10000	account ledger (50)	1183	200	1884455
+10000	accounts list	44	200	2718
+10000	analytics overview	26	200	5867
+10000	analytics income-expense	86	200	1601
+10000	analytics bank-cashflow	7	200	345
+10000	analytics liability-cycles	3	200	2
+10000	report pnl (all time)	64	200	445
+10000	report balance-sheet	41	200	525
+10000	report trial-balance	69	200	264
+10000	networth history	33	200	55
+10000	tax summary	47	200	1101
+100000	transactions list (50)	215	200	38178
+100000	transactions search	139	200	38178
+100000	account ledger (50)	18874	200	19044457
+100000	accounts list	151	200	2720
+100000	analytics overview	125	200	5895
+100000	analytics income-expense	224	200	1625
+100000	analytics bank-cashflow	54	200	350
+100000	analytics liability-cycles	2	200	2
+100000	report pnl (all time)	327	200	450
+100000	report balance-sheet	387	200	531
+100000	report trial-balance	381	200	268
+100000	networth history	256	200	57
+100000	tax summary	336	200	1102
+▶ reaudit performance bench
+  ✔ measures endpoints across data sizes (79275.609831ms)
+✔ reaudit performance bench (84969.060648ms)
+▶ reaudit POC
+  ✔ unauthenticated oversized JSON reaches the body parser before auth (516.760628ms)
+  ✔ restore of a 20k-transaction backup (5883.125705ms)
+  ✔ ledger returns the whole history regardless of limit (2919.635046ms)
+✔ reaudit POC (15295.973286ms)
+▶ cross-tenant probe
+  ✔ foreign account ledger is denied (11.530193ms)
+  ✔ foreign account export csv is denied (4.596725ms)
+  ✔ foreign account rename is denied (8.158089ms)
+  ✔ foreign account delete is denied (17.603939ms)
+  ✔ foreign transaction read is denied (8.80595ms)
+  ✔ foreign transaction history is denied (4.503185ms)
+  ✔ foreign transaction update is denied (8.675669ms)
+  ✔ foreign transaction delete is denied (5.690857ms)
+  ✔ foreign goal read is denied (5.218646ms)
+  ✔ foreign goal update is denied (6.023336ms)
+  ✔ foreign goal delete is denied (3.814464ms)
+  ✔ foreign goal contribute is denied (5.051635ms)
+  ✔ foreign budget read is denied (4.879675ms)
+  ✔ foreign budget update is denied (6.224087ms)
+  ✔ foreign budget delete is denied (3.115033ms)
+  ✔ foreign budget item add is denied (4.257584ms)
+  ✔ foreign recurring read is denied (5.649427ms)
+  ✔ foreign recurring update is denied (8.394509ms)
+  ✔ foreign recurring delete is denied (4.477995ms)
+  ✔ foreign recurring run-now is denied (5.157406ms)
+  ✔ foreign split group read is denied (16.660619ms)
+  ✔ foreign split group update is denied (6.309507ms)
+  ✔ foreign split group delete is denied (5.512146ms)
+  ✔ foreign mcp token patch is denied (7.756208ms)
+  ✔ foreign mcp token delete is denied (4.331055ms)
+  ✖ foreign notification read is denied (10.249331ms)
+  ✔ foreign notification delete is denied (6.339707ms)
+  ✔ foreign attachment read is denied (8.079509ms)
+  ✔ foreign attachment delete is denied (3.806835ms)
+  ✔ foreign session delete is denied (7.840239ms)
+✖ cross-tenant probe (7473.66924ms)
+ℹ tests 423
+ℹ suites 95
+ℹ pass 422
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 304107.604989
+
+✖ failing tests:
+
+test at tests/zz-audit-probe.test.ts:2:6883
+✖ foreign notification read is denied (10.249331ms)
+  AssertionError [ERR_ASSERTION]: notification read leaked: 200 {"updated":0}
+      at TestContext.<anonymous> (/vercel/sandbox/repo/backend/tests/zz-audit-probe.test.ts:106:20)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

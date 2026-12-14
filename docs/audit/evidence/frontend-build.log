@@ -1,0 +1,151 @@
+
+> fynd-frontend@0.0.0 build
+> tsc && vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 4595 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                       2.35 kB │ gzip:   0.93 kB
+dist/assets/jetbrains-mono-vietnamese-wght-normal-Bt-aOZkq.woff2      7.50 kB
+dist/assets/jetbrains-mono-greek-wght-normal-Bw9x6K1M.woff2           9.00 kB
+dist/assets/newsreader-vietnamese-wght-normal-Czsa-EzN.woff2         11.93 kB
+dist/assets/jetbrains-mono-cyrillic-wght-normal-D73BlboJ.woff2       12.11 kB
+dist/assets/lexend-vietnamese-wght-normal-RvljkFvg.woff2             13.84 kB
+dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2      15.20 kB
+dist/assets/lexend-latin-ext-wght-normal-B6JQhE1e.woff2              34.48 kB
+dist/assets/newsreader-latin-ext-wght-normal-C-3rgBeH.woff2          36.24 kB
+dist/assets/lexend-latin-wght-normal-ci0D1wrL.woff2                  39.68 kB
+dist/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2          40.40 kB
+dist/assets/newsreader-latin-wght-normal-CCVVNp6i.woff2              58.08 kB
+dist/assets/editor.worker-BcxONo2f.js                               316.36 kB
+dist/assets/pdf.worker.min-CIqJB0yW.mjs                           1,271.92 kB
+dist/assets/monaco-DO-8_67T.css                                     101.77 kB │ gzip:  14.72 kB
+dist/assets/index-CCBtFxCM.css                                      159.72 kB │ gzip:  30.26 kB
+dist/assets/chevron-down-Cn8-AQ6q.js                                  0.30 kB │ gzip:   0.24 kB
+dist/assets/chevron-right-4C1Oz6_-.js                                 0.30 kB │ gzip:   0.25 kB
+dist/assets/filter-CQfl9eXH.js                                        0.33 kB │ gzip:   0.26 kB
+dist/assets/arrow-right-DBo_GFp9.js                                   0.33 kB │ gzip:   0.27 kB
+dist/assets/arrow-left-CGoOVWaL.js                                    0.33 kB │ gzip:   0.26 kB
+dist/assets/arrow-up-right-Dpl3HhV-.js                                0.33 kB │ gzip:   0.26 kB
+dist/assets/arrow-down-right-BNANqT9m.js                              0.34 kB │ gzip:   0.27 kB
+dist/assets/chevrons-up-down-CU0BeX7Y.js                              0.34 kB │ gzip:   0.26 kB
+dist/assets/clock-3-CWU9wUpX.js                                       0.35 kB │ gzip:   0.27 kB
+dist/assets/label-CavueNCl.js                                         0.36 kB │ gzip:   0.26 kB
+dist/assets/terminal-CxNfWInz.js                                      0.36 kB │ gzip:   0.28 kB
+dist/assets/pencil-fsOg1okE.js                                        0.37 kB │ gzip:   0.29 kB
+dist/assets/trending-up-DsNo49l9.js                                   0.37 kB │ gzip:   0.28 kB
+dist/assets/lock-Bm9rpUsd.js                                          0.38 kB │ gzip:   0.29 kB
+dist/assets/trending-down-CNumUQPH.js                                 0.38 kB │ gzip:   0.28 kB
+dist/assets/mail-CE5UhjKI.js                                          0.38 kB │ gzip:   0.30 kB
+dist/assets/book-open-BH4eiWO7.js                                     0.39 kB │ gzip:   0.29 kB
+dist/assets/copy-CfFnBiw5.js                                          0.40 kB │ gzip:   0.31 kB
+dist/assets/history-Bwr8F1TD.js                                       0.41 kB │ gzip:   0.30 kB
+dist/assets/key-round-64cmzGbu.js                                     0.41 kB │ gzip:   0.32 kB
+dist/assets/database-By-nmQNX.js                                      0.41 kB │ gzip:   0.30 kB
+dist/assets/banknote-DvLeyGsG.js                                      0.41 kB │ gzip:   0.31 kB
+dist/assets/settings-2-yBEUVaBy.js                                    0.42 kB │ gzip:   0.29 kB
+dist/assets/circle-alert-DxAeIRNu.js                                  0.42 kB │ gzip:   0.29 kB
+dist/assets/wallet-x2PK39K_.js                                        0.42 kB │ gzip:   0.30 kB
+dist/assets/square-pen-DEaBxfNS.js                                    0.42 kB │ gzip:   0.31 kB
+dist/assets/upload-COCVh16E.js                                        0.43 kB │ gzip:   0.32 kB
+dist/assets/zap-B37cWLVW.js                                           0.43 kB │ gzip:   0.31 kB
+dist/assets/shield-HdZ6zi71.js                                        0.44 kB │ gzip:   0.33 kB
+dist/assets/braces-kq9XTj-c.js                                        0.45 kB │ gzip:   0.31 kB
+dist/assets/save-h6uxunIk.js                                          0.45 kB │ gzip:   0.32 kB
+dist/assets/shield-check-C__5Vq17.js                                  0.49 kB │ gzip:   0.35 kB
+dist/assets/refresh-cw-CBP6x6Oe.js                                    0.49 kB │ gzip:   0.33 kB
+dist/assets/file-text-XbP6LcdM.js                                     0.50 kB │ gzip:   0.32 kB
+dist/assets/scale-B1UTtMXr.js                                         0.53 kB │ gzip:   0.34 kB
+dist/assets/layers-C-6XN5Zi.js                                        0.53 kB │ gzip:   0.34 kB
+dist/assets/file-spreadsheet-CJJAaLaJ.js                              0.54 kB │ gzip:   0.33 kB
+dist/assets/calendar-clock-CrUyhwRf.js                                0.55 kB │ gzip:   0.36 kB
+dist/assets/sparkles-CGz5p-al.js                                      0.59 kB │ gzip:   0.35 kB
+dist/assets/search-DtgQbwGA.js                                        0.62 kB │ gzip:   0.33 kB
+dist/assets/wand-sparkles-FjBT3HgI.js                                 0.68 kB │ gzip:   0.40 kB
+dist/assets/sliders-horizontal-BB-RL1tD.js                            0.75 kB │ gzip:   0.37 kB
+dist/assets/checkbox-BpoMeLIK.js                                      0.76 kB │ gzip:   0.43 kB
+dist/assets/input-C3X-py4l.js                                         0.79 kB │ gzip:   0.45 kB
+dist/assets/switch-BxqbQ0FJ.js                                        0.84 kB │ gzip:   0.45 kB
+dist/assets/eye-CcORGJ6R.js                                           0.89 kB │ gzip:   0.44 kB
+dist/assets/badge-C6zkUP0j.js                                         0.90 kB │ gzip:   0.47 kB
+dist/assets/target-BG0nZScV.js                                        0.92 kB │ gzip:   0.40 kB
+dist/assets/card-C77gPsgo.js                                          1.11 kB │ gzip:   0.43 kB
+dist/assets/useMarketData-CGmo9Rzt.js                                 1.30 kB │ gzip:   0.71 kB
+dist/assets/useBudgets-adNKOVDj.js                                    1.39 kB │ gzip:   0.46 kB
+dist/assets/ChartTooltip-5u2xaG7G.js                                  1.43 kB │ gzip:   0.73 kB
+dist/assets/CodeBlock-BTsIJHml.js                                     1.46 kB │ gzip:   0.77 kB
+dist/assets/bars-DuQTXVOz.js                                          1.66 kB │ gzip:   0.89 kB
+dist/assets/useBudgetPlans--wAEj6QM.js                                1.77 kB │ gzip:   0.60 kB
+dist/assets/useRecurring-XJJZJ5Pw.js                                  1.84 kB │ gzip:   0.56 kB
+dist/assets/GoogleAuthPage-CExB5j39.js                                2.49 kB │ gzip:   1.22 kB
+dist/assets/FyndLogo-CEYJDt_G.js                                      2.49 kB │ gzip:   0.99 kB
+dist/assets/useAutomations-CRofTrIz.js                                2.52 kB │ gzip:   0.93 kB
+dist/assets/useMcp-D96_iLba.js                                        2.73 kB │ gzip:   0.78 kB
+dist/assets/TrashTab-C3xiHh54.js                                      3.15 kB │ gzip:   1.45 kB
+dist/assets/select-w_C8i-P_.js                                        3.45 kB │ gzip:   1.34 kB
+dist/assets/LiquidAuthStage-DO8ZUVKY.js                               3.48 kB │ gzip:   1.61 kB
+dist/assets/VerifyEmailPage-tLyt4oV2.js                               3.53 kB │ gzip:   1.52 kB
+dist/assets/EmailVerifiedPage-BzhpWP8k.js                             3.73 kB │ gzip:   1.59 kB
+dist/assets/index-Cnn0V5Je.js                                         3.84 kB │ gzip:   1.82 kB
+dist/assets/useFinance-DNlf72HH.js                                    3.96 kB │ gzip:   1.03 kB
+dist/assets/ForgotPasswordPage-CJgR24oM.js                            3.99 kB │ gzip:   1.59 kB
+dist/assets/PdfPreview-CXcp4MWB.js                                    4.42 kB │ gzip:   1.72 kB
+dist/assets/TermsPage-CVQo33Fi.js                                     4.46 kB │ gzip:   1.94 kB
+dist/assets/PrivacyPage-dvju07iP.js                                   4.57 kB │ gzip:   1.95 kB
+dist/assets/ThemeToggle-DCGjUEWy.js                                   5.03 kB │ gzip:   1.89 kB
+dist/assets/DatePicker-Brt2KRW-.js                                    5.11 kB │ gzip:   2.02 kB
+dist/assets/ResetPasswordPage-Ccd9Q5J9.js                             5.53 kB │ gzip:   1.86 kB
+dist/assets/primitives-D2QHMPyp.js                                    6.68 kB │ gzip:   2.61 kB
+dist/assets/DocShell-DuoQWuSD.js                                      6.81 kB │ gzip:   2.59 kB
+dist/assets/CategoryAccountFields-Cn0P9t13.js                         7.44 kB │ gzip:   2.23 kB
+dist/assets/useOverviewLayout-DbMA2qDS.js                             7.82 kB │ gzip:   3.18 kB
+dist/assets/FinScriptEditor-CHDq2Y8Q.js                               8.24 kB │ gzip:   3.37 kB
+dist/assets/InsightsTab-CBUef_vF.js                                   8.53 kB │ gzip:   3.19 kB
+dist/assets/EditorialShell-D2D5gVq4.js                                8.55 kB │ gzip:   2.77 kB
+dist/assets/finance-CKcM2fV3.js                                      10.44 kB │ gzip:   4.36 kB
+dist/assets/LedgerViewDialog-Dj2v1ee7.js                             11.64 kB │ gzip:   3.97 kB
+dist/assets/TaxTab-Cerb9HmK.js                                       13.06 kB │ gzip:   4.11 kB
+dist/assets/InstallAppPrompt-DBJqVdXJ.js                             14.68 kB │ gzip:   4.79 kB
+dist/assets/LoginPage-CyiVywjR.js                                    17.13 kB │ gzip:   5.88 kB
+dist/assets/BankAccountsTab-Chw09-TE.js                              19.12 kB │ gzip:   5.79 kB
+dist/assets/GoalsTab-B9ZA_SG8.js                                     22.98 kB │ gzip:   6.93 kB
+dist/assets/ReconcileTab-CtrWH3Qb.js                                 23.00 kB │ gzip:   6.97 kB
+dist/assets/button-6w4X9Dzn.js                                       23.12 kB │ gzip:   8.00 kB
+dist/assets/ReportsTab-BtI-ZUEq.js                                   23.96 kB │ gzip:   6.02 kB
+dist/assets/IncomeExpenseTab-C_g0chQJ.js                             24.27 kB │ gzip:   6.84 kB
+dist/assets/DebtsTab-CgfnMsA6.js                                     26.31 kB │ gzip:   7.43 kB
+dist/assets/ConnectAiTab-DPVC1sWE.js                                 27.99 kB │ gzip:   8.03 kB
+dist/assets/BudgetsTab-B_1ITSFZ.js                                   29.00 kB │ gzip:   8.80 kB
+dist/assets/InvestmentsTab-Dqs6Nv-e.js                               31.02 kB │ gzip:   9.28 kB
+dist/assets/OnboardingWizard-Ba7OV-9x.js                             32.82 kB │ gzip:   8.39 kB
+dist/assets/calendar-OUM7DDlN.js                                     32.91 kB │ gzip:  10.56 kB
+dist/assets/ApiDocsPage-C-qEZmUU.js                                  35.52 kB │ gzip:  11.66 kB
+dist/assets/ChartOfAccountsTab-DBREVfLS.js                           38.54 kB │ gzip:  12.97 kB
+dist/assets/TransactionsTab-oOsgwvE6.js                              38.62 kB │ gzip:  11.22 kB
+dist/assets/FinScriptLanguage-Lmzhdfxb.js                            40.45 kB │ gzip:  10.81 kB
+dist/assets/query-ndL02owZ.js                                        50.34 kB │ gzip:  15.32 kB
+dist/assets/ProfileTab-D7ArvpnP.js                                   52.37 kB │ gzip:  12.76 kB
+dist/assets/AiAgentTab-HhOMx7YN.js                                   55.74 kB │ gzip:  15.83 kB
+dist/assets/RecurringTab-BN0x0Tpb.js                                 58.66 kB │ gzip:  14.97 kB
+dist/assets/LandingPage-Ccy05CG2.js                                  58.70 kB │ gzip:  15.55 kB
+dist/assets/AutomationsTab-4B6AbnL7.js                               64.09 kB │ gzip:  15.30 kB
+dist/assets/safe-csv-DmAX_3Ce.js                                     76.75 kB │ gzip:  21.79 kB
+dist/assets/FinScriptManualPage-CEdGGRT6.js                          78.93 kB │ gzip:  24.37 kB
+dist/assets/OverviewTab-D4GCoB8U.js                                  86.23 kB │ gzip:  24.07 kB
+dist/assets/dates-CZrYzoFd.js                                        88.33 kB │ gzip:  27.60 kB
+dist/assets/SplitsTab-DhoZS5kY.js                                   102.74 kB │ gzip:  24.07 kB
+dist/assets/proxy-COh5Jaov.js                                       117.20 kB │ gzip:  38.46 kB
+dist/assets/Dashboard-BcBP7ZMW.js                                   121.07 kB │ gzip:  35.33 kB
+dist/assets/index-n4zYp3uh.js                                       172.11 kB │ gzip:  58.76 kB
+dist/assets/radix-Ctq23pTx.js                                       268.80 kB │ gzip:  83.86 kB
+dist/assets/charts-vOxSPF__.js                                      372.35 kB │ gzip:  93.69 kB
+dist/assets/pdfjs-6-5mvMVP.js                                       500.15 kB │ gzip: 149.80 kB
+dist/assets/monaco-Cp_016M7.js                                    2,859.58 kB │ gzip: 743.51 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 19.07s

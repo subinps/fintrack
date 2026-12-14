@@ -1,0 +1,94 @@
+PASS src/design-system/uiRendering.test.tsx (6.799 s)
+  ● Console
+
+    console.warn
+      expo-notifications: Push notifications (remote notifications) functionality provided by expo-notifications will be removed from Expo Go in SDK 53. Instead, use a development build. Read more at https://docs.expo.dev/develop/development-builds/introduction/.
+
+      1 | import { Platform } from 'react-native';
+      2 | import Constants from 'expo-constants';
+    > 3 | import * as Notifications from 'expo-notifications';
+        | ^
+      4 | import * as SecureStore from '../lib/secureStore';
+      5 | import api from '../lib/api';
+      6 | import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from './pushPreferences';
+
+      at warn (node_modules/expo-notifications/src/warnOfExpoGoPushUsage.ts:8:13)
+      at addPushTokenListener (node_modules/expo-notifications/src/TokenEmitter.ts:45:24)
+      at Object.<anonymous> (node_modules/expo-notifications/src/DevicePushTokenAutoRegistration.fx.ts:86:23)
+      at Object.require (node_modules/expo-notifications/src/getExpoPushTokenAsync.ts:5:1)
+      at Object.require (node_modules/expo-notifications/src/index.ts:16:1)
+      at Object.require (src/services/pushNotifications.ts:3:1)
+      at Object.require (src/context/AuthContext.tsx:8:1)
+      at Object.require (src/components/FloatingAiButton.tsx:17:1)
+      at Object.require (src/design-system/uiRendering.test.tsx:26:1)
+
+PASS src/features/plan/planAndRecurring.test.tsx
+  ● Console
+
+    console.warn
+      expo-notifications: Push notifications (remote notifications) functionality provided by expo-notifications will be removed from Expo Go in SDK 53. Instead, use a development build. Read more at https://docs.expo.dev/develop/development-builds/introduction/.
+
+      1 | import { Platform } from 'react-native';
+      2 | import Constants from 'expo-constants';
+    > 3 | import * as Notifications from 'expo-notifications';
+        | ^
+      4 | import * as SecureStore from '../lib/secureStore';
+      5 | import api from '../lib/api';
+      6 | import { DEFAULT_PUSH_PREFERENCES, type PushPreferences } from './pushPreferences';
+
+      at warn (node_modules/expo-notifications/src/warnOfExpoGoPushUsage.ts:8:13)
+      at addPushTokenListener (node_modules/expo-notifications/src/TokenEmitter.ts:45:24)
+      at Object.<anonymous> (node_modules/expo-notifications/src/DevicePushTokenAutoRegistration.fx.ts:86:23)
+      at Object.require (node_modules/expo-notifications/src/getExpoPushTokenAsync.ts:5:1)
+      at Object.require (node_modules/expo-notifications/src/index.ts:16:1)
+      at Object.require (src/services/pushNotifications.ts:3:1)
+      at Object.require (src/hooks/useRecurring.ts:3:1)
+      at Object.require (src/features/recurring/RuleEditorSheet.tsx:20:1)
+      at Object.require (src/features/plan/planAndRecurring.test.tsx:10:1)
+
+PASS src/services/__tests__/perf12-lists.test.ts
+  ● Console
+
+    console.info
+      PERF-12 follow-up payload: 200233 bytes -> 203 bytes
+
+      at Object.info (src/services/__tests__/perf12-lists.test.ts:24:13)
+
+PASS src/features/onboarding/setupWizard.test.tsx
+PASS src/features/auth/authFlow.test.tsx
+PASS src/components/__tests__/BiometricLock.test.tsx
+PASS src/services/local/__tests__/localApi.test.ts
+  ● Console
+
+    console.info
+      PERF-09 local serialization (20 acc, 1000 tx): 26.00ms
+
+      at Object.info (src/services/local/__tests__/localApi.test.ts:1174:17)
+
+PASS src/services/__tests__/aiAgent.test.ts
+PASS src/lib/attachments.test.ts
+PASS src/services/__tests__/shareIntent.test.ts
+PASS src/lib/__tests__/safeRegex.test.ts
+PASS src/features/onboarding/starterData.test.ts
+PASS src/services/__tests__/sec22.test.ts
+PASS src/services/__tests__/googleAuth.test.ts
+PASS src/services/local/__tests__/sqlcipher.test.ts
+PASS src/services/__tests__/sec23.test.ts
+PASS src/services/__tests__/sec21.test.ts
+PASS src/lib/__tests__/clearCache.test.ts
+PASS src/lib/overviewLayout.test.ts
+PASS src/services/__tests__/widgets.test.ts
+PASS src/lib/finance.test.ts
+PASS src/services/__tests__/pushNotifications.test.ts
+PASS src/lib/money.test.ts
+PASS src/design-system/tokens.test.ts
+PASS src/services/__tests__/sec24.test.ts
+PASS src/services/__tests__/perf08-startup.test.ts
+PASS src/lib/navigationLayout.test.ts
+PASS src/lib/modulesLayout.test.ts
+
+Test Suites: 28 passed, 28 total
+Tests:       223 passed, 223 total
+Snapshots:   0 total
+Time:        14.497 s, estimated 15 s
+Ran all test suites.

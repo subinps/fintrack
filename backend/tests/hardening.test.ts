@@ -418,3 +418,34 @@ describe('attachment storage', () => {
         await prisma.attachment.delete({ where: { id: missing.id } });
     });
 });
+
+describe('RSEC-01: /api/ai body gating', () => {
+    // Regression: the 16 MB JSON parser used to run before auth, so an unauthenticated caller could
+    // force a 16 MB parse per request. Auth now runs first, which means an oversized anonymous body
+    // is rejected as unauthenticated (401) rather than parsed and rejected as too large (413).
+    it('rejects an oversized unauthenticated AI payload before parsing it', async () => {
+        const content = 'x'.repeat(17 * 1024 * 1024);
+        const response = await fetch(`${BASE_URL}/api/ai/agent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messages: [{ role: 'user', content }] }),
+        });
+        const text = await response.text();
+        assert.equal(
+            response.status,
+            401,
+            `expected 401 from the auth gate before the 16 MB parser, got ${response.status}: ${text.slice(0, 120)}`,
+        );
+    });
+
+    it('keeps the 16 MB cap for authenticated callers', async () => {
+        const content = 'x'.repeat(17 * 1024 * 1024);
+        const response = await fetch(`${BASE_URL}/api/ai/agent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+            body: JSON.stringify({ messages: [{ role: 'user', content }] }),
+        });
+        const text = await response.text();
+        assert.equal(response.status, 413, `expected 413 for an authenticated oversized body, got ${response.status}: ${text.slice(0, 120)}`);
+    });
+});
