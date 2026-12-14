@@ -19,7 +19,7 @@ const FULL_MONTHS = [
     'December',
 ];
 
-const toRupees = (paise: bigint | number): number => Math.round((Number(paise) / 100) * 100) / 100;
+const toPaise = (paise: bigint | number): number => Math.round(Number(paise));
 
 const safeZone = (zone?: string | null): string => {
     const candidate = (zone ?? '').trim() || 'Asia/Kolkata';
@@ -323,8 +323,8 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
     for (const row of monthlyRows) {
         const point = cashflowMap.get(row.monthKey);
         if (!point) continue;
-        if (row.accountType === 'INCOME') point.income += toRupees(-row.totalPaise);
-        else if (row.accountType === 'EXPENSE') point.expense += toRupees(row.totalPaise);
+        if (row.accountType === 'INCOME') point.income += toPaise(-row.totalPaise);
+        else if (row.accountType === 'EXPENSE') point.expense += toPaise(row.totalPaise);
     }
     const cashflow: CashflowPoint[] = buckets.map((b) => {
         const p = cashflowMap.get(b.key)!;
@@ -335,11 +335,11 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
     const expenseMap = new Map<string, { current: number; previous: number }>();
     for (const row of categoryRows) {
         if (row.accountType === 'INCOME' && row.monthKey === currentKey) {
-            const val = toRupees(-row.totalPaise);
+            const val = toPaise(-row.totalPaise);
             if (val > 0) incomeCategories.push({ name: row.accountName, value: val });
         } else if (row.accountType === 'EXPENSE') {
             const entry = expenseMap.get(row.accountName) ?? { current: 0, previous: 0 };
-            const amt = toRupees(row.totalPaise);
+            const amt = toPaise(row.totalPaise);
             if (row.monthKey === currentKey) entry.current += amt;
             else if (row.monthKey === prevKey) entry.previous += amt;
             expenseMap.set(row.accountName, entry);
@@ -384,7 +384,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
             amounts: [],
         };
         g.dates.push(dayDate);
-        g.amounts.push(toRupees(split.amount));
+        g.amounts.push(toPaise(split.amount));
         recurringGroups.set(sig, g);
     }
 
@@ -572,8 +572,8 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     for (const row of monthlyRows) {
         const p = cfMap.get(row.monthKey);
         if (!p) continue;
-        if (row.accountType === 'INCOME') p.income += toRupees(-row.totalPaise);
-        else if (row.accountType === 'EXPENSE') p.expense += toRupees(row.totalPaise);
+        if (row.accountType === 'INCOME') p.income += toPaise(-row.totalPaise);
+        else if (row.accountType === 'EXPENSE') p.expense += toPaise(row.totalPaise);
     }
     const cashflow: CashflowPoint[] = windowBuckets.map((b) => {
         const p = cfMap.get(b.key)!;
@@ -589,22 +589,22 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     const [momPrevKey, momCurKey] = [twoMonthBuckets[0].key, twoMonthBuckets[1].key];
     for (const row of momRows) {
         if (row.accountType === 'INCOME') {
-            if (row.monthKey === momCurKey) momTotals.incomeCur += toRupees(-row.totalPaise);
-            else if (row.monthKey === momPrevKey) momTotals.incomePrev += toRupees(-row.totalPaise);
+            if (row.monthKey === momCurKey) momTotals.incomeCur += toPaise(-row.totalPaise);
+            else if (row.monthKey === momPrevKey) momTotals.incomePrev += toPaise(-row.totalPaise);
         } else {
-            if (row.monthKey === momCurKey) momTotals.expenseCur += toRupees(row.totalPaise);
-            else if (row.monthKey === momPrevKey) momTotals.expensePrev += toRupees(row.totalPaise);
+            if (row.monthKey === momCurKey) momTotals.expenseCur += toPaise(row.totalPaise);
+            else if (row.monthKey === momPrevKey) momTotals.expensePrev += toPaise(row.totalPaise);
         }
     }
 
     const buildStats = (kind: 'income' | 'expense') => {
         const targetType = kind === 'income' ? 'INCOME' : 'EXPENSE';
         const filtered = categoryAggRows.filter((r) => r.accountType === targetType);
-        const total = filtered.reduce((sum, r) => sum + toRupees(r.posPaise), 0);
+        const total = filtered.reduce((sum, r) => sum + toPaise(r.posPaise), 0);
         const count = filtered.reduce((sum, r) => sum + Number(r.posCount), 0);
         const rawRows = filtered
             .map((r) => {
-                const net = kind === 'income' ? toRupees(-r.netPaise) : toRupees(r.netPaise);
+                const net = kind === 'income' ? toPaise(-r.netPaise) : toPaise(r.netPaise);
                 const lastParts = r.lastDate ? zonedDateParts(r.lastDate, zone) : null;
                 const lastDate = lastParts
                     ? `${lastParts.year}-${String(lastParts.month).padStart(2, '0')}-${String(lastParts.day).padStart(2, '0')}`
@@ -630,7 +630,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             months > 0 ? Math.min(months, Math.max(1, filtered.reduce((m, r) => Math.max(m, Number(r.monthsCount)), 0))) : Math.max(1, filtered.reduce((m, r) => Math.max(m, Number(r.monthsCount)), 0)),
             1,
         );
-        const averagePerMonth = count > 0 ? total / maxMonths : 0;
+        const averagePerMonth = count > 0 ? Math.round(total / maxMonths) : 0;
         const largestRow = kind === 'income' ? largestIncome : largestExpense;
         const largest = largestRow
             ? (() => {
@@ -646,7 +646,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
                       category: largestRow.account.name,
                       categoryId: largestRow.accountId,
                       counterpart: '-',
-                      amount: kind === 'income' ? toRupees(-largestRow.amount) : toRupees(largestRow.amount),
+                      amount: kind === 'income' ? toPaise(-largestRow.amount) : toPaise(largestRow.amount),
                       tags: largestRow.transaction.tags,
                   };
               })()
@@ -656,7 +656,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             total,
             count,
             averagePerMonth,
-            averageTicket: count > 0 ? total / count : 0,
+            averageTicket: count > 0 ? Math.round(total / count) : 0,
             largest,
             topThreeShare: categories.slice(0, 3).reduce((sum, c) => sum + c.share, 0),
             monthOverMonthPct:
@@ -670,7 +670,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     const moverMap = new Map<string, { current: number; previous: number }>();
     for (const row of moverRows) {
         const entry = moverMap.get(row.accountName) ?? { current: 0, previous: 0 };
-        const amt = toRupees(row.totalPaise);
+        const amt = toPaise(row.totalPaise);
         if (row.monthKey === momCurKey) entry.current += amt;
         else if (row.monthKey === momPrevKey) entry.previous += amt;
         moverMap.set(row.accountName, entry);
@@ -716,7 +716,7 @@ export async function getBankCashflow(userId: string, monthsInput = 6) {
         GROUP BY "monthKey"
     `;
 
-    const map = new Map(rows.map((r) => [r.monthKey, { inflow: toRupees(r.inflowPaise), outflow: toRupees(r.outflowPaise) }]));
+    const map = new Map(rows.map((r) => [r.monthKey, { inflow: toPaise(r.inflowPaise), outflow: toPaise(r.outflowPaise) }]));
     return buckets.map((b) => {
         const hit = map.get(b.key);
         return {

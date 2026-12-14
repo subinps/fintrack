@@ -187,8 +187,13 @@ describe('PERF-01 bounded pagination, server filtering & analytics aggregation',
         assert.equal(ie.status, 200);
         assert.ok(ie.body.income.count > 0);
         assert.ok(ie.body.expense.count > 0);
-        // Ensure User B's ₹999,999 salary is excluded
-        assert.ok(ie.body.income.total < 500_000);
+        // Ensure User B's ₹999,999 salary (99,999,900 paise) is excluded and values are in paise (₹5,000 * 13 = 6,500,000 paise)
+        assert.equal(ie.body.income.total, 6_500_000);
+        assert.ok(ie.body.income.total < 50_000_000);
+        const ovCashflowIn = ov.body.cashflow.reduce((sum, p) => sum + p.income, 0);
+        assert.equal(ovCashflowIn, 6_500_000);
+        const ovSliceTotal = ov.body.categorySlices.slices.reduce((sum, s) => sum + s.total, 0);
+        assert.equal(ovSliceTotal, ov.body.categorySlices.total);
 
         const bankFlow = await api<{ key: string; inflow: number; outflow: number }[]>(
             '/api/analytics/bank-cashflow?months=6',
@@ -196,6 +201,7 @@ describe('PERF-01 bounded pagination, server filtering & analytics aggregation',
         );
         assert.equal(bankFlow.status, 200);
         assert.equal(bankFlow.body.length, 6);
+        assert.ok(bankFlow.body.some((b) => b.inflow >= 500_000));
 
         const cycles = await api<Record<string, { due: string; days: number; paidPaise: number; expectedPaise: number } | null>>(
             '/api/analytics/liability-cycles',

@@ -298,7 +298,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
       ? breakdown.accounts.map((row) => ({
           ...row,
           subType: row.subType ?? undefined,
-          balance: String(row.balance / 100),
+          balance: String(row.balance),
         }))
       : null;
     const { assets, liabilities } = balanceSheetAccounts(asOfAccounts ?? marketAccounts);
