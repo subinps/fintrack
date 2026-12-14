@@ -1,6 +1,10 @@
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { stripPriorTurnImages } from '../aiAgent';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const shareIntentPlugin = require('../../../plugins/withAndroidShareIntent') as {
+  buildShareIntentKotlinSource: (pkg: string) => string;
+};
 
 const MOBILE_ROOT = join(__dirname, '..', '..', '..');
 
@@ -43,18 +47,31 @@ describe('PERF-12 mobile virtualization, chat image stripping, and streaming sha
   it('uses virtualized FlatList in chat & alert-apps and streaming file decoding in share intent', () => {
     const aiChatSrc = readFileSync(join(MOBILE_ROOT, 'app', 'ai-agent.tsx'), 'utf8');
     const alertAppsSrc = readFileSync(join(MOBILE_ROOT, 'app', 'automation', 'alert-apps.tsx'), 'utf8');
-    const ktSrc = readFileSync(
-      join(MOBILE_ROOT, 'android', 'app', 'src', 'main', 'java', 'money', 'fynd', 'app', 'FyndShareIntentPackage.kt'),
-      'utf8',
-    );
     const pluginSrc = readFileSync(join(MOBILE_ROOT, 'plugins', 'withAndroidShareIntent.js'), 'utf8');
+    const generatedKtSrc = shareIntentPlugin.buildShareIntentKotlinSource('money.fynd.app');
+    const ktPath = join(
+      MOBILE_ROOT,
+      'android',
+      'app',
+      'src',
+      'main',
+      'java',
+      'money',
+      'fynd',
+      'app',
+      'FyndShareIntentPackage.kt',
+    );
+    const sourcesToCheck = [generatedKtSrc, pluginSrc];
+    if (existsSync(ktPath)) {
+      sourcesToCheck.push(readFileSync(ktPath, 'utf8'));
+    }
 
     expect(aiChatSrc).toContain('<FlatList');
     expect(aiChatSrc).toContain('windowSize={7}');
     expect(alertAppsSrc).toContain('<FlatList');
     expect(alertAppsSrc).toContain('scroll={false}');
 
-    for (const src of [ktSrc, pluginSrc]) {
+    for (const src of sourcesToCheck) {
       expect(src).toContain('copyLimitedToFile');
       expect(src).toContain('tryResizeFileToJpeg');
       expect(src).toContain('BitmapFactory.decodeFile(');
