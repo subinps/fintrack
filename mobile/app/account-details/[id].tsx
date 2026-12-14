@@ -16,7 +16,6 @@ import {
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useGetAccounts, useGetTransactions } from '../../src/hooks/useQueries';
-import { decimalToMinor, minor, sumPaise } from '../../src/lib/money';
 import { minor, sumPaise } from '../../src/lib/money';
 import { formatDate } from '../../src/lib/format';
 
@@ -51,7 +50,6 @@ export default function AccountDetailsScreen() {
           id: transaction.id,
           description: transaction.description,
           date: transaction.date,
-          amount: split ? decimalToMinor(split.amount) : 0n,
           amount: split ? minor(split.amount) : 0n,
         };
       });
