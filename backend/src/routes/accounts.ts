@@ -384,8 +384,34 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
+const ledgerSplitInclude = {
+    transaction: {
+        include: {
+            splits: {
+                include: { account: { select: { id: true, name: true } } }
+            }
+        }
+    }
+} satisfies Prisma.TransactionSplitInclude;
+
+type LedgerSplit = Prisma.TransactionSplitGetPayload<{ include: typeof ledgerSplitInclude }>;
+
+const LEDGER_DEFAULT_LIMIT = 200;
+const LEDGER_MAX_LIMIT = 1000;
+
+function parseLedgerLimit(raw: unknown): number {
+    const parsed = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    if (!Number.isFinite(parsed) || parsed <= 0) return LEDGER_DEFAULT_LIMIT;
+    return Math.min(Math.floor(parsed), LEDGER_MAX_LIMIT);
+}
+
 // Helper to calculate ledger data
-async function calculateLedgerData(accountId: number, startDate?: string, endDate?: string) {
+async function calculateLedgerData(
+    accountId: number,
+    startDate?: string,
+    endDate?: string,
+    opts: { limit?: number | null; beforeId?: number } = {}
+) {
     const whereClause: any = {
         accountId,
         transaction: { status: 'COMPLETED', deletedAt: null }
@@ -425,32 +451,103 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
         };
     }
 
-    const splits = await prisma.transactionSplit.findMany({
-        where: whereClause,
-        include: {
-            transaction: {
-                include: {
-                    splits: {
-                        include: { account: { select: { id: true, name: true } } }
-                    }
-                }
+    // A window keeps a large account from serialising its whole history into one
+    // response. The carried balance is the sum of everything older than the
+    // window, so every returned row keeps the running balance it has when the
+    // ledger is read without a limit.
+    const limit = opts.limit;
+    const beforeId = opts.beforeId;
+    let splits: LedgerSplit[];
+    let carriedBalance = openingBalance;
+    let truncated = false;
+
+    if (typeof limit === 'number') {
+        const cursor = beforeId
+            ? await prisma.transaction.findFirst({
+                where: { id: beforeId, splits: { some: { accountId } } },
+                select: { date: true }
+            })
+            : null;
+
+        const ageFilter = cursor && beforeId
+            ? {
+                OR: [
+                    { date: { lt: cursor.date } },
+                    { date: cursor.date, id: { lt: beforeId } }
+                ]
             }
-        },
-        orderBy: { transaction: { date: 'asc' } }
-    });
+            : {};
+
+        const windowTxs = await prisma.transaction.findMany({
+            where: {
+                splits: { some: { accountId } },
+                status: 'COMPLETED',
+                deletedAt: null,
+                ...(whereClause.transaction?.date ? { date: whereClause.transaction.date } : {}),
+                ...ageFilter,
+            },
+            orderBy: [{ date: 'desc' }, { id: 'desc' }],
+            take: limit + 1,
+            select: { id: true, date: true },
+        });
+
+        truncated = windowTxs.length > limit;
+        const keptTxs = truncated ? windowTxs.slice(0, limit) : windowTxs;
+        const windowIds = keptTxs.map((tx) => tx.id);
+        const oldest = keptTxs[keptTxs.length - 1];
+
+        // Everything older than the window, summed in one query, is the balance
+        // the first windowed row starts from. Transactions newer than the window
+        // must stay out of it, which is why this cannot be total minus window.
+        const [windowSplits, olderAgg] = await Promise.all([
+            prisma.transactionSplit.findMany({
+                where: { ...whereClause, transactionId: { in: windowIds } },
+                include: ledgerSplitInclude,
+            }),
+            oldest
+                ? prisma.transactionSplit.aggregate({
+                    where: {
+                        accountId,
+                        transaction: {
+                            ...whereClause.transaction,
+                            OR: [
+                                { date: { lt: oldest.date } },
+                                { date: oldest.date, id: { lt: oldest.id } }
+                            ]
+                        }
+                    },
+                    _sum: { amount: true },
+                })
+                : Promise.resolve({ _sum: { amount: BigInt(0) } }),
+        ]);
+
+        splits = windowSplits.sort(
+            (a, b) =>
+                a.transaction.date.getTime() - b.transaction.date.getTime() ||
+                a.transaction.id - b.transaction.id
+        );
+
+        carriedBalance = openingBalance + (olderAgg._sum.amount ?? BigInt(0));
+    } else {
+        splits = await prisma.transactionSplit.findMany({
+            where: whereClause,
+            include: ledgerSplitInclude,
+            orderBy: [{ transaction: { date: 'asc' } }, { transaction: { id: 'asc' } }]
+        });
+    }
 
     // Calculate running balance and opposing accounts in a single pass.
     const finalRows: any[] = [];
-    let currentBalance = openingBalance;
+    let currentBalance = carriedBalance;
 
-    if (startDate && openingBalance !== BigInt(0)) {
+    if ((startDate && openingBalance !== BigInt(0)) || truncated) {
         finalRows.push({
             id: 'opening',
-            date: startDate,
+            date: startDate ?? (splits[0]?.transaction.date.toISOString().split('T')[0] ?? ''),
             description: 'Opening Balance',
             accountInvolved: '-',
-            debit: openingBalance > 0 ? (Number(openingBalance) / 100).toFixed(2) : '',
-            credit: openingBalance < 0 ? (Math.abs(Number(openingBalance)) / 100).toFixed(2) : '',
+            debit: carriedBalance > 0 ? (Number(carriedBalance) / 100).toFixed(2) : '',
+            credit: carriedBalance < 0 ? (Math.abs(Number(carriedBalance)) / 100).toFixed(2) : '',
             balance: (Number(currentBalance) / 100).toFixed(2),
             isOpening: true
         });
@@ -535,7 +632,7 @@ async function calculateLedgerData(accountId: number, startDate?: string, endDat
 router.get('/:id/ledger', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const { id } = req.params;
-        const { startDate, endDate } = req.query;
+        const { startDate, endDate, limit, beforeId } = req.query;
         const userId = req.user!.id;
 
         const account = await prisma.account.findFirst({
@@ -546,10 +643,15 @@ router.get('/:id/ledger', authenticateToken, async (req: AuthRequest, res) => {
             return res.status(404).json({ error: 'Account not found' });
         }
 
+        const cursor = typeof beforeId === 'string' && /^\d+$/.test(beforeId) && Number(beforeId) > 0
+            ? Number(beforeId)
+            : undefined;
+
         const rows = await calculateLedgerData(
             parseInt(id),
             startDate as string,
-            endDate as string
+            endDate as string,
+            { limit: parseLedgerLimit(limit), beforeId: cursor }
         );
 
         res.json(rows);
@@ -577,7 +679,8 @@ router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
         const rows = await calculateLedgerData(
             parseInt(id),
             startDate as string,
-            endDate as string
+            endDate as string,
+            { limit: null }
         );
 
         const workbook = new ExcelJS.Workbook();

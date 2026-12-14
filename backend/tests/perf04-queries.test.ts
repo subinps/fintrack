@@ -197,4 +197,51 @@ describe('PERF-04 SQL aggregation, streaming export, no write-on-GET & deduped c
         });
         assert.equal(exp.status, 201, JSON.stringify(exp.body));
     });
+
+    it('bounds the ledger payload with ?limit and keeps every running balance exact (RPERF-01)', async () => {
+        type LedgerRow = { id: string; transactionId?: number | null; balance: string };
+        const base = `/api/accounts/${userA.accounts.bank}/ledger`;
+
+        const full = await api<LedgerRow[]>(base, { token: userA.token });
+        assert.equal(full.status, 200);
+        assert.ok(full.body.length > 40, `expected a multi-page ledger, got ${full.body.length} rows`);
+
+        // The unbounded read still returns everything below the cap, byte for byte.
+        const capped = await api<LedgerRow[]>(`${base}?limit=1000`, { token: userA.token });
+        assert.equal(capped.status, 200);
+        assert.deepEqual(capped.body.map((r) => r.id), full.body.map((r) => r.id));
+
+        const windowed = await api<LedgerRow[]>(`${base}?limit=20`, { token: userA.token });
+        assert.equal(windowed.status, 200);
+        assert.equal(windowed.body[0].id, 'opening', 'a truncated window must carry an opening balance row');
+
+        const transactions = [...new Set(full.body.map((r) => r.transactionId))];
+        const newestIds = new Set(transactions.slice(-20));
+        const expected = full.body.filter((r) => newestIds.has(r.transactionId));
+        assert.equal(windowed.body.length, expected.length + 1);
+        assert.deepEqual(
+            windowed.body.slice(1).map((r) => r.id).sort(),
+            expected.map((r) => r.id).sort()
+        );
+
+        const balanceById = new Map(full.body.map((r) => [r.id, r.balance]));
+        for (const row of windowed.body.slice(1)) {
+            assert.equal(row.balance, balanceById.get(row.id), `row ${row.id} lost its carried balance`);
+        }
+        assert.equal(
+            windowed.body[windowed.body.length - 1].balance,
+            full.body[full.body.length - 1].balance,
+            'the newest row must still show the account balance'
+        );
+
+        // beforeId walks backwards without overlapping or skipping rows.
+        const cursor = windowed.body[1].transactionId;
+        const older = await api<LedgerRow[]>(`${base}?limit=20&beforeId=${cursor}`, { token: userA.token });
+        assert.equal(older.status, 200);
+        assert.equal(older.body[0].id, 'opening');
+        const olderIds = new Set(older.body.slice(1).map((r) => r.id));
+        assert.equal(older.body.length - 1, 20);
+        for (const id of olderIds) assert.ok(!windowed.body.slice(1).some((r) => r.id === id), `cursor repeated row ${id}`);
+        for (const row of older.body.slice(1)) assert.equal(row.balance, balanceById.get(row.id));
+    });
 });

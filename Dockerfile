@@ -8,6 +8,10 @@ RUN npm run build
 
 # Stage 2: Build Backend
 FROM node:20-alpine as backend-build
+# hadolint ignore=DL3018
+# apk packages stay unpinned on purpose: node:20-alpine tracks Alpine point
+# releases, and pinning a version here breaks every rebuild once that package
+# is bumped upstream. The base image digest is the pin that matters.
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app/backend
 COPY backend/package*.json ./
@@ -23,6 +27,7 @@ RUN npm run build \
 
 # Stage 3: Production
 FROM node:20-alpine
+# hadolint ignore=DL3018
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 ENV NODE_ENV=production

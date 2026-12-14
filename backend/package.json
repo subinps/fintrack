@@ -69,5 +69,8 @@
     "ts-node": "^10.9.2",
     "tsx": "^4.23.15",
     "typescript": "^5.3.3"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5"
   }
 }

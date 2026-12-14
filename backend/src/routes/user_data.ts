@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
@@ -10,6 +11,9 @@ import multer from 'multer';
 const router = createAsyncRouter();
 
 const MAX_JSON_IMPORT_BYTES = 10 * 1024 * 1024;
+// Transactions are written in chunks so a large restore stays inside one transaction without
+// turning into thousands of round trips (RPERF-02).
+const IMPORT_TRANSACTION_CHUNK = 500;
 const ALLOWED_JSON_MIMES = new Set(['application/json', 'text/json', 'application/octet-stream', 'text/plain']);
 
 const upload = multer({
@@ -233,32 +237,54 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
             }
 
             // 3. Import Transactions
-            for (const t of data.transactions) {
-                const newSplits = t.splits.map((s) => {
-                    const newAccountId = accountIdMap.get(s.accountId);
-                    if (!newAccountId) {
-                        throw new Error(`Account ID ${s.accountId} not found in import map.`);
-                    }
-                    return {
-                        accountId: newAccountId,
-                        amount: s.amount,
-                        units: s.units ?? null,
-                    };
-                });
+            // Batched: a per-row create loop inside one interactive transaction exceeded Prisma's 5 s
+            // timeout at a few thousand rows, so a large restore answered 500 and stored nothing
+            // (RPERF-02). Chunks are matched back to their splits through an import-scoped
+            // idempotency key, which is unique per user.
+            const importBatchId = randomUUID();
+            for (let offset = 0; offset < data.transactions.length; offset += IMPORT_TRANSACTION_CHUNK) {
+                const chunk = data.transactions.slice(offset, offset + IMPORT_TRANSACTION_CHUNK);
+                const keys = chunk.map((_, index) => `backup:${importBatchId}:${offset + index}`);
 
-                await tx.transaction.create({
-                    data: {
+                await tx.transaction.createMany({
+                    data: chunk.map((t, index) => ({
                         description: t.description,
                         date: new Date(t.date),
                         status: t.status,
                         userId,
-                        splits: {
-                            create: newSplits,
-                        },
-                    },
+                        idempotencyKey: keys[index],
+                    })),
                 });
+
+                const created = await tx.transaction.findMany({
+                    where: { userId, idempotencyKey: { in: keys } },
+                    select: { id: true, idempotencyKey: true },
+                });
+                const idByKey = new Map(created.map((row) => [row.idempotencyKey as string, row.id]));
+
+                const splits = chunk.flatMap((t, index) => {
+                    const transactionId = idByKey.get(keys[index]);
+                    if (!transactionId) {
+                        throw new Error(`Imported transaction ${offset + index} could not be resolved.`);
+                    }
+                    return t.splits.map((s) => {
+                        const newAccountId = accountIdMap.get(s.accountId);
+                        if (!newAccountId) {
+                            throw new Error(`Account ID ${s.accountId} not found in import map.`);
+                        }
+                        return {
+                            transactionId,
+                            accountId: newAccountId,
+                            amount: s.amount,
+                            units: s.units ?? null,
+                        };
+                    });
+                });
+                if (splits.length > 0) {
+                    await tx.transactionSplit.createMany({ data: splits });
+                }
             }
-        });
+        }, { timeout: 120_000, maxWait: 15_000 });
 
         res.json({ message: 'Import successful' });
     } catch (error) {

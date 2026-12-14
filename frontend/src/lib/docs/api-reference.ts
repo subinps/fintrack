@@ -153,7 +153,7 @@ export const API_SECTIONS: ApiSection[] = [
       },
       { method: 'PUT', path: '/api/accounts/:id', note: 'Rename, retype or retire an account. Locked system categories refuse.' },
       { method: 'PATCH', path: '/api/accounts/:id/price', note: 'Set the latest unit price on an investment account (also POST /api/investments/:accountId/price).' },
-      { method: 'GET', path: '/api/accounts/:id/ledger', note: 'The account’s postings, newest first, with running balance.' },
+      { method: 'GET', path: '/api/accounts/:id/ledger', note: 'Postings with running balance, windowed to the newest 200 (limit up to 1000, beforeId walks older). A truncated window starts with an Opening Balance row carrying the balance from before it.' },
       { method: 'GET', path: '/api/accounts/:id/export', note: 'CSV of the account’s entries for a range.' },
       { method: 'DELETE', path: '/api/accounts/:id', note: 'Delete an account that has no postings; otherwise archive it.' },
     ],

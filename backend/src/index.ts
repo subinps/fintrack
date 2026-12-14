@@ -26,6 +26,7 @@ import recurringRoutes from './routes/recurring';
 import budgetRoutes from './routes/budgets';
 import budgetPlanRoutes from './routes/budget-plans';
 import goalRoutes from './routes/goals';
+import { authenticateToken } from './middleware/auth';
 import mcpRoutes, { requestOrigin } from './routes/mcp';
 import { buildMcpOAuthRouter } from './routes/mcp-oauth';
 import automationRoutes from './routes/automations';
@@ -89,7 +90,9 @@ app.use(cors({
 // sends and it is highly repetitive, so gzip/brotli pays for itself.
 app.use(compression());
 // AI agent endpoints accept up to 3 base64 receipt images; keep general JSON bodies tightly bounded.
-app.use('/api/ai', express.json({ limit: '16mb' }));
+// Authenticate first: every /api/ai route requires a token, and serialising 16 MB for an
+// unauthenticated caller is free memory and CPU for an attacker (RSEC-01).
+app.use('/api/ai', authenticateToken, express.json({ limit: '16mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(pinoHttp({

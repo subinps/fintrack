@@ -90,7 +90,7 @@ export function decryptSecrets(encrypted: string | null, iv: string | null): Rec
         const ivBuf = Buffer.from(iv, 'base64');
         const tag = raw.subarray(raw.length - 16);
         const body = raw.subarray(0, raw.length - 16);
-        const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), ivBuf);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), ivBuf, { authTagLength: 16 });
         decipher.setAuthTag(tag);
         const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
         return JSON.parse(plain);
