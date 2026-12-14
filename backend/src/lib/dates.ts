@@ -16,16 +16,23 @@ export interface ZonedClockParts extends ZonedDateParts {
 const YYYY_MM_DD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UTC_MIDNIGHT_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T00:00:00(?:\.0+)?(?:Z|\+00:00|-00:00)$/i;
 
+/** Checks whether a string is a valid, bounded IANA timezone identifier. */
+export function isValidTimeZone(timeZone: string): boolean {
+    const candidate = timeZone.trim();
+    if (!candidate || candidate.length > 64) return false;
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /** Validates an IANA timezone string, falling back to `Asia/Kolkata`. */
 export function normalizeTimeZone(timeZone?: string | null): string {
     const candidate = timeZone?.trim();
-    if (!candidate) return DEFAULT_USER_TIMEZONE;
-    try {
-        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
-        return candidate;
-    } catch {
-        return DEFAULT_USER_TIMEZONE;
-    }
+    if (!candidate || !isValidTimeZone(candidate)) return DEFAULT_USER_TIMEZONE;
+    return candidate;
 }
 
 /** Calendar fields as read on the user's own wall clock. */

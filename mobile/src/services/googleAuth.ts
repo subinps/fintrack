@@ -2,6 +2,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import api, { getApiBaseUrl } from '../lib/api';
 import { getSecureRandomBytes } from '../lib/secureRandom';
+import { detectDeviceTimeZone } from '../lib/timezone';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -12,6 +13,7 @@ export interface GoogleSessionResult {
     id: string;
     name: string;
     email: string;
+    timezone?: string;
   };
 }
 
@@ -180,6 +182,7 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
   const { codeVerifier, codeChallenge } = generateGooglePkcePair();
   const startUrl =
     `${baseUrl}/auth/google/start?redirect=${encodeURIComponent(redirectUri)}` +
+    `&timezone=${encodeURIComponent(detectDeviceTimeZone())}` +
     `&code_challenge=${encodeURIComponent(codeChallenge)}` +
     '&code_challenge_method=S256';
   const authResult = await WebBrowser.openAuthSessionAsync(startUrl, redirectUri);

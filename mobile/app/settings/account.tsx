@@ -10,6 +10,7 @@ import {
   Screen,
   SectionHeader,
   Sheet,
+  Text,
   TextField,
   useSnackbar,
   useTheme,
@@ -19,7 +20,9 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import { useChangePassword, useGetSessions, useGetUser } from '../../src/hooks/useQueries';
 import api from '../../src/lib/api';
+import * as SecureStore from '../../src/lib/secureStore';
 import { logError } from '../../src/lib/logError';
+import { detectDeviceTimeZone, getSuggestedTimeZones, isValidTimeZone } from '../../src/lib/timezone';
 
 export default function AccountSettingsScreen() {
   const router = useRouter();
@@ -44,6 +47,15 @@ export default function AccountSettingsScreen() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [showTimezoneSheet, setShowTimezoneSheet] = useState(false);
+  const [editTimezone, setEditTimezone] = useState('');
+  const [timezoneError, setTimezoneError] = useState<string | null>(null);
+  const [savingTimezone, setSavingTimezone] = useState(false);
+
+  const deviceTimezone = detectDeviceTimeZone();
+  const currentTimezone = isLocalMode ? deviceTimezone : (user?.timezone ?? deviceTimezone);
+  const suggestedTimezones = getSuggestedTimeZones([currentTimezone, deviceTimezone]);
+
   const joinedLabel =
     !isLocalMode && user?.createdAt
       ? new Date(user.createdAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
@@ -65,6 +77,34 @@ export default function AccountSettingsScreen() {
       setProfileError('We could not save that. Check your connection and try again.');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleUpdateTimezone = async (nextTimezone?: string) => {
+    const candidate = (nextTimezone ?? editTimezone).trim();
+    if (!isValidTimeZone(candidate)) {
+      setTimezoneError('Enter a valid IANA timezone (for example Asia/Kolkata or America/New_York).');
+      return;
+    }
+    setSavingTimezone(true);
+    setTimezoneError(null);
+    try {
+      const res = await api.put('/auth/me', { timezone: candidate });
+      await refetchUser();
+      try {
+        const prevRaw = await SecureStore.getItemAsync('user');
+        const prev = prevRaw ? (JSON.parse(prevRaw) as Record<string, unknown>) : {};
+        await SecureStore.setItemAsync('user', JSON.stringify({ ...prev, timezone: res.data?.timezone ?? candidate }));
+      } catch {
+        // Ignore SecureStore mirror failure
+      }
+      setShowTimezoneSheet(false);
+      snackbar.show({ message: `Timezone updated to ${candidate}` });
+    } catch (error) {
+      logError('settings', error);
+      setTimezoneError('Could not update timezone. Check your connection and try again.');
+    } finally {
+      setSavingTimezone(false);
     }
   };
 
@@ -138,6 +178,29 @@ export default function AccountSettingsScreen() {
               setShowProfileSheet(true);
             }}
           />
+          {!isLocalMode ? (
+            <ListItem
+              title="Timezone"
+              subtitle={currentTimezone}
+              icon="globe-outline"
+              iconTone={colors.info}
+              chevron
+              divider
+              onPress={() => {
+                setEditTimezone(currentTimezone);
+                setTimezoneError(null);
+                setShowTimezoneSheet(true);
+              }}
+            />
+          ) : (
+            <ListItem
+              title="Device timezone"
+              subtitle={deviceTimezone}
+              icon="globe-outline"
+              iconTone={colors.info}
+              divider
+            />
+          )}
           {!isLocalMode ? (
             <>
               <ListItem
@@ -229,6 +292,57 @@ export default function AccountSettingsScreen() {
             error={profileError ?? undefined}
           />
           <Button label="Save" fullWidth loading={savingProfile} onPress={() => void handleUpdateProfile()} />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={showTimezoneSheet}
+        onClose={() => setShowTimezoneSheet(false)}
+        title="Account timezone"
+        description="Controls today's date and chronological sort across mobile, web, and MCP."
+      >
+        <View style={{ gap: space.md }}>
+          {deviceTimezone !== editTimezone ? (
+            <Button
+              label={`Use device timezone (${deviceTimezone})`}
+              variant="tonal"
+              fullWidth
+              loading={savingTimezone}
+              onPress={() => void handleUpdateTimezone(deviceTimezone)}
+            />
+          ) : null}
+          <TextField
+            label="IANA timezone"
+            value={editTimezone}
+            onChangeText={(text) => {
+              setEditTimezone(text);
+              setTimezoneError(null);
+            }}
+            placeholder="e.g. Asia/Kolkata or America/New_York"
+            autoCapitalize="none"
+            autoCorrect={false}
+            error={timezoneError ?? undefined}
+          />
+          <View style={{ gap: space.xs }}>
+            <Text variant="caption" color={colors.mutedForeground}>
+              Quick presets
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              {suggestedTimezones.map((tz) => (
+                <Chip
+                  key={tz}
+                  label={tz}
+                  compact
+                  selected={editTimezone.trim() === tz}
+                  onPress={() => {
+                    setEditTimezone(tz);
+                    setTimezoneError(null);
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+          <Button label="Save timezone" fullWidth loading={savingTimezone} onPress={() => void handleUpdateTimezone()} />
         </View>
       </Sheet>
 

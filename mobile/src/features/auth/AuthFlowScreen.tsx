@@ -18,6 +18,7 @@ import { radius, space } from '../../design-system/tokens';
 import api, { getApiBaseUrl, setApiBaseUrl } from '../../lib/api';
 import * as SecureStore from '../../lib/secureStore';
 import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../services/googleAuth';
+import { detectDeviceTimeZone } from '../../lib/timezone';
 import { AuthScaffold } from './AuthScaffold';
 import {
   FloatingSphereOrb,
@@ -256,7 +257,12 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
 
     setLoading(true);
     try {
-      await api.post('/auth/register', { name: name.trim(), email, password });
+      await api.post('/auth/register', {
+        name: name.trim(),
+        email,
+        password,
+        timezone: detectDeviceTimeZone(),
+      });
       setRegisterSuccess(true);
     } catch (error: any) {
       const code = error.response?.data?.code;

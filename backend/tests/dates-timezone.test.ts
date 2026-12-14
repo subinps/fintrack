@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveUserTransactionDate, zonedClockParts, zonedDayKey } from '../src/lib/dates';
+import { isValidTimeZone, normalizeTimeZone, resolveUserTransactionDate, zonedClockParts, zonedDayKey } from '../src/lib/dates';
 
 describe('User-timezone transaction datetime resolution', () => {
     it('computes user wall-clock calendar day and time rather than UTC or server timezone', () => {
@@ -51,5 +51,18 @@ describe('User-timezone transaction datetime resolution', () => {
         // Explicit offset ISO string is also normalized into user timezone
         const withOffset = resolveUserTransactionDate('2026-12-15T00:30:00+05:30', 'Asia/Kolkata');
         assert.equal(withOffset.toISOString(), '2026-12-15T00:30:00.000Z');
+    });
+
+    it('validates IANA timezones strictly and falls back cleanly when invalid', () => {
+        assert.equal(isValidTimeZone('Asia/Kolkata'), true);
+        assert.equal(isValidTimeZone('America/New_York'), true);
+        assert.equal(isValidTimeZone('Europe/London'), true);
+        assert.equal(isValidTimeZone(''), false);
+        assert.equal(isValidTimeZone('Mars/Olympus'), false);
+        assert.equal(isValidTimeZone('A'.repeat(65)), false);
+
+        assert.equal(normalizeTimeZone('America/New_York'), 'America/New_York');
+        assert.equal(normalizeTimeZone('Mars/Olympus'), 'Asia/Kolkata');
+        assert.equal(normalizeTimeZone(undefined), 'Asia/Kolkata');
     });
 });

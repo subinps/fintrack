@@ -28,6 +28,7 @@ import { prisma } from '../lib/prisma';
 import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
+import { isValidTimeZone, normalizeTimeZone } from '../lib/dates';
 
 const router = createAsyncRouter();
 function getJwtSecret(): string {
@@ -117,6 +118,7 @@ const registerSchema = z.object({
     email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
     // bcrypt silently ignores bytes past 72, so cap well below that.
     password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+    timezone: z.string().trim().max(64).optional(),
 });
 
 router.post('/register', authLimiter, async (req, res) => {
@@ -126,7 +128,7 @@ router.post('/register', authLimiter, async (req, res) => {
             return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
         }
         await assertSignupAllowed();
-        const { name, email, password } = parsed.data;
+        const { name, email, password, timezone } = parsed.data;
 
         // Check if user exists (case-insensitive / Gmail dot-canonical so Google users don't duplicate)
         const existingUser = await findUserByEmail(email);
@@ -157,6 +159,7 @@ router.post('/register', authLimiter, async (req, res) => {
                 email,
                 password: hashedPassword,
                 hasPassword: true,
+                timezone: normalizeTimeZone(timezone),
                 verificationToken,
                 verificationTokenExpiry,
                 isVerified: false
@@ -190,6 +193,7 @@ router.post('/register', authLimiter, async (req, res) => {
                 id: user.id,
                 name: user.name,
                 email: user.email,
+                timezone: user.timezone,
             },
     });
     } catch (error) {
@@ -309,7 +313,7 @@ router.post('/login', authLimiter, async (req, res) => {
 });
 
 async function issueSessionForUser(
-    user: { id: string; email: string; name: string },
+    user: { id: string; email: string; name: string; timezone?: string },
     req: express.Request,
     res: express.Response,
 ) {
@@ -352,6 +356,7 @@ async function issueSessionForUser(
             id: user.id,
             name: user.name,
             email: user.email,
+            timezone: normalizeTimeZone(user.timezone),
         },
     };
 }
@@ -407,12 +412,15 @@ router.get('/google/start', (req, res) => {
             return res.status(400).json({ error: 'Invalid PKCE code challenge (only S256 is supported)' });
         }
     }
+    const rawTimezone = typeof req.query.timezone === 'string' ? req.query.timezone.trim() : '';
+    const stateTimezone = rawTimezone && isValidTimeZone(rawTimezone) ? rawTimezone : undefined;
     const state = jwt.sign(
         {
             type: 'google_state',
             redirect,
             nonce: crypto.randomBytes(12).toString('hex'),
             ...(rawChallenge ? { codeChallenge: rawChallenge } : {}),
+            ...(stateTimezone ? { timezone: stateTimezone } : {}),
         },
         getJwtSecret(),
         { algorithm: 'HS256', expiresIn: '10m' },
@@ -432,12 +440,13 @@ router.get('/google/start', (req, res) => {
 router.get('/google/callback', async (req, res) => {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
     let redirect = 'fyndmoney://auth/google';
-    let decodedState: { type?: string; redirect?: string; codeChallenge?: string };
+    let decodedState: { type?: string; redirect?: string; codeChallenge?: string; timezone?: string };
     try {
         decodedState = jwt.verify(rawState, getJwtSecret(), { algorithms: ['HS256'] }) as {
             type?: string;
             redirect?: string;
             codeChallenge?: string;
+            timezone?: string;
         };
         if (decodedState.type !== 'google_state' || !decodedState.redirect || !isAllowedGoogleRedirect(decodedState.redirect, googleExtraOrigins(req))) {
             return res.status(400).send('Invalid OAuth state.');
@@ -499,7 +508,7 @@ router.get('/google/callback', async (req, res) => {
             return res.redirect(withQuery({ error: 'email_not_verified' }));
         }
 
-        const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub);
+        const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub, decodedState.timezone);
         await claimPendingSplitInvitesForUser(user.id, user.email, {
             apiOrigin: apiOrigin(req),
             webOrigin: webOrigin(req),
@@ -592,7 +601,8 @@ router.post('/google', authLimiter, async (req, res) => {
         if (!info.email || (info.email_verified !== true && info.email_verified !== 'true')) {
             return res.status(401).json({ error: 'Google email is not verified' });
         }
-        const user = await findOrCreateGoogleUser(info.email, info.name, info.sub);
+        const rawTimezone = typeof req.body?.timezone === 'string' ? req.body.timezone.trim() : undefined;
+        const user = await findOrCreateGoogleUser(info.email, info.name, info.sub, rawTimezone);
         await claimPendingSplitInvitesForUser(user.id, user.email, {
             apiOrigin: apiOrigin(req),
             webOrigin: webOrigin(req),
@@ -788,6 +798,7 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
                 id: true,
                 name: true,
                 email: true,
+                timezone: true,
                 createdAt: true,
                 hasPassword: true,
                 googleId: true,
@@ -800,6 +811,7 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
             id: user.id,
             name: user.name,
             email: user.email,
+            timezone: user.timezone,
             createdAt: user.createdAt,
             hasPassword: user.hasPassword,
             googleConnected: Boolean(user.googleId),
@@ -809,29 +821,50 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-const updateMeSchema = z.object({
-    name: z
-        .string({ message: 'Name is required' })
-        .trim()
-        .min(1, 'Name is required')
-        .max(100, 'Name must be at most 100 characters'),
-});
+const updateMeSchema = z
+    .object({
+        name: z
+            .string({ message: 'Name is required' })
+            .trim()
+            .min(1, 'Name is required')
+            .max(100, 'Name must be at most 100 characters')
+            .optional(),
+        timezone: z
+            .string({ message: 'Timezone is required' })
+            .trim()
+            .min(1, 'Timezone is required')
+            .max(64, 'Timezone must be at most 64 characters')
+            .refine(isValidTimeZone, 'Invalid IANA timezone')
+            .optional(),
+    })
+    .refine((data) => data.name !== undefined || data.timezone !== undefined, {
+        message: 'Name or timezone is required',
+    });
 
 // Update User
 router.put('/me', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const parsed = updateMeSchema.safeParse(req.body);
         if (!parsed.success) {
-            return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Name is required' });
+            return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile update' });
+        }
+
+        const updateData: { name?: string; timezone?: string } = {};
+        if (parsed.data.name !== undefined) {
+            updateData.name = parsed.data.name;
+        }
+        if (parsed.data.timezone !== undefined) {
+            updateData.timezone = parsed.data.timezone;
         }
 
         const user = await prisma.user.update({
             where: { id: req.user?.id },
-            data: { name: parsed.data.name },
+            data: updateData,
             select: {
                 id: true,
                 name: true,
                 email: true,
+                timezone: true,
                 createdAt: true,
             },
         });

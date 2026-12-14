@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Prisma, type User } from '@prisma/client';
 import { prisma } from './prisma';
+import { normalizeTimeZone } from './dates';
 
 export type SignupMode = 'open' | 'first-user' | 'closed';
 
@@ -110,6 +111,7 @@ export async function findOrCreateGoogleUser(
     email: string,
     name?: string | null,
     googleSub?: string | null,
+    timezone?: string | null,
 ): Promise<User> {
     const normalizedEmail = normalizeEmail(email);
     const cleanSub = googleSub?.trim() || null;
@@ -161,6 +163,7 @@ export async function findOrCreateGoogleUser(
                 password: placeholderPassword,
                 hasPassword: false,
                 googleId: cleanSub,
+                timezone: normalizeTimeZone(timezone),
                 isVerified: true,
             },
         });

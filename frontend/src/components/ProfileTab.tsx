@@ -83,6 +83,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useResetData } from '../hooks/useQueries';
+import { detectDeviceTimeZone, getSupportedTimeZones } from '@/lib/timezone';
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -101,6 +102,7 @@ interface AccountMeResponse {
   id: string;
   name: string;
   email: string;
+  timezone?: string;
   createdAt?: string;
   hasPassword?: boolean;
   googleConnected?: boolean;
@@ -270,6 +272,7 @@ export function ProfileTab({
   const [editNameOpen, setEditNameOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [updateProfileLoading, setUpdateProfileLoading] = useState(false);
+  const [timezoneSaving, setTimezoneSaving] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
 
   const [revokePasswordOpen, setRevokePasswordOpen] = useState(false);
@@ -328,6 +331,9 @@ export function ProfileTab({
   });
   const hasPassword = accountInfo?.hasPassword !== false;
   const googleConnected = Boolean(accountInfo?.googleConnected ?? user?.googleConnected);
+  const currentTimezone = accountInfo?.timezone ?? user?.timezone ?? 'Asia/Kolkata';
+  const deviceTimezone = detectDeviceTimeZone();
+  const timezoneOptions = getSupportedTimeZones([currentTimezone, deviceTimezone]);
   const joinedRaw = accountInfo?.createdAt ?? user?.createdAt;
   const joinedLabel = joinedRaw ? format(new Date(joinedRaw), 'MMM d, yyyy') : null;
 
@@ -457,6 +463,24 @@ export function ProfileTab({
       toast.error(error?.response?.data?.error || 'Failed to update profile');
     } finally {
       setUpdateProfileLoading(false);
+    }
+  };
+
+  const handleUpdateTimezone = async (nextTimezone: string) => {
+    const trimmed = nextTimezone.trim();
+    if (!trimmed || trimmed === currentTimezone) return;
+    setTimezoneSaving(true);
+    try {
+      await api.put('/auth/me', { timezone: trimmed });
+      await Promise.all([
+        refreshUser(),
+        queryClient.invalidateQueries({ queryKey: ['auth-me'] }),
+      ]);
+      toast.success(`Timezone set to ${trimmed}`);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || 'Failed to update timezone');
+    } finally {
+      setTimezoneSaving(false);
     }
   };
 
@@ -925,6 +949,51 @@ export function ProfileTab({
 
         {/* TAB 1: ACCOUNT & DEVICES */}
         <TabsContent value="account" className="space-y-6">
+          {/* Timezone Card */}
+          <Card className="border-border shadow-panel">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <Globe className="h-4 w-4 text-primary" />
+                Timezone & Ledger Clock
+              </CardTitle>
+              <CardDescription>
+                Used across web, mobile, and MCP/AI entries so today&apos;s date and chronological sort match your local clock.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1 space-y-1">
+                <Label htmlFor="profile-timezone" className="text-xs text-muted-foreground">
+                  Account timezone
+                </Label>
+                <select
+                  id="profile-timezone"
+                  value={currentTimezone}
+                  disabled={timezoneSaving}
+                  onChange={(e) => void handleUpdateTimezone(e.target.value)}
+                  className="h-9 w-full max-w-md rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs focus:border-primary focus:outline-none disabled:opacity-60"
+                >
+                  {timezoneOptions.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {deviceTimezone !== currentTimezone && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={timezoneSaving}
+                  onClick={() => void handleUpdateTimezone(deviceTimezone)}
+                  className="shrink-0 sm:self-end"
+                >
+                  {timezoneSaving ? 'Updating...' : `Use device (${deviceTimezone})`}
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Authentication Card */}
           <Card className="border-border shadow-panel">
             <CardHeader className="pb-3">

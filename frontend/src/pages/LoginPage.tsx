@@ -26,6 +26,7 @@ import {
     type WaveDirection,
 } from '../components/auth/LiquidAuthStage';
 import { FyndMark } from '@/components/system/FyndLogo';
+import { detectDeviceTimeZone } from '@/lib/timezone';
 
 const guarantees = [
   { icon: Server, label: 'Runs on your hardware', detail: 'Docker image or a Node process with Postgres or SQLite.' },
@@ -112,7 +113,10 @@ export function LoginPage() {
     const handleGoogle = async () => {
         const base = import.meta.env.VITE_API_URL || '/api';
         const redirect = `${window.location.origin}/auth/google`;
-        const params = new URLSearchParams({ redirect });
+        const params = new URLSearchParams({
+            redirect,
+            timezone: detectDeviceTimeZone(),
+        });
         try {
             if (window.crypto?.getRandomValues && window.crypto?.subtle) {
                 const bytes = new Uint8Array(32);
@@ -186,7 +190,9 @@ export function LoginPage() {
 
         try {
             const endpoint = isLogin ? '/auth/login' : '/auth/register';
-            const payload = isLogin ? { email, password } : { name, email, password };
+            const payload = isLogin
+                ? { email, password }
+                : { name, email, password, timezone: detectDeviceTimeZone() };
 
             const res = await api.post(endpoint, payload);
 

@@ -14,6 +14,7 @@ interface User {
     id: string;
     name: string;
     email: string;
+    timezone?: string;
     createdAt?: string;
     hasPassword?: boolean;
     googleConnected?: boolean;
