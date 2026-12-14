@@ -16,13 +16,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={(resolvedTheme === "dark" ? "dark" : "light") as ToasterProps["theme"]}
-      position="top-center"
+      position="bottom-right"
       expand
       richColors={false}
       closeButton
       gap={10}
-      offset={{ top: 76 }}
-      mobileOffset={{ top: 72, left: 12, right: 12 }}
+      offset={{ bottom: 76, right: 20 }}
+      mobileOffset={{ bottom: 84, left: 12, right: 12 }}
       className="toaster group"
       icons={{
         success: <CircleCheck className="h-4 w-4 text-success" />,
