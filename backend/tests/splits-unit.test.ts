@@ -962,7 +962,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         assert.equal(unlinkedWhere.data.status, 'DECLINED');
     });
 
-    it('preserves balances in groupDetail for INVITED members with existing activity while keeping zero-activity invites out of balances', async () => {
+    it('includes all non-declined INVITED members in groupDetail balances and roster regardless of prior activity', async () => {
         prisma.splitGroup.findFirst = (async () => ({
             id: 'grp-mix',
             userId: 'user-a',
@@ -1004,10 +1004,13 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.attachment.findMany = (async () => []) as any;
 
         const detail = await groupDetail('user-a', 'grp-mix');
-        // Bob has existing expense share so stays visible in members + transfers while still INVITED; Charlie has 0 activity so stays in invited only.
-        assert.deepEqual(detail.members.map((m) => m.id), ['mem-a', 'mem-b']);
+        // Both invited members (Bob with prior activity and Charlie with 0 activity) appear in members so
+        // the owner can record new expenses with either of them before they accept.
+        assert.deepEqual(detail.members.map((m) => m.id), ['mem-a', 'mem-b', 'mem-c']);
         assert.equal(detail.members[1].status, 'INVITED');
         assert.equal(detail.members[1].netPaise, '-10000');
+        assert.equal(detail.members[2].status, 'INVITED');
+        assert.equal(detail.members[2].netPaise, '0');
         assert.deepEqual(detail.invited.map((i) => i.id), ['mem-b', 'mem-c']);
         assert.deepEqual(detail.transfers, [
             { fromId: 'mem-b', fromName: 'Bob', toId: 'mem-a', toName: 'Alice', amountPaise: '10000' },
