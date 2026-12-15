@@ -38,7 +38,7 @@ Cannot see: transaction amounts, descriptions, categories, account names, budget
 | --- | --- | --- |
 | `GET /api/admin/me` | Who am I, which step-up methods are available | no |
 | `POST /api/admin/step-up`, `/step-up/otp` | Mint a step-up token | — |
-| `GET /api/admin/dashboard/stats?days=` | Signups, DAU/WAU/MAU, platforms, storage, recent audit entries | no |
+| `GET /api/admin/dashboard/stats?days=` | Signups, DAU/WAU/MAU, platforms, storage, recent audit entries, plus a `today` block: signups, 5xx count and rate, p95, job-queue lag and AI tool calls for the last 24 hours | no |
 | `GET /api/admin/users` | Paged list: `page`, `pageSize`, `search`, `role`, `status`, `sort`, `order` | no |
 | `GET /api/admin/users/:id` | Metadata, counts and sessions for one account | no |
 | `POST /api/admin/users/:id/suspend` | Suspend with a logged reason | no |

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -52,12 +53,68 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow: 
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1.5">
                 <p className="eyebrow text-muted-foreground">{eyebrow}</p>
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[28px]">{title}</h1>
-                {description ? <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p> : null}
+                <h1 className="text-[22px] font-semibold leading-[1.15] tracking-[-0.025em] text-foreground sm:text-[26px]">{title}</h1>
+                {description ? <p className="max-w-[62ch] text-[13px] leading-[1.55] text-muted-foreground">{description}</p> : null}
             </div>
             {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
     );
+}
+
+/**
+ * One figure in the overview band. The band is the panel's focal point, so a
+ * cell carries a label, one number and the single most useful comparison —
+ * nothing else competes for the eye.
+ */
+export function BandCell({
+    label,
+    icon,
+    value,
+    unit,
+    hint,
+    tone = 'default',
+    to,
+}: {
+    label: string;
+    icon?: ReactNode;
+    value: ReactNode;
+    unit?: string;
+    hint?: ReactNode;
+    tone?: 'default' | 'warn' | 'good';
+    to?: string;
+}) {
+    const body = (
+        <>
+            <span className="aw-cell-label">
+                {icon}
+                {label}
+            </span>
+            <span
+                className={cn(
+                    'aw-cell-value',
+                    tone === 'warn' ? 'text-destructive' : tone === 'good' ? 'text-success' : 'text-foreground'
+                )}
+            >
+                {value}
+                {unit ? (
+                    <>
+                        {' '}
+                        <span className="aw-cell-unit">{unit}</span>
+                    </>
+                ) : null}
+            </span>
+            {hint ? <span className="aw-cell-hint">{hint}</span> : null}
+        </>
+    );
+
+    if (to) {
+        return (
+            <Link to={to} className="aw-cell">
+                {body}
+            </Link>
+        );
+    }
+    return <div className="aw-cell">{body}</div>;
 }
 
 export function StatTile({
@@ -76,13 +133,13 @@ export function StatTile({
             <p className="eyebrow text-muted-foreground">{label}</p>
             <p
                 className={cn(
-                    'stat-value mt-2 text-[28px] leading-none',
+                    'stat-value mt-1.5 text-[22px] leading-none',
                     tone === 'warn' ? 'text-destructive' : tone === 'good' ? 'text-success' : 'text-foreground'
                 )}
             >
                 {value}
             </p>
-            {hint ? <p className="mt-2 text-xs leading-snug text-muted-foreground">{hint}</p> : null}
+            {hint ? <p className="mt-1.5 text-xs leading-snug text-muted-foreground">{hint}</p> : null}
         </div>
     );
 }

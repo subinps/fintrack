@@ -35,7 +35,7 @@ export function AdminShell({ identity }: { identity: AdminIdentity }) {
     const navigate = useNavigate();
 
     return (
-        <div className="min-h-screen bg-background text-foreground">
+        <div className="admin-workspace min-h-screen bg-background text-foreground">
             <a
                 href="#admin-main"
                 className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
@@ -44,11 +44,11 @@ export function AdminShell({ identity }: { identity: AdminIdentity }) {
             </a>
 
             <div className="lg:flex">
-                <aside className="border-b border-border/60 bg-surface/60 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:flex-shrink-0 lg:border-b-0 lg:border-r">
-                    <div className="flex items-center justify-between gap-3 px-4 py-4 lg:flex-col lg:items-start lg:gap-6 lg:px-5 lg:py-6">
+                <aside className="border-b border-border bg-card lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:flex-shrink-0 lg:border-b-0 lg:border-r">
+                    <div className="flex items-center justify-between gap-3 px-4 py-3.5 lg:flex-col lg:items-start lg:gap-5 lg:px-4 lg:py-5">
                         <div className="flex items-center gap-2.5">
                             <FyndFullLogo className="h-5 w-auto" />
-                            <span className="eyebrow rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-primary">Admin</span>
+                            <span className="eyebrow rounded-[3px] border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-primary">fynd admin</span>
                         </div>
                         <p className="hidden text-xs leading-relaxed text-muted-foreground lg:block">
                             Operate the deployment. Every action here is written to the audit log.
@@ -106,7 +106,7 @@ export function AdminShell({ identity }: { identity: AdminIdentity }) {
                     </div>
                 </aside>
 
-                <main id="admin-main" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+                <main id="admin-main" className="min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
                     <div className="mx-auto w-full max-w-6xl">
                         <Outlet />
                     </div>

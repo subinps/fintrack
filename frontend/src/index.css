@@ -2,6 +2,7 @@
 @import '@fontsource-variable/jetbrains-mono';
 @import '@fontsource-variable/newsreader';
 @import './styles/editorial.css';
+@import './styles/admin-workspace.css';
 
 @tailwind base;
 @tailwind components;

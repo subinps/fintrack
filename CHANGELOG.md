@@ -12,6 +12,10 @@ User-facing changes to fynd.money. Newest first.
 - `GET /api/app/versions`, public, so the mobile app can prompt for an update.
 - Retention sweeps for the admin audit log and request metrics, on demand and on the existing schedule.
 
+### Changed
+
+- The admin panel now opens on a single **Today** band — new accounts, 5xx errors with the error rate and p95, job-queue lag, and AI tool calls for the last 24 hours — before any chart or table, and it is skinned as a light operator console (paper canvas, one blue accent, hairline dividers, compact type and 6 px corners) instead of the app's dark editorial theme. Queue lag is read from pg-boss; when the worker is not running in that process the cell says so instead of showing a zero. There is no cost data for AI usage in the database, so that cell counts tool calls and failures, not spend.
+
 ### Fixed
 
 - Reloading the app while signed in could sign you out: two refresh requests fired in parallel with the same cookie, one of them lost the rotation race and answered 500, and the app cleared the session. The browser now shares one refresh request, and the server answers a lost rotation with 401 instead of 500.
