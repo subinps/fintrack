@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import os from 'node:os';
 import path from 'path';
 
 // The API and the MCP endpoint are served by the backend on 3005; the dev and the
@@ -37,11 +38,14 @@ export default defineConfig(({ mode }) => {
     // The cloud preview reaches the dev server through <workspace>.vercel.run. A leading
     // dot allows that domain and its subdomains only, never an arbitrary Host, so the
     // SEC-13 rule against a wildcard allowlist still holds.
+    // The machine's own host name is added too: a cloud container asks for the dev server
+    // by that name, and it is not a name an outside site can point back at this server.
     const allowedHosts = [
         ...(env.VITE_ALLOWED_HOSTS
             ? env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
             : []),
         '.vercel.run',
+        os.hostname(),
     ];
 
     const devHost = env.VITE_DEV_HOST || '127.0.0.1';
