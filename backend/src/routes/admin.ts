@@ -29,6 +29,7 @@ import { getSignupMode } from '../lib/auth-users';
 import { deleteUserAccount } from '../lib/delete-user-account';
 import { attachmentRoot, attachmentStorageProvider } from '../lib/attachment-store';
 import { getTrafficSummary, pruneMetrics } from '../lib/admin-metrics';
+import { queueHealth } from '../lib/queue';
 import { queueEmail } from '../services/email-queue';
 import { renderAuthEmail } from '../lib/email';
 import { extractClientIp } from '../lib/session-device';
@@ -248,8 +249,28 @@ router.get('/dashboard/stats', async (req, res) => {
         prisma.adminAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, action: true, actorEmail: true, createdAt: true } }),
     ]);
 
+    const [traffic, queue, signupsToday, toolCallsToday, toolFailuresToday] = await Promise.all([
+        getTrafficSummary(dayStart, now, 1),
+        queueHealth(),
+        prisma.user.count({ where: { createdAt: { gte: dayStart } } }),
+        prisma.mcpAuditLog.count({ where: { createdAt: { gte: dayStart } } }),
+        prisma.mcpAuditLog.count({ where: { createdAt: { gte: dayStart }, status: { not: 'OK' } } }),
+    ]);
+
     res.json({
         range: { days, from: since.toISOString(), to: now.toISOString() },
+        today: {
+            from: dayStart.toISOString(),
+            to: now.toISOString(),
+            signups: signupsToday,
+            requests: traffic.totals.requests,
+            errors: traffic.totals.errors,
+            errorRate: traffic.totals.errorRate,
+            p95: traffic.totals.p95,
+            queue,
+            aiToolCalls: toolCallsToday,
+            aiToolFailures: toolFailuresToday,
+        },
         users: {
             total: totalUsers,
             verified: verifiedUsers,

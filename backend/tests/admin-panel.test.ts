@@ -305,12 +305,46 @@ describe('admin panel: authorization, audit trail and safety rails', () => {
         assert.equal(typeof traffic.body.totals.requests, 'number');
         assert.ok(Array.isArray(traffic.body.byRoute));
 
-        const dashboard = await api<{ users: { total: number }; signups: { series: unknown[] } }>(
-            '/api/admin/dashboard/stats?days=7',
-            { token: admin.token }
-        );
+        const before = Date.now();
+        const dashboard = await api<{
+            users: { total: number };
+            signups: { series: unknown[] };
+            today: {
+                from: string;
+                to: string;
+                signups: number;
+                requests: number;
+                errors: number;
+                errorRate: number;
+                p95: number | null;
+                queue: { running: boolean; queued: number; active: number; failed: number; lagSeconds: number | null };
+                aiToolCalls: number;
+                aiToolFailures: number;
+            };
+        }>('/api/admin/dashboard/stats?days=7', { token: admin.token });
         assert.equal(dashboard.status, 200);
         assert.ok(dashboard.body.users.total >= 1);
         assert.equal(dashboard.body.signups.series.length, 8, 'seven days back plus today');
+
+        // The overview band reads these six figures; a shape change must break here, not in the browser.
+        const today = dashboard.body.today;
+        assert.equal(typeof today.signups, 'number');
+        assert.equal(typeof today.requests, 'number');
+        assert.equal(typeof today.errors, 'number');
+        assert.equal(typeof today.errorRate, 'number');
+        assert.equal(typeof today.aiToolCalls, 'number');
+        assert.equal(typeof today.aiToolFailures, 'number');
+        assert.equal(typeof today.queue.running, 'boolean');
+        assert.equal(typeof today.queue.queued, 'number');
+        assert.equal(typeof today.queue.active, 'number');
+        assert.equal(typeof today.queue.failed, 'number');
+        assert.ok(today.p95 === null || typeof today.p95 === 'number');
+
+        const from = new Date(today.from).getTime();
+        const to = new Date(today.to).getTime();
+        assert.ok(from >= before - 25 * 60 * 60 * 1000, 'the window starts within the last day');
+        assert.ok(to - from <= 25 * 60 * 60 * 1000, 'the window is a day long');
+        assert.ok(today.aiToolFailures <= today.aiToolCalls, 'failures are a subset of calls');
+        assert.ok(today.errors <= today.requests, 'errors are a subset of requests');
     });
 });

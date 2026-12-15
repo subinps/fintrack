@@ -52,6 +52,18 @@ export interface AdminUserDetail {
 
 export interface DashboardStats {
     range: { days: number; from: string; to: string };
+    today: {
+        from: string;
+        to: string;
+        signups: number;
+        requests: number;
+        errors: number;
+        errorRate: number;
+        p95: number | null;
+        queue: { running: boolean; queued: number; active: number; failed: number; lagSeconds: number | null };
+        aiToolCalls: number;
+        aiToolFailures: number;
+    };
     users: { total: number; verified: number; active: number; suspended: number; dau: number; wau: number; mau: number };
     signups: {
         series: Array<{ date: string; count: number }>;

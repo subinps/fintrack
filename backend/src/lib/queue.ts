@@ -113,3 +113,42 @@ export async function stopQueue(): Promise<void> {
     await instance.stop({ graceful: true });
     logger.info('job queue stopped');
 }
+
+export interface QueueHealth {
+    running: boolean;
+    queued: number;
+    active: number;
+    failed: number;
+    /** How long the oldest ready job has been waiting, in seconds. Null when the queue is off. */
+    lagSeconds: number | null;
+}
+
+/**
+ * Snapshot of the job queues for the admin overview. Read-only, and it never
+ * throws: a console that cannot read the queue should say "unknown", not 500.
+ */
+export async function queueHealth(): Promise<QueueHealth> {
+    if (!boss) return { running: false, queued: 0, active: 0, failed: 0, lagSeconds: null };
+
+    try {
+        const snapshots = await Promise.all(Object.values(QUEUES).map((name) => boss!.getQueueStats(name)));
+        let queued = 0;
+        let active = 0;
+        let failed = 0;
+        let lagSeconds: number | null = null;
+
+        for (const stats of snapshots.flat()) {
+            queued += stats.queuedCount;
+            active += stats.activeCount;
+            failed += stats.failedCount;
+            if (stats.readyOldestSeconds !== null) {
+                lagSeconds = Math.max(lagSeconds ?? 0, stats.readyOldestSeconds);
+            }
+        }
+
+        return { running: true, queued, active, failed, lagSeconds };
+    } catch (error) {
+        logger.warn({ err: error }, 'failed to read queue health');
+        return { running: true, queued: 0, active: 0, failed: 0, lagSeconds: null };
+    }
+}
