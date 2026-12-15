@@ -10,7 +10,12 @@ on:
         options:
           - all
           - prod-apk
+          - prod-aab
           - dev
+      playStoreSafe:
+        type: boolean
+        description: "Strip BIND_NOTIFICATION_LISTENER_SERVICE for strict Play Store / Play Protect checks (users still have Share-to-Fynd)"
+        default: false
       abis:
         type: choice
         description: "Android ABIs to compile (arm64-v8a only is ~4x faster)"
@@ -95,6 +100,7 @@ jobs:
       - name: Expo Prebuild
         env:
           EXPO_UPDATE_CHANNEL: ${{ inputs.otaChannel || 'production' }}
+          PLAY_STORE_SAFE: ${{ inputs.playStoreSafe && 'true' || 'false' }}
         run: npx expo prebuild --platform android --no-install
 
       - name: Decode Keystore
@@ -142,12 +148,18 @@ jobs:
             GRADLE_TASKS="$GRADLE_TASKS assembleDebug"
           fi
 
-          if [ "$BUILD_TYPE" = "prod-apk" ] || [ "$BUILD_TYPE" = "all" ]; then
+          if [ "$BUILD_TYPE" = "prod-apk" ] || [ "$BUILD_TYPE" = "prod-aab" ] || [ "$BUILD_TYPE" = "all" ]; then
             if [ ! -f "app/my-upload-key.keystore" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
               echo "::error::Release keystore or signing secrets missing. Refusing to ship a debug-signed release build."
               exit 1
             fi
-            GRADLE_TASKS="$GRADLE_TASKS assembleRelease"
+            if [ "$BUILD_TYPE" = "prod-aab" ]; then
+              GRADLE_TASKS="$GRADLE_TASKS bundleRelease"
+            elif [ "$BUILD_TYPE" = "all" ]; then
+              GRADLE_TASKS="$GRADLE_TASKS assembleRelease bundleRelease"
+            else
+              GRADLE_TASKS="$GRADLE_TASKS assembleRelease"
+            fi
             GRADLE_ARGS+=(
               "-PMYAPP_UPLOAD_STORE_FILE=my-upload-key.keystore"
               "-PMYAPP_UPLOAD_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
@@ -159,7 +171,7 @@ jobs:
           ./gradlew $GRADLE_TASKS "${GRADLE_ARGS[@]}"
 
       - name: Upload production APK artifact
-        if: inputs.buildType != 'dev'
+        if: inputs.buildType == 'prod-apk' || inputs.buildType == 'all'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-release
@@ -167,8 +179,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload Play Store AAB artifact
+        if: inputs.buildType == 'prod-aab' || inputs.buildType == 'all'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-release-aab
+          path: mobile/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload development APK artifact
-        if: inputs.buildType != 'prod-apk'
+        if: inputs.buildType == 'dev' || inputs.buildType == 'all'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: app-debug

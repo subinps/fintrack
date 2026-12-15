@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, NativeModules, Platform, Switch, View } from 'react-native';
+import { AppState, FlatList, NativeModules, Platform, Switch, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
@@ -47,18 +47,22 @@ export default function AlertAppsSettingsScreen() {
   const [showSystemApps, setShowSystemApps] = useState(false);
   const [appFilter, setAppFilter] = useState<AppFilterTab>('PAYMENT');
   const [searchQuery, setSearchQuery] = useState('');
+  const isListenerSupported = Platform.OS === 'android' && Boolean(RNAndroidNotificationListener);
 
   const { apps: installedApps, isLoading: isLoadingApps } = useInstalledApps(showSystemApps);
 
   const checkPermission = useCallback(async () => {
-    if (Platform.OS !== 'android' || !RNAndroidNotificationListener) return;
+    if (!isListenerSupported) {
+      setHasPermission(false);
+      return;
+    }
     try {
       const status = await RNAndroidNotificationListener.getPermissionStatus();
       setHasPermission(status === 'authorized');
     } catch {
       // Ignore permission query errors in unsupported builds
     }
-  }, []);
+  }, [isListenerSupported]);
 
   useEffect(() => {
     void checkPermission();
@@ -69,23 +73,48 @@ export default function AlertAppsSettingsScreen() {
       setWhitelisted(apps);
       setAutoProcess(autoEnabled);
     });
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void checkPermission();
+      }
+    });
+    return () => sub.remove();
   }, [checkPermission]);
 
-  const requestPermission = async () => {
-    if (Platform.OS !== 'android') {
-      showAlert('Android only', 'Notification listener access is only available on Android.');
-      return;
-    }
-    if (!RNAndroidNotificationListener) {
-      showAlert('Native build required', 'Notification capture requires the Android APK/dev build.');
-      return;
-    }
+  const openSystemNotificationSettings = async () => {
+    if (!RNAndroidNotificationListener) return;
     try {
       await RNAndroidNotificationListener.requestPermission();
       await checkPermission();
     } catch {
       snackbar.show({ message: 'Could not open notification settings', tone: 'expense' });
     }
+  };
+
+  const requestPermission = () => {
+    if (Platform.OS !== 'android') {
+      showAlert('Android only', 'Notification listener access is only available on Android.');
+      return;
+    }
+    if (!RNAndroidNotificationListener) {
+      showAlert(
+        'Native build required',
+        'Notification capture requires the Android APK/dev build (or is disabled in this store build).',
+      );
+      return;
+    }
+    showAlert(
+      'Optional notification access',
+      'fynd.money only reads notification titles and messages from the apps you turn on below so it can draft transactions for you.\n\n• Unselected apps are ignored.\n• Data stays under your control, is never sold or used for ads, and is sent only to your configured AI provider or synced fynd.money account.\n• You can skip this and use Share to fynd.money or manual entry instead.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Agree & Open Settings',
+          onPress: () => void openSystemNotificationSettings(),
+        },
+      ],
+    );
   };
 
   const handleToggleAutoProcess = async (enabled: boolean) => {
@@ -201,8 +230,14 @@ export default function AlertAppsSettingsScreen() {
         <SectionHeader title="Listener & auto-draft" />
         <Card padding={0}>
           <ListItem
-            title="Notification access"
-            subtitle={hasPermission ? 'Granted on Android' : 'Tap Allow to enable capture'}
+            title="Notification access (optional)"
+            subtitle={
+              !isListenerSupported
+                ? 'Disabled in this build'
+                : hasPermission
+                  ? 'Granted on Android'
+                  : 'Off by default · tap Allow to opt in'
+            }
             icon="notifications-outline"
             iconTone={hasPermission ? colors.income : colors.warning}
             divider
@@ -210,7 +245,13 @@ export default function AlertAppsSettingsScreen() {
               hasPermission ? (
                 <Chip label="On" compact selected tone={colors.income} toneText={colors.onPrimary} />
               ) : (
-                <Button label="Allow" variant="tonal" size="sm" onPress={() => void requestPermission()} />
+                <Button
+                  label="Allow"
+                  variant="tonal"
+                  size="sm"
+                  disabled={!isListenerSupported}
+                  onPress={requestPermission}
+                />
               )
             }
           />

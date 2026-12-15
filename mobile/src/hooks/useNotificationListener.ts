@@ -8,6 +8,7 @@ const { RNAndroidNotificationListener } = NativeModules;
 export const useNotificationListener = (onNotificationReceived: (notification: any) => void) => {
     const { showAlert } = useAlert();
     const [hasPermission, setHasPermission] = useState(false);
+    const isSupported = Platform.OS === 'android' && Boolean(RNAndroidNotificationListener);
 
     // Use a ref to keep track of the latest callback without triggering re-subscriptions
     const callbackRef = useRef(onNotificationReceived);
@@ -20,7 +21,7 @@ export const useNotificationListener = (onNotificationReceived: (notification: a
         if (Platform.OS !== 'android') return;
         try {
             if (!RNAndroidNotificationListener) {
-                console.warn("RNAndroidNotificationListener is null. Are you running in Expo Go?");
+                setHasPermission(false);
                 return;
             }
 
@@ -81,6 +82,7 @@ export const useNotificationListener = (onNotificationReceived: (notification: a
 
     return {
         hasPermission,
+        isSupported,
         requestPermission
     };
 };

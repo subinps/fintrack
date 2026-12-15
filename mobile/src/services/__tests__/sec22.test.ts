@@ -47,9 +47,49 @@ describe('SEC-22 container & Android release build hardening', () => {
       'utf8',
     );
     expect(proguardPluginSrc).toContain('NotificationListenerService');
+    expect(proguardPluginSrc).toContain('com.lesimoes.androidnotificationlistener.**');
     expect(proguardPluginSrc).toContain('AppWidgetProvider');
     expect(proguardPluginSrc).toContain('ReactContextBaseJavaModule');
     expect(proguardPluginSrc).toContain('net.sqlcipher.**');
     expect(proguardPluginSrc).toContain('money.fynd.app.Fynd**');
+  });
+
+  it('keeps opt-in NotificationListener + package listing while blocking READ_PHONE_STATE/FOREGROUND_SERVICE and supporting PLAY_STORE_SAFE', () => {
+    const pkgJson = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8'),
+    );
+    expect(pkgJson.dependencies['react-native-installed-application']).toBeDefined();
+    expect(pkgJson.dependencies['react-native-notification-listener']).toBeDefined();
+
+    const appJson = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, '../../../app.json'), 'utf8'),
+    );
+    const blocked: string[] = appJson.expo.android.blockedPermissions;
+    expect(blocked).toContain('android.permission.READ_PHONE_STATE');
+    expect(blocked).toContain('android.permission.FOREGROUND_SERVICE');
+    expect(blocked).toContain('android.permission.SYSTEM_ALERT_WINDOW');
+
+    const installedHookSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../hooks/useInstalledApps.ts'),
+      'utf8',
+    );
+    expect(installedHookSrc).toContain('react-native-installed-application');
+
+    const alertAppsSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../../app/automation/alert-apps.tsx'),
+      'utf8',
+    );
+    expect(alertAppsSrc).toContain('Agree & Open Settings');
+    expect(alertAppsSrc).toContain('Optional notification access');
+
+    const listenerPluginSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../../plugins/withAndroidNotificationListener.js'),
+      'utf8',
+    );
+    expect(listenerPluginSrc).toContain('BootUpReceiver');
+    expect(listenerPluginSrc).toContain('PLAY_STORE_SAFE');
+    expect(listenerPluginSrc).toContain('BIND_NOTIFICATION_LISTENER_SERVICE');
+    expect(listenerPluginSrc).toContain("'upi'");
+    expect(listenerPluginSrc).toContain("'smsto'");
   });
 });

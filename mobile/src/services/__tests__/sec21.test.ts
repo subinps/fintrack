@@ -132,9 +132,18 @@ describe('SEC-21 autonomous AI parser & prompt boundary', () => {
     );
     if (fs.existsSync(manifestPath)) {
       const xml = fs.readFileSync(manifestPath, 'utf8');
-      expect(xml).not.toContain('SYSTEM_ALERT_WINDOW');
-      expect(xml).not.toContain('READ_EXTERNAL_STORAGE');
-      expect(xml).not.toContain('WRITE_EXTERNAL_STORAGE');
+      for (const perm of [
+        'SYSTEM_ALERT_WINDOW',
+        'READ_EXTERNAL_STORAGE',
+        'WRITE_EXTERNAL_STORAGE',
+        'READ_PHONE_STATE',
+        'FOREGROUND_SERVICE',
+      ]) {
+        const lines = xml.split(/\r?\n/).filter((line: string) => line.includes(perm));
+        for (const line of lines) {
+          expect(line).toContain('tools:node="remove"');
+        }
+      }
       expect(xml).not.toContain('exp+fynd-money');
     }
   });

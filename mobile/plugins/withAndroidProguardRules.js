@@ -6,7 +6,7 @@ const KEEP_RULES = [
   '# fynd.money native bridge, manifest component & SQLCipher R8 keep rules',
   '-keep class money.fynd.app.Fynd** { *; }',
   '-keep class money.fynd.app.TouchHaptics** { *; }',
-  '-keep class com.reactnativenotificationlistener.** { *; }',
+  '-keep class com.lesimoes.androidnotificationlistener.** { *; }',
   '-keep class * extends android.service.notification.NotificationListenerService { *; }',
   '-keep class * extends android.appwidget.AppWidgetProvider { *; }',
   '-keep class * extends com.facebook.react.bridge.ReactContextBaseJavaModule { *; }',
