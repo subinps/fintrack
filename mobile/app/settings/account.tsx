@@ -198,7 +198,6 @@ export default function AccountSettingsScreen() {
               subtitle={deviceTimezone}
               icon="globe-outline"
               iconTone={colors.info}
-              divider
             />
           )}
           {!isLocalMode ? (
@@ -231,22 +230,20 @@ export default function AccountSettingsScreen() {
                 }
                 divider
               />
+              <ListItem
+                title="Active devices"
+                subtitle={
+                  sessions
+                    ? `${sessions.length} signed-in ${sessions.length === 1 ? 'device' : 'devices'}`
+                    : 'Manage signed-in devices'
+                }
+                icon="shield-checkmark-outline"
+                iconTone={colors.income}
+                chevron
+                onPress={() => router.push('/settings/sessions')}
+              />
             </>
           ) : null}
-          <ListItem
-            title="Active devices"
-            subtitle={
-              isLocalMode
-                ? 'This device only'
-                : sessions
-                  ? `${sessions.length} signed-in ${sessions.length === 1 ? 'device' : 'devices'}`
-                  : 'Manage signed-in devices'
-            }
-            icon="shield-checkmark-outline"
-            iconTone={colors.income}
-            chevron
-            onPress={() => router.push('/settings/sessions')}
-          />
         </Card>
       </View>
 

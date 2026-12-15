@@ -210,21 +210,23 @@ export default function PushChannelsSettingsScreen() {
         <View style={{ gap: space.sm }}>
           <SectionHeader title="Alert categories" hint="Pick which updates reach your lock screen" />
           <Card padding={0}>
-            <ListItem
-              title="Shared splits"
-              subtitle="New expenses, approvals & settlements"
-              icon="people-outline"
-              iconTone={colors.investments}
-              trailing={
-                <Switch
-                  value={pushPrefs.splits}
-                  onValueChange={(value) => void togglePushCategory('splits', value)}
-                  trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                  thumbColor={colors.onPrimary}
-                />
-              }
-              divider
-            />
+            {!isLocalMode ? (
+              <ListItem
+                title="Shared splits"
+                subtitle="New expenses, approvals & settlements"
+                icon="people-outline"
+                iconTone={colors.investments}
+                trailing={
+                  <Switch
+                    value={pushPrefs.splits}
+                    onValueChange={(value) => void togglePushCategory('splits', value)}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+                divider
+              />
+            ) : null}
             <ListItem
               title="Recurring payments"
               subtitle="Scheduled bills & drafts"
@@ -268,22 +270,24 @@ export default function PushChannelsSettingsScreen() {
                   thumbColor={colors.onPrimary}
                 />
               }
-              divider
+              divider={!isLocalMode}
             />
-            <ListItem
-              title="Automation"
-              subtitle="Parsed transactions & rule alerts"
-              icon="flash-outline"
-              iconTone={colors.income}
-              trailing={
-                <Switch
-                  value={pushPrefs.automation}
-                  onValueChange={(value) => void togglePushCategory('automation', value)}
-                  trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                  thumbColor={colors.onPrimary}
-                />
-              }
-            />
+            {!isLocalMode ? (
+              <ListItem
+                title="Automation"
+                subtitle="Parsed transactions & rule alerts"
+                icon="flash-outline"
+                iconTone={colors.income}
+                trailing={
+                  <Switch
+                    value={pushPrefs.automation}
+                    onValueChange={(value) => void togglePushCategory('automation', value)}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+              />
+            ) : null}
           </Card>
         </View>
       ) : null}

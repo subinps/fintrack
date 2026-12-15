@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -69,6 +69,7 @@ import {
 } from '../../src/lib/attachments';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
+import { useAuth } from '../../src/context/AuthContext';
 
 type PickerTarget =
   | null
@@ -96,6 +97,8 @@ type EntryFilterTab = 'ALL' | 'ACTION' | 'POSTED';
 export default function SplitGroupScreen() {
   const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
   const router = useRouter();
+  const { isLocalMode } = useAuth();
+  const attachmentsBlocked = isLocalMode && Platform.OS === 'web';
   const { colors, locale, currency, screenWidth } = useTheme();
   const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
@@ -344,7 +347,7 @@ export default function SplitGroupScreen() {
       notify('Enter a name');
       return;
     }
-    const emailTrimmed = memberEmail.trim();
+    const emailTrimmed = isLocalMode ? '' : memberEmail.trim();
     if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
       notify('Enter a valid email address');
       return;
@@ -1327,8 +1330,8 @@ export default function SplitGroupScreen() {
                         <InfoButton topic="splitGroupDeleteAndInvites" size="xs" />
                       </View>
                       <Text variant="caption" tone="muted">
-                        {group.data.postingMode === 'AUTO' ? 'Auto-post' : group.data.postingMode === 'APPROVE' ? 'Approve first' : 'Draft'} ·{' '}
-                        {group.data.crossNetEnabled ? 'Cross-net on' : 'Direct settle'}
+                        {group.data.postingMode === 'AUTO' ? 'Auto-post' : group.data.postingMode === 'APPROVE' ? 'Approve first' : 'Draft'}
+                        {!isLocalMode ? ` · ${group.data.crossNetEnabled ? 'Cross-net on' : 'Direct settle'}` : ''}
                       </Text>
                     </View>
                     <Button label="Configure" icon="settings-outline" variant="outline" size="sm" onPress={openGroupSettings} />
@@ -1593,41 +1596,43 @@ export default function SplitGroupScreen() {
               ))}
             </View>
           )}
-          <View style={{ gap: space.sm }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
-              <Text variant="label" tone="muted">
-                Receipts (shared with group &amp; books)
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-                <Chip
-                  label="Camera"
-                  icon="camera-outline"
-                  compact
-                  onPress={() => void handlePickExpenseReceipts(undefined, 'camera')}
-                />
-                <Chip
-                  label="Photo / PDF"
-                  icon="attach-outline"
-                  compact
-                  onPress={() => void handlePickExpenseReceipts()}
-                />
-              </View>
-            </View>
-            {pendingReceipts.length > 0 ? (
-              <View style={styles.chips}>
-                {pendingReceipts.map((file, idx) => (
+          {!attachmentsBlocked ? (
+            <View style={{ gap: space.sm }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
+                <Text variant="label" tone="muted">
+                  {isLocalMode ? 'Receipts (saved on this device)' : 'Receipts (shared with group & books)'}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                   <Chip
-                    key={`${file.name}-${idx}`}
-                    label={`${file.name}${file.size ? ` (${formatFileBytes(file.size)})` : ''}`}
-                    icon="close-circle-outline"
+                    label="Camera"
+                    icon="camera-outline"
                     compact
-                    selected
-                    onPress={() => setPendingReceipts((prev) => prev.filter((_, i) => i !== idx))}
+                    onPress={() => void handlePickExpenseReceipts(undefined, 'camera')}
                   />
-                ))}
+                  <Chip
+                    label="Photo / PDF"
+                    icon="attach-outline"
+                    compact
+                    onPress={() => void handlePickExpenseReceipts()}
+                  />
+                </View>
               </View>
-            ) : null}
-          </View>
+              {pendingReceipts.length > 0 ? (
+                <View style={styles.chips}>
+                  {pendingReceipts.map((file, idx) => (
+                    <Chip
+                      key={`${file.name}-${idx}`}
+                      label={`${file.name}${file.size ? ` (${formatFileBytes(file.size)})` : ''}`}
+                      icon="close-circle-outline"
+                      compact
+                      selected
+                      onPress={() => setPendingReceipts((prev) => prev.filter((_, i) => i !== idx))}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           {(group.data?.postingMode ?? 'DRAFT') === 'DRAFT' && payerId === me?.id ? (
             <View style={{ gap: space.xs }}>
               <Chip
@@ -1651,9 +1656,11 @@ export default function SplitGroupScreen() {
         onClose={() => setMemberSheet(false)}
         title="Add a person"
         description={
-          group.data?.postingMode === 'APPROVE'
-            ? 'Approve-first mode requires every member to already have a registered fynd.money account.'
-            : 'fynd.money users get a group invite right away; new emails receive a fynd.money signup invite first, then receive the group invite.'
+          isLocalMode
+            ? 'Track balances with this person offline on this device. They do not need a fynd.money account.'
+            : group.data?.postingMode === 'APPROVE'
+              ? 'Approve-first mode requires every member to already have a registered fynd.money account.'
+              : 'fynd.money users get a group invite right away; new emails receive a fynd.money signup invite first, then receive the group invite.'
         }
         footer={
           <Button
@@ -1667,18 +1674,20 @@ export default function SplitGroupScreen() {
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
           <TextField label="Name" placeholder="Asha" value={memberName} onChangeText={setMemberName} autoFocus />
-          <TextField
-            label={
-              group.data?.postingMode === 'APPROVE'
-                ? 'Email (required for Approve-first mode)'
-                : 'Email (optional, to invite)'
-            }
-            placeholder="asha@example.com"
-            value={memberEmail}
-            onChangeText={setMemberEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
+          {!isLocalMode ? (
+            <TextField
+              label={
+                group.data?.postingMode === 'APPROVE'
+                  ? 'Email (required for Approve-first mode)'
+                  : 'Email (optional, to invite)'
+              }
+              placeholder="asha@example.com"
+              value={memberEmail}
+              onChangeText={setMemberEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+          ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
             <Chip
               label="New person account"
@@ -2140,8 +2149,8 @@ export default function SplitGroupScreen() {
                     groupId: group.data.id,
                     name: editGroupName.trim(),
                     emoji: editGroupEmoji.trim() || null,
-                    postingMode: editGroupMode,
-                    crossNetEnabled: editGroupCrossNet,
+                    postingMode: isLocalMode && editGroupMode === 'APPROVE' ? 'DRAFT' : editGroupMode,
+                    crossNetEnabled: isLocalMode ? false : editGroupCrossNet,
                   });
                   setGroupSettingsSheet(false);
                   snackbar.show({ message: 'Group settings updated', tone: 'income' });
@@ -2190,11 +2199,18 @@ export default function SplitGroupScreen() {
               value={editGroupMode}
               onChange={setEditGroupMode}
               dense
-              options={[
-                { value: 'DRAFT', label: 'Draft' },
-                { value: 'AUTO', label: 'Auto post' },
-                { value: 'APPROVE', label: 'Approve' },
-              ]}
+              options={
+                isLocalMode
+                  ? [
+                      { value: 'DRAFT', label: 'Draft' },
+                      { value: 'AUTO', label: 'Auto post' },
+                    ]
+                  : [
+                      { value: 'DRAFT', label: 'Draft' },
+                      { value: 'AUTO', label: 'Auto post' },
+                      { value: 'APPROVE', label: 'Approve' },
+                    ]
+              }
             />
             <Text variant="caption" tone="muted">
               {editGroupMode === 'DRAFT'
@@ -2204,20 +2220,22 @@ export default function SplitGroupScreen() {
                   : 'Everyone must approve an expense before shares post to any books.'}
             </Text>
           </View>
-          <View style={{ gap: space.xs }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-              <Text variant="eyebrow" tone="muted">
-                CROSS-NET SETTLEMENT
-              </Text>
-              <InfoButton topic="crossNet" size="xs" />
+          {!isLocalMode ? (
+            <View style={{ gap: space.xs }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  CROSS-NET SETTLEMENT
+                </Text>
+                <InfoButton topic="crossNet" size="xs" />
+              </View>
+              <Chip
+                label={editGroupCrossNet ? 'Cross-net enabled' : 'Enable cross-net settlement'}
+                icon="git-compare-outline"
+                selected={editGroupCrossNet}
+                onPress={() => setEditGroupCrossNet((prev) => !prev)}
+              />
             </View>
-            <Chip
-              label={editGroupCrossNet ? 'Cross-net enabled' : 'Enable cross-net settlement'}
-              icon="git-compare-outline"
-              selected={editGroupCrossNet}
-              onPress={() => setEditGroupCrossNet((prev) => !prev)}
-            />
-          </View>
+          ) : null}
         </View>
       </Sheet>
 
@@ -2225,7 +2243,11 @@ export default function SplitGroupScreen() {
         visible={editMemberTarget !== null}
         onClose={() => setEditMemberTarget(null)}
         title="Edit member details"
-        description="Update name or fix their email. If the email belongs to a fynd.money user, an invitation goes to them."
+        description={
+          isLocalMode
+            ? 'Update how this person is named in your offline group.'
+            : 'Update name or fix their email. If the email belongs to a fynd.money user, an invitation goes to them.'
+        }
         footer={
           editMemberTarget ? (
             <Button
@@ -2237,7 +2259,7 @@ export default function SplitGroupScreen() {
               onPress={async () => {
                 if (!group.data || !editMemberTarget) return;
                 const cleanName = editMemberName.trim();
-                const cleanEmail = editMemberEmail.trim();
+                const cleanEmail = isLocalMode ? '' : editMemberEmail.trim();
                 if (!cleanName) {
                   notify('Name is required');
                   return;
@@ -2292,15 +2314,17 @@ export default function SplitGroupScreen() {
                 onChangeText={setEditMemberName}
                 placeholder="Member name"
               />
-              <TextField
-                label="Email (fynd.money invite)"
-                value={editMemberEmail}
-                onChangeText={setEditMemberEmail}
-                placeholder="friend@example.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              {cleanEmail && selectable.length > 0 ? (
+              {!isLocalMode ? (
+                <TextField
+                  label="Email (fynd.money invite)"
+                  value={editMemberEmail}
+                  onChangeText={setEditMemberEmail}
+                  placeholder="friend@example.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              ) : null}
+              {!isLocalMode && cleanEmail && selectable.length > 0 ? (
                 <View style={{ gap: space.sm }}>
                   <Text variant="eyebrow" tone="muted">
                     SHARE EXISTING EXPENSES TO THEIR BOOKS?
@@ -2742,7 +2766,7 @@ export default function SplitGroupScreen() {
             title={sheetExpense ? `Receipts · ${sheetExpense.description}` : 'Receipts'}
             description="Visible to everyone in the group and automatically linked to members' posted transactions."
             footer={
-              sheetExpense && (sheetExpense.attachments?.length ?? 0) < 10 ? (
+              !attachmentsBlocked && sheetExpense && (sheetExpense.attachments?.length ?? 0) < 10 ? (
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                   <Button
                     label="Take photo"

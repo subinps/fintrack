@@ -602,13 +602,15 @@ export default function LedgerOnboardingScreen() {
 
   const handleImportAccountsFile = async () => {
     const picked = await DocumentPicker.getDocumentAsync({
-      type: [
-        'text/csv',
-        'text/comma-separated-values',
-        'application/vnd.ms-excel',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        '*/*',
-      ],
+      type: isLocalMode
+        ? ['text/csv', 'text/comma-separated-values', 'text/plain', '*/*']
+        : [
+            'text/csv',
+            'text/comma-separated-values',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            '*/*',
+          ],
       copyToCacheDirectory: true,
     });
     if (picked.canceled || !picked.assets[0]) return;
@@ -760,7 +762,9 @@ export default function LedgerOnboardingScreen() {
     templates: {
       title: 'How would you like to start?',
       eyebrow: `Step 1 of ${activeSteps.length} · Setup Path`,
-      subtitle: 'Go step-by-step with a preset or blank slate, or import directly from Excel / CSV.',
+      subtitle: isLocalMode
+        ? 'Go step-by-step with a preset or blank slate, or import directly from CSV.'
+        : 'Go step-by-step with a preset or blank slate, or import directly from Excel / CSV.',
     },
     accounts: {
       title: 'Bank, cash & cards',
@@ -778,9 +782,11 @@ export default function LedgerOnboardingScreen() {
       subtitle: 'Track mutual funds, stocks, bonds or gold now, or skip and add them later.',
     },
     import: {
-      title: 'Import Excel or CSV',
+      title: isLocalMode ? 'Import CSV' : 'Import Excel or CSV',
       eyebrow: `Step 2 of ${activeSteps.length} · Spreadsheet`,
-      subtitle: 'Download a blank Excel workbook or sample CSV sheet, fill balances, and upload.',
+      subtitle: isLocalMode
+        ? 'Download a sample CSV sheet, fill balances, and upload.'
+        : 'Download a blank Excel workbook or sample CSV sheet, fill balances, and upload.',
     },
     finish: {
       title: 'Review & launch',
@@ -839,8 +845,12 @@ export default function LedgerOnboardingScreen() {
                   }}
                 />
                 <ChoiceCard
-                  title="Import from Excel or CSV"
-                  subtitle="Skip manual entry - upload an existing spreadsheet or download a sample sheet."
+                  title={isLocalMode ? 'Import from CSV' : 'Import from Excel or CSV'}
+                  subtitle={
+                    isLocalMode
+                      ? 'Skip manual entry - upload an existing CSV sheet or download a sample sheet.'
+                      : 'Skip manual entry - upload an existing spreadsheet or download a sample sheet.'
+                  }
                   badge="Fastest"
                   icon="document-text-outline"
                   tone={colors.investments}
@@ -1310,7 +1320,7 @@ export default function LedgerOnboardingScreen() {
                 iconTone={colors.primary}
               />
               <Button
-                label={importing ? 'Importing file…' : 'Choose Excel / CSV file'}
+                label={importing ? 'Importing file…' : isLocalMode ? 'Choose CSV file' : 'Choose Excel / CSV file'}
                 icon="cloud-upload-outline"
                 loading={importing}
                 fullWidth

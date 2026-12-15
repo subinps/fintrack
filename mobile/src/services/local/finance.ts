@@ -23,7 +23,7 @@ function computeSignedAccountTotals(data: Db, range?: { from: Date; to: Date }):
         if (!transaction || transaction.status === 'VOIDED') continue;
         // An opening balance is the account's starting position, not a movement on the day it was
         // typed in, so it belongs to every report window that ends after the account existed.
-        if (range && transaction.source !== 'opening') {
+        if (range && String(transaction.source ?? '').toUpperCase() !== 'OPENING') {
             const time = new Date(transaction.date).getTime();
             if (time < fromTime! || time > toTime!) continue;
         }

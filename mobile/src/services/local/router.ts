@@ -6,6 +6,7 @@ import * as recurring from './recurring';
 import * as splits from './splits';
 import * as finance from './finance';
 import * as imports from './imports';
+import * as attachments from './attachments';
 import * as extra from './extra';
 import { Db, load, mutate } from './store';
 
@@ -23,10 +24,44 @@ export interface LocalResponse {
 interface Context {
     query: URLSearchParams;
     body: Record<string, unknown>;
+    rawBody: unknown;
     params: string[];
 }
 
 type Handler = (context: Context) => unknown | Promise<unknown>;
+
+function isFormDataLike(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return false;
+    if (typeof FormData !== 'undefined' && value instanceof FormData) return true;
+    const rec = value as { _parts?: unknown; getParts?: unknown; append?: unknown };
+    return Array.isArray(rec._parts) || typeof rec.getParts === 'function';
+}
+
+function extractMultipartFields(payload: unknown): Record<string, unknown> {
+    if (!payload || typeof payload !== 'object') return {};
+    const fields: Record<string, unknown> = {};
+    const rec = payload as {
+        _parts?: [string, unknown][];
+        getParts?: () => Array<{ fieldName?: string; name?: string; string?: string; uri?: string; type?: string }>;
+        forEach?: (cb: (val: unknown, key: string) => void) => void;
+    };
+
+    if (Array.isArray(rec._parts)) {
+        for (const [key, val] of rec._parts) {
+            if (typeof key === 'string') fields[key] = val;
+        }
+        return fields;
+    }
+
+    if (typeof rec.forEach === 'function') {
+        rec.forEach((val, key) => {
+            fields[key] = val;
+        });
+        return fields;
+    }
+
+    return fields;
+}
 
 function body(text: unknown): Record<string, unknown> {
     if (!text) return {};
@@ -37,7 +72,8 @@ function body(text: unknown): Record<string, unknown> {
             return {};
         }
     }
-    if (typeof text === 'object' && !(text instanceof FormData)) return text as Record<string, unknown>;
+    if (isFormDataLike(text)) return extractMultipartFields(text);
+    if (typeof text === 'object') return text as Record<string, unknown>;
     return {};
 }
 
@@ -213,10 +249,10 @@ patch('/recurring/occurrences/[^/]+', async ({ params, body: input }) => ({ data
 get('/recurring/[^/]+/occurrences', async ({ params }) => ({ data: await recurring.recurringOccurrences(params[1]) }));
 post('/recurring/[^/]+/[^/]+', ({ params }) => recurring.recurringAction(params[1], params[2]));
 get('/recurring', () => recurring.listRecurring());
-post('/recurring', ({ body: input }) => recurring.createRecurringRule(input));
+post('/recurring', async ({ body: input }) => ({ data: await recurring.createRecurringRule(input) }));
 get('/recurring/[^/]+', async ({ params }) => ({ data: await recurring.getRecurringRule(params[1]) }));
-put('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
-patch('/recurring/[^/]+', ({ params, body: input }) => recurring.updateRecurringRule(params[1], input));
+put('/recurring/[^/]+', async ({ params, body: input }) => ({ data: await recurring.updateRecurringRule(params[1], input) }));
+patch('/recurring/[^/]+', async ({ params, body: input }) => ({ data: await recurring.updateRecurringRule(params[1], input) }));
 del('/recurring/[^/]+', ({ params }) => recurring.deleteRecurringRule(params[1]));
 
 // --- split groups ----------------------------------------------------------
@@ -231,9 +267,18 @@ post('/splits/groups/[^/]+/members/[^/]+/account', async ({ params, body: input 
 patch('/splits/groups/[^/]+/members/[^/]+', async ({ params, body: input }) => ({ data: await splits.updateMember(params[1], params[2], input) }));
 post('/splits/groups/[^/]+/members', async ({ params, body: input }) => ({ data: await splits.addMember(params[1], input) }));
 del('/splits/groups/[^/]+/members/[^/]+', async ({ params }) => ({ data: await splits.removeMember(params[1], params[2]) }));
+post('/splits/groups/[^/]+/expenses/[^/]+/attachments', async ({ params, body: input }) => ({
+    data: await splits.attachExpenseReceipts(params[1], params[2], input),
+}));
+del('/splits/groups/[^/]+/expenses/[^/]+/attachments/[^/]+', async ({ params }) => ({
+    data: await splits.removeExpenseReceipt(params[1], params[2], params[3]),
+}));
 post('/splits/groups/[^/]+/expenses/[^/]+/post', async ({ params, body: input }) => ({ data: await splits.postShare(params[1], params[2], input) }));
 post('/splits/groups/[^/]+/expenses', async ({ params, body: input }) => ({ data: await splits.addExpense(params[1], input) }));
 del('/splits/groups/[^/]+/expenses/[^/]+', async ({ params }) => ({ data: await splits.deleteExpense(params[1], params[2]) }));
+post('/splits/groups/[^/]+/settlements/[^/]+/post', async ({ params, body: input }) => ({
+    data: await splits.postSettlement(params[1], params[2], input),
+}));
 post('/splits/groups/[^/]+/settlements', async ({ params, body: input }) => ({ data: await splits.addSettlement(params[1], input) }));
 get('/splits/groups/[^/]+', async ({ params }) => ({ data: await splits.getGroup(params[1]) }));
 patch('/splits/groups/[^/]+', async ({ params, body: input }) => ({ data: await splits.updateGroup(params[1], input) }));
@@ -278,18 +323,16 @@ post('/reconciliation/[^/]+/complete', ({ params, body: input }) => finance.comp
 post('/reconciliation/[^/]+/undo', ({ params, body: input }) => finance.undoReconcile(Number(params[1]), input));
 
 // --- imports ---------------------------------------------------------------
-post('/import/accounts', async ({ body: input }) => {
-    const request = body(input);
-    const form = input instanceof FormData ? input : null;
-    const upload = form ? form.get('file') : request.file ?? request;
+post('/import/accounts', async ({ body: input, rawBody }) => {
+    const fields = isFormDataLike(rawBody) ? extractMultipartFields(rawBody) : input;
+    const upload = fields.file ?? input.file ?? rawBody ?? input;
     return imports.importAccounts(upload);
 });
 
-post('/import/preview', async ({ body: input }) => {
-    const request = body(input);
-    const form = input instanceof FormData ? input : null;
-    const accountId = form ? Number(form.get('accountId')) : Number(request.accountId);
-    const upload = form ? form.get('file') : request.file ?? request;
+post('/import/preview', async ({ body: input, rawBody }) => {
+    const fields = isFormDataLike(rawBody) ? extractMultipartFields(rawBody) : input;
+    const accountId = Number(fields.accountId ?? input.accountId);
+    const upload = fields.file ?? input.file ?? rawBody ?? input;
     return imports.previewImport(accountId, upload);
 });
 post('/import/commit', ({ body: input }) => {
@@ -308,7 +351,15 @@ patch('/import/views/[^/]+', ({ params, body: input }) => imports.updateImportVi
 del('/import/views/[^/]+', ({ params }) => imports.deleteImportView(params[1]));
 
 // --- notifications ---------------------------------------------------------
-get('/notifications/push-status', () => ({ pushEnabled: false, hasToken: false, local: true }));
+get('/notifications/push-status', () => ({
+    tokenCount: 0,
+    activeTokenCount: 0,
+    latestError: null,
+    lastSentAt: null,
+    pushEnabled: false,
+    hasToken: false,
+    local: true,
+}));
 get('/notifications', () => finance.listNotifications());
 get('/notifications/unread-count', () => finance.unreadNotificationCount());
 get('/notifications/preferences', () => finance.getPushPreferences());
@@ -337,9 +388,10 @@ post('/price/[^/]+', ({ params, body: input }) => ledger.setManualPrice(decodeUR
 
 // --- data portability ------------------------------------------------------
 get('/user/export', () => extra.exportData());
-post('/user/import', async ({ body: input }) => {
-    if (input instanceof FormData) {
-        const upload = input.get('file');
+post('/user/import', async ({ body: input, rawBody }) => {
+    if (isFormDataLike(rawBody)) {
+        const fields = extractMultipartFields(rawBody);
+        const upload = fields.file;
         const { text } = await imports.readUpload(upload);
         try {
             return extra.importData(JSON.parse(text) as Record<string, unknown>);
@@ -348,7 +400,7 @@ post('/user/import', async ({ body: input }) => {
             throw error;
         }
     }
-    return extra.importData(body(input));
+    return extra.importData(input);
 });
 
 // --- server-only surfaces --------------------------------------------------
@@ -363,14 +415,28 @@ patch('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
 del('/mcp/tokens/[^/]+', () => extra.serverOnly('MCP tokens'));
 get('/ai/settings', () => ({ data: null }));
 put('/ai/settings', ({ body: input }) => ({ data: input }));
-get('/attachments/usage', () => ({
-    usedBytes: 0,
-    maxBytes: 50 * 1024 * 1024,
-    maxFileBytes: 5 * 1024 * 1024,
-    count: 0,
-    provider: 'local',
-}));
-get('/attachments', () => []);
+get('/attachments/usage', () => attachments.attachmentUsage());
+get('/attachments', ({ query }) =>
+    attachments.listAttachments({
+        unlinked: query.get('unlinked') === '1',
+        transactionId: query.get('transactionId') ? Number(query.get('transactionId')) : undefined,
+        limit: query.get('limit') ? Number(query.get('limit')) : undefined,
+    }),
+);
+post('/attachments', async ({ body: input, rawBody }) => {
+    const fields = isFormDataLike(rawBody) ? extractMultipartFields(rawBody) : input;
+    const file = (fields.file ?? input.file ?? fields) as attachments.LocalFileUpload;
+    const rawTxId = fields.transactionId ?? input.transactionId;
+    const transactionId = rawTxId != null && rawTxId !== '' ? Number(rawTxId) : null;
+    return attachments.uploadAttachment(file, { transactionId });
+});
+patch('/attachments/[^/]+', ({ params, body: input }) =>
+    attachments.updateAttachment(params[1], {
+        filename: typeof input.filename === 'string' ? input.filename : undefined,
+        transactionId: input.transactionId === null ? null : input.transactionId !== undefined ? Number(input.transactionId) : undefined,
+    }),
+);
+del('/attachments/[^/]+', ({ params }) => attachments.deleteAttachment(params[1]));
 get('/connect-ai', () => extra.serverOnly('The AI assistant'));
 post('/connect-ai', () => extra.serverOnly('The AI assistant'));
 get('/automation/settings', () => extra.serverOnly('Automations'));
@@ -387,7 +453,7 @@ post('/automations/[^/]+/run', () => extra.serverOnly('FinScript automations'));
 
 export async function handleRequest(method: string, url: string, payload: unknown): Promise<LocalResponse> {    const [path, search] = url.split('?');
     const clean = `/${path.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '/');
-    const context: Context = { query: new URLSearchParams(search ?? ''), body: body(payload), params: [] };
+    const context: Context = { query: new URLSearchParams(search ?? ''), body: body(payload), rawBody: payload, params: [] };
     const verb = method.toLowerCase();
     for (const route of routes) {
         if (route.method !== verb) continue;

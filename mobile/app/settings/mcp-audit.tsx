@@ -1,11 +1,13 @@
 import React from 'react';
 import { Switch, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
   EmptyState,
   ErrorState,
   ListItem,
+  NeedsServer,
   Screen,
   SectionHeader,
   SkeletonList,
@@ -21,16 +23,41 @@ import {
   useUpdateMcpSettings,
 } from '../../src/hooks/useMcp';
 import { useAlert } from '../../src/context/AlertContext';
+import { useAuth } from '../../src/context/AuthContext';
 
 export default function McpAuditScreen() {
+  const router = useRouter();
+  const { isLocalMode } = useAuth();
   const { colors } = useTheme();
   const snackbar = useSnackbar();
   const { showAlert } = useAlert();
 
-  const audit = useMcpAudit(30, true);
-  const settings = useMcpSettings(true);
+  const audit = useMcpAudit(30, !isLocalMode);
+  const settings = useMcpSettings(!isLocalMode);
   const updateSettings = useUpdateMcpSettings();
   const clearAudit = useClearMcpAudit();
+
+  if (isLocalMode) {
+    return (
+      <Screen
+        title="MCP Tool Audit"
+        eyebrow="AI access log"
+        subtitle="Control database logging and review recent MCP tool calls"
+      >
+        <NeedsServer
+          feature="MCP Tool Audit"
+          title="MCP audit logs live on your server"
+          body="In offline mode your ledger stays on this device, so external AI clients cannot connect via MCP and there are no server MCP logs to audit."
+          offlineNotes={[
+            'On-device AI and local transactions work normally without a server',
+            'Connect to a fynd.money server in Settings if you want remote MCP access and logs',
+          ]}
+          actionLabel="Open server settings"
+          onAction={() => router.push('/settings/account')}
+        />
+      </Screen>
+    );
+  }
 
   const auditEnabled = settings.data?.auditEnabled ?? true;
   const auditCount = settings.data?.auditCount ?? audit.data?.length ?? 0;

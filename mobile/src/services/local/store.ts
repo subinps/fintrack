@@ -182,6 +182,18 @@ export interface SplitExpenseDoc {
     accountId?: number | null;
     categoryAccountId?: number | null;
     transactionId: number | null;
+    attachmentIds?: string[];
+    createdAt: string;
+}
+
+export interface AttachmentDoc {
+    id: string;
+    transactionId: number | null;
+    splitExpenseId: string | null;
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    localUri: string;
     createdAt: string;
 }
 
@@ -328,6 +340,7 @@ export interface Db {
     importRules: ImportRuleDoc[];
     importViews?: ImportViewDoc[];
     reconciled: ReconciledDoc[];
+    attachments?: AttachmentDoc[];
     sequences: Record<string, number>;
     meta: Record<string, string>;
 }
@@ -392,6 +405,7 @@ const emptyDb = (): Db => ({
     importRules: [],
     importViews: [],
     reconciled: [],
+    attachments: [],
     sequences: {},
     meta: {},
 });
@@ -551,6 +565,18 @@ export async function wipeLocalStore(): Promise<void> {
     } catch {
         await SecureStore.deleteItemAsync(SQLCIPHER_KEY_STORE_NAME).catch(() => undefined);
         await storeBackend().setItem(ROOT_KEY, JSON.stringify(emptyDb())).catch(() => undefined);
+    } finally {
+        try {
+            const FileSystem = require('expo-file-system') as {
+                documentDirectory?: string | null;
+                deleteAsync?: (uri: string, opts?: { idempotent?: boolean }) => Promise<void>;
+            };
+            if (FileSystem.documentDirectory && FileSystem.deleteAsync) {
+                await FileSystem.deleteAsync(`${FileSystem.documentDirectory}local_attachments`, { idempotent: true }).catch(() => undefined);
+            }
+        } catch {
+            // Ignore attachment folder wipe failures
+        }
     }
 }
 

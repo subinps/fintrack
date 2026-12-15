@@ -2,7 +2,9 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
+import * as SecureStore from './secureStore';
 import { getAccessToken, getApiBaseUrl } from './api';
+import { getLocalAttachmentFileUri } from '../services/local/attachments';
 import type { MobilePickedFile, TransactionAttachment } from '../hooks/useQueries';
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
@@ -313,6 +315,16 @@ export async function downloadAttachmentToCache(
   if (Platform.OS === 'web') {
     throw new Error('Use browser download on web.');
   }
+
+  const mode = await SecureStore.getItemAsync('app_mode').catch(() => null);
+  if (mode === 'local') {
+    const localUri = await getLocalAttachmentFileUri(attachment.id);
+    if (!localUri) {
+      throw new Error('Receipt file not found on this device.');
+    }
+    return localUri;
+  }
+
   const [baseUrl, token] = await Promise.all([getApiBaseUrl(), getAccessToken()]);
   const trimmedBase = baseUrl.replace(/\/+$/, '');
   const cleanName = (attachment.filename || 'receipt').replace(/[^a-zA-Z0-9._-]/g, '_');

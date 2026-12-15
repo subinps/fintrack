@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -354,7 +354,11 @@ function SettingsScreenContent() {
               />
               <ListItem
                 title="Guided ledger setup & templates"
-                subtitle="Starter packs, suggested ledgers, bank balances & Excel/CSV import"
+                subtitle={
+                  isLocalMode
+                    ? 'Starter packs, suggested ledgers, bank balances & CSV import'
+                    : 'Starter packs, suggested ledgers, bank balances & Excel/CSV import'
+                }
                 icon="sparkles-outline"
                 iconTone={colors.primary}
                 chevron
@@ -363,7 +367,11 @@ function SettingsScreenContent() {
               />
               <ListItem
                 title="Backups, reset & deletion"
-                subtitle="Export or restore JSON backup, reset books, or delete account"
+                subtitle={
+                  isLocalMode
+                    ? 'Export or restore JSON backup, or reset local data'
+                    : 'Export or restore JSON backup, reset books, or delete account'
+                }
                 icon="server-outline"
                 iconTone={colors.expense}
                 chevron
@@ -387,7 +395,13 @@ function SettingsScreenContent() {
                   <ListItem
                     key={item.id}
                     title={item.title}
-                    subtitle={isLocalMode && item.serverOnlyNote ? item.serverOnlyNote : item.subtitle}
+                    subtitle={
+                      isLocalMode && item.id === 'receipts' && Platform.OS === 'web'
+                        ? 'Receipt file storage requires native app or a server'
+                        : isLocalMode && item.serverOnlyNote
+                          ? item.serverOnlyNote
+                          : item.subtitle
+                    }
                     icon={item.icon}
                     iconTone={colors[item.toneKey]}
                     chevron

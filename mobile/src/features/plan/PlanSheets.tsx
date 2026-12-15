@@ -18,6 +18,7 @@ import {
 } from '../../design-system';
 import { radius, space } from '../../design-system/tokens';
 import { useAddAccount, type Account } from '../../hooks/useQueries';
+import { useOptionalAuth } from '../../context/AuthContext';
 import {
   type BudgetPeriod,
   type BudgetStatus,
@@ -81,6 +82,7 @@ export function NewPlanSheet({
   onClose: () => void;
 }) {
   const { colors } = useTheme();
+  const isLocalMode = useOptionalAuth()?.isLocalMode ?? false;
   const snackbar = useSnackbar();
   const createPlan = useCreatePlan();
 
@@ -119,7 +121,11 @@ export function NewPlanSheet({
       visible={visible}
       onClose={onClose}
       title="New budget plan"
-      description="Splits your income across categories by percent or fixed amounts, synced with the web app."
+      description={
+        isLocalMode
+          ? 'Splits your income across categories by percent or fixed amounts, stored on this device.'
+          : 'Splits your income across categories by percent or fixed amounts, synced with the web app.'
+      }
       footer={
         <Button
           label={createPlan.isPending ? 'Creating…' : 'Create plan'}

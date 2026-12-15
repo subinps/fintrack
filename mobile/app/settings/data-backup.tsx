@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -68,10 +68,22 @@ export default function DataBackupSettingsScreen() {
     try {
       const response = await api.get('/user/export');
       const filename = `fynd_money_backup_${new Date().toISOString().split('T')[0]}.json`;
+      const jsonText = JSON.stringify(response.data, null, 2);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        snackbar.show({ message: `Downloaded ${filename}` });
+        return;
+      }
       const directory = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
       if (!directory) throw new Error('No writable directory for the export');
       const fileUri = `${directory}${filename}`;
-      await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(response.data, null, 2), {
+      await FileSystem.writeAsStringAsync(fileUri, jsonText, {
         encoding: FileSystem.EncodingType.UTF8,
       });
       try {
@@ -101,7 +113,9 @@ export default function DataBackupSettingsScreen() {
       const file = result.assets[0];
       showAlert(
         'Import backup',
-        'Importing creates new accounts and transactions. It does not look for duplicates. Continue?',
+        isLocalMode
+          ? 'Importing replaces your offline ledger on this device with the accounts and transactions from this backup. Continue?'
+          : 'Importing creates new accounts and transactions. It does not look for duplicates. Continue?',
         [
           { text: 'Cancel', style: 'cancel' },
           {
@@ -110,11 +124,15 @@ export default function DataBackupSettingsScreen() {
               setBusy('import');
               try {
                 const formData = new FormData();
-                formData.append('file', {
-                  uri: file.uri,
-                  name: file.name,
-                  type: file.mimeType || 'application/json',
-                } as unknown as Blob);
+                if (Platform.OS === 'web' && (file as { file?: File }).file) {
+                  formData.append('file', (file as { file: File }).file);
+                } else {
+                  formData.append('file', {
+                    uri: file.uri,
+                    name: file.name,
+                    type: file.mimeType || 'application/json',
+                  } as unknown as Blob);
+                }
                 await api.post('/user/import', formData, {
                   headers: { 'Content-Type': 'multipart/form-data' },
                 });

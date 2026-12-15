@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -51,7 +51,8 @@ export default function ReceiptsVaultScreen() {
   const router = useRouter();
   const { colors, locale } = useTheme();
   const { isLocalMode } = useAuth();
-  const enabled = !isLocalMode;
+  const attachmentsBlocked = isLocalMode && Platform.OS === 'web';
+  const enabled = !attachmentsBlocked;
 
   const [filter, setFilter] = useState<VaultFilter>('unlinked');
   const unlinkedQuery = useUnlinkedAttachments(enabled);
@@ -187,7 +188,7 @@ export default function ReceiptsVaultScreen() {
         void usageQuery.refetch();
       }}
       right={
-        !isLocalMode ? (
+        !attachmentsBlocked ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             <IconButton
               icon="camera-outline"
@@ -205,11 +206,11 @@ export default function ReceiptsVaultScreen() {
         ) : undefined
       }
     >
-      {isLocalMode ? (
+      {attachmentsBlocked ? (
         <EmptyState
           icon="cloud-offline-outline"
           title="Connect your fynd.money server"
-          body="Receipt & PDF uploads require signing in to a fynd.money server."
+          body="Browser offline mode cannot persist binary receipt files. Use the mobile app or connect a fynd.money server."
         />
       ) : (
         <View style={styles.stack}>

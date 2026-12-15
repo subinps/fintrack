@@ -134,11 +134,15 @@ function groupDetail(data: Db, groupId: string) {
     const rows = balances(data, groupId);
     const expenses = expensesOf(data, groupId);
     const me = selfMember(data, groupId);
+    const allAttachments = Array.isArray(data.attachments) ? data.attachments : [];
+    const members = membersOf(data, groupId);
+
     return {
         id: group.id,
         name: group.name,
         emoji: group.emoji ?? null,
-        postingMode: group.postingMode ?? 'DRAFT',
+        postingMode: group.postingMode === 'AUTO' ? 'AUTO' : 'DRAFT',
+        crossNetEnabled: false,
         isOwner: true,
         myMemberId: me?.id,
         members: rows.map((row) => ({
@@ -155,20 +159,39 @@ function groupDetail(data: Db, groupId: string) {
         })),
         transfers: transfersFor(rows),
         totalPaise: paise(expenses.reduce((sum, expense) => sum + money(expense.amountPaise), 0)),
-        expenses: expenses.map((expense) => ({
-            id: expense.id,
-            entryType: expense.entryType ?? 'EXPENSE',
-            description: expense.description,
-            amountPaise: expense.amountPaise,
-            date: expense.date,
-            category: expense.category,
-            accountId: expense.accountId ?? null,
-            categoryAccountId: expense.categoryAccountId ?? null,
-            paidById: expense.paidByMemberId,
-            paidByName: membersOf(data, groupId).find((member) => member.id === expense.paidByMemberId)?.name ?? 'Someone',
-            transactionId: expense.transactionId,
-            shares: sharesOf(data, expense.id).map((share) => ({ memberId: share.memberId, amountPaise: share.amountPaise })),
-        })),
+        expenses: expenses.map((expense) => {
+            const expenseShares = sharesOf(data, expense.id);
+            const myShare = me ? expenseShares.find((share) => share.memberId === me.id) : undefined;
+            const linkedAttachments = allAttachments
+                .filter((att) => att.splitExpenseId === expense.id || expense.attachmentIds?.includes(att.id))
+                .map((att) => ({
+                    id: att.id,
+                    filename: att.filename,
+                    mimeType: att.mimeType,
+                    sizeBytes: att.sizeBytes,
+                    createdAt: att.createdAt,
+                }));
+
+            return {
+                id: expense.id,
+                entryType: expense.entryType ?? 'EXPENSE',
+                description: expense.description,
+                amountPaise: expense.amountPaise,
+                date: expense.date,
+                category: expense.category,
+                accountId: expense.accountId ?? null,
+                categoryAccountId: expense.categoryAccountId ?? null,
+                paidById: expense.paidByMemberId,
+                paidByName: members.find((member) => member.id === expense.paidByMemberId)?.name ?? 'Someone',
+                status: 'ACTIVE',
+                transactionId: expense.transactionId,
+                myShareTransactionId: expense.transactionId ?? null,
+                mySharePaise: myShare?.amountPaise ?? '0',
+                myShareSharedForBooks: true,
+                attachments: linkedAttachments,
+                shares: expenseShares.map((share) => ({ memberId: share.memberId, amountPaise: share.amountPaise })),
+            };
+        }),
         settlements: data.splitSettlements
             .filter((row) => row.groupId === groupId)
             .sort((a, b) => b.date.localeCompare(a.date))
@@ -181,6 +204,8 @@ function groupDetail(data: Db, groupId: string) {
                 note: row.note,
                 accountId: row.accountId ?? null,
                 transactionId: row.transactionId ?? null,
+                myTransactionId: row.transactionId ?? null,
+                canPostToBooks: row.transactionId == null && (me?.id === row.fromMemberId || me?.id === row.toMemberId),
             })),
     };
 }
@@ -226,6 +251,8 @@ export async function listGroups() {
             id: group.id,
             name: group.name,
             emoji: group.emoji ?? null,
+            postingMode: group.postingMode === 'AUTO' ? 'AUTO' : 'DRAFT',
+            isOwner: true,
             memberCount: membersOf(data, group.id).length,
             expenseCount: expenses.length,
             totalPaise: paise(expenses.reduce((sum, expense) => sum + money(expense.amountPaise), 0)),
@@ -242,8 +269,7 @@ export async function getGroup(id: string) {
 export async function createGroup(body: Record<string, unknown>) {
     const name = String(body.name ?? '').trim();
     if (!name) throw new ApiError(400, 'Group name is required');
-    const postingMode: 'DRAFT' | 'AUTO' | 'APPROVE' =
-        body.postingMode === 'AUTO' || body.postingMode === 'APPROVE' ? body.postingMode : 'DRAFT';
+    const postingMode: 'DRAFT' | 'AUTO' = body.postingMode === 'AUTO' ? 'AUTO' : 'DRAFT';
     const members = Array.isArray(body.members)
         ? (body.members as { name?: string; email?: string | null; accountId?: number | null; createAccount?: boolean }[])
         : [];
@@ -283,8 +309,7 @@ export async function updateGroup(id: string, body: Record<string, unknown>) {
         if (body.name !== undefined) group.name = String(body.name).trim() || group.name;
         if (body.emoji !== undefined) group.emoji = body.emoji ? String(body.emoji) : null;
         if (body.postingMode !== undefined) {
-            group.postingMode =
-                body.postingMode === 'AUTO' || body.postingMode === 'APPROVE' ? body.postingMode : 'DRAFT';
+            group.postingMode = body.postingMode === 'AUTO' ? 'AUTO' : 'DRAFT';
         }
         return groupDetail(data, group.id);
     });
@@ -537,6 +562,13 @@ export async function deleteExpense(groupId: string, expenseId: string) {
     return mutate((data) => {
         const expense = data.splitExpenses.find((row) => row.id === expenseId && row.groupId === groupId);
         if (!expense) throw new ApiError(404, 'Expense not found');
+        if (expense.transactionId != null) {
+            const tx = data.transactions.find((row) => row.id === expense.transactionId);
+            if (tx) {
+                tx.status = 'VOIDED';
+                tx.voidedAt = new Date().toISOString();
+            }
+        }
         data.splitExpenses = data.splitExpenses.filter((row) => row.id !== expenseId);
         data.splitShares = data.splitShares.filter((share) => share.expenseId !== expenseId);
         return groupDetail(data, groupId);
@@ -598,6 +630,84 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
                 lines,
             );
             settlement.transactionId = transaction.id;
+        }
+        return groupDetail(data, groupId);
+    });
+}
+
+export async function postSettlement(groupId: string, settlementId: string, body: Record<string, unknown>) {
+    const accountId = body.accountId != null && body.accountId !== '' ? Number(body.accountId) : null;
+    return mutate((data) => {
+        const settlement = data.splitSettlements.find((row) => row.id === settlementId && row.groupId === groupId);
+        if (!settlement) throw new ApiError(404, 'Settlement not found');
+        if (settlement.transactionId != null) throw new ApiError(409, 'This settlement is already in your ledger');
+        const chosen = accountId
+            ? data.accounts.find((row) => row.id === accountId && (row.type === 'ASSET' || row.type === 'LIABILITY')) ?? null
+            : null;
+        if (!chosen) throw new ApiError(400, 'Pick the account the payment went through');
+
+        const members = membersOf(data, groupId);
+        const me = selfMember(data, groupId);
+        const from = members.find((m) => m.id === settlement.fromMemberId);
+        const to = members.find((m) => m.id === settlement.toMemberId);
+        if (!me || !from || !to || (me.id !== from.id && me.id !== to.id)) {
+            throw new ApiError(400, 'Only your own settlement payments can be posted');
+        }
+        const iAmReceiver = to.id === me.id;
+        const other = iAmReceiver ? from : to;
+        const counter = ensurePersonAccountInDb(data, other);
+        const amount = money(settlement.amountPaise);
+        const lines = iAmReceiver
+            ? [
+                  { accountId: chosen.id, amount },
+                  { accountId: counter, amount: -amount },
+              ]
+            : [
+                  { accountId: counter, amount },
+                  { accountId: chosen.id, amount: -amount },
+              ];
+        const transaction = postLines(
+            data,
+            {
+                description: `Settled with ${other.name}`,
+                date: settlement.date,
+                source: 'SPLIT',
+                sourceId: settlement.id,
+            },
+            lines,
+        );
+        settlement.accountId = chosen.id;
+        settlement.transactionId = transaction.id;
+        return groupDetail(data, groupId);
+    });
+}
+
+export async function attachExpenseReceipts(groupId: string, expenseId: string, body: Record<string, unknown>) {
+    const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds.map(String) : [];
+    return mutate((data) => {
+        const expense = data.splitExpenses.find((row) => row.id === expenseId && row.groupId === groupId);
+        if (!expense) throw new ApiError(404, 'Expense not found');
+        if (!Array.isArray(data.attachments)) data.attachments = [];
+        const existingIds = new Set(expense.attachmentIds ?? []);
+        for (const id of attachmentIds) {
+            const att = data.attachments.find((row) => row.id === id);
+            if (!att) continue;
+            att.splitExpenseId = expense.id;
+            existingIds.add(id);
+        }
+        expense.attachmentIds = Array.from(existingIds);
+        return groupDetail(data, groupId);
+    });
+}
+
+export async function removeExpenseReceipt(groupId: string, expenseId: string, attachmentId: string) {
+    return mutate((data) => {
+        const expense = data.splitExpenses.find((row) => row.id === expenseId && row.groupId === groupId);
+        if (!expense) throw new ApiError(404, 'Expense not found');
+        expense.attachmentIds = (expense.attachmentIds ?? []).filter((id) => id !== attachmentId);
+        const att = (data.attachments ?? []).find((row) => row.id === attachmentId);
+        if (att && att.splitExpenseId === expense.id) {
+            att.splitExpenseId = null;
         }
         return groupDetail(data, groupId);
     });

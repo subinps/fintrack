@@ -35,6 +35,7 @@ import {
 } from '../src/hooks/useSplits';
 import { minor, Paise } from '../src/lib/money';
 import { errorMessage, notify } from '../src/lib/notify';
+import { useAuth } from '../src/context/AuthContext';
 
 interface MemberDraft {
   name: string;
@@ -53,11 +54,12 @@ const POSTING_MODES: { value: SplitPostingMode; label: string; hint: string }[] 
 
 export default function SplitsScreen() {
   const router = useRouter();
+  const { isLocalMode } = useAuth();
   const { quickAdd } = useLocalSearchParams<{ quickAdd?: string }>();
   const { colors, locale, currency } = useTheme();
   const snackbar = useSnackbar();
   const groups = useSplitGroups();
-  const invites = useSplitInvites();
+  const invites = useSplitInvites(!isLocalMode);
   const respondInvite = useRespondToInvite();
   const accountsQuery = useGetAccounts();
   const addAccount = useAddAccount();
@@ -89,6 +91,10 @@ export default function SplitsScreen() {
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const availablePostingModes = useMemo(
+    () => (isLocalMode ? POSTING_MODES.filter((m) => m.value !== 'APPROVE') : POSTING_MODES),
+    [isLocalMode],
+  );
 
   const youOwe = (groups.data ?? []).reduce<Paise>(
     (sum, group) => (minor(group.myNetPaise) < 0n ? sum + -minor(group.myNetPaise) : sum),
@@ -115,17 +121,19 @@ export default function SplitsScreen() {
       notify('Name the group first');
       return;
     }
-    const filled = rows.filter((row) => row.name.trim() || row.email.trim());
-    if (filled.some((row) => !row.name.trim() && row.email.trim())) {
+    const filled = rows.filter((row) => row.name.trim() || (!isLocalMode && row.email.trim()));
+    if (!isLocalMode && filled.some((row) => !row.name.trim() && row.email.trim())) {
       notify('Give every invited person a name');
       return;
     }
-    const badEmail = filled.find((row) => row.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email.trim()));
+    const badEmail = isLocalMode
+      ? undefined
+      : filled.find((row) => row.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email.trim()));
     if (badEmail) {
       notify(`${badEmail.email.trim()} is not an email address`);
       return;
     }
-    if (postingMode === 'APPROVE' && filled.some((row) => !row.email.trim())) {
+    if (!isLocalMode && postingMode === 'APPROVE' && filled.some((row) => !row.email.trim())) {
       notify('Approve-first mode requires every member to have a registered fynd.money email');
       return;
     }
@@ -137,7 +145,7 @@ export default function SplitsScreen() {
         postingMode,
         members: filled.map((row) => ({
           name: row.name.trim(),
-          email: row.email.trim() || null,
+          email: isLocalMode ? null : row.email.trim() || null,
           accountId: row.accountMode === 'existing' ? row.accountId : null,
           createAccount: row.accountMode === 'new',
         })),
@@ -158,10 +166,10 @@ export default function SplitsScreen() {
       title="Splits"
       eyebrow="Shared money, settled"
       right={<IconButton icon="add" label="New split group" variant="solid" onPress={() => setSheet(true)} />}
-      refreshing={groups.isRefetching || invites.isRefetching}
+      refreshing={groups.isRefetching || (!isLocalMode && invites.isRefetching)}
       onRefresh={() => {
         void groups.refetch();
-        void invites.refetch();
+        if (!isLocalMode) void invites.refetch();
       }}
     >
       <Card
@@ -235,7 +243,7 @@ export default function SplitsScreen() {
         ) : null}
       </Card>
 
-      {(invites.data?.length ?? 0) > 0 ? (
+      {!isLocalMode && (invites.data?.length ?? 0) > 0 ? (
         <View style={{ gap: space.sm }}>
           <Text variant="eyebrow" tone="muted">
             PENDING INVITATIONS ({invites.data!.length})
@@ -373,7 +381,11 @@ export default function SplitsScreen() {
         visible={sheet}
         onClose={() => setSheet(false)}
         title="New split group"
-        description="You are added automatically. fynd.money users get a group invite; new emails get invited to join fynd.money first, then receive the group invite."
+        description={
+          isLocalMode
+            ? 'You are added automatically. Add the people you split costs with to track balances offline on this device.'
+            : 'You are added automatically. fynd.money users get a group invite; new emails get invited to join fynd.money first, then receive the group invite.'
+        }
         footer={
           <Button
             label={busy ? 'Creating…' : 'Create group'}
@@ -396,11 +408,11 @@ export default function SplitsScreen() {
               onChange={setPostingMode}
               dense
               accessibilityLabel="Posting mode"
-              options={POSTING_MODES.map((m) => ({ value: m.value, label: m.label }))}
+              options={availablePostingModes.map((m) => ({ value: m.value, label: m.label }))}
             />
             <Text variant="caption" tone="muted">
-              {POSTING_MODES.find((m) => m.value === postingMode)?.hint}
-              {postingMode === 'APPROVE'
+              {availablePostingModes.find((m) => m.value === postingMode)?.hint}
+              {!isLocalMode && postingMode === 'APPROVE'
                 ? ' Requires all members to have a registered fynd.money account.'
                 : ''}
             </Text>
@@ -442,14 +454,16 @@ export default function SplitsScreen() {
                       />
                     ) : null}
                   </View>
-                  <TextField
-                    label={postingMode === 'APPROVE' ? 'Email (required, fynd.money account)' : 'Email (optional, to invite)'}
-                    placeholder="asha@example.com"
-                    value={row.email}
-                    onChangeText={(text) => updateRow(index, { email: text })}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                  />
+                  {!isLocalMode ? (
+                    <TextField
+                      label={postingMode === 'APPROVE' ? 'Email (required, fynd.money account)' : 'Email (optional, to invite)'}
+                      placeholder="asha@example.com"
+                      value={row.email}
+                      onChangeText={(text) => updateRow(index, { email: text })}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                    />
+                  ) : null}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
                     <Chip
                       label="New person account"

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -86,7 +87,8 @@ export function TransactionAttachmentsSection({
     };
   }, []);
 
-  const enabled = modeLoaded && !isLocalMode;
+  const attachmentsBlocked = isLocalMode && Platform.OS === 'web';
+  const enabled = modeLoaded && !attachmentsBlocked;
 
   const attachmentsQuery = useTransactionAttachments(transactionId ?? null, enabled && mode === 'edit');
   const unlinkedQuery = useUnlinkedAttachments(enabled);
@@ -249,9 +251,9 @@ export function TransactionAttachmentsSection({
         </View>
       </View>
 
-      {isLocalMode ? (
+      {attachmentsBlocked ? (
         <Text variant="caption" tone="muted">
-          Receipts & document attachments sync when signed in to your fynd.money server.
+          Receipts & document attachments require the native app or signing in to your fynd.money server.
         </Text>
       ) : (
         <>

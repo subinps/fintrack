@@ -28,6 +28,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
+import { useAuth } from '../../src/context/AuthContext';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useGetAccounts } from '../../src/hooks/useQueries';
@@ -85,6 +86,7 @@ function shortDate(value: string, locale: string) {
 
 function PlanScreenContent() {
   const router = useRouter();
+  const { isLocalMode } = useAuth();
   const { colors, currency, locale, privacy, reduceMotion, screenWidth } = useTheme();
   const compact = screenWidth < 360;
   const snackbar = useSnackbar();
@@ -680,7 +682,7 @@ function PlanScreenContent() {
         <Card padding={0}>
           <ListItem
             title="Income budget plan"
-            subtitle="Split income by % or fixed amounts (synced with web)"
+            subtitle={isLocalMode ? 'Split income by % or fixed amounts (stored on this device)' : 'Split income by % or fixed amounts (synced with web)'}
             icon="layers-outline"
             iconTone={colors.primary}
             divider

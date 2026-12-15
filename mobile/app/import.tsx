@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { useAuth } from '../src/context/AuthContext';
 import {
   Button,
   Card,
@@ -22,6 +23,7 @@ import { decimalToMinor, minor } from '../src/lib/money';
 import { formatDate } from '../src/lib/format';
 
 export default function StatementImportScreen() {
+  const { isLocalMode } = useAuth();
   const { colors, locale } = useTheme();
   const snackbar = useSnackbar();
   const { data: accounts } = useGetAccounts();
@@ -46,7 +48,9 @@ export default function StatementImportScreen() {
       return;
     }
     const picked = await DocumentPicker.getDocumentAsync({
-      type: ['text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/plain', 'application/x-ofx', '*/*'],
+      type: isLocalMode
+        ? ['text/csv', 'text/plain', 'application/x-ofx', '*/*']
+        : ['text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/plain', 'application/x-ofx', '*/*'],
       copyToCacheDirectory: true,
     });
     if (picked.canceled) return;
@@ -62,7 +66,12 @@ export default function StatementImportScreen() {
       setResult(data);
       snackbar.show({ message: `${data.rows.length} rows read from ${file.name}` });
     } catch (error) {
-      snackbar.show({ message: 'Could not read that file. Try CSV, Excel or OFX.', tone: 'expense' });
+      snackbar.show({
+        message: isLocalMode
+          ? 'Could not read that file. Try CSV or OFX.'
+          : 'Could not read that file. Try CSV, Excel or OFX.',
+        tone: 'expense',
+      });
     }
   };
 
@@ -101,7 +110,7 @@ export default function StatementImportScreen() {
   return (
     <Screen
       title="Statement import"
-      eyebrow="CSV, Excel or OFX"
+      eyebrow={isLocalMode ? 'CSV or OFX' : 'CSV, Excel or OFX'}
       right={
         <Button
           label={account ? account.name : 'Account'}
