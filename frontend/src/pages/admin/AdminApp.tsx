@@ -20,7 +20,12 @@ export default function AdminApp() {
     const identity = useQuery({
         queryKey: ['admin', 'me'],
         queryFn: adminApi.me,
-        retry: false,
+        // A session that lands just after this page opens (a sign-in that is still
+        // finishing, or a rotated refresh token) would otherwise bounce the admin
+        // straight to the sign-in page: a few quick retries ride that out.
+        retry: (failureCount, error) =>
+            (error as { response?: { status?: number } })?.response?.status === 401 && failureCount < 3,
+        retryDelay: 400,
         staleTime: 60_000,
     });
 

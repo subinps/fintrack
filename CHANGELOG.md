@@ -19,3 +19,4 @@ User-facing changes to fynd.money. Newest first.
 - The step-up dialog said the emailed code expires in 5 minutes while the code actually lasts 10. It now shows the expiry the API returns.
 - Profit and loss and cash flow dropped everything posted on the last day of the range when the range arrived as a plain date: "to 2026-12-18" ended at midnight, not at the end of that day. Both now cover the whole day, like the transactions list already did.
 - The dev server refused the in-app preview with 403 because the preview reaches it by the machine's own host name: that name is now allowed, while any other unknown Host is still rejected.
+- Signing in and leaving the page straight away no longer drops the session: the sign-in request finishes in the background, and a page opened a moment later waits for the cookie instead of bouncing to the sign-in form.

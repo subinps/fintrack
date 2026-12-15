@@ -83,7 +83,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         return;
                     }
                     // Reload after the access token expired: try the HttpOnly cookie.
-                    await refreshAccessToken();
+                    // A sign-in that finished a moment ago can still be landing, so a
+                    // couple of short retries ride that out instead of bouncing the user
+                    // to the sign-in page they just left.
+                    for (let attempt = 0; ; attempt += 1) {
+                        try {
+                            await refreshAccessToken();
+                            break;
+                        } catch (error) {
+                            if (attempt >= 3) throw error;
+                            await new Promise((resolve) => setTimeout(resolve, 300));
+                        }
+                    }
                 }
                 const me = await api.get('/auth/me');
                 setUser(me.data);

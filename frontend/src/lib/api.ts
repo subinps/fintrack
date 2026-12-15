@@ -39,8 +39,18 @@ export const hasSessionHint = () => {
     }
 };
 
-export const setAccessToken = (accessToken: string) => {
-    inMemoryAccessToken = accessToken;
+// Recorded as soon as the sign-in form is submitted, so a page load that follows the
+// submit at once (the browser moving on before the reply arrives) still asks the server
+// for the session cookie instead of treating this browser as signed out.
+export const setSessionHint = () => {
+    try {
+        localStorage.setItem(SESSION_HINT_KEY, '1');
+    } catch {
+        // ignore storage errors
+    }
+};
+
+export const setAccessToken = (accessToken: string) => {    inMemoryAccessToken = accessToken;
     try {
         localStorage.removeItem(ACCESS_TOKEN_KEY);
         localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY);

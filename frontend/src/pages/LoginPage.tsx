@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
-import api from '../lib/api';
+import api, { setSessionHint } from '../lib/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -194,7 +194,17 @@ export function LoginPage() {
                 ? { email, password }
                 : { name, email, password, timezone: detectDeviceTimeZone() };
 
-            const res = await api.post(endpoint, payload);
+            // A session cookie may be about to exist here, so a page opened before the
+            // reply arrives still asks the server for it instead of showing signed out.
+            setSessionHint();
+
+            const res = await api.post(endpoint, payload, {
+                // A password check takes a fraction of a second; if the browser leaves the
+                // page meanwhile, keepalive lets the request finish so the session cookie
+                // still lands and the next page load is already signed in.
+                adapter: 'fetch',
+                fetchOptions: { keepalive: true },
+            });
 
             if (isLogin) {
                 login(res.data.accessToken, res.data.refreshToken, res.data.user);
