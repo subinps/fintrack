@@ -72,4 +72,16 @@ describe('web AI storage cleanup on signout', () => {
     expect(loadStoredMemories()).toEqual([]);
     expect(loadAiThread().map((m) => m.id)).toEqual(['welcome']);
   });
+
+  it('defaults writePolicy to AUTO when writeMode is DRAFT', () => {
+    const cfg = defaultStoredAiConfig();
+    expect(cfg.writeMode).toBe('DRAFT');
+    expect(cfg.writePolicy).toBe('AUTO');
+
+    localMap.set('fynd_ai_agent_config', JSON.stringify({ writeMode: 'DRAFT' }));
+    expect(loadStoredAiConfig().writePolicy).toBe('AUTO');
+
+    localMap.set('fynd_ai_agent_config', JSON.stringify({ writeMode: 'DIRECT' }));
+    expect(loadStoredAiConfig().writePolicy).toBe('CONFIRM');
+  });
 });

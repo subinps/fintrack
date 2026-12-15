@@ -53,7 +53,7 @@ const agentSchema = providerConfigSchema.extend({
         .min(1)
         .max(40),
     memories: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
-    writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
+    writePolicy: z.enum(['CONFIRM', 'AUTO']).optional(),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     autonomous: z.boolean().optional(),
 });
@@ -147,7 +147,7 @@ function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSche
 
 const syncedAiSettingsSchema = z.object({
     provider: providerEnum.default('gemini'),
-    writePolicy: z.enum(['CONFIRM', 'AUTO']).default('CONFIRM'),
+    writePolicy: z.enum(['CONFIRM', 'AUTO']).default('AUTO'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     entries: z.object({
         gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' }),

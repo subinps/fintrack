@@ -433,9 +433,18 @@ export async function getAiAgentPreferences(): Promise<{
     SecureStore.getItemAsync(WRITE_POLICY_KEY),
     SecureStore.getItemAsync(WRITE_MODE_KEY),
   ]);
+  const writeMode: AiWriteMode = mode === 'DIRECT' ? 'DIRECT' : 'DRAFT';
+  const writePolicy: AiWritePolicy =
+    policy === 'CONFIRM'
+      ? 'CONFIRM'
+      : policy === 'AUTO'
+        ? 'AUTO'
+        : writeMode === 'DRAFT'
+          ? 'AUTO'
+          : 'CONFIRM';
   return {
-    writePolicy: policy === 'AUTO' ? 'AUTO' : 'CONFIRM',
-    writeMode: mode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
+    writePolicy,
+    writeMode,
   };
 }
 

@@ -34,6 +34,9 @@ import { LogBox, Platform, AppState, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { COLORS, PortalHost, SnackbarProvider, ThemeProvider, useTheme } from '../src/design-system';
 import {
+  consumeDeferredSharePayload,
+  enqueueSharedPayload,
+  getShareOutcome,
   peekPendingShare,
   startShareIntentListener,
   subscribePendingShare,
@@ -262,10 +265,25 @@ function ShareIntentBridge() {
     const curPath = pathnameRef.current;
     // Wait for splash/biometric route (/) and auth flows before opening AI Agent
     if (!curPath || curPath === '/' || curPath.startsWith('/auth')) return;
-    if (!peekPendingShare()) return;
-    if (curPath !== '/ai-agent') {
-      router.push('/ai-agent' as never);
+    const pending = peekPendingShare();
+    if (!pending) {
+      void consumeDeferredSharePayload().then((deferred) => {
+        if (!deferred) return;
+        enqueueSharedPayload(deferred);
+      });
+      return;
     }
+    void getShareOutcome(pending.id).then((outcome) => {
+      if (outcome?.status === 'drafted') {
+        if (pathnameRef.current !== '/(tabs)/transactions') {
+          router.push('/(tabs)/transactions?view=drafts' as never);
+        }
+        return;
+      }
+      if (pathnameRef.current !== '/ai-agent') {
+        router.push('/ai-agent' as never);
+      }
+    });
   };
 
   useEffect(() => {

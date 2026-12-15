@@ -306,7 +306,7 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
 export function defaultStoredAiConfig(): StoredAiAgentConfig {
   return {
     provider: 'gemini',
-    writePolicy: 'CONFIRM',
+    writePolicy: 'AUTO',
     writeMode: 'DRAFT',
     entries: {
       gemini: {
@@ -374,10 +374,19 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
     const parsed = JSON.parse(raw) as Partial<StoredAiAgentConfig>;
     const provider =
       parsed.provider && parsed.provider in base.entries ? parsed.provider : base.provider;
+    const writeMode: AiWriteMode = parsed.writeMode === 'DIRECT' ? 'DIRECT' : 'DRAFT';
+    const writePolicy: AiWritePolicy =
+      parsed.writePolicy === 'CONFIRM'
+        ? 'CONFIRM'
+        : parsed.writePolicy === 'AUTO'
+          ? 'AUTO'
+          : writeMode === 'DRAFT'
+            ? 'AUTO'
+            : 'CONFIRM';
     return {
       provider,
-      writePolicy: parsed.writePolicy === 'AUTO' ? 'AUTO' : 'CONFIRM',
-      writeMode: parsed.writeMode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
+      writePolicy,
+      writeMode,
       entries: {
         gemini: stripEntrySecrets({ ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) }),
         openrouter: stripEntrySecrets({ ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) }),

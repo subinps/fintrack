@@ -1,0 +1,172 @@
+const mockSecureStore = new Map<string, string>();
+const mockFiles = new Map<string, string>();
+
+jest.mock('expo-file-system', () => ({
+  documentDirectory: 'file:///mock-docs/',
+  EncodingType: { Base64: 'base64', UTF8: 'utf8' },
+  getInfoAsync: jest.fn(async (path: string) => ({ exists: mockFiles.has(path) })),
+  makeDirectoryAsync: jest.fn(async () => undefined),
+  writeAsStringAsync: jest.fn(async (path: string, content: string) => {
+    mockFiles.set(path, content);
+  }),
+  readAsStringAsync: jest.fn(async (path: string) => {
+    const content = mockFiles.get(path);
+    if (content === undefined) throw new Error(`File not found: ${path}`);
+    return content;
+  }),
+  deleteAsync: jest.fn(async (path: string) => {
+    mockFiles.delete(path);
+  }),
+}));
+
+jest.mock('expo-notifications', () => ({
+  scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
+}));
+
+jest.mock('../../lib/secureStore', () => ({
+  getItemAsync: jest.fn(async (key: string) => mockSecureStore.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStore.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStore.delete(key);
+  }),
+}));
+
+jest.mock('../pushNotifications', () => ({
+  ensureNotificationChannelsAsync: jest.fn(async () => undefined),
+}));
+
+jest.mock('../aiAgent', () => ({
+  runMobileAgentTurn: jest.fn(),
+}));
+
+jest.mock('../aiProviders', () => ({
+  getActiveAiConfig: jest.fn(),
+  getCloudProviderPreset: jest.fn(() => ({ shortLabel: 'OpenRouter', requiresApiKey: true })),
+  syncAiSettingsFromServer: jest.fn(async () => ({ synced: false })),
+}));
+
+import * as Notifications from 'expo-notifications';
+import { runMobileAgentTurn } from '../aiAgent';
+import { getActiveAiConfig } from '../aiProviders';
+import { processSharedPayloadInBackground } from '../headlessShareTask';
+import {
+  consumeDeferredSharePayload,
+  getShareOutcome,
+  resetShareIntentStateForTests,
+} from '../shareIntent';
+
+describe('headlessShareTask background drafting', () => {
+  beforeEach(() => {
+    mockSecureStore.clear();
+    mockFiles.clear();
+    resetShareIntentStateForTests();
+    jest.clearAllMocks();
+  });
+
+  it('auto-drafts shared receipt in DRAFT + AUTO mode, notifies user, and skips duplicate claim', async () => {
+    mockSecureStore.set('accessToken', 'token-123');
+    mockFiles.set('file:///tmp/upi.jpg', 'YmFzZTY0LWltYWdl');
+    (getActiveAiConfig as jest.Mock).mockResolvedValue({
+      provider: 'openrouter',
+      apiKey: 'sk-or-test',
+      model: 'openrouter/free',
+      visionModel: 'openrouter/free',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      writePolicy: 'AUTO',
+      writeMode: 'DRAFT',
+    });
+    (runMobileAgentTurn as jest.Mock).mockResolvedValue({
+      reply: 'Drafted ₹240 coffee expense.',
+      providerLabel: 'OpenRouter',
+      model: 'openrouter/free',
+      pendingActions: [],
+      executedTools: [
+        {
+          tool: 'record_expense',
+          access: 'write:transactions',
+          isError: false,
+          arguments: {
+            amount: 240,
+            description: 'Blue Tokai Coffee',
+            paid_from: 'HDFC Savings',
+          },
+          result: { id: 'tx-1', status: 'DRAFT' },
+        },
+      ],
+    });
+
+    const payload = {
+      id: 'share_bg_1',
+      createdAt: 1734100000000,
+      text: 'Paid ₹240 to Blue Tokai',
+      files: [{ uri: 'file:///tmp/upi.jpg', name: 'upi.jpg', mimeType: 'image/jpeg' }],
+    };
+
+    const first = await processSharedPayloadInBackground(payload);
+    expect(first).toBe('drafted');
+    expect(runMobileAgentTurn).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          role: 'user',
+          images: [expect.objectContaining({ uri: 'file:///tmp/upi.jpg', base64: 'YmFzZTY0LWltYWdl' })],
+        }),
+      ],
+      undefined,
+      {
+        writePolicy: 'AUTO',
+        writeMode: 'DRAFT',
+        autonomous: true,
+      },
+    );
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({
+          title: 'Draft saved · ₹240',
+          data: expect.objectContaining({
+            route: '/(tabs)/transactions?view=drafts',
+            shareId: 'share_bg_1',
+          }),
+        }),
+      }),
+    );
+    const outcome = await getShareOutcome('share_bg_1');
+    expect(outcome?.status).toBe('drafted');
+
+    // Second invocation for the same share ID skips cleanly without calling AI again
+    const second = await processSharedPayloadInBackground(payload);
+    expect(second).toBe('skipped');
+    expect(runMobileAgentTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers shared receipt cleanly when user is not authenticated', async () => {
+    const payload = {
+      id: 'share_auth_1',
+      createdAt: 1734100000001,
+      text: 'Paid ₹500 to Swiggy',
+      files: [],
+    };
+
+    const status = await processSharedPayloadInBackground(payload);
+    expect(status).toBe('needs_auth');
+    expect(runMobileAgentTurn).not.toHaveBeenCalled();
+
+    const outcome = await getShareOutcome('share_auth_1');
+    expect(outcome?.status).toBe('needs_auth');
+
+    const deferred = await consumeDeferredSharePayload();
+    expect(deferred?.id).toBe('share_auth_1');
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({
+          title: 'Sign in to draft shared receipt',
+          data: expect.objectContaining({
+            route: '/auth/login',
+            shareId: 'share_auth_1',
+          }),
+        }),
+      }),
+    );
+  });
+});

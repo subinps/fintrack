@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system';
 import { NativeEventEmitter, NativeModules, Platform, type EmitterSubscription } from 'react-native';
 
 export interface SharedIntentFile {
@@ -15,6 +16,13 @@ export interface SharedIntentPayload {
   files: SharedIntentFile[];
 }
 
+export interface ShareProcessingOutcome {
+  status: 'processing' | 'drafted' | 'needs_input' | 'needs_auth' | 'error';
+  updatedAt: number;
+  summary?: string;
+  message?: string;
+}
+
 interface NativeShareIntentModule {
   getPendingShare: () => Promise<string | null>;
   clearPendingShare: (id: string | null) => Promise<boolean>;
@@ -24,9 +32,13 @@ interface NativeShareIntentModule {
 
 const SHARE_EVENT = 'FyndShareReceived';
 const MAX_HANDLED_IDS = 50;
+const CLAIMED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_claimed_shares.json';
+const DEFERRED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_deferred_shares.json';
 
 let queuedShare: SharedIntentPayload | null = null;
 const handledIds = new Set<string>();
+const claimedInMemory = new Set<string>();
+const outcomeCache = new Map<string, ShareProcessingOutcome>();
 const subscribers = new Set<(payload: SharedIntentPayload) => void>();
 let nativeSubscription: EmitterSubscription | null = null;
 
@@ -130,6 +142,102 @@ function rememberHandled(id: string): void {
   }
 }
 
+async function readJsonFile<T>(fileUri: string, fallback: T): Promise<T> {
+  if (!FileSystem.documentDirectory) return fallback;
+  try {
+    const info = await FileSystem.getInfoAsync(fileUri);
+    if (!info.exists) return fallback;
+    const raw = await FileSystem.readAsStringAsync(fileUri);
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function writeJsonFile(fileUri: string, value: unknown): Promise<void> {
+  if (!FileSystem.documentDirectory) return;
+  try {
+    await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(value));
+  } catch {
+    // Best-effort persistence only
+  }
+}
+
+/**
+ * Ensures each shared payload ID is processed only once across foreground UI and headless service.
+ */
+export async function claimShareProcessing(shareId: string): Promise<boolean> {
+  if (!shareId) return false;
+  if (claimedInMemory.has(shareId)) return false;
+  claimedInMemory.add(shareId);
+
+  const stored = await readJsonFile<Record<string, ShareProcessingOutcome>>(CLAIMED_FILE, {});
+  if (stored[shareId]) {
+    outcomeCache.set(shareId, stored[shareId]);
+    return false;
+  }
+
+  const outcome: ShareProcessingOutcome = {
+    status: 'processing',
+    updatedAt: Date.now(),
+  };
+  outcomeCache.set(shareId, outcome);
+  stored[shareId] = outcome;
+
+  const entries = Object.entries(stored)
+    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+    .slice(0, 30);
+  await writeJsonFile(CLAIMED_FILE, Object.fromEntries(entries));
+  return true;
+}
+
+export async function markShareOutcome(
+  shareId: string,
+  outcome: Omit<ShareProcessingOutcome, 'updatedAt'>,
+): Promise<void> {
+  if (!shareId) return;
+  const full: ShareProcessingOutcome = { ...outcome, updatedAt: Date.now() };
+  outcomeCache.set(shareId, full);
+  const stored = await readJsonFile<Record<string, ShareProcessingOutcome>>(CLAIMED_FILE, {});
+  stored[shareId] = full;
+  const entries = Object.entries(stored)
+    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+    .slice(0, 30);
+  await writeJsonFile(CLAIMED_FILE, Object.fromEntries(entries));
+}
+
+export async function getShareOutcome(shareId: string): Promise<ShareProcessingOutcome | null> {
+  if (!shareId) return null;
+  const mem = outcomeCache.get(shareId);
+  if (mem) return mem;
+  const stored = await readJsonFile<Record<string, ShareProcessingOutcome>>(CLAIMED_FILE, {});
+  const hit = stored[shareId] ?? null;
+  if (hit) outcomeCache.set(shareId, hit);
+  return hit;
+}
+
+export async function saveDeferredSharePayload(payload: SharedIntentPayload): Promise<void> {
+  const list = await readJsonFile<SharedIntentPayload[]>(DEFERRED_FILE, []);
+  const filtered = list.filter((item) => item.id !== payload.id);
+  filtered.unshift(payload);
+  await writeJsonFile(DEFERRED_FILE, filtered.slice(0, 10));
+}
+
+export async function consumeDeferredSharePayload(): Promise<SharedIntentPayload | null> {
+  const list = await readJsonFile<SharedIntentPayload[]>(DEFERRED_FILE, []);
+  if (list.length === 0) return null;
+  const [next, ...rest] = list;
+  await writeJsonFile(DEFERRED_FILE, rest);
+  return parseSharedIntentPayload(next);
+}
+
+export function clearNativeShare(id: string | null): void {
+  const nativeMod = getNativeModule();
+  if (nativeMod) {
+    void nativeMod.clearPendingShare(id).catch(() => undefined);
+  }
+}
+
 export function enqueueSharedPayload(raw: unknown): SharedIntentPayload | null {
   const parsed = parseSharedIntentPayload(raw);
   if (!parsed) return null;
@@ -137,10 +245,7 @@ export function enqueueSharedPayload(raw: unknown): SharedIntentPayload | null {
     return null;
   }
   queuedShare = parsed;
-  const nativeMod = getNativeModule();
-  if (nativeMod) {
-    void nativeMod.clearPendingShare(parsed.id).catch(() => undefined);
-  }
+  clearNativeShare(parsed.id);
   for (const listener of subscribers) {
     try {
       listener(parsed);
@@ -203,6 +308,8 @@ export function subscribePendingShare(listener: (payload: SharedIntentPayload) =
 export function resetShareIntentStateForTests(): void {
   queuedShare = null;
   handledIds.clear();
+  claimedInMemory.clear();
+  outcomeCache.clear();
   subscribers.clear();
   nativeSubscription?.remove();
   nativeSubscription = null;

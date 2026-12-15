@@ -16,7 +16,7 @@ import {
 
 export default function AiSafetySettingsScreen() {
   const snackbar = useSnackbar();
-  const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
+  const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('AUTO');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
 
   useEffect(() => {
@@ -59,14 +59,14 @@ export default function AiSafetySettingsScreen() {
             title="Ask before saving"
             subtitle="Preview paying account & category in chat before anything saves."
             icon="hand-left-outline"
-            badge="Recommended"
             selected={writePolicy === 'CONFIRM'}
             onPress={() => void handlePolicyChange('CONFIRM')}
           />
           <ChoiceCard
             title="Run automatically"
-            subtitle="Save right away whenever both paying account & category match."
+            subtitle="Save drafts right away when account & category match (still asks if anything is missing)."
             icon="flash-outline"
+            badge="Recommended"
             selected={writePolicy === 'AUTO'}
             onPress={() => void handlePolicyChange('AUTO')}
           />

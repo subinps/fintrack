@@ -158,5 +158,29 @@ class MainActivity : ReactActivity() {
     const ktSource = shareIntentPlugin.buildShareIntentKotlinSource('money.fynd.app');
     expect(ktSource).toContain('override fun getName(): String = "FyndShareIntent"');
     expect(ktSource).toContain('FyndShareIntentPackage : ReactPackage');
+    expect(ktSource).toContain('class FyndShareActivity');
+    expect(ktSource).toContain('class FyndShareHeadlessService');
+    expect(ktSource).toContain('CountDownLatch');
+    expect(ktSource).toContain('Receipt sent to fynd.money AI');
+    expect(ktSource).toContain('Message sent to fynd.money AI');
+    expect(ktSource).toContain('Open fynd.money');
+    expect(ktSource).toContain('Done');
+  });
+
+  it('prebuilt Android manifest and styles include FyndShareActivity, FyndShareHeadlessService, and Theme.FyndShareDialog', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const manifestPath = path.resolve(__dirname, '../../../android/app/src/main/AndroidManifest.xml');
+    const stylesPath = path.resolve(__dirname, '../../../android/app/src/main/res/values/styles.xml');
+    if (fs.existsSync(manifestPath)) {
+      const manifest = fs.readFileSync(manifestPath, 'utf8');
+      expect(manifest).toContain('android:name=".FyndShareActivity"');
+      expect(manifest).toContain('android:theme="@style/Theme.FyndShareDialog"');
+      expect(manifest).toContain('android:name=".FyndShareHeadlessService"');
+    }
+    if (fs.existsSync(stylesPath)) {
+      const styles = fs.readFileSync(stylesPath, 'utf8');
+      expect(styles).toContain('name="Theme.FyndShareDialog"');
+    }
   });
 });

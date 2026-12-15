@@ -82,7 +82,11 @@ import {
 } from '../src/services/aiProviders';
 import {
   buildSharedTransactionPrompt,
+  claimShareProcessing,
+  consumeDeferredSharePayload,
   consumePendingShare,
+  getShareOutcome,
+  markShareOutcome,
   subscribePendingShare,
   syncPendingShareFromNative,
   type SharedIntentPayload,
@@ -876,7 +880,11 @@ export default function AiAgentScreen() {
     async (
       prompt: string,
       imagesToSend: AgentImageAttachment[],
-      options?: { writeModeOverride?: 'DRAFT' | 'DIRECT'; clearComposer?: boolean },
+      options?: {
+        writeModeOverride?: 'DRAFT' | 'DIRECT';
+        writePolicyOverride?: 'AUTO' | 'CONFIRM';
+        clearComposer?: boolean;
+      },
     ) => {
       if ((!prompt && imagesToSend.length === 0) || sendingRef.current) return;
 
@@ -914,8 +922,11 @@ export default function AiAgentScreen() {
           (status) => {
             setStatusText(status);
           },
-          options?.writeModeOverride
-            ? { writeMode: options.writeModeOverride }
+          options?.writeModeOverride || options?.writePolicyOverride
+            ? {
+                ...(options.writeModeOverride ? { writeMode: options.writeModeOverride } : {}),
+                ...(options.writePolicyOverride ? { writePolicy: options.writePolicyOverride } : {}),
+              }
             : undefined,
         );
 
@@ -962,6 +973,26 @@ export default function AiAgentScreen() {
     async (shared: SharedIntentPayload) => {
       if (handledShareIdsRef.current.has(shared.id)) return;
       handledShareIdsRef.current.add(shared.id);
+
+      const outcome = await getShareOutcome(shared.id);
+      if (outcome?.status === 'drafted') {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `share_done_${Date.now()}`,
+            role: 'assistant',
+            content: `${outcome.summary || 'Draft saved by fynd.money AI'}. ${outcome.message || 'Check Activity Drafts to review or post it.'}`,
+          },
+        ]);
+        invalidateLedger();
+        return;
+      }
+
+      const claimed = await claimShareProcessing(shared.id);
+      if (!claimed && outcome?.status === 'processing') {
+        setStatusText('Finishing shared receipt draft in background…');
+        return;
+      }
 
       setAttachingImage(true);
       const attachments: AgentImageAttachment[] = [];
@@ -1012,9 +1043,13 @@ export default function AiAgentScreen() {
         return;
       }
 
-      await dispatchTurn(prompt, attachments, { writeModeOverride: 'DRAFT' });
+      await dispatchTurn(prompt, attachments, {
+        writeModeOverride: 'DRAFT',
+        writePolicyOverride: 'AUTO',
+      });
+      await markShareOutcome(shared.id, { status: 'drafted' });
     },
-    [dispatchTurn, snackbar],
+    [dispatchTurn, invalidateLedger, snackbar],
   );
 
   useFocusEffect(
@@ -1031,11 +1066,16 @@ export default function AiAgentScreen() {
         if (immediateShare) {
           void processSharedPayload(immediateShare);
         } else {
-          void syncPendingShareFromNative().then(() => {
+          void syncPendingShareFromNative().then(async () => {
             if (sendingRef.current) return;
             const syncedShare = consumePendingShare();
             if (syncedShare) {
               void processSharedPayload(syncedShare);
+              return;
+            }
+            const deferredShare = await consumeDeferredSharePayload();
+            if (deferredShare) {
+              void processSharedPayload(deferredShare);
             }
           });
         }

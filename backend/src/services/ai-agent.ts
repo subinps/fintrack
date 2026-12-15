@@ -446,8 +446,10 @@ export async function runInHouseAgentTurn(params: {
     onProgress?: (event: AgentProgressEvent) => void;
 }): Promise<AgentTurnResult> {
     const autonomous = Boolean(params.autonomous);
-    const writePolicy: WritePolicy = autonomous ? 'AUTO' : params.writePolicy ?? 'CONFIRM';
     const writeMode: WriteMode = autonomous ? 'DRAFT' : params.writeMode ?? 'DRAFT';
+    const writePolicy: WritePolicy = autonomous
+        ? 'AUTO'
+        : params.writePolicy ?? (writeMode === 'DRAFT' ? 'AUTO' : 'CONFIRM');
     const memories = (params.memories ?? []).map((m) => m.trim()).filter(Boolean).slice(0, 30);
     const executedTools: ExecutedToolTrace[] = [];
     const memoryOperations: MemoryMutation[] = [];

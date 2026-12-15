@@ -733,4 +733,12 @@ describe('Mobile AI agent & BYOK providers', () => {
       providerSpy.mockRestore();
     }
   });
+
+  it('defaults AI agent preferences to DRAFT mode with AUTO approval policy', async () => {
+    const prefs = await aiProviders.getAiAgentPreferences();
+    expect(prefs).toEqual({
+      writePolicy: 'AUTO',
+      writeMode: 'DRAFT',
+    });
+  });
 });
