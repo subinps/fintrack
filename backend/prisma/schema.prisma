@@ -32,32 +32,43 @@ model User {
   /// AES-256-GCM encrypted AI Agent BYOK keys, model choices, safety rules & memories
   aiConfigEncrypted       String?
   aiConfigIv              String?
+  /// USER | ADMIN - only ADMIN may call /api/admin/*
+  role                    String    @default("USER")
+  /// ACTIVE | SUSPENDED - suspended accounts are refused at every auth boundary
+  status                  String    @default("ACTIVE")
+  suspendedAt             DateTime?
+  suspendedReason         String?
 
-  sessions           Session[]
-  accounts           Account[]
-  transactions       Transaction[]
-  snapshots          NetWorthSnapshot[]
-  categories         Category[]
-  notifications      Notification[]
-  transactionHistory TransactionHistory[]
-  recurringRules     RecurringRule[]
-  budgets            Budget[]
-  budgetPlans        BudgetPlan[]
-  webhookEndpoints   WebhookEndpoint[]
-  goals              Goal[]
-  accessTokens       PersonalAccessToken[]
-  automations        Automation[]
-  importRules        ImportRule[]
-  savedViews         SavedView[]
-  attachments        Attachment[]
-  taxProfile         TaxProfile?
-  splitGroups        SplitGroup[]
-  splitMemberships   SplitMember[]
+  sessions             Session[]
+  adminAuditAsActor    AdminAuditLog[]        @relation("AdminAuditActor")
+  adminAuditAsTarget   AdminAuditLog[]        @relation("AdminAuditTarget")
+  accounts             Account[]
+  transactions         Transaction[]
+  snapshots            NetWorthSnapshot[]
+  categories           Category[]
+  notifications        Notification[]
+  transactionHistory   TransactionHistory[]
+  recurringRules       RecurringRule[]
+  budgets              Budget[]
+  budgetPlans          BudgetPlan[]
+  webhookEndpoints     WebhookEndpoint[]
+  goals                Goal[]
+  accessTokens         PersonalAccessToken[]
+  automations          Automation[]
+  importRules          ImportRule[]
+  savedViews           SavedView[]
+  attachments          Attachment[]
+  taxProfile           TaxProfile?
+  splitGroups          SplitGroup[]
+  splitMemberships     SplitMember[]
   splitCounterAccounts SplitCounterAccount[]
-  pushTokens         PushToken[]
-  mcpOAuthCodes      McpOAuthCode[]
-  mcpOAuthRefreshes  McpOAuthRefreshToken[]
-  otpChallenges      OtpChallenge[]
+  pushTokens           PushToken[]
+  mcpOAuthCodes        McpOAuthCode[]
+  mcpOAuthRefreshes    McpOAuthRefreshToken[]
+  otpChallenges        OtpChallenge[]
+
+  @@index([role])
+  @@index([status])
 }
 
 model OtpChallenge {
@@ -96,18 +107,18 @@ model PersonalAccessToken {
 }
 
 model McpAuditLog {
-  id           String               @id @default(uuid())
-  tokenId      String?
-  token        PersonalAccessToken? @relation(fields: [tokenId], references: [id], onDelete: SetNull)
-  userId       String
-  tool         String
-  args         Json
-  status       String               @default("OK") // OK | ERROR | DENIED
-  summary      String?
-  error        String?
-  ip           String?
-  durationMs   Int                  @default(0)
-  createdAt    DateTime             @default(now())
+  id         String               @id @default(uuid())
+  tokenId    String?
+  token      PersonalAccessToken? @relation(fields: [tokenId], references: [id], onDelete: SetNull)
+  userId     String
+  tool       String
+  args       Json
+  status     String               @default("OK") // OK | ERROR | DENIED
+  summary    String?
+  error      String?
+  ip         String?
+  durationMs Int                  @default(0)
+  createdAt  DateTime             @default(now())
 
   @@index([userId, createdAt])
   @@index([tokenId, createdAt])
@@ -162,28 +173,28 @@ model McpOAuthRefreshToken {
 }
 
 model Automation {
-  id                 String    @id @default(uuid())
-  userId             String
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name               String
-  description        String?
+  id                String    @id @default(uuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String
+  description       String?
   /// SCHEDULE | EVENT | WEBHOOK | MANUAL
-  triggerType        String    @default("MANUAL")
-  triggerConfig      Json      @default("{}")
-  script             String
-  variables          Json      @default("{}")
-  encryptedSecrets   String?
-  secretsIv          String?
-  isActive           Boolean   @default(false)
+  triggerType       String    @default("MANUAL")
+  triggerConfig     Json      @default("{}")
+  script            String
+  variables         Json      @default("{}")
+  encryptedSecrets  String?
+  secretsIv         String?
+  isActive          Boolean   @default(false)
   /// Global kill switch state lives on the user; this is the automation's own pause
-  failCount          Int       @default(0)
-  webhookSecretHash  String?
-  lastRunAt          DateTime?
-  archivedAt         DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  failCount         Int       @default(0)
+  webhookSecretHash String?
+  lastRunAt         DateTime?
+  archivedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  runs     AutomationRun[]
+  runs AutomationRun[]
 
   @@index([userId, archivedAt])
   @@index([isActive, archivedAt, triggerType])
@@ -196,7 +207,7 @@ model AutomationRun {
   runDate        DateTime
   isDryRun       Boolean    @default(false)
   trigger        String     @default("MANUAL")
-  status         String     // OK | FAILED | SKIPPED | DRY_RUN
+  status         String // OK | FAILED | SKIPPED | DRY_RUN
   logs           Json       @default("[]")
   error          String?
   transactionIds Int[]      @default([])
@@ -208,24 +219,24 @@ model AutomationRun {
 }
 
 model Budget {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
   /// WEEKLY | MONTHLY | QUARTERLY | YEARLY | CUSTOM
-  period    String   @default("MONTHLY")
-  startDate DateTime
+  period           String    @default("MONTHLY")
+  startDate        DateTime
   /// Only used by CUSTOM budgets
-  endDate   DateTime?
-  rollover  Boolean  @default(false)
+  endDate          DateTime?
+  rollover         Boolean   @default(false)
   /// Upper bound for carried-over balance, if any
   rolloverCapPaise BigInt?
   /// FIXED | PERCENT_INCOME | ZERO_BASED | ENVELOPE
-  type      String   @default("FIXED")
-  notes     String?
-  deletedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  type             String    @default("FIXED")
+  notes            String?
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   items BudgetItem[]
 
@@ -233,22 +244,22 @@ model Budget {
 }
 
 model BudgetItem {
-  id          String   @id @default(uuid())
+  id          String       @id @default(uuid())
   budgetId    String
-  budget      Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  budget      Budget       @relation(fields: [budgetId], references: [id], onDelete: Cascade)
   name        String?
   accountId   Int?
-  account     Account? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  account     Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
   tag         String?
-  amountPaise BigInt   @default(0)
+  amountPaise BigInt       @default(0)
   /// Percent of period income, used by PERCENT_INCOME budgets
   percent     Float?
   parentId    String?
   parent      BudgetItem?  @relation("BudgetItemTree", fields: [parentId], references: [id], onDelete: SetNull)
   children    BudgetItem[] @relation("BudgetItemTree")
-  alertAt     Int[]    @default([50, 80, 100])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  alertAt     Int[]        @default([50, 80, 100])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   alerts BudgetAlertLog[]
 
@@ -370,35 +381,37 @@ model WebhookEndpoint {
 }
 
 model Goal {
-  id              String         @id @default(uuid())
+  id              String    @id @default(uuid())
   userId          String
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name            String
   targetAmount    BigInt
   targetDate      DateTime?
   linkedAccountId Int?
-  linkedAccount   Account?       @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
+  linkedAccount   Account?  @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
   recurringRuleId String?
   /// Manual progress when no account is linked
-  savedPaise      BigInt         @default(0)
+  savedPaise      BigInt    @default(0)
   notes           String?
   archivedAt      DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([userId, archivedAt])
   @@index([linkedAccountId])
 }
 
 model Session {
-  id         String   @id @default(uuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  token      String   @unique // Store the JWT token itself or a hash
-  device     String?
-  ip         String?
-  lastActive DateTime @default(now())
-  createdAt  DateTime @default(now())
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token            String    @unique // Store the JWT token itself or a hash
+  device           String?
+  ip               String?
+  lastActive       DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  /// Last password/OTP re-verification (step-up) on this session
+  lastStrongAuthAt DateTime?
 
   @@index([userId])
   @@index([lastActive])
@@ -431,10 +444,10 @@ model Account {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  splits TransactionSplit[]
-  budgetItems BudgetItem[]
-  linkedGoals Goal[]
-  importRules ImportRule[]
+  splits               TransactionSplit[]
+  budgetItems          BudgetItem[]
+  linkedGoals          Goal[]
+  importRules          ImportRule[]
   splitPersonFor       SplitMember[]         @relation("SplitPersonAccount")
   splitCounterAccounts SplitCounterAccount[] @relation("SplitCounterAccountRef")
   splitSourceFor       SplitExpense[]        @relation("SplitExpenseSource")
@@ -496,7 +509,7 @@ model TransactionSplit {
   units Decimal? // Units purchased (positive) or sold (negative)
 
   /// Set when the line is matched against a bank statement
-  reconciledAt DateTime?
+  reconciledAt   DateTime?
   statementRunId String?
 
   /// Balances are a SUM over every split, so the value rides in the index and the heap is never read.
@@ -682,9 +695,9 @@ model SavedView {
 }
 
 model Attachment {
-  id            String   @id @default(uuid())
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String        @id @default(uuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactionId  Int?
   transaction    Transaction?  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
   splitExpenseId String?
@@ -734,11 +747,11 @@ enum SplitMemberStatus {
 /// Phase 8: shared expenses. A group holds members, expenses and settlements;
 /// balances are always derived from them, never stored.
 model SplitGroup {
-  id        String   @id @default(uuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
-  emoji     String?
+  id              String           @id @default(uuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  emoji           String?
   postingMode     SplitPostingMode @default(DRAFT)
   crossNetEnabled Boolean          @default(false)
   createdAt       DateTime         @default(now())
@@ -754,30 +767,30 @@ model SplitGroup {
 }
 
 model SplitMember {
-  id        String   @id @default(uuid())
-  groupId   String
-  group     SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  name      String
-  email     String?
+  id            String            @id @default(uuid())
+  groupId       String
+  group         SplitGroup        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name          String
+  email         String?
   /// The owner of the ledger - their share can be posted to a real account
-  isMe      Boolean  @default(false)
+  isMe          Boolean           @default(false)
   /// The fynd.money user behind this member once an invite is accepted.
-  userId    String?
-  link      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  status    SplitMemberStatus @default(ACTIVE)
+  userId        String?
+  link          User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status        SplitMemberStatus @default(ACTIVE)
   /// Ledger account auto-posted to for this member, chosen by them.
   postAccountId Int?
   /// The owner's books account that tracks this person: an ASSET receivable while
   /// they owe the owner, a payable (negative balance) once the owner owes them.
-  accountId Int?
-  account   Account? @relation("SplitPersonAccount", fields: [accountId], references: [id], onDelete: SetNull)
-  invitedAt   DateTime?
-  respondedAt DateTime?
-  createdAt DateTime @default(now())
+  accountId     Int?
+  account       Account?          @relation("SplitPersonAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  invitedAt     DateTime?
+  respondedAt   DateTime?
+  createdAt     DateTime          @default(now())
 
-  shares    SplitShare[]
-  paid      SplitExpense[]      @relation("SplitPaidBy")
-  paidOut   SplitSettlement[]   @relation("SettleFrom")
+  shares          SplitShare[]
+  paid            SplitExpense[]        @relation("SplitPaidBy")
+  paidOut         SplitSettlement[]     @relation("SettleFrom")
   paidIn          SplitSettlement[]     @relation("SettleTo")
   approvals       SplitApproval[]
   counterAccounts SplitCounterAccount[]
@@ -787,32 +800,32 @@ model SplitMember {
 }
 
 model SplitExpense {
-  id          String   @id @default(uuid())
-  groupId     String
-  group       SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  id                String      @id @default(uuid())
+  groupId           String
+  group             SplitGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
   /// EXPENSE | ASSET | LIABILITY | INCOME
-  entryType   String   @default("EXPENSE")
-  description String
-  amountPaise BigInt
-  date        DateTime @default(now())
-  category    String?
-  paidById    String
-  paidBy      SplitMember @relation("SplitPaidBy", fields: [paidById], references: [id], onDelete: Cascade)
+  entryType         String      @default("EXPENSE")
+  description       String
+  amountPaise       BigInt
+  date              DateTime    @default(now())
+  category          String?
+  paidById          String
+  paidBy            SplitMember @relation("SplitPaidBy", fields: [paidById], references: [id], onDelete: Cascade)
   /// Set once the owner's share has been posted to their ledger
-  transactionId Int?
+  transactionId     Int?
   /// The account the bill was paid from (bank, card, cash) in the owner's books.
-  accountId Int?
-  account   Account? @relation("SplitExpenseSource", fields: [accountId], references: [id], onDelete: SetNull)
+  accountId         Int?
+  account           Account?    @relation("SplitExpenseSource", fields: [accountId], references: [id], onDelete: SetNull)
   /// The expense account the owner's share debits; falls back to the category name.
   categoryAccountId Int?
-  categoryAccount   Account? @relation("SplitExpenseCategory", fields: [categoryAccountId], references: [id], onDelete: SetNull)
+  categoryAccount   Account?    @relation("SplitExpenseCategory", fields: [categoryAccountId], references: [id], onDelete: SetNull)
   /// APPROVE mode: PENDING until every linked member signs off, then APPROVED.
-  status    String   @default("APPROVED")
-  createdAt   DateTime @default(now())
+  status            String      @default("APPROVED")
+  createdAt         DateTime    @default(now())
 
   shares      SplitShare[]
   approvals   SplitApproval[]
-  attachments Attachment[] @relation("SplitExpenseAttachments")
+  attachments Attachment[]    @relation("SplitExpenseAttachments")
 
   @@index([groupId, date])
   @@index([paidById])
@@ -823,12 +836,12 @@ model SplitExpense {
 
 /// One member's sign-off on an expense in APPROVE mode.
 model SplitApproval {
-  id        String   @id @default(uuid())
-  expenseId String
-  expense   SplitExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  memberId  String
-  member    SplitMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  status    String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  id          String       @id @default(uuid())
+  expenseId   String
+  expense     SplitExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  memberId    String
+  member      SplitMember  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  status      String       @default("PENDING") // PENDING, APPROVED, REJECTED
   respondedAt DateTime?
 
   @@unique([expenseId, memberId])
@@ -852,16 +865,16 @@ model SplitShare {
 }
 
 model SplitSettlement {
-  id          String   @id @default(uuid())
-  groupId     String
-  group       SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  fromId      String
-  from        SplitMember @relation("SettleFrom", fields: [fromId], references: [id], onDelete: Cascade)
-  toId        String
-  to          SplitMember @relation("SettleTo", fields: [toId], references: [id], onDelete: Cascade)
-  amountPaise BigInt
-  date        DateTime @default(now())
-  note        String?
+  id                   String      @id @default(uuid())
+  groupId              String
+  group                SplitGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  fromId               String
+  from                 SplitMember @relation("SettleFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toId                 String
+  to                   SplitMember @relation("SettleTo", fields: [toId], references: [id], onDelete: Cascade)
+  amountPaise          BigInt
+  date                 DateTime    @default(now())
+  note                 String?
   /// The account the money moved through, when this payment was entered in the books.
   accountId            Int?
   /// Set once the payment is in the ledger; null means it only changed the group's balances.
@@ -896,15 +909,15 @@ model SplitCounterAccount {
 
 /// Persisted cross-net adjustment batch reassigning bilateral member debts into simplified net transfers.
 model SplitAdjustment {
-  id          String   @id @default(uuid())
+  id          String     @id @default(uuid())
   groupId     String
   group       SplitGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdById String?
-  date        DateTime @default(now())
+  date        DateTime   @default(now())
   note        String
   hopsJson    Json
   explanation String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime   @default(now())
 
   legs    SplitAdjustmentLeg[]
   entries SplitAdjustmentEntry[]
@@ -934,4 +947,56 @@ model SplitAdjustmentEntry {
 
   @@unique([adjustmentId, memberId])
   @@index([transactionId])
+}
+
+/// Append-only record of every consequential admin action. Never stores financial payloads.
+model AdminAuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  actor        User?    @relation("AdminAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail   String
+  action       String
+  targetType   String?
+  targetId     String?
+  targetUserId String?
+  targetUser   User?    @relation("AdminAuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetEmail  String?
+  /// Sanitised before/after values; never tokens, hashes or financial rows
+  metadata     Json?
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// Runtime settings the admin panel owns. Values are JSON so each key can pick its own shape.
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+/// Per-minute request rollups. Aggregates only - no IP, path parameters or user ids.
+model RequestMetricMinute {
+  id          Int      @id @default(autoincrement())
+  bucketStart DateTime
+  /// Express route pattern (e.g. /api/transactions/:id), never the raw URL
+  route       String
+  /// 1xx | 2xx | 3xx | 4xx | 5xx
+  statusClass String
+  count       Int      @default(0)
+  errorCount  Int      @default(0)
+  /// Cumulative latency histogram bucket counts (see lib/admin-metrics.ts)
+  histogram   Json?
+  totalMs     Int      @default(0)
+  maxMs       Int      @default(0)
+
+  @@unique([bucketStart, route, statusClass])
+  @@index([bucketStart])
 }

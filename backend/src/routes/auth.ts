@@ -23,6 +23,7 @@ import { isAllowedGoogleRedirect, isValidPkceChallenge, verifyGooglePkceChalleng
 import { deleteUserAccount } from '../lib/delete-user-account';
 import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
+import { maybeBootstrapAdmin } from '../lib/admin-bootstrap';
 import { claimPendingSplitInvitesForUser } from '../services/splits';
 import { prisma } from '../lib/prisma';
 import { createAsyncRouter } from '../lib/async-handler';
@@ -167,6 +168,7 @@ router.post('/register', authLimiter, async (req, res) => {
         });
 
         // Send Verification Email
+        await maybeBootstrapAdmin(user.id, user.email, req);
         const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
 
         const emailHtml = renderAuthEmail({
@@ -302,6 +304,13 @@ router.post('/login', authLimiter, async (req, res) => {
         if (!user.isVerified) {
             recordLoginFailure(accountKey);
             return res.status(403).json({ error: 'Please verify your email first.' });
+        }
+
+        if (user.status !== 'ACTIVE') {
+            return res.status(403).json({
+                error: 'This account is suspended. Contact the operator of this deployment.',
+                code: 'ACCOUNT_SUSPENDED',
+            });
         }
         failedLogins.delete(accountKey);
 
@@ -509,6 +518,9 @@ router.get('/google/callback', async (req, res) => {
         }
 
         const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub, decodedState.timezone);
+        if (user.isVerified && Date.now() - new Date(user.createdAt).getTime() < 60_000) {
+            await maybeBootstrapAdmin(user.id, user.email, req);
+        }
         await claimPendingSplitInvitesForUser(user.id, user.email, {
             apiOrigin: apiOrigin(req),
             webOrigin: webOrigin(req),
@@ -1493,11 +1505,16 @@ router.post('/refresh', authLimiter, async (req, res) => {
         // Check if user still exists
         const user = await prisma.user.findUnique({
             where: { id: decoded.id },
-            select: { id: true, email: true }
+            select: { id: true, email: true, status: true }
         });
 
         if (!user) {
             return res.status(401).json({ error: 'User not found' });
+        }
+
+        if (user.status !== 'ACTIVE') {
+            await prisma.session.deleteMany({ where: { userId: user.id } });
+            return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
         }
 
         // Generate new access token

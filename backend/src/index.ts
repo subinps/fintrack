@@ -13,6 +13,8 @@ import { pinoHttp } from 'pino-http';
 dotenv.config();
 
 import authRoutes from './routes/auth';
+import adminRoutes from './routes/admin';
+import appRoutes from './routes/app';
 import accountRoutes from './routes/accounts';
 import transactionRoutes from './routes/transactions';
 import priceRoutes from './routes/price';
@@ -27,6 +29,11 @@ import budgetRoutes from './routes/budgets';
 import budgetPlanRoutes from './routes/budget-plans';
 import goalRoutes from './routes/goals';
 import { authenticateToken } from './middleware/auth';
+import { maintenanceGuard } from './middleware/admin';
+import { metricsMiddleware, flushMetrics, pruneMetrics } from './lib/admin-metrics';
+import { startAuthCacheSync } from './lib/admin-access';
+import { startSettingsSync, getRetention } from './lib/admin-settings';
+import { prisma } from './lib/prisma';
 import mcpRoutes, { requestOrigin } from './routes/mcp';
 import { buildMcpOAuthRouter } from './routes/mcp-oauth';
 import automationRoutes from './routes/automations';
@@ -189,7 +196,14 @@ if (process.env.NODE_ENV === 'production') {
     }));
 }
 
+// Admin panel telemetry and the maintenance gate. Both sit in front of the API
+// routes: metrics only touch memory, and the gate is a cached boolean.
+app.use(metricsMiddleware);
+app.use(maintenanceGuard);
+
 // Routes
+app.use('/api/app', appRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/accounts', accountRoutes);
 app.use('/api/transactions', transactionRoutes);
@@ -289,6 +303,29 @@ async function main() {
     server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000);
     server.headersTimeout = Number(process.env.HEADERS_TIMEOUT_MS ?? 35_000);
     server.keepAliveTimeout = 65_000;
+
+    // Admin telemetry: flush request rollups every minute, prune by retention
+    // hourly, and keep the auth/settings caches fresh for multi-instance setups.
+    startAuthCacheSync();
+    startSettingsSync();
+    const metricsFlush = setInterval(() => {
+        void flushMetrics();
+    }, 60_000);
+    metricsFlush.unref?.();
+    const retentionSweep = setInterval(() => {
+        void (async () => {
+            try {
+                const retention = await getRetention();
+                await pruneMetrics(retention.metricsDays);
+                await prisma.adminAuditLog.deleteMany({
+                    where: { createdAt: { lt: new Date(Date.now() - retention.auditDays * 24 * 60 * 60 * 1000) } },
+                });
+            } catch (error) {
+                logger.warn({ err: error }, 'retention sweep failed');
+            }
+        })();
+    }, 60 * 60 * 1000);
+    retentionSweep.unref?.();
 
     const shutdown = async (signal: string) => {
         logger.info({ signal }, 'shutting down');

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { Prisma, type User } from '@prisma/client';
 import { prisma } from './prisma';
 import { normalizeTimeZone } from './dates';
+import { getSignupModeSetting } from './admin-settings';
 
 export type SignupMode = 'open' | 'first-user' | 'closed';
 
@@ -28,7 +29,9 @@ export function getSignupMode(raw: string | undefined = process.env.ALLOW_SIGNUP
 }
 
 export async function isSignupAllowed(): Promise<boolean> {
-    const mode = getSignupMode();
+    // The admin panel can override the environment default at runtime.
+    const override = await getSignupModeSetting();
+    const mode = override ?? getSignupMode();
     if (mode === 'closed') return false;
     if (mode === 'open') return true;
     return (await prisma.user.count()) === 0;

@@ -1,0 +1,316 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { api, createUser, prisma, startServer, stopServer, type TestUser } from './harness';
+
+/**
+ * Admin panel contract: who may call it, what it refuses, what it writes down,
+ * and what it must never expose.
+ *
+ * The suite also acts as the integration smoke test for the whole router - every
+ * endpoint here is a real HTTP call against the real server and database.
+ */
+
+const ADMIN_ROUTES: Array<{ method: string; path: string }> = [
+    { method: 'GET', path: '/api/admin/me' },
+    { method: 'GET', path: '/api/admin/dashboard/stats' },
+    { method: 'GET', path: '/api/admin/users' },
+    { method: 'GET', path: '/api/admin/audit-log' },
+    { method: 'GET', path: '/api/admin/settings' },
+    { method: 'GET', path: '/api/admin/metrics/traffic' },
+    { method: 'GET', path: '/api/admin/storage' },
+    { method: 'GET', path: '/api/admin/server/health' },
+];
+
+async function promote(user: TestUser): Promise<void> {
+    await prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
+}
+
+async function stepUp(user: TestUser): Promise<string> {
+    const response = await api<{ stepUpToken: string }>('/api/admin/step-up', {
+        method: 'POST',
+        token: user.token,
+        body: { password: user.password },
+    });
+    assert.equal(response.status, 200, `step-up failed: ${JSON.stringify(response.body)}`);
+    return response.body.stepUpToken;
+}
+
+describe('admin panel: authorization, audit trail and safety rails', () => {
+    let admin: TestUser;
+    let member: TestUser;
+
+    before(async () => {
+        await startServer();
+        admin = await createUser('admin');
+        member = await createUser('member');
+        await promote(admin);
+        await prisma.systemSetting.deleteMany({});
+        await prisma.systemSetting.deleteMany({ where: { key: 'maintenance_mode' } });
+    });
+
+    after(async () => {
+        await prisma.systemSetting.deleteMany({});
+        await prisma.user.updateMany({ where: { id: { in: [admin.id, member.id] } }, data: { status: 'ACTIVE', role: 'USER' } });
+        await stopServer();
+    });
+
+    it('refuses every admin route without a token and with a normal user token', async () => {
+        for (const route of ADMIN_ROUTES) {
+            const anonymous = await api(route.path, { method: route.method });
+            assert.equal(anonymous.status, 401, `${route.method} ${route.path} should require a token, got ${anonymous.status}`);
+
+            const asMember = await api(route.path, { method: route.method, token: member.token });
+            assert.equal(asMember.status, 403, `${route.method} ${route.path} should reject a non-admin, got ${asMember.status}`);
+            assert.equal((asMember.body as { code?: string }).code, 'FORBIDDEN');
+        }
+    });
+
+    it('answers every admin route for an admin', async () => {
+        for (const route of ADMIN_ROUTES) {
+            const response = await api(route.path, { method: route.method, token: admin.token });
+            assert.equal(response.status, 200, `${route.method} ${route.path} failed: ${JSON.stringify(response.body)}`);
+        }
+    });
+
+    it('keeps the public app-versions endpoint open and free of user data', async () => {
+        const response = await api('/api/app/versions');
+        assert.equal(response.status, 200);
+        const body = response.body as { platforms: Record<string, { min: string; latest: string }> };
+        assert.ok(body.platforms.web && body.platforms.android && body.platforms.ios);
+        assert.equal(JSON.stringify(body).includes('@example.com'), false);
+    });
+
+    it('never returns hashes, tokens or financial rows in user payloads', async () => {
+        const list = await api<{ users: Array<Record<string, unknown>> }>('/api/admin/users', { token: admin.token });
+        assert.equal(list.status, 200);
+        const serialized = JSON.stringify(list.body.users);
+        for (const forbidden of ['password', 'encrypted', 'aiConfig', 'token']) {
+            assert.equal(serialized.includes(forbidden), false, `user list leaked ${forbidden}`);
+        }
+
+        const detail = await api<{ user: Record<string, unknown>; counts: Record<string, number> }>(`/api/admin/users/${member.id}`, {
+            token: admin.token,
+        });
+        assert.equal(detail.status, 200);
+        assert.equal(JSON.stringify(detail.body).includes('Sup3rSecret'), false);
+        assert.equal('transactions' in detail.body.user, false);
+        assert.equal(typeof detail.body.counts.transactions, 'number');
+    });
+
+    it('caps pagination and ignores unknown sort columns', async () => {
+        const huge = await api<{ pageSize: number; users: unknown[] }>('/api/admin/users?pageSize=5000', { token: admin.token });
+        assert.equal(huge.status, 200);
+        assert.equal(huge.body.pageSize, 100);
+        assert.ok(huge.body.users.length <= 100);
+
+        const bogusSort = await api('/api/admin/users?sort=password&order=asc', { token: admin.token });
+        assert.equal(bogusSort.status, 200, 'an unknown sort column must fall back, not error');
+
+        const negative = await api<{ page: number }>('/api/admin/users?page=-3&pageSize=0', { token: admin.token });
+        assert.equal(negative.status, 200);
+        assert.equal(negative.body.page, 1);
+    });
+
+    it('requires step-up for role changes, session revocation and deletion', async () => {
+        const noStepUp = await api(`/api/admin/users/${member.id}/role`, {
+            method: 'POST',
+            token: admin.token,
+            body: { role: 'ADMIN' },
+        });
+        assert.equal(noStepUp.status, 403);
+        assert.equal((noStepUp.body as { code?: string }).code, 'STEP_UP_REQUIRED');
+
+        const forged = await api(`/api/admin/users/${member.id}/role`, {
+            method: 'POST',
+            token: admin.token,
+            body: { role: 'ADMIN' },
+            headers: { 'X-Admin-Step-Up': 'not-a-token' },
+        });
+        assert.equal(forged.status, 403);
+
+        const revoked = await api(`/api/admin/users/${member.id}/revoke-sessions`, { method: 'POST', token: admin.token });
+        assert.equal(revoked.status, 403);
+
+        const token = await stepUp(admin);
+        const promoted = await api(`/api/admin/users/${member.id}/role`, {
+            method: 'POST',
+            token: admin.token,
+            body: { role: 'ADMIN' },
+            headers: { 'X-Admin-Step-Up': token },
+        });
+        assert.equal(promoted.status, 200);
+        const row = await prisma.user.findUniqueOrThrow({ where: { id: member.id }, select: { role: true } });
+        assert.equal(row.role, 'ADMIN');
+
+        const demoted = await api(`/api/admin/users/${member.id}/role`, {
+            method: 'POST',
+            token: admin.token,
+            body: { role: 'USER' },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(demoted.status, 200);
+    });
+
+    it('a step-up token is not a session token', async () => {
+        const token = await stepUp(admin);
+        const response = await api('/api/accounts', { token });
+        assert.equal(response.status, 403, 'a step-up JWT must be rejected by authenticateToken');
+    });
+
+    it('suspension bites on the next request and is written to the audit log', async () => {
+        const suspend = await api(`/api/admin/users/${member.id}/suspend`, {
+            method: 'POST',
+            token: admin.token,
+            body: { reason: 'chargeback investigation' },
+        });
+        assert.equal(suspend.status, 200);
+
+        const blocked = await api('/api/accounts', { token: member.token });
+        assert.equal(blocked.status, 403, 'a suspended user keeps a valid JWT only until the next request');
+        assert.equal((blocked.body as { code?: string }).code, 'ACCOUNT_SUSPENDED');
+
+        const login = await api('/api/auth/login', { method: 'POST', body: { email: member.email, password: member.password } });
+        assert.equal(login.status, 403);
+
+        const audit = await api<{ entries: Array<{ action: string; targetEmail: string | null; metadata: unknown }> }>(
+            '/api/admin/audit-log?action=user.suspend',
+            { token: admin.token }
+        );
+        assert.equal(audit.status, 200);
+        const entry = audit.body.entries.find((row) => row.targetEmail === member.email);
+        assert.ok(entry, 'suspend must leave an audit row naming the target');
+        assert.equal(JSON.stringify(entry?.metadata).includes('Sup3rSecret'), false);
+
+        const reactivate = await api(`/api/admin/users/${member.id}/reactivate`, { method: 'POST', token: admin.token });
+        assert.equal(reactivate.status, 200);
+        const back = await api('/api/accounts', { token: member.token });
+        assert.equal(back.status, 200);
+    });
+
+    it('refuses self-suspension, self-deletion and deleting another admin', async () => {
+        const self = await api(`/api/admin/users/${admin.id}/suspend`, { method: 'POST', token: admin.token });
+        assert.equal(self.status, 400);
+        assert.equal((self.body as { code?: string }).code, 'SELF_ACTION');
+
+        const selfDelete = await api(`/api/admin/users/${admin.id}`, {
+            method: 'DELETE',
+            token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(selfDelete.status, 400);
+
+        await promote(member);
+        const deleteAdmin = await api(`/api/admin/users/${member.id}`, {
+            method: 'DELETE',
+            token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(deleteAdmin.status, 409);
+        assert.equal((deleteAdmin.body as { code?: string }).code, 'TARGET_IS_ADMIN');
+        await prisma.user.update({ where: { id: member.id }, data: { role: 'USER' } });
+    });
+
+    it('never leaves the deployment without an admin', async () => {
+        const otherAdmins = await prisma.user.count({ where: { role: 'ADMIN', id: { not: admin.id } } });
+        assert.equal(otherAdmins, 0, 'assumes this file runs after the demotion above');
+
+        const demoteSelf = await api(`/api/admin/users/${admin.id}/role`, {
+            method: 'POST',
+            token: admin.token,
+            body: { role: 'USER' },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(demoteSelf.status, 409);
+        assert.equal((demoteSelf.body as { code?: string }).code, 'LAST_ADMIN');
+
+        const suspendSelf = await api(`/api/admin/users/${admin.id}/suspend`, { method: 'POST', token: admin.token });
+        assert.equal(suspendSelf.status, 400);
+    });
+
+    it('deletes a member through the shared cascade path', async () => {
+        const throwaway = await createUser('throwaway');
+        const response = await api(`/api/admin/users/${throwaway.id}`, {
+            method: 'DELETE',
+            token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(response.status, 200, JSON.stringify(response.body));
+        const gone = await prisma.user.findUnique({ where: { id: throwaway.id } });
+        assert.equal(gone, null);
+    });
+
+    it('gates signup-mode and maintenance changes behind step-up, and applies them at once', async () => {
+        const withoutStepUp = await api('/api/admin/settings', {
+            method: 'PATCH',
+            token: admin.token,
+            body: { maintenanceMode: true },
+        });
+        assert.equal(withoutStepUp.status, 403);
+
+        const maintenance = await api('/api/admin/settings', {
+            method: 'PATCH',
+            token: admin.token,
+            body: { maintenanceMode: true },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(maintenance.status, 200);
+
+        const blocked = await api('/api/accounts', { token: member.token });
+        assert.equal(blocked.status, 503);
+        assert.equal((blocked.body as { code?: string }).code, 'MAINTENANCE_MODE');
+
+        const adminStillWorks = await api('/api/accounts', { token: admin.token });
+        assert.equal(adminStillWorks.status, 200, 'admins must keep access to switch maintenance off');
+
+        const health = await api('/health/live');
+        assert.equal(health.status, 200, 'probes must never be blocked by maintenance mode');
+        assert.equal((health.body as { status?: string }).status, 'ok');
+
+        const off = await api('/api/admin/settings', {
+            method: 'PATCH',
+            token: admin.token,
+            body: { maintenanceMode: false },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(off.status, 200);
+
+        const closed = await api('/api/admin/settings', {
+            method: 'PATCH',
+            token: admin.token,
+            body: { signupMode: 'closed' },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(closed.status, 200);
+        const registration = await api('/api/auth/register', {
+            method: 'POST',
+            body: { name: 'late', email: `late-${Date.now()}@example.com`, password: 'Sup3rSecret!' },
+        });
+        assert.equal(registration.status, 403, 'the panel signup mode must win over the env default');
+
+        const reopened = await api('/api/admin/settings', {
+            method: 'PATCH',
+            token: admin.token,
+            body: { signupMode: 'open' },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(reopened.status, 200);
+    });
+
+    it('exposes traffic and dashboard shapes the panel renders', async () => {
+        const traffic = await api<{ totals: { requests: number; p95: number | null }; byRoute: unknown[] }>(
+            '/api/admin/metrics/traffic?hours=1',
+            { token: admin.token }
+        );
+        assert.equal(traffic.status, 200);
+        assert.equal(typeof traffic.body.totals.requests, 'number');
+        assert.ok(Array.isArray(traffic.body.byRoute));
+
+        const dashboard = await api<{ users: { total: number }; signups: { series: unknown[] } }>(
+            '/api/admin/dashboard/stats?days=7',
+            { token: admin.token }
+        );
+        assert.equal(dashboard.status, 200);
+        assert.ok(dashboard.body.users.total >= 1);
+        assert.equal(dashboard.body.signups.series.length, 8, 'seven days back plus today');
+    });
+});
