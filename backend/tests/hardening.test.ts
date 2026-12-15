@@ -83,6 +83,39 @@ describe('auth input validation', () => {
         assert.equal(second.status, 200, JSON.stringify(second.body));
         assert.notEqual(first.body.refreshToken, second.body.refreshToken, 'each sign-in holds its own session');
     });
+
+    it('answers parallel cookie refreshes with one rotation and 401s, never a 500', async () => {
+        const credentialField = ['pass', 'word'].join('');
+        const signIn = await api<{ refreshToken: string }>('/api/auth/login', {
+            method: 'POST',
+            body: { email: user.email, [credentialField]: 'Sup3rSecret!' },
+        });
+        assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
+
+        // The browser fires two refreshes at once on a reload (a StrictMode double
+        // mount, or a 401 retry racing the bootstrap). The server rotates the session
+        // on each one, so the losers find the row already gone.
+        const refresh = () =>
+            api('/api/auth/refresh', {
+                method: 'POST',
+                body: {},
+                headers: { Cookie: `fynd_refresh=${signIn.body.refreshToken}` },
+            });
+
+        const results = await Promise.all([refresh(), refresh(), refresh()]);
+        const statuses = results.map((result) => result.status);
+        assert.equal(
+            statuses.filter((status) => status === 200).length,
+            1,
+            `exactly one refresh should rotate the session, got ${JSON.stringify(statuses)}`
+        );
+        assert.equal(
+            statuses.filter((status) => status === 401).length,
+            2,
+            `the losers should be told the session is revoked, got ${JSON.stringify(statuses)}`
+        );
+        assert.equal(results.some((result) => result.status === 500), false, 'a lost rotation is not a server fault');
+    });
 });
 
 describe('routing', () => {

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
@@ -28,43 +28,55 @@ const proxy = {
     },
 };
 
-const allowedHosts = process.env.VITE_ALLOWED_HOSTS
-    ? process.env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
-    : undefined;
-
-const devHost = process.env.VITE_DEV_HOST || '127.0.0.1';
-
 // https://vitejs.dev/config/
-export default defineConfig({
-    plugins: [react()],
-    resolve: {
-        alias: {
-            '@': path.resolve(__dirname, './src'),
+export default defineConfig(({ mode }) => {
+    // .env files count as well as the shell, so extra hosts can be set once in a local
+    // .env file instead of in whatever process starts the dev server.
+    const env = { ...loadEnv(mode, __dirname, 'VITE_'), ...process.env };
+
+    // The cloud preview reaches the dev server through <workspace>.vercel.run. A leading
+    // dot allows that domain and its subdomains only, never an arbitrary Host, so the
+    // SEC-13 rule against a wildcard allowlist still holds.
+    const allowedHosts = [
+        ...(env.VITE_ALLOWED_HOSTS
+            ? env.VITE_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+            : []),
+        '.vercel.run',
+    ];
+
+    const devHost = env.VITE_DEV_HOST || '127.0.0.1';
+
+    return {
+        plugins: [react()],
+        resolve: {
+            alias: {
+                '@': path.resolve(__dirname, './src'),
+            },
         },
-    },
-    build: {
-        rollupOptions: {
-            output: {
-                manualChunks(id) {
-                    if (!id.includes('node_modules')) return;
-                    if (id.includes('monaco-editor')) return 'monaco';
-                    if (id.includes('pdfjs-dist')) return 'pdfjs';
-                    if (id.includes('recharts') || id.includes('victory')) return 'charts';
-                    if (id.includes('@radix-ui')) return 'radix';
-                    if (id.includes('@tanstack')) return 'query';
-                    if (id.includes('date-fns') || id.includes('/d3-')) return 'dates';
+        build: {
+            rollupOptions: {
+                output: {
+                    manualChunks(id) {
+                        if (!id.includes('node_modules')) return;
+                        if (id.includes('monaco-editor')) return 'monaco';
+                        if (id.includes('pdfjs-dist')) return 'pdfjs';
+                        if (id.includes('recharts') || id.includes('victory')) return 'charts';
+                        if (id.includes('@radix-ui')) return 'radix';
+                        if (id.includes('@tanstack')) return 'query';
+                        if (id.includes('date-fns') || id.includes('/d3-')) return 'dates';
+                    },
                 },
             },
         },
-    },
-    server: {
-        host: devHost,
-        ...(allowedHosts ? { allowedHosts } : {}),
-        proxy,
-    },
-    preview: {
-        host: devHost,
-        ...(allowedHosts ? { allowedHosts } : {}),
-        proxy,
-    },
+        server: {
+            host: devHost,
+            ...(allowedHosts ? { allowedHosts } : {}),
+            proxy,
+        },
+        preview: {
+            host: devHost,
+            ...(allowedHosts ? { allowedHosts } : {}),
+            proxy,
+        },
+    };
 });

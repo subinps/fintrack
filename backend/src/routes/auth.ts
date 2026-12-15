@@ -1551,17 +1551,27 @@ router.post('/refresh', authLimiter, async (req, res) => {
             { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
         );
 
-        await prisma.$transaction([
-            prisma.session.delete({ where: { id: session.id } }),
-            prisma.session.create({
-                data: {
-                    userId: user.id,
-                    token: hashToken(rotatedRefreshToken),
-                    device: nextDevice,
-                    ip: nextIp,
-                },
-            }),
-        ]);
+        try {
+            await prisma.$transaction([
+                prisma.session.delete({ where: { id: session.id } }),
+                prisma.session.create({
+                    data: {
+                        userId: user.id,
+                        token: hashToken(rotatedRefreshToken),
+                        device: nextDevice,
+                        ip: nextIp,
+                    },
+                }),
+            ]);
+        } catch (error) {
+            // A refresh sent in parallel with this one already rotated the cookie away
+            // (the delete finds nothing left). That is a revoked session, not a server
+            // fault, so answer 401 like any other stale token.
+            if ((error as { code?: string }).code === 'P2025') {
+                return res.status(401).json({ error: 'Session expired or revoked' });
+            }
+            throw error;
+        }
 
         res.cookie(REFRESH_COOKIE, rotatedRefreshToken, refreshCookieOptions());
         return res.json({ accessToken, expiresIn: 900 });

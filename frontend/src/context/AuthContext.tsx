@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setTokens, clearTokens, getAccessToken, hasSessionHint } from '../lib/api';
+import api, { setTokens, clearTokens, getAccessToken, hasSessionHint, refreshAccessToken } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { clearStoredAiState } from '../hooks/useAiAgent';
 
@@ -83,8 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         return;
                     }
                     // Reload after the access token expired: try the HttpOnly cookie.
-                    const refreshed = await api.post('/auth/refresh', {});
-                    setTokens(refreshed.data.accessToken);
+                    await refreshAccessToken();
                 }
                 const me = await api.get('/auth/me');
                 setUser(me.data);

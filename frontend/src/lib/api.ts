@@ -67,6 +67,32 @@ export const clearTokens = () => {
     }
 };
 
+let refreshInFlight: Promise<string> | null = null;
+
+/**
+ * Exchanges the HttpOnly refresh cookie for a new access token.
+ *
+ * The server rotates the session on every refresh, so a second request sent in
+ * parallel with the same cookie presents an already-revoked token and fails.
+ * Every caller shares one in-flight request instead (React StrictMode mounts the
+ * auth bootstrap twice, and a 401 retry can race the bootstrap as well).
+ */
+export const refreshAccessToken = (): Promise<string> => {
+    if (!refreshInFlight) {
+        refreshInFlight = axios
+            .post(`${api.defaults.baseURL}/auth/refresh`, {}, { withCredentials: true })
+            .then((response) => {
+                const { accessToken } = response.data as { accessToken: string };
+                setAccessToken(accessToken);
+                return accessToken;
+            })
+            .finally(() => {
+                refreshInFlight = null;
+            });
+    }
+    return refreshInFlight;
+};
+
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     const token = getAccessToken();
     if (token && config.headers) {
@@ -102,14 +128,7 @@ api.interceptors.response.use(
 
             try {
                 // No token in the body: the browser sends the HttpOnly cookie instead.
-                const response = await axios.post(
-                    `${api.defaults.baseURL}/auth/refresh`,
-                    {},
-                    { withCredentials: true }
-                );
-
-                const { accessToken } = response.data;
-                setAccessToken(accessToken);
+                const accessToken = await refreshAccessToken();
 
                 processQueue(null, accessToken);
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;
