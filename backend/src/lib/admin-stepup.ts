@@ -16,7 +16,7 @@ import jwt from 'jsonwebtoken';
  */
 
 export const STEP_UP_HEADER = 'x-admin-step-up';
-export const STEP_UP_TTL_MS = 10 * 60 * 1000;
+export const STEP_UP_TTL_MS = 5 * 60 * 1000;
 
 interface StepUpClaims {
     sub: string;

@@ -66,10 +66,17 @@ const cache = new Map<string, CacheEntry>();
 async function readSetting<T>(key: string): Promise<T | null> {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as T | null;
-    const row = await prisma.systemSetting.findUnique({ where: { key } });
-    const value = row ? (row.value as T) : null;
-    cache.set(key, { value, at: Date.now() });
-    return value;
+    try {
+        const row = await prisma.systemSetting.findUnique({ where: { key } });
+        const value = row ? (row.value as T) : null;
+        cache.set(key, { value, at: Date.now() });
+        return value;
+    } catch (error) {
+        // A settings read must never take down the feature that consults it: fall
+        // back to the caller's default (env value, strictest limit, off) and log.
+        logger.warn({ err: error, key }, 'Could not read runtime setting; using default');
+        return null;
+    }
 }
 
 export async function setSetting(key: string, value: Prisma.InputJsonValue, updatedById?: string | null): Promise<void> {

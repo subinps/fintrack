@@ -1,0 +1,199 @@
+import { createContext, useCallback, useContext, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { adminApi, errorMessage, isStepUpRequired } from '@/lib/adminApi';
+
+/**
+ * Step-up ritual for destructive admin actions.
+ *
+ * One dialog, one job: prove the person is still the account holder. The token
+ * lives in memory for four and a half minutes (the server expires it at five) and
+ * is never written to storage, so closing the tab ends it.
+ */
+
+type StepUpContextValue = {
+    runWithStepUp: <T>(action: (stepUpToken: string) => Promise<T>) => Promise<T>;
+};
+
+const StepUpContext = createContext<StepUpContextValue | null>(null);
+
+interface PendingRequest {
+    resolve: (token: string) => void;
+    reject: (error: Error) => void;
+}
+
+export function StepUpProvider({ children, canUsePassword }: { children: ReactNode; canUsePassword: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [mode, setMode] = useState<'password' | 'otp'>(canUsePassword ? 'password' : 'otp');
+    const [password, setPassword] = useState('');
+    const [otp, setOtp] = useState('');
+    const [challengeId, setChallengeId] = useState<string | null>(null);
+    const [maskedEmail, setMaskedEmail] = useState<string>('');
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState<string | null>(null);
+    const pending = useRef<PendingRequest | null>(null);
+    const cached = useRef<{ token: string; expiresAt: number } | null>(null);
+
+    const validToken = () => (cached.current && cached.current.expiresAt > Date.now() ? cached.current.token : null);
+
+    const close = (error?: Error) => {
+        setOpen(false);
+        setBusy(false);
+        setPassword('');
+        setOtp('');
+        setMessage(null);
+        const request = pending.current;
+        pending.current = null;
+        if (request) request.reject(error ?? new Error('cancelled'));
+    };
+
+    const prompt = useCallback(() => {
+        return new Promise<string>((resolve, reject) => {
+            pending.current = { resolve, reject };
+            setOpen(true);
+            setMessage(null);
+            if (!canUsePassword) setMode('otp');
+        });
+    }, [canUsePassword]);
+
+    const runWithStepUp = useCallback(
+        async <T,>(action: (stepUpToken: string) => Promise<T>): Promise<T> => {
+            let token = validToken();
+            if (!token) token = await prompt();
+            try {
+                const result = await action(token);
+                return result;
+            } catch (error) {
+                if (!isStepUpRequired(error)) throw error;
+                cached.current = null;
+                const fresh = await prompt();
+                return action(fresh);
+            }
+        },
+        [prompt]
+    );
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        setBusy(true);
+        setMessage(null);
+        try {
+            const result = mode === 'password'
+                ? await adminApi.stepUp({ password })
+                : await adminApi.stepUp({ otp, challengeId: challengeId ?? undefined });
+            cached.current = { token: result.stepUpToken, expiresAt: new Date(result.expiresAt).getTime() };
+            const request = pending.current;
+            pending.current = null;
+            setOpen(false);
+            setBusy(false);
+            setPassword('');
+            setOtp('');
+            request?.resolve(result.stepUpToken);
+        } catch (error) {
+            setBusy(false);
+            setMessage(errorMessage(error, 'That did not work. Try again.'));
+        }
+    };
+
+    const sendCode = async () => {
+        setBusy(true);
+        setMessage(null);
+        try {
+            const result = await adminApi.requestOtp();
+            setChallengeId(result.challengeId);
+            setMaskedEmail(result.maskedEmail);
+            setMode('otp');
+            setMessage(`Code sent to ${result.maskedEmail}. It expires in 5 minutes.`);
+        } catch (error) {
+            setMessage(errorMessage(error, 'Could not send the code.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <StepUpContext.Provider value={{ runWithStepUp }}>
+            {children}
+            <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close(new Error('cancelled')))}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <ShieldCheck className="h-4 w-4 text-primary" aria-hidden />
+                            Confirm it&apos;s you
+                        </DialogTitle>
+                        <DialogDescription>
+                            This action changes access for a real person. Re-enter your credentials to continue.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form onSubmit={submit} className="space-y-4">
+                        {mode === 'password' ? (
+                            <div className="space-y-1.5">
+                                <Label htmlFor="admin-stepup-password">Your password</Label>
+                                <Input
+                                    id="admin-stepup-password"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    autoFocus
+                                    value={password}
+                                    onChange={(event) => setPassword(event.target.value)}
+                                    className="h-11"
+                                    required
+                                />
+                            </div>
+                        ) : (
+                            <div className="space-y-1.5">
+                                <Label htmlFor="admin-stepup-otp">
+                                    {maskedEmail ? `6-digit code sent to ${maskedEmail}` : '6-digit code from your email'}
+                                </Label>
+                                <Input
+                                    id="admin-stepup-otp"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    autoFocus
+                                    value={otp}
+                                    onChange={(event) => setOtp(event.target.value)}
+                                    className="h-11 font-mono tracking-[0.3em]"
+                                    placeholder="000000"
+                                    maxLength={6}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={sendCode}
+                                    className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                                    disabled={busy}
+                                >
+                                    {challengeId ? 'Send a new code' : 'Email me a code instead'}
+                                </button>
+                            </div>
+                        )}
+
+                        {message ? (
+                            <p className="text-sm text-muted-foreground" role="status">
+                                {message}
+                            </p>
+                        ) : null}
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                            <Button type="button" variant="ghost" onClick={() => close(new Error('cancelled'))} className="h-11">
+                                Cancel
+                            </Button>
+                            <Button type="submit" variant="cta" className="h-11" disabled={busy || (mode === 'otp' && otp.length < 4)}>
+                                {busy ? 'Checking…' : 'Confirm'}
+                            </Button>
+                        </div>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </StepUpContext.Provider>
+    );
+}
+
+export function useStepUp(): StepUpContextValue {
+    const value = useContext(StepUpContext);
+    if (!value) throw new Error('useStepUp must be used inside StepUpProvider');
+    return value;
+}

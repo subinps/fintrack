@@ -70,7 +70,13 @@ describe('PERF-03 database indexes & squashed baseline migration', () => {
             .readdirSync(migrationsDir, { withFileTypes: true })
             .filter((d) => d.isDirectory())
             .map((d) => d.name);
-        assert.deepEqual(dirs, ['00000000000000_init']);
+        // init stays the one squashed baseline; anything after it must be an additive, timestamped
+        // migration that sorts later, so a deployed database can be upgraded without a reset.
+        const sorted = [...dirs].sort();
+        assert.equal(sorted[0], '00000000000000_init', 'init must remain the first (squashed baseline) migration');
+        for (const name of sorted.slice(1)) {
+            assert.match(name, /^\d{14}_[a-z0-9_]+$/, `migration ${name} must be a timestamped migration that sorts after init`);
+        }
 
         const uniqueIdx = (await prisma.$queryRawUnsafe(
             `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'Account_userId_lower_name_type_key'`,
