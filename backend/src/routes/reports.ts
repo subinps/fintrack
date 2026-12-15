@@ -15,6 +15,10 @@ const date = (value: unknown, fallback: Date): Date => {
     return fallback;
 };
 
+/** A date-only `to` means the whole day, so postings made later that day stay in the window. */
+const endOfDay = (value: Date): Date =>
+    new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate(), 23, 59, 59, 999));
+
 /** First day of the user's calendar month, as a date-only value. */
 const monthStart = async (userId: string): Promise<Date> => {
     const zone = (await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
@@ -24,7 +28,7 @@ const monthStart = async (userId: string): Promise<Date> => {
 
 router.get('/pnl', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const to = date(req.query.to, new Date());
+        const to = endOfDay(date(req.query.to, new Date()));
         const from = date(req.query.from, await monthStart(req.user!.id));
         res.json(await profitAndLoss(req.user!.id, from, to, req.query.compare === 'true'));
     } catch (error) {
@@ -44,7 +48,7 @@ router.get('/balance-sheet', authenticateToken, async (req: AuthRequest, res) =>
 
 router.get('/cash-flow', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const to = date(req.query.to, new Date());
+        const to = endOfDay(date(req.query.to, new Date()));
         const from = date(req.query.from, await monthStart(req.user!.id));
         res.json(await cashFlow(req.user!.id, from, to));
     } catch (error) {
