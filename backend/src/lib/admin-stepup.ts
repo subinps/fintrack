@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
  *
  *     X-Admin-Step-Up: <token>
  *
- * The token is a signed JWT bound to one user id, expires in ten minutes and is
+ * The token is a signed JWT bound to one user id, expires in five minutes and is
  * rejected by every route except the step-up guard, so it cannot stand in for an
  * access token.
  */

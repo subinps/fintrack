@@ -133,7 +133,8 @@ export const adminApi = {
     me: async (): Promise<AdminIdentity> => (await api.get('/admin/me')).data,
     stepUp: async (body: { password?: string; otp?: string; challengeId?: string }) =>
         (await api.post<{ stepUpToken: string; expiresAt: string }>('/admin/step-up', body)).data,
-    requestOtp: async () => (await api.post<{ challengeId: string; maskedEmail: string }>('/admin/step-up/otp')).data,
+    requestOtp: async () =>
+        (await api.post<{ challengeId: string; maskedEmail: string; expiresInSeconds: number }>('/admin/step-up/otp')).data,
     dashboard: async (days = 30): Promise<DashboardStats> => (await api.get('/admin/dashboard/stats', { params: { days } })).data,
     users: async (params: { page?: number; pageSize?: number; search?: string; role?: string; status?: string; sort?: string; order?: string }): Promise<AdminUserPage> =>
         (await api.get('/admin/users', { params })).data,

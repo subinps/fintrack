@@ -106,7 +106,7 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
             setChallengeId(result.challengeId);
             setMaskedEmail(result.maskedEmail);
             setMode('otp');
-            setMessage(`Code sent to ${result.maskedEmail}. It expires in 5 minutes.`);
+            setMessage(`Code sent to ${result.maskedEmail}. It expires in ${Math.round(result.expiresInSeconds / 60)} minutes.`);
         } catch (error) {
             setMessage(errorMessage(error, 'Could not send the code.'));
         } finally {

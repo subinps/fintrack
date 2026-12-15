@@ -16,3 +16,4 @@ User-facing changes to fynd.money. Newest first.
 
 - Reloading the app while signed in could sign you out: two refresh requests fired in parallel with the same cookie, one of them lost the rotation race and answered 500, and the app cleared the session. The browser now shares one refresh request, and the server answers a lost rotation with 401 instead of 500.
 - The admin panel's route table and user list were cut off on a phone: long API paths now wrap, the decorative chevron column hides below `sm`, and the "last active" column no longer spans off screen at 390 px.
+- The step-up dialog said the emailed code expires in 5 minutes while the code actually lasts 10. It now shows the expiry the API returns.
