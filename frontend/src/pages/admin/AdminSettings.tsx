@@ -209,7 +209,7 @@ export function AdminSettings() {
                 </p>
                 <ul className="mt-3 flex flex-wrap gap-2">
                     {data.adminAllowedIps.length === 0 ? (
-                        <li className="text-xs text-muted-foreground">No restriction — any network can reach the panel (still requires an ADMIN account).</li>
+                        <li className="text-xs text-muted-foreground">No IP restriction: any network can reach the panel (still requires an ADMIN account).</li>
                     ) : (
                         data.adminAllowedIps.map((ip) => (
                             <li key={ip} className="mono rounded-full border border-border/60 px-2.5 py-1 text-[11px] text-foreground">

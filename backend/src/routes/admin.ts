@@ -27,9 +27,15 @@ import {
 } from '../lib/admin-settings';
 import { getSignupMode } from '../lib/auth-users';
 import { deleteUserAccount } from '../lib/delete-user-account';
-import { attachmentRoot, attachmentStorageProvider } from '../lib/attachment-store';
-import { getTrafficSummary, pruneMetrics } from '../lib/admin-metrics';
-import { queueHealth } from '../lib/queue';
+import {
+    attachmentRoot,
+    attachmentStorageProvider,
+    getR2ConfigSummary,
+    inspectLocalDiskAttachments,
+    probeR2Storage,
+} from '../lib/attachment-store';
+import { flushMetrics, getTrafficSummary, pendingMetricCount, pruneMetrics } from '../lib/admin-metrics';
+import { QUEUES, enqueue, isQueueStarted, queueDetails, queueHealth, type QueueName } from '../lib/queue';
 import { queueEmail } from '../services/email-queue';
 import { renderAuthEmail } from '../lib/email';
 import { extractClientIp } from '../lib/session-device';
@@ -225,17 +231,47 @@ router.get('/dashboard/stats', async (req, res) => {
     const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const monthStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    const [totalUsers, verifiedUsers, suspendedUsers, activeUsers, emailUsers, googleUsers, storage] = await Promise.all([
+    const [
+        totalUsers,
+        verifiedUsers,
+        suspendedUsers,
+        activeUsers,
+        emailUsers,
+        googleUsers,
+        aiConfiguredUsers,
+        storage,
+        dbSnapshot,
+    ] = await Promise.all([
         prisma.user.count(),
         prisma.user.count({ where: { isVerified: true } }),
         prisma.user.count({ where: { status: 'SUSPENDED' } }),
         prisma.user.count({ where: { status: 'ACTIVE' } }),
         prisma.user.count({ where: { hasPassword: true } }),
         prisma.user.count({ where: { hasPassword: false } }),
+        prisma.user.count({ where: { aiConfigEncrypted: { not: null } } }),
         prisma.attachment.aggregate({ _sum: { sizeBytes: true }, _count: { _all: true } }),
+        getDatabaseSummarySnapshot(),
     ]);
 
-    const [dau, wau, mau, signupsRaw, devices, recentAudit] = await Promise.all([
+    const [
+        dau,
+        wau,
+        mau,
+        signupsRaw,
+        devices,
+        recentAudit,
+        transactionsTotal,
+        transactions24h,
+        draftsCount,
+        accountsTotal,
+        splitGroupsTotal,
+        automationsTotal,
+        automationRuns24h,
+        automationFailures24h,
+        activeSessions,
+        activePersonalTokens,
+        activeWebhooks,
+    ] = await Promise.all([
         activeUsersInWindow(dayStart),
         activeUsersInWindow(weekStart),
         activeUsersInWindow(monthStart),
@@ -247,6 +283,17 @@ router.get('/dashboard/stats', async (req, res) => {
             ORDER BY 1 ASC`,
         prisma.pushToken.groupBy({ by: ['platform'], _count: { _all: true } }),
         prisma.adminAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, action: true, actorEmail: true, createdAt: true } }),
+        prisma.transaction.count({ where: { deletedAt: null } }),
+        prisma.transaction.count({ where: { deletedAt: null, createdAt: { gte: dayStart } } }),
+        prisma.transaction.count({ where: { deletedAt: null, status: 'DRAFT' } }),
+        prisma.account.count(),
+        prisma.splitGroup.count(),
+        prisma.automation.count({ where: { archivedAt: null } }),
+        prisma.automationRun.count({ where: { createdAt: { gte: dayStart } } }),
+        prisma.automationRun.count({ where: { createdAt: { gte: dayStart }, status: 'FAILED' } }),
+        prisma.session.count({ where: { lastActive: { gte: dayStart } } }),
+        prisma.personalAccessToken.count({ where: { revokedAt: null } }),
+        prisma.webhookEndpoint.count({ where: { enabled: true } }),
     ]);
 
     const [traffic, queue, signupsToday, toolCallsToday, toolFailuresToday] = await Promise.all([
@@ -256,6 +303,8 @@ router.get('/dashboard/stats', async (req, res) => {
         prisma.mcpAuditLog.count({ where: { createdAt: { gte: dayStart } } }),
         prisma.mcpAuditLog.count({ where: { createdAt: { gte: dayStart }, status: { not: 'OK' } } }),
     ]);
+
+    const r2Summary = getR2ConfigSummary();
 
     res.json({
         range: { days, from: since.toISOString(), to: now.toISOString() },
@@ -267,6 +316,7 @@ router.get('/dashboard/stats', async (req, res) => {
             errors: traffic.totals.errors,
             errorRate: traffic.totals.errorRate,
             p95: traffic.totals.p95,
+            pendingMetrics: pendingMetricCount(),
             queue,
             aiToolCalls: toolCallsToday,
             aiToolFailures: toolFailuresToday,
@@ -280,12 +330,29 @@ router.get('/dashboard/stats', async (req, res) => {
             wau,
             mau,
         },
+        engagement: {
+            transactionsTotal,
+            transactions24h,
+            draftsCount,
+            accountsTotal,
+            splitGroupsTotal,
+            automationsTotal,
+            automationRuns24h,
+            automationFailures24h,
+            aiConfiguredUsers,
+            activeSessions,
+            activePersonalTokens,
+            activeWebhooks,
+        },
+        database: dbSnapshot,
         signups: {
             series: fillDailySeries(since, now, signupsRaw.map((row) => ({ day: new Date(row.day), count: Number(row.count) }))),
             registeredByMethod: { email: emailUsers, google: googleUsers },
         },
         platforms: devices.map((row) => ({ platform: row.platform, devices: row._count._all })),
         storage: {
+            provider: attachmentStorageProvider(),
+            r2Configured: r2Summary.configured,
             totalBytes: storage._sum.sizeBytes ?? 0,
             attachmentCount: storage._count._all,
         },
@@ -304,6 +371,74 @@ async function activeUsersInWindow(since: Date): Promise<number> {
         FROM "Session"
         WHERE "lastActive" >= ${since}`;
     return rows[0]?.count ?? 0;
+}
+
+async function getDatabaseSummarySnapshot(): Promise<{
+    sizeBytes: number | null;
+    tableCount: number;
+    activeConnections: number;
+    idleConnections: number;
+    waitingConnections: number;
+    maxConnections: number | null;
+    cacheHitRatio: number | null;
+}> {
+    try {
+        const [sizeRows, statRows, connRows, maxRows, tableRows] = await Promise.all([
+            prisma.$queryRaw<Array<{ sizeBytes: bigint | number }>>`
+                SELECT pg_database_size(current_database())::bigint AS "sizeBytes"`,
+            prisma.$queryRaw<Array<{ blksHit: bigint | number; blksRead: bigint | number }>>`
+                SELECT blks_hit::bigint AS "blksHit", blks_read::bigint AS "blksRead"
+                FROM pg_stat_database
+                WHERE datname = current_database()`,
+            prisma.$queryRaw<Array<{ state: string | null; waitEventType: string | null; count: number }>>`
+                SELECT state, wait_event_type AS "waitEventType", COUNT(*)::int AS count
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                GROUP BY state, wait_event_type`,
+            prisma.$queryRaw<Array<{ setting: string }>>`
+                SELECT setting FROM pg_settings WHERE name = 'max_connections'`,
+            prisma.$queryRaw<Array<{ count: number }>>`
+                SELECT COUNT(*)::int AS count
+                FROM pg_stat_user_tables
+                WHERE schemaname IN ('public', 'pgboss')`,
+        ]);
+
+        const sizeBytes = Number(sizeRows[0]?.sizeBytes ?? 0);
+        const hits = Number(statRows[0]?.blksHit ?? 0);
+        const reads = Number(statRows[0]?.blksRead ?? 0);
+        const cacheHitRatio = hits + reads > 0 ? Number(((hits / (hits + reads)) * 100).toFixed(2)) : null;
+
+        let activeConnections = 0;
+        let idleConnections = 0;
+        let waitingConnections = 0;
+        for (const row of connRows) {
+            if (row.state === 'active') activeConnections += row.count;
+            else if (row.state === 'idle') idleConnections += row.count;
+            if (row.waitEventType === 'Lock') waitingConnections += row.count;
+        }
+        const maxConnections = maxRows[0]?.setting ? Number.parseInt(maxRows[0].setting, 10) : null;
+
+        return {
+            sizeBytes,
+            tableCount: tableRows[0]?.count ?? 0,
+            activeConnections,
+            idleConnections,
+            waitingConnections,
+            maxConnections: Number.isFinite(maxConnections) ? maxConnections : null,
+            cacheHitRatio,
+        };
+    } catch (err) {
+        logger.warn({ err }, 'database summary snapshot query failed');
+        return {
+            sizeBytes: null,
+            tableCount: 0,
+            activeConnections: 0,
+            idleConnections: 0,
+            waitingConnections: 0,
+            maxConnections: null,
+            cacheHitRatio: null,
+        };
+    }
 }
 
 function fillDailySeries(from: Date, to: Date, rows: Array<{ day: Date; count: number }>) {
@@ -329,12 +464,18 @@ router.get('/users', async (req, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
     const role = req.query.role === 'ADMIN' || req.query.role === 'USER' ? req.query.role : undefined;
     const status = req.query.status === 'ACTIVE' || req.query.status === 'SUSPENDED' ? req.query.status : undefined;
+    const verified = req.query.verified === 'true' ? true : req.query.verified === 'false' ? false : undefined;
+    const authMethod = req.query.authMethod === 'email' || req.query.authMethod === 'google' ? req.query.authMethod : undefined;
+    const automationPaused = req.query.automationPaused === 'true' ? true : req.query.automationPaused === 'false' ? false : undefined;
     const sortKey = typeof req.query.sort === 'string' && req.query.sort in userSortFields ? (req.query.sort as keyof typeof userSortFields) : 'createdAt';
     const order = req.query.order === 'asc' ? 'asc' : 'desc';
 
     const where: Prisma.UserWhereInput = {
         ...(role ? { role } : {}),
         ...(status ? { status } : {}),
+        ...(typeof verified === 'boolean' ? { isVerified: verified } : {}),
+        ...(authMethod === 'email' ? { hasPassword: true } : authMethod === 'google' ? { hasPassword: false } : {}),
+        ...(typeof automationPaused === 'boolean' ? { automationPaused } : {}),
         ...(search
             ? {
                   OR: [
@@ -360,6 +501,7 @@ router.get('/users', async (req, res) => {
                 status: true,
                 isVerified: true,
                 hasPassword: true,
+                automationPaused: true,
                 createdAt: true,
                 suspendedAt: true,
                 suspendedReason: true,
@@ -400,6 +542,7 @@ router.get('/users/:id', async (req, res) => {
             status: true,
             isVerified: true,
             hasPassword: true,
+            automationPaused: true,
             createdAt: true,
             suspendedAt: true,
             suspendedReason: true,
@@ -408,7 +551,18 @@ router.get('/users/:id', async (req, res) => {
     });
     if (!user) return error(res, 404, 'User not found', 'NOT_FOUND');
 
-    const [accounts, transactions, attachments, sessions, tokens, aiUsage] = await Promise.all([
+    const [
+        accounts,
+        transactions,
+        attachments,
+        sessions,
+        tokens,
+        aiUsage,
+        automations,
+        recurringRules,
+        splitGroups,
+        unreadNotifications,
+    ] = await Promise.all([
         prisma.account.count({ where: { userId: id } }),
         prisma.transaction.count({ where: { userId: id } }),
         prisma.attachment.aggregate({ where: { userId: id }, _sum: { sizeBytes: true }, _count: { _all: true } }),
@@ -420,6 +574,10 @@ router.get('/users/:id', async (req, res) => {
         }),
         prisma.personalAccessToken.count({ where: { userId: id } }),
         prisma.mcpAuditLog.count({ where: { userId: id } }),
+        prisma.automation.count({ where: { userId: id, archivedAt: null } }),
+        prisma.recurringRule.count({ where: { userId: id, deletedAt: null } }),
+        prisma.splitMember.count({ where: { userId: id } }),
+        prisma.notification.count({ where: { userId: id, readAt: null } }),
     ]);
 
     res.json({
@@ -436,6 +594,10 @@ router.get('/users/:id', async (req, res) => {
             sessions: sessions.length,
             personalAccessTokens: tokens,
             aiToolCalls: aiUsage,
+            automations,
+            recurringRules,
+            splitGroups,
+            unreadNotifications,
         },
         sessions: sessions.map((row) => ({
             ...row,
@@ -555,6 +717,58 @@ router.post('/users/:id/revoke-sessions', adminSensitiveLimiter, requireStepUp, 
         req,
     });
     res.json({ ok: true, revoked: result.count });
+});
+
+router.post('/users/:id/verify', async (req: AuthRequest, res) => {
+    const actor = admin(req);
+    const targetId = String(req.params.id);
+    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, isVerified: true } });
+    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
+
+    if (!target.isVerified) {
+        await prisma.user.update({
+            where: { id: target.id },
+            data: { isVerified: true, verificationToken: null, verificationTokenExpiry: null },
+        });
+        await recordAdminAudit({
+            actor,
+            action: 'user.verify',
+            targetType: 'user',
+            targetId: target.id,
+            targetUserId: target.id,
+            targetEmail: target.email,
+            req,
+        });
+    }
+    res.json({ ok: true, isVerified: true });
+});
+
+const automationsToggleSchema = z.object({ paused: z.boolean() });
+
+router.post('/users/:id/automations', async (req: AuthRequest, res) => {
+    const actor = admin(req);
+    const targetId = String(req.params.id);
+    const parsed = automationsToggleSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return error(res, 400, 'paused boolean is required', 'VALIDATION_ERROR');
+
+    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, automationPaused: true } });
+    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
+
+    await prisma.user.update({
+        where: { id: target.id },
+        data: { automationPaused: parsed.data.paused },
+    });
+    await recordAdminAudit({
+        actor,
+        action: 'user.automations_toggle',
+        targetType: 'user',
+        targetId: target.id,
+        targetUserId: target.id,
+        targetEmail: target.email,
+        metadata: { paused: parsed.data.paused },
+        req,
+    });
+    res.json({ ok: true, automationPaused: parsed.data.paused });
 });
 
 router.delete('/users/:id', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
@@ -704,54 +918,374 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
     res.json({ ok: true, changed });
 });
 
-/** Run retention now instead of waiting for the nightly sweep. */
+const retentionRunSchema = z.object({
+    scopes: z.array(z.enum(['metrics', 'audit', 'sessions', 'otp', 'oauth'])).min(1).max(5).optional(),
+});
+
+/** Run retention & DB hygiene now instead of waiting for the nightly sweep. */
 router.post('/retention/run', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
     const actor = admin(req);
+    const parsed = retentionRunSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return error(res, 400, 'Invalid retention scopes', 'VALIDATION_ERROR');
+
+    const scopes = new Set(parsed.data.scopes ?? ['metrics', 'otp', 'sessions', 'oauth']);
     const retention = await getRetention();
-    const removed = await pruneMetrics(retention.metricsDays);
+    const now = new Date();
+
+    const metricsRemoved = scopes.has('metrics') ? await pruneMetrics(retention.metricsDays, now) : 0;
+    let auditRemoved = 0;
+    let sessionsRemoved = 0;
+    let otpRemoved = 0;
+    let oauthRemoved = 0;
+
+    if (scopes.has('audit')) {
+        const auditCutoff = new Date(now.getTime() - retention.auditDays * 24 * 60 * 60 * 1000);
+        auditRemoved = (await prisma.adminAuditLog.deleteMany({ where: { createdAt: { lt: auditCutoff } } })).count;
+    }
+    if (scopes.has('sessions')) {
+        const staleCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+        sessionsRemoved = (await prisma.session.deleteMany({ where: { lastActive: { lt: staleCutoff } } })).count;
+    }
+    if (scopes.has('otp')) {
+        const consumedCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        otpRemoved = (
+            await prisma.otpChallenge.deleteMany({
+                where: { OR: [{ expiresAt: { lt: now } }, { consumedAt: { not: null, lt: consumedCutoff } }] },
+            })
+        ).count;
+    }
+    if (scopes.has('oauth')) {
+        const [codes, refreshes] = await Promise.all([
+            prisma.mcpOAuthCode.deleteMany({ where: { expiresAt: { lt: now } } }),
+            prisma.mcpOAuthRefreshToken.deleteMany({ where: { expiresAt: { lt: now } } }),
+        ]);
+        oauthRemoved = codes.count + refreshes.count;
+    }
+
     await recordAdminAudit({
         actor,
         action: 'settings.update',
         targetType: 'system',
         targetId: 'retention',
-        metadata: { ranRetention: true, metricsRemoved: removed, metricsDays: retention.metricsDays },
+        metadata: {
+            ranRetention: true,
+            scopes: [...scopes],
+            metricsRemoved,
+            auditRemoved,
+            sessionsRemoved,
+            otpRemoved,
+            oauthRemoved,
+            metricsDays: retention.metricsDays,
+        },
         req,
     });
-    res.json({ ok: true, metricsRemoved: removed });
+    res.json({ ok: true, metricsRemoved, auditRemoved, sessionsRemoved, otpRemoved, oauthRemoved });
 });
 
-/* ------------------------------------------------------- traffic and storage */
+/* ------------------------------------------------------- traffic, queues, db and storage */
 
 router.get('/metrics/traffic', async (req, res) => {
     const hours = parsePositiveInt(req.query.hours, 24, 168, 1);
     const to = new Date();
     const from = new Date(to.getTime() - hours * 60 * 60 * 1000);
     const summary = await getTrafficSummary(from, to);
-    res.json(summary);
+    res.json({ ...summary, pendingInMemory: pendingMetricCount() });
 });
 
-router.get('/storage', async (_req, res) => {
-    const [totals, perUser, disk] = await Promise.all([
-        prisma.attachment.aggregate({ _sum: { sizeBytes: true }, _count: { _all: true } }),
-        prisma.attachment.groupBy({
-            by: ['userId'],
-            _sum: { sizeBytes: true },
+router.post('/metrics/flush', async (req: AuthRequest, res) => {
+    const actor = admin(req);
+    const flushed = await flushMetrics();
+    await recordAdminAudit({
+        actor,
+        action: 'metrics.flush',
+        targetType: 'system',
+        targetId: 'metrics',
+        metadata: { flushed },
+        req,
+    });
+    res.json({ ok: true, flushed });
+});
+
+router.post('/queues/:name/trigger', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+    const actor = admin(req);
+    const name = String(req.params.name);
+    const validQueues = new Set<string>(Object.values(QUEUES));
+    if (!validQueues.has(name)) {
+        return error(res, 400, 'Unknown queue name', 'VALIDATION_ERROR');
+    }
+    if (!isQueueStarted()) {
+        return error(res, 409, 'Job queue worker is not running in this process.', 'QUEUE_NOT_RUNNING');
+    }
+    const jobId = await enqueue(name as QueueName, { triggeredByAdmin: actor.id });
+    if (!jobId) {
+        return error(res, 500, 'Failed to enqueue job', 'QUEUE_ERROR');
+    }
+    await recordAdminAudit({
+        actor,
+        action: 'queue.trigger',
+        targetType: 'system',
+        targetId: name,
+        metadata: { queue: name, jobId },
+        req,
+    });
+    res.json({ ok: true, queue: name, jobId });
+});
+
+router.get('/database', async (_req, res) => {
+    const now = new Date();
+    const dayStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const staleSessionCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const [
+        summary,
+        engineInfo,
+        tablesRaw,
+        transactions,
+        draftTransactions,
+        transactions24h,
+        transactions7d,
+        accounts,
+        categories,
+        budgets,
+        goals,
+        splitGroups,
+        splitExpenses,
+        automations,
+        activeAutomations,
+        automationRuns24h,
+        automationFailures24h,
+        recurringRules,
+        activeRecurringRules,
+        sessions,
+        staleSessions,
+        otpChallenges,
+        expiredOtpChallenges,
+        personalAccessTokens,
+        mcpOAuthClients,
+        mcpOAuthCodes,
+        expiredMcpCodes,
+        notifications,
+        unreadNotifications,
+        webhookEndpoints,
+        aiConfiguredUsers,
+        topMcpToolsRaw,
+    ] = await Promise.all([
+        getDatabaseSummarySnapshot(),
+        prisma.$queryRaw<Array<{ dbName: string; version: string; commits: bigint | number; rollbacks: bigint | number; deadlocks: bigint | number }>>`
+            SELECT
+                current_database() AS "dbName",
+                version() AS "version",
+                COALESCE(d.xact_commit, 0)::bigint AS "commits",
+                COALESCE(d.xact_rollback, 0)::bigint AS "rollbacks",
+                COALESCE(d.deadlocks, 0)::bigint AS "deadlocks"
+            FROM pg_stat_database d
+            WHERE d.datname = current_database()
+        `.catch(() => []),
+        prisma.$queryRaw<
+            Array<{
+                schema: string;
+                table: string;
+                liveRows: bigint | number;
+                deadRows: bigint | number;
+                tableBytes: bigint | number;
+                indexBytes: bigint | number;
+                totalBytes: bigint | number;
+                lastVacuum: Date | null;
+                lastAutovacuum: Date | null;
+                lastAnalyze: Date | null;
+            }>
+        >`
+            SELECT
+                schemaname AS "schema",
+                relname AS "table",
+                n_live_tup::bigint AS "liveRows",
+                n_dead_tup::bigint AS "deadRows",
+                pg_relation_size(relid)::bigint AS "tableBytes",
+                pg_indexes_size(relid)::bigint AS "indexBytes",
+                pg_total_relation_size(relid)::bigint AS "totalBytes",
+                last_vacuum AS "lastVacuum",
+                last_autovacuum AS "lastAutovacuum",
+                last_analyze AS "lastAnalyze"
+            FROM pg_stat_user_tables
+            WHERE schemaname IN ('public', 'pgboss')
+            ORDER BY pg_total_relation_size(relid) DESC
+            LIMIT 35
+        `.catch(() => []),
+        prisma.transaction.count({ where: { deletedAt: null } }),
+        prisma.transaction.count({ where: { deletedAt: null, status: 'DRAFT' } }),
+        prisma.transaction.count({ where: { deletedAt: null, createdAt: { gte: dayStart } } }),
+        prisma.transaction.count({ where: { deletedAt: null, createdAt: { gte: weekStart } } }),
+        prisma.account.count(),
+        prisma.category.count(),
+        prisma.budget.count(),
+        prisma.goal.count(),
+        prisma.splitGroup.count(),
+        prisma.splitExpense.count(),
+        prisma.automation.count({ where: { archivedAt: null } }),
+        prisma.automation.count({ where: { archivedAt: null, isActive: true } }),
+        prisma.automationRun.count({ where: { createdAt: { gte: dayStart } } }),
+        prisma.automationRun.count({ where: { createdAt: { gte: dayStart }, status: 'FAILED' } }),
+        prisma.recurringRule.count({ where: { deletedAt: null } }),
+        prisma.recurringRule.count({ where: { deletedAt: null, isActive: true } }),
+        prisma.session.count(),
+        prisma.session.count({ where: { lastActive: { lt: staleSessionCutoff } } }),
+        prisma.otpChallenge.count(),
+        prisma.otpChallenge.count({ where: { expiresAt: { lt: now } } }),
+        prisma.personalAccessToken.count({ where: { revokedAt: null } }),
+        prisma.mcpOAuthClient.count(),
+        prisma.mcpOAuthCode.count(),
+        prisma.mcpOAuthCode.count({ where: { expiresAt: { lt: now } } }),
+        prisma.notification.count(),
+        prisma.notification.count({ where: { readAt: null } }),
+        prisma.webhookEndpoint.count({ where: { enabled: true } }),
+        prisma.user.count({ where: { aiConfigEncrypted: { not: null } } }),
+        prisma.mcpAuditLog.groupBy({
+            by: ['tool'],
             _count: { _all: true },
-            orderBy: { _sum: { sizeBytes: 'desc' } },
-            take: 10,
+            where: { createdAt: { gte: weekStart } },
+            orderBy: { _count: { tool: 'desc' } },
+            take: 8,
         }),
-        diskUsage(),
     ]);
+
+    const engine = engineInfo[0];
+    const tables = tablesRaw.map((row) => ({
+        schema: row.schema,
+        table: row.table,
+        liveRows: Number(row.liveRows ?? 0),
+        deadRows: Number(row.deadRows ?? 0),
+        tableBytes: Number(row.tableBytes ?? 0),
+        indexBytes: Number(row.indexBytes ?? 0),
+        totalBytes: Number(row.totalBytes ?? 0),
+        lastVacuum: row.lastVacuum ? row.lastVacuum.toISOString() : null,
+        lastAutovacuum: row.lastAutovacuum ? row.lastAutovacuum.toISOString() : null,
+        lastAnalyze: row.lastAnalyze ? row.lastAnalyze.toISOString() : null,
+    }));
+
+    const totalTableBytes = tables.reduce((sum, t) => sum + t.tableBytes, 0);
+    const totalIndexBytes = tables.reduce((sum, t) => sum + t.indexBytes, 0);
+    const totalDeadTuples = tables.reduce((sum, t) => sum + t.deadRows, 0);
+
+    res.json({
+        engine: {
+            dbName: engine?.dbName ?? 'postgres',
+            version: engine?.version?.split(',')[0] ?? 'PostgreSQL',
+            databaseBytes: summary.sizeBytes,
+            tableBytes: totalTableBytes,
+            indexBytes: totalIndexBytes,
+            deadTuples: totalDeadTuples,
+            cacheHitRatio: summary.cacheHitRatio,
+            commits: Number(engine?.commits ?? 0),
+            rollbacks: Number(engine?.rollbacks ?? 0),
+            deadlocks: Number(engine?.deadlocks ?? 0),
+            connections: {
+                active: summary.activeConnections,
+                idle: summary.idleConnections,
+                waiting: summary.waitingConnections,
+                max: summary.maxConnections,
+            },
+        },
+        tables,
+        volumes: {
+            transactions,
+            draftTransactions,
+            transactions24h,
+            transactions7d,
+            accounts,
+            categories,
+            budgets,
+            goals,
+            splitGroups,
+            splitExpenses,
+            automations,
+            activeAutomations,
+            automationRuns24h,
+            automationFailures24h,
+            recurringRules,
+            activeRecurringRules,
+            sessions,
+            staleSessions,
+            otpChallenges,
+            expiredOtpChallenges,
+            personalAccessTokens,
+            mcpOAuthClients,
+            mcpOAuthCodes,
+            expiredMcpCodes,
+            notifications,
+            unreadNotifications,
+            webhookEndpoints,
+            aiConfiguredUsers,
+        },
+        topMcpTools: topMcpToolsRaw.map((row) => ({ tool: row.tool, calls: row._count._all })),
+    });
+});
+
+router.get('/storage', async (req, res) => {
+    const forceProbe = req.query.refresh === '1';
+    const [totals, perUser, byMime, txLinkedCount, splitLinkedCount, unlinkedCount, missingKeyCount, disk, localDiskFiles, r2] =
+        await Promise.all([
+            prisma.attachment.aggregate({ _sum: { sizeBytes: true }, _count: { _all: true } }),
+            prisma.attachment.groupBy({
+                by: ['userId'],
+                _sum: { sizeBytes: true },
+                _count: { _all: true },
+                orderBy: { _sum: { sizeBytes: 'desc' } },
+                take: 10,
+            }),
+            prisma.attachment.groupBy({
+                by: ['mimeType'],
+                _sum: { sizeBytes: true },
+                _count: { _all: true },
+                orderBy: { _sum: { sizeBytes: 'desc' } },
+            }),
+            prisma.attachment.count({ where: { transactionId: { not: null } } }),
+            prisma.attachment.count({ where: { splitExpenseId: { not: null } } }),
+            prisma.attachment.count({ where: { transactionId: null, splitExpenseId: null } }),
+            prisma.attachment.count({ where: { storageKey: null } }),
+            diskUsage(),
+            inspectLocalDiskAttachments(),
+            probeR2Storage({ force: forceProbe }),
+        ]);
+
+    const userIds = perUser.map((row) => row.userId);
+    const userRows = userIds.length
+        ? await prisma.user.findMany({
+              where: { id: { in: userIds } },
+              select: { id: true, email: true, name: true, status: true },
+          })
+        : [];
+    const userMap = new Map(userRows.map((u) => [u.id, u]));
+
     res.json({
         provider: attachmentStorageProvider(),
         totalBytes: totals._sum.sizeBytes ?? 0,
         attachmentCount: totals._count._all,
-        topUsers: perUser.map((row) => ({
-            userId: row.userId,
+        byMimeType: byMime.map((row) => ({
+            mimeType: row.mimeType,
             bytes: row._sum.sizeBytes ?? 0,
-            attachments: row._count._all,
+            count: row._count._all,
         })),
+        linking: {
+            transactionLinked: txLinkedCount,
+            splitLinked: splitLinkedCount,
+            unlinked: unlinkedCount,
+            missingStorageKey: missingKeyCount,
+        },
+        topUsers: perUser.map((row) => {
+            const owner = userMap.get(row.userId);
+            return {
+                userId: row.userId,
+                email: owner?.email ?? null,
+                name: owner?.name ?? null,
+                status: owner?.status ?? null,
+                bytes: row._sum.sizeBytes ?? 0,
+                attachments: row._count._all,
+            };
+        }),
         disk,
+        localDiskFiles,
+        r2,
     });
 });
 
@@ -775,7 +1309,13 @@ router.get('/server/health', async (_req, res) => {
     } catch {
         dbOk = false;
     }
+    const [disk, queues, dbStats] = await Promise.all([
+        diskUsage(),
+        queueDetails(),
+        dbOk ? getDatabaseSummarySnapshot() : Promise.resolve(null),
+    ]);
     const memory = process.memoryUsage();
+    const r2Summary = getR2ConfigSummary();
     res.json({
         status: dbOk ? 'ok' : 'degraded',
         uptimeSeconds: Math.round(process.uptime()),
@@ -786,7 +1326,18 @@ router.get('/server/health', async (_req, res) => {
         loadAverage: os.loadavg(),
         memory: { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal },
         database: { ok: dbOk, latencyMs: Number(dbMs.toFixed(2)) },
-        storage: { provider: attachmentStorageProvider(), disk: await diskUsage() },
+        dbStats,
+        queues,
+        storage: { provider: attachmentStorageProvider(), r2: r2Summary, disk },
+        environment: {
+            nodeEnv: process.env.NODE_ENV ?? 'development',
+            encryptionKeySet: Boolean(process.env.ENCRYPTION_KEY?.trim()),
+            r2Configured: r2Summary.configured,
+            smtpConfigured: Boolean(process.env.SMTP_HOST?.trim()),
+            googleOAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID?.trim()),
+            adminIpRestricted: Boolean(process.env.ADMIN_ALLOWED_IPS?.trim()),
+            workerInline: process.env.RUN_WORKER_INLINE !== 'false',
+        },
     });
 });
 

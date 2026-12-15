@@ -20,8 +20,12 @@ export type AdminAuditAction =
     | 'user.reactivate'
     | 'user.role_change'
     | 'user.sessions_revoked'
+    | 'user.verify'
+    | 'user.automations_toggle'
     | 'user.deleted'
-    | 'settings.update';
+    | 'settings.update'
+    | 'queue.trigger'
+    | 'metrics.flush';
 
 export interface AuditActor {
     id: string;

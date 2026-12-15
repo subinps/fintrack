@@ -10,6 +10,7 @@ import { AdminAuditLog } from './AdminAuditLog';
 import { AdminTraffic } from './AdminTraffic';
 import { AdminServer } from './AdminServer';
 import { AdminSettings } from './AdminSettings';
+import { AdminStorageAndDb } from './AdminStorageAndDb';
 
 /**
  * The whole panel lives in this lazily-loaded chunk: a normal user never
@@ -69,6 +70,7 @@ export default function AdminApp() {
                     <Route path="users/:userId" element={<AdminUsers />} />
                     <Route path="audit-log" element={<AdminAuditLog />} />
                     <Route path="traffic" element={<AdminTraffic />} />
+                    <Route path="storage" element={<AdminStorageAndDb />} />
                     <Route path="server" element={<AdminServer />} />
                     <Route path="settings" element={<AdminSettings />} />
                     <Route path="*" element={<Navigate to="/admin" replace />} />

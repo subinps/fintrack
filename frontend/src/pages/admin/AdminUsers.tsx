@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Search, ShieldOff, ShieldCheck, KeyRound, Trash2, ChevronLeft, ChevronRight, UserCog } from 'lucide-react';
+import { Search, ShieldOff, ShieldCheck, KeyRound, Trash2, ChevronLeft, ChevronRight, UserCog, MailCheck, PauseCircle, PlayCircle } from 'lucide-react';
 import { adminApi, errorMessage, type AdminUserRow } from '@/lib/adminApi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,6 +44,8 @@ export function AdminUsers() {
     const [debounced, setDebounced] = useState('');
     const [role, setRole] = useState('all');
     const [status, setStatus] = useState('all');
+    const [verified, setVerified] = useState('all');
+    const [authMethod, setAuthMethod] = useState('all');
     const [sort, setSort] = useState('createdAt');
     const [order, setOrder] = useState('desc');
     const [page, setPage] = useState(1);
@@ -63,10 +65,12 @@ export function AdminUsers() {
             search: debounced || undefined,
             role: role === 'all' ? undefined : role,
             status: status === 'all' ? undefined : status,
+            verified: verified === 'all' ? undefined : verified,
+            authMethod: authMethod === 'all' ? undefined : authMethod,
             sort,
             order,
         }),
-        [page, debounced, role, status, sort, order]
+        [page, debounced, role, status, verified, authMethod, sort, order]
     );
 
     const users = useQuery({ queryKey: ['admin', 'users', params], queryFn: () => adminApi.users(params), placeholderData: (prev) => prev });
@@ -92,9 +96,9 @@ export function AdminUsers() {
                         className="h-11 pl-9"
                     />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Select value={role} onValueChange={(value) => { setRole(value); setPage(1); }}>
-                        <SelectTrigger className="h-11 w-[130px]" aria-label="Filter by role">
+                        <SelectTrigger className="h-11 w-[124px]" aria-label="Filter by role">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -104,7 +108,7 @@ export function AdminUsers() {
                         </SelectContent>
                     </Select>
                     <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
-                        <SelectTrigger className="h-11 w-[140px]" aria-label="Filter by status">
+                        <SelectTrigger className="h-11 w-[132px]" aria-label="Filter by status">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -113,14 +117,34 @@ export function AdminUsers() {
                             <SelectItem value="SUSPENDED">Suspended</SelectItem>
                         </SelectContent>
                     </Select>
+                    <Select value={verified} onValueChange={(value) => { setVerified(value); setPage(1); }}>
+                        <SelectTrigger className="h-11 w-[132px]" aria-label="Filter by verification">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">All verification</SelectItem>
+                            <SelectItem value="true">Verified</SelectItem>
+                            <SelectItem value="false">Unverified</SelectItem>
+                        </SelectContent>
+                    </Select>
+                    <Select value={authMethod} onValueChange={(value) => { setAuthMethod(value); setPage(1); }}>
+                        <SelectTrigger className="h-11 w-[130px]" aria-label="Filter by auth method">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">All sign-in</SelectItem>
+                            <SelectItem value="email">Password</SelectItem>
+                            <SelectItem value="google">Google</SelectItem>
+                        </SelectContent>
+                    </Select>
                     <Select value={`${sort}:${order}`} onValueChange={(value) => { const [nextSort, nextOrder] = value.split(':'); setSort(nextSort); setOrder(nextOrder); setPage(1); }}>
-                        <SelectTrigger className="h-11 w-[160px]" aria-label="Sort users">
+                        <SelectTrigger className="h-11 w-[156px]" aria-label="Sort users">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="createdAt:desc">Newest first</SelectItem>
                             <SelectItem value="createdAt:asc">Oldest first</SelectItem>
-                            <SelectItem value="email:asc">Email A–Z</SelectItem>
+                            <SelectItem value="email:asc">Email A-Z</SelectItem>
                             <SelectItem value="lastActive:desc">Recently active</SelectItem>
                         </SelectContent>
                     </Select>
@@ -165,6 +189,7 @@ export function AdminUsers() {
                                                 <span className="max-w-full truncate text-xs text-muted-foreground">
                                                     {user.name ?? 'No name'} · {user.hasPassword ? 'password' : 'Google'}
                                                     {user.isVerified ? '' : ' · unverified'}
+                                                    {user.automationPaused ? ' · automations paused' : ''}
                                                 </span>
                                                 <span className="text-xs text-muted-foreground sm:hidden">{formatRelative(user.lastActiveAt)}</span>
                                             </button>
@@ -287,6 +312,10 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                             <Metric label="Transactions" value={formatNumber(detail.data.counts.transactions)} />
                             <Metric label="Attachments" value={formatNumber(detail.data.counts.attachments)} />
                             <Metric label="Attachment size" value={formatBytes(detail.data.counts.attachmentBytes)} />
+                            <Metric label="Automations" value={formatNumber(detail.data.counts.automations)} />
+                            <Metric label="Recurring rules" value={formatNumber(detail.data.counts.recurringRules)} />
+                            <Metric label="Split groups" value={formatNumber(detail.data.counts.splitGroups)} />
+                            <Metric label="Unread alerts" value={formatNumber(detail.data.counts.unreadNotifications)} />
                             <Metric label="Connect AI tokens" value={formatNumber(detail.data.counts.personalAccessTokens)} />
                             <Metric label="AI tool calls" value={formatNumber(detail.data.counts.aiToolCalls)} />
                         </dl>
@@ -304,8 +333,40 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                             </ul>
                         </section>
 
-                        <section className="space-y-3 rounded-md border border-border/60 p-3" aria-labelledby="actions-heading">
+                        <section className="space-y-3 rounded-xl border border-border/70 bg-surface p-3.5" aria-labelledby="actions-heading">
                             <h3 id="actions-heading" className="eyebrow text-muted-foreground">Actions</h3>
+
+                            {!user!.isVerified ? (
+                                <Button
+                                    variant="outline"
+                                    className="h-10 w-full rounded-xl"
+                                    disabled={busy !== null}
+                                    onClick={() => act('Verify email', () => adminApi.verifyUser(user!.id))}
+                                >
+                                    <MailCheck className="mr-2 h-4 w-4 text-primary" aria-hidden /> Mark email verified
+                                </Button>
+                            ) : null}
+
+                            <Button
+                                variant="outline"
+                                className="h-10 w-full rounded-xl"
+                                disabled={busy !== null}
+                                onClick={() =>
+                                    act(user!.automationPaused ? 'Resume automations' : 'Pause automations', () =>
+                                        adminApi.toggleUserAutomations(user!.id, !user!.automationPaused)
+                                    )
+                                }
+                            >
+                                {user!.automationPaused ? (
+                                    <>
+                                        <PlayCircle className="mr-2 h-4 w-4 text-success" aria-hidden /> Resume user automations
+                                    </>
+                                ) : (
+                                    <>
+                                        <PauseCircle className="mr-2 h-4 w-4 text-warning" aria-hidden /> Pause user automations
+                                    </>
+                                )}
+                            </Button>
 
                             {user!.status === 'SUSPENDED' ? (
                                 <Button

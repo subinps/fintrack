@@ -4,7 +4,7 @@ import { AlertTriangle, Inbox } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export const formatNumber = (value: number | null | undefined): string =>
-    typeof value === 'number' ? new Intl.NumberFormat('en-US').format(value) : '—';
+    typeof value === 'number' ? new Intl.NumberFormat('en-US').format(value) : '-';
 
 export const formatBytes = (bytes: number | null | undefined): string => {
     if (typeof bytes !== 'number' || bytes <= 0) return '0 B';
@@ -15,7 +15,7 @@ export const formatBytes = (bytes: number | null | undefined): string => {
 };
 
 export const formatDuration = (ms: number | null | undefined): string => {
-    if (ms === null || ms === undefined) return '—';
+    if (ms === null || ms === undefined) return '-';
     if (ms < 1000) return `${Math.round(ms)} ms`;
     const seconds = Math.floor(ms / 1000);
     if (seconds < 60) return `${seconds}s`;
@@ -27,10 +27,10 @@ export const formatDuration = (ms: number | null | undefined): string => {
 };
 
 export const formatDateTime = (iso: string | null | undefined): string => {
-    if (!iso) return '—';
+    if (!iso) return '-';
     const date = new Date(iso);
     return Number.isNaN(date.getTime())
-        ? '—'
+        ? '-'
         : date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 
@@ -63,7 +63,7 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow: 
 
 /**
  * One figure in the overview band. The band is the panel's focal point, so a
- * cell carries a label, one number and the single most useful comparison —
+ * cell carries a label, one number and the single most useful comparison;
  * nothing else competes for the eye.
  */
 export function BandCell({

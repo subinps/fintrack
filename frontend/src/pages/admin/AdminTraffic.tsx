@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { adminApi } from '@/lib/adminApi';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { RefreshCw } from 'lucide-react';
+import { adminApi, errorMessage } from '@/lib/adminApi';
+import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, PageHeader, StatTile, formatDuration, formatNumber } from './ui';
 import { cn } from '@/lib/utils';
 
@@ -11,33 +14,55 @@ const WINDOWS = [
 ] as const;
 
 export function AdminTraffic() {
+    const queryClient = useQueryClient();
     const [hours, setHours] = useState<(typeof WINDOWS)[number]['hours']>(24);
+    const [flushing, setFlushing] = useState(false);
     const traffic = useQuery({ queryKey: ['admin', 'traffic', hours], queryFn: () => adminApi.traffic(hours), refetchInterval: 60_000 });
 
     const data = traffic.data;
+
+    const flushBuffer = async () => {
+        setFlushing(true);
+        try {
+            const res = await adminApi.flushMetrics();
+            toast.success(`Flushed ${formatNumber(res.flushed)} metric buckets`);
+            void traffic.refetch();
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
+        } catch (err) {
+            toast.error(errorMessage(err, 'Could not flush traffic buffer'));
+        } finally {
+            setFlushing(false);
+        }
+    };
 
     return (
         <div className="space-y-5">
             <PageHeader
                 eyebrow="Overview"
                 title="API traffic"
-                description="Per-minute rollups collected in memory and flushed once a minute. Route patterns only — no IPs, no user ids, no path parameters."
+                description="Per-minute rollups collected in memory and flushed once a minute. Route patterns only: no IPs, no user IDs, no path parameters."
                 actions={
-                    <div className="inline-flex rounded-md border border-border p-0.5" role="group" aria-label="Time window">
-                        {WINDOWS.map((option) => (
-                            <button
-                                key={option.hours}
-                                type="button"
-                                onClick={() => setHours(option.hours)}
-                                aria-pressed={hours === option.hours}
-                                className={cn(
-                                    'min-h-11 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-                                    hours === option.hours ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                                )}
-                            >
-                                {option.label}
-                            </button>
-                        ))}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" className="h-10 rounded-xl text-xs" disabled={flushing} onClick={flushBuffer}>
+                            <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', flushing && 'animate-spin')} aria-hidden />
+                            Flush buffer{data?.pendingInMemory ? ` (${formatNumber(data.pendingInMemory)})` : ''}
+                        </Button>
+                        <div className="inline-flex rounded-xl border border-border/80 bg-card p-1" role="group" aria-label="Time window">
+                            {WINDOWS.map((option) => (
+                                <button
+                                    key={option.hours}
+                                    type="button"
+                                    onClick={() => setHours(option.hours)}
+                                    aria-pressed={hours === option.hours}
+                                    className={cn(
+                                        'min-h-8 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                        hours === option.hours ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                                    )}
+                                >
+                                    {option.label}
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 }
             />

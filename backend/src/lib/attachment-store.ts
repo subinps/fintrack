@@ -1,6 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    HeadBucketCommand,
+    ListObjectsV2Command,
+    PutObjectCommand,
+    S3Client,
+} from '@aws-sdk/client-s3';
 
 // Receipt bytes live in Cloudflare R2 (when configured) or local disk, never
 // in Postgres: a 5 MB row would otherwise be copied into every DB backup.
@@ -73,6 +80,190 @@ function r2ObjectKey(cfg: R2Config, storageKey: string): string {
 
 export function attachmentStorageProvider(): 'r2' | 'disk' {
     return readR2Config() ? 'r2' : 'disk';
+}
+
+export interface R2ConfigSummary {
+    configured: boolean;
+    bucket: string | null;
+    endpointHost: string | null;
+    prefix: string | null;
+}
+
+export interface R2ProbeResult extends R2ConfigSummary {
+    reachable: boolean;
+    latencyMs: number | null;
+    liveObjectCount: number | null;
+    liveBytes: number | null;
+    sampleTruncated: boolean;
+    checkedAt: string;
+    error: string | null;
+}
+
+export function getR2ConfigSummary(): R2ConfigSummary {
+    const cfg = readR2Config();
+    if (!cfg) {
+        return { configured: false, bucket: null, endpointHost: null, prefix: null };
+    }
+    let endpointHost: string | null = null;
+    try {
+        endpointHost = new URL(cfg.endpoint).hostname;
+    } catch {
+        endpointHost = 'custom-endpoint';
+    }
+    return {
+        configured: true,
+        bucket: cfg.bucket,
+        endpointHost,
+        prefix: cfg.prefix || null,
+    };
+}
+
+let cachedR2Probe: { result: R2ProbeResult; at: number } | null = null;
+const R2_PROBE_CACHE_TTL_MS = 30_000;
+
+export async function probeR2Storage(options?: { force?: boolean; maxObjects?: number }): Promise<R2ProbeResult> {
+    const summary = getR2ConfigSummary();
+    const nowIso = new Date().toISOString();
+    if (!summary.configured) {
+        return {
+            ...summary,
+            reachable: false,
+            latencyMs: null,
+            liveObjectCount: null,
+            liveBytes: null,
+            sampleTruncated: false,
+            checkedAt: nowIso,
+            error: null,
+        };
+    }
+
+    if (!options?.force && cachedR2Probe && Date.now() - cachedR2Probe.at < R2_PROBE_CACHE_TTL_MS) {
+        return cachedR2Probe.result;
+    }
+
+    const cfg = readR2Config()!;
+    const client = getR2Client(cfg);
+    const maxObjects = Math.min(Math.max(options?.maxObjects ?? 2000, 100), 10000);
+    const started = process.hrtime.bigint();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+
+    try {
+        await client.send(
+            new HeadBucketCommand({ Bucket: cfg.bucket }),
+            { abortSignal: controller.signal }
+        );
+
+        let objectCount = 0;
+        let totalBytes = 0;
+        let truncated = false;
+        let continuationToken: string | undefined;
+        const prefix = cfg.prefix ? `${cfg.prefix}/` : undefined;
+
+        while (objectCount < maxObjects) {
+            const remaining = maxObjects - objectCount;
+            const page = await client.send(
+                new ListObjectsV2Command({
+                    Bucket: cfg.bucket,
+                    Prefix: prefix,
+                    MaxKeys: Math.min(1000, remaining),
+                    ContinuationToken: continuationToken,
+                }),
+                { abortSignal: controller.signal }
+            );
+            const items = page.Contents ?? [];
+            for (const item of items) {
+                objectCount += 1;
+                totalBytes += Number(item.Size ?? 0);
+            }
+            if (!page.IsTruncated || !page.NextContinuationToken) {
+                break;
+            }
+            if (objectCount >= maxObjects) {
+                truncated = true;
+                break;
+            }
+            continuationToken = page.NextContinuationToken;
+        }
+
+        const latencyMs = Number((Number(process.hrtime.bigint() - started) / 1_000_000).toFixed(2));
+        const result: R2ProbeResult = {
+            ...summary,
+            reachable: true,
+            latencyMs,
+            liveObjectCount: objectCount,
+            liveBytes: totalBytes,
+            sampleTruncated: truncated,
+            checkedAt: nowIso,
+            error: null,
+        };
+        cachedR2Probe = { result, at: Date.now() };
+        return result;
+    } catch (error) {
+        const latencyMs = Number((Number(process.hrtime.bigint() - started) / 1_000_000).toFixed(2));
+        const message =
+            error instanceof Error
+                ? error.name === 'AbortError'
+                    ? 'R2 probe timed out after 4.5s'
+                    : error.message.slice(0, 180)
+                : 'Failed to reach Cloudflare R2 bucket';
+        return {
+            ...summary,
+            reachable: false,
+            latencyMs,
+            liveObjectCount: null,
+            liveBytes: null,
+            sampleTruncated: false,
+            checkedAt: nowIso,
+            error: message,
+        };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+export async function inspectLocalDiskAttachments(maxEntries = 5000): Promise<{
+    path: string;
+    files: number;
+    bytes: number;
+    truncated: boolean;
+}> {
+    const root = rootDir();
+    let files = 0;
+    let bytes = 0;
+    let truncated = false;
+
+    async function walk(dir: string): Promise<void> {
+        if (truncated) return;
+        let entries;
+        try {
+            entries = await fs.readdir(dir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            if (entry.isSymbolicLink()) continue;
+            if (files >= maxEntries) {
+                truncated = true;
+                return;
+            }
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                await walk(full);
+            } else if (entry.isFile()) {
+                try {
+                    const stat = await fs.lstat(full);
+                    files += 1;
+                    bytes += stat.size;
+                } catch {
+                    // Skip vanished files
+                }
+            }
+        }
+    }
+
+    await walk(root);
+    return { path: root, files, bytes, truncated };
 }
 
 export function hasValidAttachmentMagicBytes(buffer: Buffer, mimeType: string): boolean {

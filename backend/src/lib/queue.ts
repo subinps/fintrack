@@ -123,6 +123,15 @@ export interface QueueHealth {
     lagSeconds: number | null;
 }
 
+export interface QueueChannelDetail {
+    name: QueueName;
+    queued: number;
+    active: number;
+    failed: number;
+    total: number;
+    lagSeconds: number | null;
+}
+
 /**
  * Snapshot of the job queues for the admin overview. Read-only, and it never
  * throws: a console that cannot read the queue should say "unknown", not 500.
@@ -150,5 +159,47 @@ export async function queueHealth(): Promise<QueueHealth> {
     } catch (error) {
         logger.warn({ err: error }, 'failed to read queue health');
         return { running: true, queued: 0, active: 0, failed: 0, lagSeconds: null };
+    }
+}
+
+export async function queueDetails(): Promise<{ running: boolean; queues: QueueChannelDetail[] }> {
+    const names = Object.values(QUEUES);
+    if (!boss) {
+        return {
+            running: false,
+            queues: names.map((name) => ({ name, queued: 0, active: 0, failed: 0, total: 0, lagSeconds: null })),
+        };
+    }
+
+    try {
+        const results = await Promise.all(
+            names.map(async (name): Promise<QueueChannelDetail> => {
+                const stats = await boss!.getQueueStats(name);
+                const list = Array.isArray(stats) ? stats : [stats];
+                let queued = 0;
+                let active = 0;
+                let failed = 0;
+                let total = 0;
+                let lagSeconds: number | null = null;
+                for (const item of list) {
+                    if (!item) continue;
+                    queued += item.queuedCount ?? 0;
+                    active += item.activeCount ?? 0;
+                    failed += item.failedCount ?? 0;
+                    total += item.totalCount ?? 0;
+                    if (item.readyOldestSeconds !== null && item.readyOldestSeconds !== undefined) {
+                        lagSeconds = Math.max(lagSeconds ?? 0, item.readyOldestSeconds);
+                    }
+                }
+                return { name, queued, active, failed, total, lagSeconds };
+            })
+        );
+        return { running: true, queues: results };
+    } catch (error) {
+        logger.warn({ err: error }, 'failed to read per-queue details');
+        return {
+            running: true,
+            queues: names.map((name) => ({ name, queued: 0, active: 0, failed: 0, total: 0, lagSeconds: null })),
+        };
     }
 }

@@ -17,6 +17,7 @@ const ADMIN_ROUTES: Array<{ method: string; path: string }> = [
     { method: 'GET', path: '/api/admin/audit-log' },
     { method: 'GET', path: '/api/admin/settings' },
     { method: 'GET', path: '/api/admin/metrics/traffic' },
+    { method: 'GET', path: '/api/admin/database' },
     { method: 'GET', path: '/api/admin/storage' },
     { method: 'GET', path: '/api/admin/server/health' },
 ];
@@ -346,5 +347,88 @@ describe('admin panel: authorization, audit trail and safety rails', () => {
         assert.ok(to - from <= 25 * 60 * 60 * 1000, 'the window is a day long');
         assert.ok(today.aiToolFailures <= today.aiToolCalls, 'failures are a subset of calls');
         assert.ok(today.errors <= today.requests, 'errors are a subset of requests');
+    });
+
+    it('exposes database usage, Cloudflare R2 storage probe, and operational controls', async () => {
+        const dbRes = await api<{
+            engine: { dbName: string; version: string; databaseBytes: number | null; connections: { active: number; idle: number } };
+            tables: Array<{ schema: string; table: string; liveRows: number; totalBytes: number }>;
+            volumes: { transactions: number; accounts: number; sessions: number; otpChallenges: number };
+            topMcpTools: unknown[];
+        }>('/api/admin/database', { token: admin.token });
+        assert.equal(dbRes.status, 200);
+        assert.ok(dbRes.body.engine.dbName);
+        assert.ok(Array.isArray(dbRes.body.tables));
+        assert.equal(typeof dbRes.body.volumes.transactions, 'number');
+        assert.ok(Array.isArray(dbRes.body.topMcpTools));
+
+        const storageRes = await api<{
+            provider: string;
+            totalBytes: number;
+            attachmentCount: number;
+            byMimeType: unknown[];
+            linking: { transactionLinked: number; splitLinked: number; unlinked: number; missingStorageKey: number };
+            r2: { configured: boolean; reachable: boolean };
+            localDiskFiles: { files: number; bytes: number };
+        }>('/api/admin/storage', { token: admin.token });
+        assert.equal(storageRes.status, 200);
+        assert.ok(Array.isArray(storageRes.body.byMimeType));
+        assert.equal(typeof storageRes.body.linking.unlinked, 'number');
+        assert.equal(typeof storageRes.body.r2.configured, 'boolean');
+        assert.equal(typeof storageRes.body.localDiskFiles.files, 'number');
+        assert.equal(JSON.stringify(storageRes.body).includes('secretAccessKey'), false);
+
+        const flushRes = await api<{ ok: boolean; flushed: number }>('/api/admin/metrics/flush', {
+            method: 'POST',
+            token: admin.token,
+        });
+        assert.equal(flushRes.status, 200);
+        assert.equal(flushRes.body.ok, true);
+
+        const verifyRes = await api<{ ok: boolean; isVerified: boolean }>(`/api/admin/users/${member.id}/verify`, {
+            method: 'POST',
+            token: admin.token,
+        });
+        assert.equal(verifyRes.status, 200);
+        assert.equal(verifyRes.body.isVerified, true);
+
+        const pauseAuto = await api<{ ok: boolean; automationPaused: boolean }>(`/api/admin/users/${member.id}/automations`, {
+            method: 'POST',
+            token: admin.token,
+            body: { paused: true },
+        });
+        assert.equal(pauseAuto.status, 200);
+        assert.equal(pauseAuto.body.automationPaused, true);
+
+        const unpauseAuto = await api<{ ok: boolean; automationPaused: boolean }>(`/api/admin/users/${member.id}/automations`, {
+            method: 'POST',
+            token: admin.token,
+            body: { paused: false },
+        });
+        assert.equal(unpauseAuto.status, 200);
+        assert.equal(unpauseAuto.body.automationPaused, false);
+
+        const retentionRes = await api<{
+            ok: boolean;
+            metricsRemoved: number;
+            otpRemoved: number;
+            sessionsRemoved: number;
+            oauthRemoved: number;
+        }>('/api/admin/retention/run', {
+            method: 'POST',
+            token: admin.token,
+            body: { scopes: ['metrics', 'otp', 'sessions', 'oauth'] },
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(retentionRes.status, 200);
+        assert.equal(retentionRes.body.ok, true);
+
+        // Queue trigger requires step-up and validates queue name
+        const badQueue = await api('/api/admin/queues/not-a-real-queue/trigger', {
+            method: 'POST',
+            token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin) },
+        });
+        assert.equal(badQueue.status, 400);
     });
 });
