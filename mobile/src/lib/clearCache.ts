@@ -20,6 +20,9 @@ const SESSION_DOCUMENT_FILES = [
   'pending_notifications.json',
   'automation_logs.json',
   'account_proposals.json',
+  'fynd_claimed_shares.json',
+  'fynd_deferred_shares.json',
+  'fynd_share_history.json',
 ] as const;
 
 /**

@@ -1,11 +1,16 @@
 import {
   buildSharedTransactionPrompt,
+  clearShareHistory,
   consumePendingShare,
   enqueueSharedPayload,
+  getShareHistory,
   parseSharedIntentPayload,
   peekPendingShare,
+  recordShareHistoryStart,
   resetShareIntentStateForTests,
   subscribePendingShare,
+  subscribeShareHistory,
+  updateShareHistoryEntry,
 } from '../shareIntent';
 
 const shareIntentPlugin = require('../../../plugins/withAndroidShareIntent');
@@ -182,5 +187,43 @@ class MainActivity : ReactActivity() {
       const styles = fs.readFileSync(stylesPath, 'utf8');
       expect(styles).toContain('name="Theme.FyndShareDialog"');
     }
+  });
+
+  it('tracks shared item history, notifies listeners on status transitions, and clears cleanly', async () => {
+    const snapshots: Array<Array<{ id: string; status: string }>> = [];
+    const unsub = subscribeShareHistory((items) => {
+      snapshots.push(items.map((i) => ({ id: i.id, status: i.status })));
+    });
+
+    const payload = {
+      id: 'share_hist_1',
+      createdAt: 1734100000000,
+      text: 'Paid ₹350 to Zomato',
+      files: [],
+    };
+    await recordShareHistoryStart(payload, 'background');
+    await updateShareHistoryEntry('share_hist_1', {
+      status: 'drafted',
+      summary: 'Draft saved · ₹350',
+      message: 'Zomato (HDFC Savings)',
+      draftTransactionIds: [42],
+      retryPayload: null,
+    });
+
+    const list = await getShareHistory();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: 'share_hist_1',
+      status: 'drafted',
+      kind: 'text',
+      summary: 'Draft saved · ₹350',
+      draftTransactionIds: [42],
+    });
+    expect(list[0].retryPayload).toBeUndefined();
+    expect(snapshots.length).toBeGreaterThanOrEqual(2);
+
+    await clearShareHistory();
+    expect(await getShareHistory()).toEqual([]);
+    unsub();
   });
 });

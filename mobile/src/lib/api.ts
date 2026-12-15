@@ -307,19 +307,41 @@ api.interceptors.response.use(
             }
 
             try {
-                const baseUrl = await getApiBaseUrl();
+                let baseUrl = await getApiBaseUrl();
                 const deviceName = getClientDeviceName();
+                const refreshHeaders = deviceName
+                    ? { 'X-Device-Name': deviceName, 'X-App-Platform': 'mobile' }
+                    : undefined;
 
-                const response = await axios.post(
-                    `${baseUrl}/auth/refresh`,
-                    { refreshToken },
-                    {
-                        timeout: 15_000,
-                        headers: deviceName
-                            ? { 'X-Device-Name': deviceName, 'X-App-Platform': 'mobile' }
-                            : undefined,
-                    }
-                );
+                let response;
+                try {
+                    response = await axios.post(
+                        `${baseUrl}/auth/refresh`,
+                        { refreshToken },
+                        {
+                            timeout: 15_000,
+                            headers: refreshHeaders,
+                        }
+                    );
+                } catch (postErr) {
+                    const postAxiosErr = postErr as AxiosError;
+                    const respUrl = (postAxiosErr.response?.request as { responseURL?: string } | undefined)?.responseURL;
+                    const canonical =
+                        postAxiosErr.response?.status === 404
+                            ? resolveRedirectedApiBaseUrl(baseUrl, '/auth/refresh', respUrl)
+                            : null;
+                    if (!canonical) throw postErr;
+                    await promoteRedirectedBase(canonical);
+                    baseUrl = canonical;
+                    response = await axios.post(
+                        `${baseUrl}/auth/refresh`,
+                        { refreshToken },
+                        {
+                            timeout: 15_000,
+                            headers: refreshHeaders,
+                        }
+                    );
+                }
 
                 const { accessToken, refreshToken: rotatedRefreshToken } = response.data;
                 await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
@@ -332,8 +354,13 @@ api.interceptors.response.use(
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;
                 return api(originalRequest);
             } catch (refreshError) {
+                const refreshStatus = (refreshError as AxiosError)?.response?.status;
                 processQueue(refreshError as Error, null);
-                await endSession();
+                // Only end the session when the server explicitly rejects the refresh token (401/403).
+                // Network drops, timeouts, or 5xx/429 during background wake/share must never wipe tokens.
+                if (refreshStatus === 401 || refreshStatus === 403) {
+                    await endSession();
+                }
                 return Promise.reject(refreshError);
             } finally {
                 isRefreshing = false;

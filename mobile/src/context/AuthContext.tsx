@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
@@ -61,14 +62,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setToken('local-token');
           setIsLocalMode(true);
         } else {
-          const storedAccessToken = await SecureStore.getItemAsync('accessToken');
-          const storedUser = await SecureStore.getItemAsync('user');
+          const [storedAccessToken, storedRefreshToken, storedUser] = await Promise.all([
+            SecureStore.getItemAsync('accessToken'),
+            SecureStore.getItemAsync('refreshToken'),
+            SecureStore.getItemAsync('user'),
+          ]);
 
-          if (storedAccessToken && storedUser) {
-            setToken(storedAccessToken);
+          const effectiveToken = storedAccessToken || storedRefreshToken;
+          if (effectiveToken && storedUser) {
+            setToken(storedAccessToken || 'pending-refresh');
             setUser(JSON.parse(storedUser));
-            // Configure api default header
-            api.defaults.headers.common['Authorization'] = `Bearer ${storedAccessToken}`;
+            if (storedAccessToken) {
+              api.defaults.headers.common['Authorization'] = `Bearer ${storedAccessToken}`;
+            }
           }
         }
       } catch (error) {
@@ -132,9 +138,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      void (async () => {
+        const mode = await SecureStore.getItemAsync('app_mode').catch(() => null);
+        if (mode === 'local') return;
+        const freshToken = await getAccessToken().catch(() => null);
+        if (freshToken) {
+          api.defaults.headers.common['Authorization'] = `Bearer ${freshToken}`;
+          setToken((prev) => (prev && prev !== freshToken ? freshToken : prev));
+        }
+      })();
+    });
+
     return () => {
       setSessionExpiredHandler(null);
       api.interceptors.response.eject(interceptor);
+      subscription.remove();
     };
   }, []);
 

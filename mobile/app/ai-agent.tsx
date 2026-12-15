@@ -87,8 +87,10 @@ import {
   consumePendingShare,
   getShareOutcome,
   markShareOutcome,
+  recordShareHistoryStart,
   subscribePendingShare,
   syncPendingShareFromNative,
+  updateShareHistoryEntry,
   type SharedIntentPayload,
 } from '../src/services/shareIntent';
 import {
@@ -994,6 +996,8 @@ export default function AiAgentScreen() {
         return;
       }
 
+      await recordShareHistoryStart(shared, 'foreground');
+
       setAttachingImage(true);
       const attachments: AgentImageAttachment[] = [];
       try {
@@ -1009,15 +1013,30 @@ export default function AiAgentScreen() {
           });
         }
       } catch (err) {
+        const readMsg = errorMessage(err, 'Could not read shared screenshot');
+        await updateShareHistoryEntry(shared.id, {
+          status: 'error',
+          summary: 'Unreadable screenshot',
+          message: readMsg,
+          retryPayload: shared,
+        });
         snackbar.show({
-          message: errorMessage(err, 'Could not read shared screenshot'),
+          message: readMsg,
           tone: 'expense',
         });
       } finally {
         setAttachingImage(false);
       }
 
-      if (attachments.length === 0 && !shared.text) return;
+      if (attachments.length === 0 && !shared.text) {
+        await updateShareHistoryEntry(shared.id, {
+          status: 'error',
+          summary: 'Unreadable share',
+          message: 'No readable image or text was included.',
+          retryPayload: shared,
+        });
+        return;
+      }
 
       const prompt = buildSharedTransactionPrompt(shared);
       const cfg = await getActiveAiConfig();
@@ -1032,6 +1051,14 @@ export default function AiAgentScreen() {
         } else if (shared.text) {
           setDraft(shared.text);
         }
+        const keyMsg = `Add your ${preset.shortLabel} API key in AI Settings so fynd.money AI can draft this shared item.`;
+        await markShareOutcome(shared.id, { status: 'needs_input', message: keyMsg });
+        await updateShareHistoryEntry(shared.id, {
+          status: 'needs_input',
+          summary: 'AI setup needed',
+          message: keyMsg,
+          retryPayload: shared,
+        });
         setMessages((prev) => [
           ...prev,
           {
@@ -1043,11 +1070,32 @@ export default function AiAgentScreen() {
         return;
       }
 
-      await dispatchTurn(prompt, attachments, {
-        writeModeOverride: 'DRAFT',
-        writePolicyOverride: 'AUTO',
-      });
-      await markShareOutcome(shared.id, { status: 'drafted' });
+      try {
+        await dispatchTurn(prompt, attachments, {
+          writeModeOverride: 'DRAFT',
+          writePolicyOverride: 'AUTO',
+        });
+        await markShareOutcome(shared.id, {
+          status: 'drafted',
+          summary: 'Processed in fynd.money AI',
+          message: 'Opened and processed in assistant chat.',
+        });
+        await updateShareHistoryEntry(shared.id, {
+          status: 'drafted',
+          summary: 'Processed in fynd.money AI',
+          message: 'Opened and processed in assistant chat.',
+          retryPayload: null,
+        });
+      } catch (err) {
+        const msg = errorMessage(err, 'Could not process shared receipt');
+        await markShareOutcome(shared.id, { status: 'error', message: msg });
+        await updateShareHistoryEntry(shared.id, {
+          status: 'error',
+          summary: 'Processing failed',
+          message: msg,
+          retryPayload: shared,
+        });
+      }
     },
     [dispatchTurn, invalidateLedger, snackbar],
   );
@@ -1281,6 +1329,11 @@ export default function AiAgentScreen() {
                 onPress={handleResetChat}
               />
             ) : null}
+            <IconButton
+              icon="time-outline"
+              label="Share history"
+              onPress={() => router.push('/automation/share-history')}
+            />
             <IconButton
               icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
               label="Saved memories"

@@ -53,6 +53,7 @@ import { getActiveAiConfig } from '../aiProviders';
 import { processSharedPayloadInBackground } from '../headlessShareTask';
 import {
   consumeDeferredSharePayload,
+  getShareHistory,
   getShareOutcome,
   resetShareIntentStateForTests,
 } from '../shareIntent';
@@ -138,6 +139,48 @@ describe('headlessShareTask background drafting', () => {
     const second = await processSharedPayloadInBackground(payload);
     expect(second).toBe('skipped');
     expect(runMobileAgentTurn).toHaveBeenCalledTimes(1);
+
+    const history = await getShareHistory();
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      id: 'share_bg_1',
+      status: 'drafted',
+      summary: 'Draft saved · ₹240',
+      source: 'background',
+      fileCount: 1,
+    });
+    expect(history[0].retryPayload).toBeUndefined();
+  });
+
+  it('keeps processing when refreshToken exists even without accessToken, and records failure with retry payload', async () => {
+    mockSecureStore.set('refreshToken', 'refresh-only-123');
+    (getActiveAiConfig as jest.Mock).mockResolvedValue({
+      provider: 'openrouter',
+      apiKey: 'sk-or-test',
+      model: 'openrouter/free',
+      visionModel: 'openrouter/free',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      writePolicy: 'AUTO',
+      writeMode: 'DRAFT',
+    });
+    (runMobileAgentTurn as jest.Mock).mockRejectedValueOnce(new Error('Network offline'));
+
+    const payload = {
+      id: 'share_retry_1',
+      createdAt: 1734100000002,
+      text: 'Paid ₹180 to Metro',
+      files: [],
+    };
+
+    const status = await processSharedPayloadInBackground(payload);
+    expect(status).toBe('error');
+    const history = await getShareHistory();
+    expect(history[0]).toMatchObject({
+      id: 'share_retry_1',
+      status: 'error',
+      message: 'Network offline',
+    });
+    expect(history[0].retryPayload?.id).toBe('share_retry_1');
   });
 
   it('defers shared receipt cleanly when user is not authenticated', async () => {

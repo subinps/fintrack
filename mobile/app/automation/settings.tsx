@@ -25,6 +25,7 @@ import {
 } from '../../src/services/aiProviders';
 import { getAutoProcessNotificationsEnabled } from '../../src/services/aiParser';
 import { loadNotificationFilterSettings } from '../../src/services/notificationFilter';
+import { getShareHistory } from '../../src/services/shareIntent';
 
 export default function AutomationSettingsHubScreen() {
   const { colors } = useTheme();
@@ -41,17 +42,19 @@ export default function AutomationSettingsHubScreen() {
   const [keywordCount, setKeywordCount] = useState(0);
   const [keywordFilterEnabled, setKeywordFilterEnabled] = useState(true);
   const [memoryCount, setMemoryCount] = useState(0);
+  const [shareCount, setShareCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   const readCachedSummary = useCallback(async () => {
     try {
-      const [config, prefs, autoEnabled, apps, filterSettings, memories] = await Promise.all([
+      const [config, prefs, autoEnabled, apps, filterSettings, memories, shareLogs] = await Promise.all([
         getActiveAiConfig(),
         getAiAgentPreferences(),
         getAutoProcessNotificationsEnabled(),
         NotificationStore.getWhitelistedApps(),
         loadNotificationFilterSettings(),
         getAiMemories(),
+        getShareHistory(),
       ]);
 
       setEngineMode(config.provider);
@@ -64,6 +67,7 @@ export default function AutomationSettingsHubScreen() {
       setKeywordCount(filterSettings.keywords.length);
       setKeywordFilterEnabled(filterSettings.keywordFilterEnabled);
       setMemoryCount(memories.length);
+      setShareCount(shareLogs.length);
 
       const preset = getCloudProviderPreset(config.provider);
       setEngineReady(
@@ -177,7 +181,20 @@ export default function AutomationSettingsHubScreen() {
             icon="bulb-outline"
             iconTone={colors.primaryStrong}
             chevron
+            divider
             onPress={() => router.push('/automation/memories')}
+          />
+          <ListItem
+            title="Share-to-fynd history"
+            subtitle={
+              shareCount === 0
+                ? 'Track shared receipts & messages'
+                : `${shareCount} ${shareCount === 1 ? 'shared item' : 'shared items'} logged`
+            }
+            icon="share-social-outline"
+            iconTone={colors.primary}
+            chevron
+            onPress={() => router.push('/automation/share-history')}
           />
         </Card>
       </View>

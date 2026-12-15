@@ -17,11 +17,33 @@ import {
   clearNativeShare,
   markShareOutcome,
   parseSharedIntentPayload,
+  recordShareHistoryStart,
   saveDeferredSharePayload,
+  updateShareHistoryEntry,
   type SharedIntentPayload,
 } from './shareIntent';
 
 const MAX_SHARE_IMAGES = 3;
+
+function extractDraftTransactionIds(
+  executedTools: Array<{
+    access: string;
+    isError: boolean;
+    result: unknown;
+  }>,
+): number[] {
+  const ids: number[] = [];
+  for (const tool of executedTools) {
+    if (tool.access !== 'write:transactions' || tool.isError) continue;
+    const res = tool.result as { id?: unknown; transactionId?: unknown; transaction?: { id?: unknown } } | null | undefined;
+    const rawId = res?.id ?? res?.transactionId ?? res?.transaction?.id;
+    const numeric = Number(rawId);
+    if (Number.isInteger(numeric) && numeric > 0 && !ids.includes(numeric)) {
+      ids.push(numeric);
+    }
+  }
+  return ids;
+}
 
 async function notifyShareResult(params: {
   title: string;
@@ -100,17 +122,25 @@ export async function processSharedPayloadInBackground(
   if (!claimed) return 'skipped';
 
   clearNativeShare(payload.id);
+  await recordShareHistoryStart(payload, 'background');
 
   try {
-    const [mode, accessToken] = await Promise.all([
+    const [mode, accessToken, refreshToken] = await Promise.all([
       SecureStore.getItemAsync('app_mode'),
       SecureStore.getItemAsync('accessToken'),
+      SecureStore.getItemAsync('refreshToken'),
     ]);
-    if (mode !== 'local' && !accessToken) {
+    if (mode !== 'local' && !accessToken && !refreshToken) {
       await saveDeferredSharePayload(payload);
       await markShareOutcome(payload.id, {
         status: 'needs_auth',
         message: 'Sign in so fynd.money AI can draft your shared receipt.',
+      });
+      await updateShareHistoryEntry(payload.id, {
+        status: 'needs_auth',
+        summary: 'Sign in required',
+        message: 'Sign in so fynd.money AI can draft your shared receipt.',
+        retryPayload: payload,
       });
       await notifyShareResult({
         title: 'Sign in to draft shared receipt',
@@ -139,9 +169,16 @@ export async function processSharedPayloadInBackground(
 
     if (!keyReady) {
       await saveDeferredSharePayload(payload);
+      const needsKeyMsg = `Add your ${preset.shortLabel} API key in AI Settings to auto-draft.`;
       await markShareOutcome(payload.id, {
         status: 'needs_input',
-        message: `Add your ${preset.shortLabel} API key in AI Settings to auto-draft.`,
+        message: needsKeyMsg,
+      });
+      await updateShareHistoryEntry(payload.id, {
+        status: 'needs_input',
+        summary: 'AI setup needed',
+        message: needsKeyMsg,
+        retryPayload: payload,
       });
       await notifyShareResult({
         title: 'AI setup needed for shared receipt',
@@ -173,9 +210,16 @@ export async function processSharedPayloadInBackground(
     }
 
     if (images.length === 0 && !payload.text) {
+      const readErr = 'Could not read shared receipt.';
       await markShareOutcome(payload.id, {
         status: 'error',
-        message: 'Could not read shared receipt.',
+        message: readErr,
+      });
+      await updateShareHistoryEntry(payload.id, {
+        status: 'error',
+        summary: 'Unreadable share',
+        message: readErr,
+        retryPayload: payload,
       });
       return 'error';
     }
@@ -203,10 +247,18 @@ export async function processSharedPayloadInBackground(
 
     if (hasDrafted) {
       const summary = summarizeDraftFromTools(result.executedTools);
+      const draftTransactionIds = extractDraftTransactionIds(result.executedTools);
       await markShareOutcome(payload.id, {
         status: 'drafted',
         summary: summary.title,
         message: summary.body,
+      });
+      await updateShareHistoryEntry(payload.id, {
+        status: 'drafted',
+        summary: summary.title,
+        message: summary.body,
+        draftTransactionIds,
+        retryPayload: null,
       });
       await notifyShareResult({
         title: summary.title,
@@ -237,6 +289,12 @@ export async function processSharedPayloadInBackground(
       status: 'needs_input',
       message: detail,
     });
+    await updateShareHistoryEntry(payload.id, {
+      status: 'needs_input',
+      summary: 'Quick detail needed',
+      message: detail,
+      retryPayload: payload,
+    });
     await notifyShareResult({
       title: 'Receipt needs a quick detail',
       body: detail,
@@ -249,10 +307,16 @@ export async function processSharedPayloadInBackground(
     const message = err instanceof Error ? err.message : 'Could not process shared receipt.';
     await saveDeferredSharePayload(payload);
     await markShareOutcome(payload.id, { status: 'error', message });
+    await updateShareHistoryEntry(payload.id, {
+      status: 'error',
+      summary: 'Auto-draft failed',
+      message,
+      retryPayload: payload,
+    });
     await notifyShareResult({
       title: 'Could not auto-draft receipt',
-      body: 'Tap to open fynd.money AI and review the shared item.',
-      route: '/ai-agent',
+      body: 'Tap to view status and retry in fynd.money.',
+      route: '/automation/share-history',
       shareId: payload.id,
       type: 'share_error',
     });

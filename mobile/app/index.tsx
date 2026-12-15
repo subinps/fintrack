@@ -81,8 +81,11 @@ export default function IndexScreen() {
           return;
         }
 
-        const accessToken = await SecureStore.getItemAsync('accessToken');
-        if (!accessToken) {
+        const [accessToken, refreshToken] = await Promise.all([
+          SecureStore.getItemAsync('accessToken'),
+          SecureStore.getItemAsync('refreshToken'),
+        ]);
+        if (!accessToken && !refreshToken) {
           finish('/auth/welcome');
           return;
         }

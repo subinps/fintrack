@@ -23,6 +23,25 @@ export interface ShareProcessingOutcome {
   message?: string;
 }
 
+export type ShareHistoryStatus = ShareProcessingOutcome['status'] | 'queued';
+
+export interface ShareHistoryEntry {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  kind: 'image' | 'text' | 'mixed';
+  previewText?: string;
+  subject?: string;
+  fileCount: number;
+  fileNames: string[];
+  status: ShareHistoryStatus;
+  summary?: string;
+  message?: string;
+  source?: 'background' | 'foreground';
+  draftTransactionIds?: number[];
+  retryPayload?: SharedIntentPayload;
+}
+
 interface NativeShareIntentModule {
   getPendingShare: () => Promise<string | null>;
   clearPendingShare: (id: string | null) => Promise<boolean>;
@@ -32,14 +51,19 @@ interface NativeShareIntentModule {
 
 const SHARE_EVENT = 'FyndShareReceived';
 const MAX_HANDLED_IDS = 50;
+const MAX_HISTORY_ITEMS = 100;
 const CLAIMED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_claimed_shares.json';
 const DEFERRED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_deferred_shares.json';
+const HISTORY_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_share_history.json';
 
 let queuedShare: SharedIntentPayload | null = null;
 const handledIds = new Set<string>();
 const claimedInMemory = new Set<string>();
 const outcomeCache = new Map<string, ShareProcessingOutcome>();
+let historyCache: ShareHistoryEntry[] | null = null;
+let writeChain: Promise<void> = Promise.resolve();
 const subscribers = new Set<(payload: SharedIntentPayload) => void>();
+const historySubscribers = new Set<(entries: ShareHistoryEntry[]) => void>();
 let nativeSubscription: EmitterSubscription | null = null;
 
 function getNativeModule(): NativeShareIntentModule | null {
@@ -161,6 +185,145 @@ async function writeJsonFile(fileUri: string, value: unknown): Promise<void> {
   } catch {
     // Best-effort persistence only
   }
+}
+
+function withWriteLock<T>(task: () => Promise<T>): Promise<T> {
+  const next = writeChain.then(task, task);
+  writeChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+function inferShareKind(payload: SharedIntentPayload): ShareHistoryEntry['kind'] {
+  if (payload.files.length > 0 && payload.text) return 'mixed';
+  if (payload.files.length > 0) return 'image';
+  return 'text';
+}
+
+function emitHistory(entries: ShareHistoryEntry[]): void {
+  const copy = [...entries];
+  for (const listener of historySubscribers) {
+    try {
+      listener(copy);
+    } catch {
+      // Never break sibling history listeners
+    }
+  }
+}
+
+async function readHistoryInternal(): Promise<ShareHistoryEntry[]> {
+  if (historyCache) return [...historyCache];
+  const stored = await readJsonFile<ShareHistoryEntry[]>(HISTORY_FILE, []);
+  const valid = Array.isArray(stored)
+    ? stored.filter((item): item is ShareHistoryEntry => Boolean(item && typeof item.id === 'string'))
+    : [];
+  historyCache = valid.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_HISTORY_ITEMS);
+  return [...historyCache];
+}
+
+export async function getShareHistory(): Promise<ShareHistoryEntry[]> {
+  return readHistoryInternal();
+}
+
+export function subscribeShareHistory(listener: (entries: ShareHistoryEntry[]) => void): () => void {
+  historySubscribers.add(listener);
+  return () => {
+    historySubscribers.delete(listener);
+  };
+}
+
+export async function recordShareHistoryStart(
+  payload: SharedIntentPayload,
+  source: 'background' | 'foreground',
+): Promise<ShareHistoryEntry> {
+  return withWriteLock(async () => {
+    const list = await readHistoryInternal();
+    const now = Date.now();
+    const existing = list.find((item) => item.id === payload.id);
+    const preview = [payload.subject, payload.text].filter(Boolean).join(' · ').slice(0, 220) || undefined;
+    const entry: ShareHistoryEntry = {
+      id: payload.id,
+      createdAt: existing?.createdAt ?? payload.createdAt ?? now,
+      updatedAt: now,
+      kind: inferShareKind(payload),
+      ...(preview ? { previewText: preview } : {}),
+      ...(payload.subject ? { subject: payload.subject } : {}),
+      fileCount: payload.files.length,
+      fileNames: payload.files.map((f) => f.name).slice(0, 5),
+      status: 'processing',
+      source,
+      message: source === 'background' ? 'Processing in background...' : 'Processing with fynd.money AI...',
+      retryPayload: payload,
+    };
+    const next = [entry, ...list.filter((item) => item.id !== payload.id)].slice(0, MAX_HISTORY_ITEMS);
+    historyCache = next;
+    await writeJsonFile(HISTORY_FILE, next);
+    emitHistory(next);
+    return entry;
+  });
+}
+
+export async function updateShareHistoryEntry(
+  shareId: string,
+  patch: {
+    status: ShareHistoryStatus;
+    summary?: string;
+    message?: string;
+    draftTransactionIds?: number[];
+    source?: 'background' | 'foreground';
+    retryPayload?: SharedIntentPayload | null;
+  },
+): Promise<ShareHistoryEntry | null> {
+  if (!shareId) return null;
+  return withWriteLock(async () => {
+    const list = await readHistoryInternal();
+    const idx = list.findIndex((item) => item.id === shareId);
+    const now = Date.now();
+    const base: ShareHistoryEntry =
+      idx >= 0
+        ? list[idx]
+        : {
+            id: shareId,
+            createdAt: now,
+            updatedAt: now,
+            kind: patch.retryPayload ? inferShareKind(patch.retryPayload) : 'text',
+            fileCount: patch.retryPayload?.files.length ?? 0,
+            fileNames: patch.retryPayload?.files.map((f) => f.name).slice(0, 5) ?? [],
+            status: patch.status,
+          };
+
+    const updated: ShareHistoryEntry = {
+      ...base,
+      updatedAt: now,
+      status: patch.status,
+      ...(patch.summary !== undefined ? { summary: patch.summary } : {}),
+      ...(patch.message !== undefined ? { message: patch.message } : {}),
+      ...(patch.source !== undefined ? { source: patch.source } : {}),
+      ...(patch.draftTransactionIds !== undefined ? { draftTransactionIds: patch.draftTransactionIds } : {}),
+    };
+
+    if (patch.status === 'drafted' || patch.retryPayload === null) {
+      delete updated.retryPayload;
+    } else if (patch.retryPayload) {
+      updated.retryPayload = patch.retryPayload;
+    }
+
+    const next = [updated, ...list.filter((item) => item.id !== shareId)].slice(0, MAX_HISTORY_ITEMS);
+    historyCache = next;
+    await writeJsonFile(HISTORY_FILE, next);
+    emitHistory(next);
+    return updated;
+  });
+}
+
+export async function clearShareHistory(): Promise<void> {
+  return withWriteLock(async () => {
+    historyCache = [];
+    await writeJsonFile(HISTORY_FILE, []);
+    emitHistory([]);
+  });
 }
 
 /**
@@ -310,7 +473,10 @@ export function resetShareIntentStateForTests(): void {
   handledIds.clear();
   claimedInMemory.clear();
   outcomeCache.clear();
+  historyCache = null;
+  writeChain = Promise.resolve();
   subscribers.clear();
+  historySubscribers.clear();
   nativeSubscription?.remove();
   nativeSubscription = null;
 }

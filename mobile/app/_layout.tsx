@@ -381,6 +381,7 @@ function Shell() {
           <Stack.Screen name="automation/alert-apps" />
           <Stack.Screen name="automation/keywords" />
           <Stack.Screen name="automation/memories" />
+          <Stack.Screen name="automation/share-history" />
           <Stack.Screen name="automations/index" />
           <Stack.Screen name="automations/[id]" />
           <Stack.Screen name="settings/automation-history" />
