@@ -1,0 +1,18 @@
+# Changelog
+
+User-facing changes to fynd.money. Newest first.
+
+## Unreleased
+
+### Added
+
+- **Admin panel** at `/admin`, for whoever runs the instance: signups and device mix, request rate and p50/p95/p99 per route, error rate, queue and attachment storage, server uptime and disk, an audit trail of every privileged action, and runtime settings (signup mode, maintenance mode, app versions, retention). Guide: `docs/admin.md`.
+- First admin bootstrap: the oldest account is promoted once on start, or set explicitly with `cd backend && npx tsx scripts/set-admin-role.ts <email> ADMIN`. `ADMIN_BOOTSTRAP=false` turns the automatic promotion off, `ADMIN_ALLOWED_IPS` fences the panel to listed networks.
+- Step-up confirmation for privileged writes: an admin re-confirms before a destructive or privacy-sensitive change, and the panel re-asks after five minutes.
+- `GET /api/app/versions`, public, so the mobile app can prompt for an update.
+- Retention sweeps for the admin audit log and request metrics, on demand and on the existing schedule.
+
+### Fixed
+
+- Reloading the app while signed in could sign you out: two refresh requests fired in parallel with the same cookie, one of them lost the rotation race and answered 500, and the app cleared the session. The browser now shares one refresh request, and the server answers a lost rotation with 401 instead of 500.
+- The admin panel's route table and user list were cut off on a phone: long API paths now wrap, the decorative chevron column hides below `sm`, and the "last active" column no longer spans off screen at 390 px.

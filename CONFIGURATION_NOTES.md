@@ -43,3 +43,12 @@ This guide explains the security-relevant environment variables and defaults for
 | Container `USER` & `/app/uploads` | `node` (`uid 1000`) | The production image runs as non-root user `node` (`uid 1000`). If mounting local disk storage at `/app/uploads` instead of Cloudflare R2, ensure the host directory is writable by `uid 1000` (`chown -R 1000:1000 ./uploads`). |
 | Mobile SQLite encryption | SQLCipher (`useSQLCipher: true`) | Local SQLite (`fynd_money.db`) is encrypted with a per-install 256-bit key stored in device `SecureStore` (`fynd_sqlcipher_key_v1`) with `android:allowBackup="false"`. If the database cannot be opened (missing/mismatched device key), the store logs a warning and resets cleanly. |
 | Android Release Builds | R8 enabled, fail-closed signing | Release builds enable R8 minification + resource shrinking and fail unless upload keystore properties (`MYAPP_UPLOAD_STORE_FILE`, etc.) are provided (or `-PALLOW_DEBUG_RELEASE_SIGNING=true` is passed explicitly for unsigned test builds). |
+
+## Admin Panel
+
+| Variable | Default | Notes for Self-Hosters |
+|---|---|---|
+| `ADMIN_BOOTSTRAP` | `true` | On boot, if no account has `role = 'ADMIN'`, the oldest account is promoted once and the promotion is written to the audit log. Set to `false` to provision admins only through `npx tsx scripts/set-admin-role.ts <email> ADMIN`. |
+| `ADMIN_ALLOWED_IPS` | empty | Comma-separated IPs or CIDR blocks allowed to reach `/api/admin/*` (e.g. `10.0.0.0/8,203.0.113.7`). Empty means no network fence. Loopback always passes, so a local reverse proxy is not locked out. Anything else answers `403 IP_NOT_ALLOWED`. |
+
+Admin access is `role = 'ADMIN'` **and** `status = 'ACTIVE'`, re-read from the database on every request, so demoting an account takes effect immediately even with a valid JWT. Privileged writes (role changes, session revocation, account deletion, signup/maintenance-mode changes, forced retention) additionally require a step-up token: a password or emailed 6-digit code exchanged for a 5-minute `X-Admin-Step-Up` JWT. The panel is deliberately blind to financial data — user payloads exclude transactions, amounts, categories and AI conversation content. Full behaviour, routes and troubleshooting: [`docs/admin.md`](docs/admin.md).

@@ -31,6 +31,7 @@ You get:
 - **Attachments** (receipts) on transactions and a full export/import of your data.
 - **MCP server** exposing 68 tools to Claude, Cursor or any MCP client - every feature, not just the ledger - with draft writes you approve in the app.
 - **Mobile app** with offline-first SQLite, biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
+- **Admin panel** for whoever runs the instance: signups, error rate, queue and storage health, server health, an audit trail of every privileged action, and runtime controls for signup mode and maintenance mode — without giving that console access to anyone's financial data.
 
 ## Who it is for
 
@@ -180,6 +181,25 @@ Scan the QR code with Expo Go, or press `w` for the web build. On a phone, `loca
 | `EXPO_PUBLIC_API_URL` | `http://localhost:3005/api` on native, `/api` on web | Backend base URL. Use the LAN IP on a device |
 
 AI provider API keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) are **not** server env vars: configure them inside the web or mobile app. Keys are stored locally on the device (and can be synced per user encrypted at rest with AES-256-GCM via `/api/ai/settings`).
+
+## Admin panel
+
+Self-hosting means someone has to run the instance: answer "did my signup work", notice that a queue has stalled, close registration for a week, put the API into maintenance mode, and be able to say afterwards who changed what.
+
+The panel lives at `/admin` in the web app and under `/api/admin/*` on the backend. On first boot with no admin account the oldest account is promoted once (`ADMIN_BOOTSTRAP`); after that admins are managed in the panel or with `cd backend && npx tsx scripts/set-admin-role.ts owner@example.com ADMIN`.
+
+- **Overview** — signups by day, DAU/WAU/MAU, platform split, storage in use, recent audit entries, and the live install state.
+- **Users** — paged search with filters, per-account metadata and sessions, suspend/reactivate with a logged reason, promote/demote, revoke sessions, delete through the normal cascade.
+- **Audit log** — every privileged write, with the actor's email denormalised so the trail outlives a deleted account.
+- **Traffic** — request rate, error rate, p50/p95/p99 and a per-route table from minute rollups that hold no IPs, user ids or path parameters.
+- **Storage** and **Server** — attachment bytes per account, disk headroom, uptime, version, memory, load, database latency.
+- **Settings** — signup mode, maintenance mode, app version floors for the update prompt, and retention windows.
+
+Two rules shape it. Access is `role = 'ADMIN'` **and** `status = 'ACTIVE'`, re-read from the database on every request, so revoking the role ends the session's admin power immediately. And privileged writes need a step-up token — a password or an emailed 6-digit code traded for a 5-minute `X-Admin-Step-Up` JWT — so an unattended browser cannot demote an admin or delete an account.
+
+The console deliberately cannot see money: user payloads carry account metadata, counts and session rows, never transactions, amounts, categories or AI conversation content.
+
+Full behaviour, route table, setting keys and troubleshooting: [`docs/admin.md`](docs/admin.md). Configuration: `ADMIN_BOOTSTRAP` and `ADMIN_ALLOWED_IPS` in `backend/.env.example`.
 
 ## Feature tour
 
