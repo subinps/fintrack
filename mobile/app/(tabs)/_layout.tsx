@@ -214,7 +214,7 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      backBehavior="initialRoute"
+      backBehavior="history"
       detachInactiveScreens={false}
       tabBar={(props) => <FyndTabBar {...props} />}
       screenOptions={{

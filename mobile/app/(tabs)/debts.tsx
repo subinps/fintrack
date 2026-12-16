@@ -58,13 +58,11 @@ function DebtsScreenContent() {
   const swipeNextMode = () => {
     const idx = DEBT_MODES.indexOf(mode);
     if (idx < DEBT_MODES.length - 1) selectMode(DEBT_MODES[idx + 1]);
-    else router.navigate('/(tabs)/settings');
   };
 
   const swipePrevMode = () => {
     const idx = DEBT_MODES.indexOf(mode);
     if (idx > 0) selectMode(DEBT_MODES[idx - 1]);
-    else router.navigate('/(tabs)/investments');
   };
 
   const debts = useGetDebts();

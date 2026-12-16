@@ -15,7 +15,7 @@ import {
   type StartTab,
 } from '../../src/design-system';
 import { CURRENCIES, type CurrencyCode } from '../../src/design-system/ThemeProvider';
-import { space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { selectionHaptic } from '../../src/lib/haptics';
 
@@ -95,9 +95,24 @@ export default function PreferencesSettingsScreen() {
                 { value: 'millions', label: 'Western (Millions)' },
               ]}
             />
-            <Text variant="caption" tone="muted">
-              Preview: {formatPaise(123456789n, { currency, locale, numberSystem })}
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: space.md,
+                paddingVertical: space.sm + 2,
+                borderRadius: radius.md,
+                backgroundColor: alpha(colors.primary, 0.08),
+              }}
+            >
+              <Text variant="caption" tone="muted">
+                Preview
+              </Text>
+              <Text variant="label" tabular color={colors.primaryStrong}>
+                {formatPaise(123456789n, { currency, locale, numberSystem })}
+              </Text>
+            </View>
           </View>
         </Card>
       </View>

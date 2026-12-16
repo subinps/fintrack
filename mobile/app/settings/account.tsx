@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
   Card,
@@ -15,7 +16,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
-import { space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import { useChangePassword, useGetSessions, useGetUser } from '../../src/hooks/useQueries';
@@ -55,6 +56,13 @@ export default function AccountSettingsScreen() {
   const deviceTimezone = detectDeviceTimeZone();
   const currentTimezone = isLocalMode ? deviceTimezone : (user?.timezone ?? deviceTimezone);
   const suggestedTimezones = getSuggestedTimeZones([currentTimezone, deviceTimezone]);
+  const initials = (user?.name ?? 'F')
+    .split(' ')
+    .map((part: string) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
 
   const joinedLabel =
     !isLocalMode && user?.createdAt
@@ -148,6 +156,58 @@ export default function AccountSettingsScreen() {
         }
       }}
     >
+      <Card padding={space.lg} style={{ gap: space.md, overflow: 'hidden' }}>
+        <LinearGradient
+          colors={[alpha(colors.primary, 0.14), 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              backgroundColor: colors.primarySoft,
+              borderWidth: 1,
+              borderColor: alpha(colors.primary, 0.3),
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text variant="title" tone="primary">
+              {initials}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text variant="title" numberOfLines={1}>
+              {user?.name ?? 'Your account'}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1} selectable>
+              {user?.email ?? 'Stored on this device'}
+            </Text>
+          </View>
+          <Button
+            label="Edit"
+            variant="tonal"
+            size="sm"
+            icon="create-outline"
+            onPress={() => {
+              setEditName(user?.name ?? '');
+              setProfileError(null);
+              setShowProfileSheet(true);
+            }}
+          />
+        </View>
+        {joinedLabel ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            <Chip label={`Member since ${joinedLabel}`} compact icon="calendar-outline" />
+          </View>
+        ) : null}
+      </Card>
+
       {isLocalMode ? (
         <InlineBanner
           tone="info"
@@ -160,24 +220,10 @@ export default function AccountSettingsScreen() {
       <View style={{ gap: space.sm }}>
         <SectionHeader
           title="Identity & sign-in"
-          hint={joinedLabel ? `Member since ${joinedLabel}` : undefined}
           icon="person-circle-outline"
           iconTone={colors.primary}
         />
         <Card padding={0}>
-          <ListItem
-            title="Display name"
-            subtitle={user?.name ?? 'Set your display name'}
-            icon="person-outline"
-            iconTone={colors.primary}
-            chevron
-            divider
-            onPress={() => {
-              setEditName(user?.name ?? '');
-              setProfileError(null);
-              setShowProfileSheet(true);
-            }}
-          />
           {!isLocalMode ? (
             <ListItem
               title="Timezone"

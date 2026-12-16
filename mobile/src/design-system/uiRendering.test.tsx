@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import React, { useRef } from 'react';
-import { Keyboard, PixelRatio, Platform, StyleSheet, Vibration, View } from 'react-native';
+import { BackHandler, Keyboard, PixelRatio, Platform, StyleSheet, Vibration, View } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -40,7 +40,10 @@ import { Card, GroupedItem, groupPosition, groupRadiusStyle } from './Card';
 import { InfoButton } from './InfoButton';
 import { PortalHost } from './Portal';
 import { SectionHeader } from './SectionHeader';
+import { Screen } from './Screen';
+import { TabFocusProvider } from './TabScene';
 import { EmptyState } from './States';
+import SettingsScreen from '../../app/(tabs)/settings';
 import { SourceBadge } from '../components/SourceBadge';
 import { CategoryAccountFields, EMPTY_CATEGORY_TERMS } from '../components/CategoryAccountFields';
 import api from '../lib/api';
@@ -82,6 +85,8 @@ jest.mock('expo-router', () => ({
   }),
   usePathname: () => '/',
   useSegments: () => ['(tabs)', 'index'],
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: () => {},
 }));
 
 const INITIAL_METRICS = {
@@ -1299,5 +1304,68 @@ describe('UI rendering and native interaction components', () => {
     expect(getByText(/HDFC Bank: -₹250\.00/)).toBeTruthy();
     expect(getByText(/Dining: \+₹500\.00/)).toBeTruthy();
     getSpy.mockRestore();
+  });
+
+  it('Screen renders top-left back button inside tabs when onBack is provided and hooks Android BackHandler', async () => {
+    const prevOs = Platform.OS;
+    Platform.OS = 'android';
+    let backCallback: (() => boolean) | null = null;
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_ev, cb) => {
+      backCallback = cb as () => boolean;
+      return { remove: jest.fn() } as unknown as { remove: () => void };
+    });
+
+    const onBack = jest.fn();
+    try {
+      const { getByLabelText } = wrap(
+        <TabFocusProvider focused>
+          <Screen title="Mutual funds" eyebrow="Holdings" onBack={onBack} backLabel="Back to portfolio">
+            <View />
+          </Screen>
+        </TabFocusProvider>,
+      );
+
+      await waitFor(() => expect(getByLabelText('Back to portfolio')).toBeTruthy());
+      fireEvent.press(getByLabelText('Back to portfolio'));
+      expect(onBack).toHaveBeenCalledTimes(1);
+
+      expect(backCallback).not.toBeNull();
+      expect(backCallback!()).toBe(true);
+      expect(onBack).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+      Platform.OS = prevOs;
+    }
+  });
+
+  it('SettingsScreen searches across settings and workspace tools and clears cleanly', async () => {
+    const authSpy = jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      token: null,
+      isLoading: false,
+      isLocalMode: true,
+      hasCompletedOnboarding: true,
+      signIn: jest.fn(),
+      signUp: jest.fn(),
+      signInLocal: jest.fn(),
+      signOut: jest.fn(),
+      refreshUser: jest.fn(),
+    } as never);
+
+    try {
+      const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
+      await waitFor(() => expect(getByText('Appearance')).toBeTruthy());
+
+      const searchInput = getByLabelText('Search settings and tools');
+      fireEvent.changeText(searchInput, 'telegram');
+      await waitFor(() => {
+        expect(getByText('Receipt storage')).toBeTruthy();
+        expect(queryByText('Appearance')).toBeNull();
+      });
+
+      fireEvent.press(getByLabelText('Clear settings search'));
+      await waitFor(() => expect(getByText('Appearance')).toBeTruthy());
+    } finally {
+      authSpy.mockRestore();
+    }
   });
 });

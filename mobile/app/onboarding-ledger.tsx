@@ -800,6 +800,8 @@ export default function LedgerOnboardingScreen() {
       title={activeCopy.title}
       eyebrow={activeCopy.eyebrow}
       subtitle={activeCopy.subtitle}
+      onBack={safeStepIdx > 0 ? () => goToStep(safeStepIdx - 1) : undefined}
+      backLabel={safeStepIdx > 0 ? 'Previous setup step' : undefined}
       right={
         <Button
           label="Skip"

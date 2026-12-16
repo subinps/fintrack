@@ -613,7 +613,9 @@ export default function SetupModulesScreen() {
       title={activeCopy.title}
       eyebrow={activeCopy.eyebrow}
       subtitle={activeCopy.subtitle}
-      disableSwipeBack={isInitialSetup}
+      onBack={stepIdx > 0 ? () => goToStep(stepIdx - 1) : undefined}
+      backLabel={stepIdx > 0 ? `Back to ${WIZARD_STEPS[stepIdx - 1].label}` : undefined}
+      disableSwipeBack={isInitialSetup && stepIdx === 0}
       right={
         isInitialSetup ? (
           <Button label="Skip" variant="ghost" size="sm" onPress={() => finishSetup(draft)} />

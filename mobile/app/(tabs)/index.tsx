@@ -925,7 +925,6 @@ function HomeScreenContent() {
       title="Overview"
       subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
       refreshing={accounts.isRefetching || transactions.isRefetching || timeline.isRefetching}
-      onSwipeLeft={() => router.navigate('/(tabs)/transactions')}
       onRefresh={() => {
         void Promise.all([
           accounts.refetch(),

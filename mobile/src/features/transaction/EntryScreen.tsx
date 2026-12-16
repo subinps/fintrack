@@ -39,6 +39,7 @@ import {
   useTheme,
 } from '../../design-system';
 import { alpha, radius, space } from '../../design-system/tokens';
+import { useNativeBackHandler } from '../../lib/navigationBack';
 import {
   useAddAccount,
   useAddTransaction,
@@ -900,6 +901,11 @@ export function EntryScreen({
     };
   }, [intent, quickAccountsFor, recentToIds, fromId]);
 
+  useNativeBackHandler(!router.canGoBack(), () => {
+    router.replace('/(tabs)');
+    return true;
+  });
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}
@@ -907,7 +913,7 @@ export function EntryScreen({
     >
       <AppBar
         title={mode === 'edit' ? 'Edit transaction' : duplicateId ? 'Duplicate entry' : 'New transaction'}
-        onBack={() => router.back()}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
         border
         actions={
           mode === 'edit' && transactionId ? (

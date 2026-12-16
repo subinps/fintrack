@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
@@ -61,7 +61,11 @@ export function AppBar({
           }}
           style={styles.back}
         >
-          <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+          <Ionicons
+            name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+            size={Platform.OS === 'ios' ? 26 : 24}
+            color={colors.foreground}
+          />
         </Pressable>
       ) : null}
       <View style={styles.titleBlock}>

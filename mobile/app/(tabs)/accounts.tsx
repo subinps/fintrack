@@ -101,8 +101,6 @@ function AccountsScreenContent() {
       eyebrow="Liquidity"
       refreshing={isRefetching}
       onRefresh={onRefresh}
-      onSwipeLeft={() => router.navigate('/(tabs)/investments')}
-      onSwipeRight={() => router.navigate('/(tabs)/plan')}
       headerExtra={
         <View style={{ gap: space.md }}>
           {wealthOptions.length > 1 ? (

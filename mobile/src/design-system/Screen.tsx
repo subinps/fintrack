@@ -25,7 +25,8 @@ import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { Text, computeScaledFontMetrics } from './Text';
 import { fontFamily, space, typeScale } from './tokens';
-import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
+import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../lib/haptics';
+import { fallbackRouteForPath, TAB_ROOT_PATHS, useNativeBackHandler } from '../lib/navigationBack';
 
 export interface ScreenProps {
   title: string;
@@ -48,12 +49,15 @@ export interface ScreenProps {
   onSwipeLeft?: () => void;
   /** Right swipe handler (moving left across screens, sub-tabs, or stack back). */
   onSwipeRight?: () => void;
-  /** Disable default right-swipe back navigation on pushed stack screens. */
+  /** Custom back handler for multi-step flows or in-tab drilldowns; also hooks Android hardware back. */
+  onBack?: () => void;
+  /** Accessibility label for the back button when shown. */
+  backLabel?: string;
+  /** Disable default right-swipe back navigation on pushed stack screens / in-tab drilldowns. */
   disableSwipeBack?: boolean;
 }
 
 const BAR = 64;
-const TAB_ROOTS = ['/', '/transactions', '/plan', '/accounts', '/investments', '/debts', '/settings'];
 
 /**
  * Shared collapsing-header math: the title starts large in the content and folds into the 64dp app
@@ -86,23 +90,43 @@ export function useScreenChrome() {
   return { colors, insets, wide, density, screenWidth, handler, y, largeStyle, pinnedStyle, ruleStyle };
 }
 
-function ScreenBackButton() {
+function ScreenBackButton({ onBack, backLabel }: { onBack?: () => void; backLabel?: string }) {
   const { colors } = useTheme();
   const router = useRouter();
-  const pathname = usePathname();
-  if (TAB_ROOTS.includes(pathname) || !router.canGoBack()) return null;
+  const pathname = usePathname() ?? '/';
+  const insideTab = useIsInsideTab();
+  const isTabRoot = TAB_ROOT_PATHS.has(pathname);
+
+  if (!onBack && (insideTab || isTabRoot)) return null;
+
+  const handlePress = () => {
+    void selectionHaptic();
+    if (onBack) {
+      onBack();
+      return;
+    }
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(fallbackRouteForPath(pathname) as never);
+  };
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Go back"
+      accessibilityLabel={backLabel ?? 'Go back'}
       unstable_pressDelay={0}
-      onPress={() => router.back()}
+      onPress={handlePress}
       hitSlop={12}
       android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
       style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
     >
-      <Ionicons name="arrow-back" size={24} color={colors.foreground} />
+      <Ionicons
+        name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+        size={Platform.OS === 'ios' ? 26 : 24}
+        color={colors.foreground}
+      />
     </Pressable>
   );
 }
@@ -110,6 +134,8 @@ function ScreenBackButton() {
 export function ScreenBar({
   title,
   right,
+  onBack,
+  backLabel,
   side,
   maxWidth,
   pinnedStyle,
@@ -117,13 +143,14 @@ export function ScreenBar({
 }: {
   title: string;
   right?: React.ReactNode;
+  onBack?: () => void;
+  backLabel?: string;
   side: number;
   maxWidth?: number;
   pinnedStyle: StyleProp<ViewStyle>;
   ruleStyle: StyleProp<ViewStyle>;
 }) {
   const { colors, screenWidth, fonts, textScale, density } = useTheme();
-  const insideTab = useIsInsideTab();
   const titleMetrics = computeScaledFontMetrics(
     { size: 18, lineHeight: 24, tracking: -0.2 },
     { screenWidth, userScale: textScale },
@@ -132,7 +159,7 @@ export function ScreenBar({
   return (
     <View style={[styles.bar, { height: barHeight }]}>
       <View style={[styles.barRow, { maxWidth, paddingHorizontal: side }]}>
-        {insideTab ? null : <ScreenBackButton />}
+        <ScreenBackButton onBack={onBack} backLabel={backLabel} />
         <Animated.Text
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -235,16 +262,35 @@ export function Screen({
   gutter,
   onSwipeLeft,
   onSwipeRight,
+  onBack,
+  backLabel,
   disableSwipeBack = false,
 }: ScreenProps) {
   const router = useRouter();
+  const pathname = usePathname() ?? '/';
   const insideTab = useIsInsideTab();
   const { colors, insets, wide, density, screenWidth, handler, y, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
+  const needsDeepLinkFallback =
+    !insideTab &&
+    !onBack &&
+    !disableSwipeBack &&
+    !router.canGoBack() &&
+    !TAB_ROOT_PATHS.has(pathname) &&
+    !pathname.startsWith('/auth');
+
+  useNativeBackHandler(Boolean(onBack) || needsDeepLinkFallback, () => {
+    if (onBack) {
+      onBack();
+      return true;
+    }
+    router.replace(fallbackRouteForPath(pathname) as never);
+    return true;
+  });
+
+  // On iOS, native Stack fullScreenGestureEnabled handles interactive pop for normal stack screens;
+  // only attach JS swipe-right when an explicit onSwipeRight or an in-screen onBack is used.
   const effectiveSwipeRight =
-    onSwipeRight ??
-    (Platform.OS !== 'android' && !insideTab && !disableSwipeBack && router.canGoBack()
-      ? () => router.back()
-      : undefined);
+    onSwipeRight ?? (Platform.OS !== 'android' && onBack && !disableSwipeBack ? onBack : undefined);
   const { contentContainerStyle: scrollContentStyle, ...scrollRest } = scrollProps ?? {};
   const scrollNodeRef = useRef<any>(null);
   const scrollProxyRef = useMemo(
@@ -276,6 +322,8 @@ export function Screen({
       <ScreenBar
         title={title}
         right={right}
+        onBack={onBack}
+        backLabel={backLabel}
         side={side}
         maxWidth={maxWidth}
         pinnedStyle={pinnedStyle}

@@ -4,10 +4,13 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ACCENT_PRESETS,
+  Button,
   Card,
+  Chip,
   ChoiceCard,
   FONT_PRESETS,
   ListItem,
+  Money,
   Screen,
   SectionHeader,
   SegmentedControl,
@@ -63,15 +66,49 @@ export default function AppearanceSettingsScreen() {
   }));
 
   return (
-    <Screen title="Appearance" subtitle="Theme, colour, text size & layout comfort">
-      <ChoiceCard
-        title="Guided setup wizard"
-        subtitle="Walk through theme, text scale, density & modules step by step"
-        icon="sparkles-outline"
-        tone={colors.primary}
-        onPress={() => router.push('/setup-modules?fromSettings=1&wizard=1')}
-        trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
-      />
+    <Screen
+      title="Appearance"
+      subtitle="Theme, accent, typography & comfort"
+      right={
+        <Button
+          label="Wizard"
+          variant="ghost"
+          size="sm"
+          icon="sparkles-outline"
+          onPress={() => router.push('/setup-modules?fromSettings=1&wizard=1')}
+        />
+      }
+    >
+      <Card
+        padding={space.lg}
+        style={{
+          gap: space.sm,
+          borderColor: alpha(colors.primary, 0.28),
+          backgroundColor: colors.card,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text variant="eyebrow" tone="muted">
+            LIVE PREVIEW
+          </Text>
+          <Chip
+            label={`${ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper'} · ${
+              THEME_OPTIONS.find((t) => t.id === mode)?.title ?? 'System'
+            }`}
+            compact
+            tone={colors.primary}
+          />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm }}>
+          <View style={{ gap: 2 }}>
+            <Text variant="caption" tone="muted">
+              Sample net worth
+            </Text>
+            <Money value={12458000n} size="title" />
+          </View>
+          <Chip label="+8.4% this month" icon="arrow-up" compact tone={colors.income} />
+        </View>
+      </Card>
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Theme surface" icon="color-palette-outline" iconTone={colors.primary} />

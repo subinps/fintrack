@@ -104,8 +104,6 @@ function PlanScreenContent() {
     const idx = PLAN_TABS.indexOf(tab);
     if (idx < PLAN_TABS.length - 1) {
       selectTab(PLAN_TABS[idx + 1]);
-    } else {
-      router.navigate('/(tabs)/accounts');
     }
   };
 
@@ -113,8 +111,6 @@ function PlanScreenContent() {
     const idx = PLAN_TABS.indexOf(tab);
     if (idx > 0) {
       selectTab(PLAN_TABS[idx - 1]);
-    } else {
-      router.navigate('/(tabs)/transactions');
     }
   };
   const [newPlanOpen, setNewPlanOpen] = useState(false);

@@ -12,6 +12,7 @@ import {
   ErrorState,
   Fab,
   GroupedItem,
+  IconButton,
   ListItem,
   Money,
   ProgressBar,
@@ -20,6 +21,7 @@ import {
   SectionHeader,
   SegmentedControl,
   SkeletonList,
+  SubTabScene,
   Text,
   groupPosition,
   useTheme,
@@ -150,35 +152,46 @@ function InvestmentsScreenContent() {
   if (selectedType) {
     const group = groups.find((entry) => entry.key === selectedType);
     return (
-      <ScreenList
-        title={typeLabel(selectedType)}
-        eyebrow="Holdings"
-        right={<Button label="Back" variant="ghost" size="sm" icon="arrow-back" onPress={() => setSelectedType(null)} />}
-        refreshing={busy || isRefetching}
-        onRefresh={onRefresh}
-        onSwipeRight={() => setSelectedType(null)}
-        headerExtra={
-          group ? (
-            <Card padding={space.xl} style={{ gap: space.xs }}>
-              <Text variant="eyebrow" tone="muted">
-                CURRENT VALUE
-              </Text>
-              <Money value={group.value} size="title" animate />
-              <Text variant="caption" tone="muted">
-                Invested <Money value={group.invested} size="caption" tone="muted" /> · {group.rows.length} holdings
-              </Text>
-            </Card>
-          ) : undefined
-        }
-        data={rows}
-        estimatedItemSize={68}
-        keyExtractor={(row) => String(row.id)}
-        overrideItemLayout={(layout) => {
-          layout.size = 68;
-        }}
-        empty={<SkeletonList rows={4} />}
-        renderItem={(row, index) => renderRow(row, index, rows.length)}
-      />
+      <SubTabScene tabKey={`holdings-${selectedType}`} direction="next" style={{ flex: 1 }}>
+        <ScreenList
+          title={typeLabel(selectedType)}
+          eyebrow="Holdings"
+          onBack={() => setSelectedType(null)}
+          backLabel="Back to portfolio"
+          right={
+            <IconButton
+              icon="add"
+              label="Add investment"
+              variant="solid"
+              onPress={() => router.push('/add-investment')}
+            />
+          }
+          refreshing={busy || isRefetching}
+          onRefresh={onRefresh}
+          headerExtra={
+            group ? (
+              <Card padding={space.xl} style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  CURRENT VALUE
+                </Text>
+                <Money value={group.value} size="title" animate />
+                <Text variant="caption" tone="muted">
+                  Invested <Money value={group.invested} size="caption" tone="muted" /> · {group.rows.length}{' '}
+                  {group.rows.length === 1 ? 'holding' : 'holdings'}
+                </Text>
+              </Card>
+            ) : undefined
+          }
+          data={rows}
+          estimatedItemSize={68}
+          keyExtractor={(row) => String(row.id)}
+          overrideItemLayout={(layout) => {
+            layout.size = 68;
+          }}
+          empty={<SkeletonList rows={4} />}
+          renderItem={(row, index) => renderRow(row, index, rows.length)}
+        />
+      </SubTabScene>
     );
   }
 
@@ -189,8 +202,6 @@ function InvestmentsScreenContent() {
       eyebrow="Investments"
       refreshing={busy || isRefetching}
       onRefresh={onRefresh}
-      onSwipeLeft={() => router.navigate('/(tabs)/debts')}
-      onSwipeRight={() => router.navigate('/(tabs)/accounts')}
       right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
       headerExtra={
         <View style={{ gap: space.md }}>

@@ -35,6 +35,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
+import { useNativeBackHandler } from '../../src/lib/navigationBack';
 import {
   type Transaction,
   transactionAmount,
@@ -118,6 +119,11 @@ function ActivityScreenContent() {
   const tagsQuery = useTransactionTags();
   const sourcesQuery = useTransactionSources();
   const draftsQuery = useTransactionDrafts();
+  useNativeBackHandler(searchOpen, () => {
+    setSearch('');
+    setSearchOpen(false);
+    return true;
+  });
   const { count: accountProposalCount } = useDraftAccountProposals();
 
   const accountFilterIds = useMemo(
@@ -336,8 +342,6 @@ function ActivityScreenContent() {
       subtitle={`${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · ${periodLabel}`}
       refreshing={feed.isRefetching}
       onRefresh={() => void feed.refetch()}
-      onSwipeLeft={() => router.navigate('/(tabs)/plan')}
-      onSwipeRight={() => router.navigate('/(tabs)')}
       scroll={false}
       right={
         <>

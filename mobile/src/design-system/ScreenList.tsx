@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, RefreshControl, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useTheme } from './ThemeProvider';
@@ -9,6 +9,7 @@ import { SwipeDeck } from './SwipeDeck';
 import { ScreenBar, ScreenHeader, useScreenChrome, type ScreenProps } from './Screen';
 import { space } from './tokens';
 import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
+import { fallbackRouteForPath, TAB_ROOT_PATHS, useNativeBackHandler } from '../lib/navigationBack';
 
 // FlashList owns its own scroll view; wrapping it lets the collapsing bar track the same offset.
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as unknown as React.ComponentType<
@@ -61,17 +62,34 @@ export function ScreenList<T>({
   onRefresh,
   onSwipeLeft,
   onSwipeRight,
+  onBack,
+  backLabel,
   disableSwipeBack = false,
 }: ScreenListProps<T>) {
   const router = useRouter();
+  const pathname = usePathname() ?? '/';
   const insideTab = useIsInsideTab();
   const { colors, insets, wide, density, screenWidth, handler, largeStyle, pinnedStyle, ruleStyle } = useScreenChrome();
   const { height: windowHeight } = useWindowDimensions();
+  const needsDeepLinkFallback =
+    !insideTab &&
+    !onBack &&
+    !disableSwipeBack &&
+    !router.canGoBack() &&
+    !TAB_ROOT_PATHS.has(pathname) &&
+    !pathname.startsWith('/auth');
+
+  useNativeBackHandler(Boolean(onBack) || needsDeepLinkFallback, () => {
+    if (onBack) {
+      onBack();
+      return true;
+    }
+    router.replace(fallbackRouteForPath(pathname) as never);
+    return true;
+  });
+
   const effectiveSwipeRight =
-    onSwipeRight ??
-    (Platform.OS !== 'android' && !insideTab && !disableSwipeBack && router.canGoBack()
-      ? () => router.back()
-      : undefined);
+    onSwipeRight ?? (Platform.OS !== 'android' && onBack && !disableSwipeBack ? onBack : undefined);
 
   const maxWidth = wide ? 880 : undefined;
   const isNarrow = screenWidth < 360;
@@ -82,6 +100,8 @@ export function ScreenList<T>({
       <ScreenBar
         title={title}
         right={right}
+        onBack={onBack}
+        backLabel={backLabel}
         side={side}
         maxWidth={maxWidth}
         pinnedStyle={pinnedStyle}

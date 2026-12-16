@@ -42,6 +42,7 @@ import {
   type SelectOption,
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
+import { useNativeBackHandler } from '../src/lib/navigationBack';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 import { useAuth } from '../src/context/AuthContext';
@@ -1801,6 +1802,16 @@ export default function AiAgentScreen() {
     });
   };
 
+  const handleGoBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)');
+  }, [router]);
+
+  useNativeBackHandler(!router.canGoBack(), () => {
+    router.replace('/(tabs)');
+    return true;
+  });
+
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
       <AppBar
@@ -1810,7 +1821,7 @@ export default function AiAgentScreen() {
             ? `${engineConfig?.model || engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}`
             : 'Tap settings to connect key'
         }
-        onBack={() => router.back()}
+        onBack={handleGoBack}
         actions={
           <View style={styles.headerActions}>
             {messages.length > 1 ? (
