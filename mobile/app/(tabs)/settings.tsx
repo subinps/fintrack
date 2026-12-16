@@ -366,6 +366,18 @@ function SettingsScreenContent() {
                 onPress={() => router.push('/onboarding-ledger?fromSettings=1')}
               />
               <ListItem
+                title="Receipt storage"
+                subtitle={
+                  isLocalMode
+                    ? 'Cloud storage needs a server account'
+                    : 'Google Drive, Telegram & the 50 MB cap'
+                }
+                icon="cloud-upload-outline"
+                iconTone={colors.primary}
+                chevron
+                onPress={() => router.push('/settings/storage')}
+              />
+              <ListItem
                 title="Backups, reset & deletion"
                 subtitle={
                   isLocalMode

@@ -6,6 +6,7 @@ User-facing changes to fynd.money. Newest first.
 
 ### Added
 
+- **Bring-your-own storage for receipts**: connect Google Drive (OAuth, the app only sees files it creates) or a Telegram bot (files land in your own chat, effectively unlimited). Connected users skip the 50 MB platform attachment cap; everyone else keeps it. Manage connections in Profile → Data: connect, test a round trip, disconnect. New endpoints under `/api/storage`; each attachment records where its bytes live. On mobile, connect and test both providers from Settings → Receipt storage, with Google sign-in returning straight to the app.
 - **Admin panel** at `/admin`, for whoever runs the instance: signups and device mix, request rate and p50/p95/p99 per route, error rate, queue and attachment storage, server uptime and disk, an audit trail of every privileged action, and runtime settings (signup mode, maintenance mode, app versions, retention). Guide: `docs/admin.md`.
 - First admin bootstrap: the oldest account is promoted once on start, or set explicitly with `cd backend && npx tsx scripts/set-admin-role.ts <email> ADMIN`. `ADMIN_BOOTSTRAP=false` turns the automatic promotion off, `ADMIN_ALLOWED_IPS` fences the panel to listed networks.
 - Step-up confirmation for privileged writes: an admin re-confirms before a destructive or privacy-sensitive change, and the panel re-asks after five minutes.

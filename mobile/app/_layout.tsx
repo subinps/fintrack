@@ -385,6 +385,7 @@ function Shell() {
           <Stack.Screen name="settings/notifications" />
           <Stack.Screen name="settings/push-channels" />
           <Stack.Screen name="settings/account" />
+          <Stack.Screen name="settings/storage" />
           <Stack.Screen name="settings/data-backup" />
           <Stack.Screen name="settings/mcp-audit" />
           <Stack.Screen name="setup-modules" options={fadeBottomOptions} />

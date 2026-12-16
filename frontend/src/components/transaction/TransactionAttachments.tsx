@@ -1032,7 +1032,10 @@ export function ReceiptsVaultView({
     });
   }, [attachments, scope, search]);
 
-  const usedPercent = usage && usage.maxBytes > 0 ? Math.min(100, Math.round((usage.usedBytes / usage.maxBytes) * 100)) : 0;
+  const usedPercent =
+    usage && usage.maxBytes != null && usage.maxBytes > 0
+      ? Math.min(100, Math.round((usage.usedBytes / usage.maxBytes) * 100))
+      : 0;
 
   const uploadStandalone = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -1061,12 +1064,26 @@ export function ReceiptsVaultView({
                 <span className="text-sm font-medium text-foreground">Receipt Storage</span>
                 {usage && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-muted-foreground">
-                    {usage.provider === 'r2' ? <Cloud className="size-3 text-primary" /> : <HardDrive className="size-3" />}
-                    {usage.provider === 'r2' ? 'Cloudflare R2' : 'Local storage'}
+                    {usage.provider === 'r2' || usage.provider === 'google_drive' ? (
+                      <Cloud className="size-3 text-primary" />
+                    ) : (
+                      <HardDrive className="size-3" />
+                    )}
+                    {usage.provider === 'r2'
+                      ? 'Cloudflare R2'
+                      : usage.provider === 'google_drive'
+                        ? 'Google Drive'
+                        : usage.provider === 'telegram'
+                          ? 'Telegram'
+                          : 'Local storage'}
                   </span>
                 )}
                 <span className="font-mono text-xs text-muted-foreground">
-                  {usage ? `${formatBytes(usage.usedBytes)} / ${formatBytes(usage.maxBytes)} (${usage.count} files)` : 'Loading…'}
+                  {usage
+                    ? `${formatBytes(usage.usedBytes)} / ${
+                        usage.maxBytes == null ? 'Unlimited' : formatBytes(usage.maxBytes)
+                      } (${usage.count} files)`
+                    : 'Loading…'}
                 </span>
               </div>
               <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-surface">

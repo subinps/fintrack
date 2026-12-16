@@ -15,6 +15,14 @@ import {
     storageKeyFor,
     writeAttachmentFile,
 } from '../lib/attachment-store';
+import {
+    backendFor,
+    decryptCredentials,
+    isStorageProvider,
+    StorageProviderError,
+    type StorageProviderId,
+    type UserStorageBackend,
+} from '../lib/storage-providers';
 
 const router = createAsyncRouter();
 
@@ -45,18 +53,49 @@ const shape = (attachment: { id: string; transactionId: number | null; filename:
     url: `/api/attachments/${attachment.id}/file`,
 });
 
+// Resolve the user's active external storage connection, if any. Users who
+// connected Google Drive or Telegram store receipts there and are not bound by
+// the 50 MB platform quota; a broken connection falls back to platform storage.
+async function resolveUserBackend(
+    userId: string,
+    provider?: StorageProviderId,
+): Promise<{ backend: UserStorageBackend | null; connectionId: string | null }> {
+    const connections = await prisma.storageConnection.findMany({
+        where: {
+            userId,
+            provider: provider ?? { in: ['google_drive', 'telegram'] },
+            status: 'ACTIVE',
+        },
+        orderBy: { createdAt: 'asc' },
+    });
+    for (const connection of connections) {
+        if (!isStorageProvider(connection.provider)) continue;
+        try {
+            const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv);
+            return { backend: backendFor(connection.provider, creds), connectionId: connection.id };
+        } catch {
+            // Try the next active connection; a broken row falls back to platform storage.
+        }
+    }
+    return { backend: null, connectionId: null };
+}
+
 router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
+    const { backend } = await resolveUserBackend(req.user!.id);
     const agg = await prisma.attachment.aggregate({
-        where: { userId: req.user!.id },
+        where: {
+            userId: req.user!.id,
+            ...(backend ? {} : { storageBackend: null }),
+        },
         _sum: { sizeBytes: true },
         _count: { _all: true },
     });
     res.json({
         usedBytes: agg._sum.sizeBytes ?? 0,
-        maxBytes: MAX_STORAGE_BYTES,
+        maxBytes: backend ? null : MAX_STORAGE_BYTES,
         maxFileBytes: 5 * 1024 * 1024,
         count: agg._count._all,
-        provider: attachmentStorageProvider(),
+        provider: backend?.provider ?? attachmentStorageProvider(),
     });
 });
 
@@ -92,6 +131,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
             return res.status(400).json({ error: 'Uploaded file contents do not match an allowed image or PDF format.' });
         }
         const transactionId = req.body.transactionId ? Number.parseInt(String(req.body.transactionId), 10) : null;
+        const { backend: userBackend } = await resolveUserBackend(req.user!.id);
 
         // Serialize per-user quota checks and 10-attachment-per-transaction caps atomically.
         const outcome = await prisma.$transaction(async (tx) => {
@@ -109,17 +149,21 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
                     return { ok: false as const, errorStatus: 400 as const, error: 'This receipt already has 10 attachments.' };
                 }
             }
-            // BE-A12: cap total storage per account so uploads cannot grow without bound.
-            const stored = await tx.attachment.aggregate({
-                where: { userId: req.user!.id },
-                _sum: { sizeBytes: true },
-            });
-            if ((stored._sum.sizeBytes ?? 0) + req.file!.size > MAX_STORAGE_BYTES) {
-                return {
-                    ok: false as const,
-                    errorStatus: 400 as const,
-                    error: 'Your attachment storage is full. Delete a receipt to make room.',
-                };
+            // BE-A12: cap total platform storage per account so uploads cannot grow without
+            // bound. Users with their own Drive/Telegram connection skip this cap, and
+            // bytes already hosted on external storage do not count against platform storage.
+            if (!userBackend) {
+                const stored = await tx.attachment.aggregate({
+                    where: { userId: req.user!.id, storageBackend: null },
+                    _sum: { sizeBytes: true },
+                });
+                if ((stored._sum.sizeBytes ?? 0) + req.file!.size > MAX_STORAGE_BYTES) {
+                    return {
+                        ok: false as const,
+                        errorStatus: 400 as const,
+                        error: 'Your attachment storage is full. Delete a receipt to make room, or connect your own storage.',
+                    };
+                }
             }
             const attachment = await tx.attachment.create({
                 data: {
@@ -128,6 +172,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
                     filename: req.file!.originalname.slice(0, 160),
                     mimeType: req.file!.mimetype,
                     sizeBytes: req.file!.size,
+                    ...(userBackend ? { storageBackend: userBackend.provider } : {}),
                 },
                 select: { id: true, transactionId: true, filename: true, mimeType: true, sizeBytes: true, createdAt: true },
             });
@@ -138,8 +183,23 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
             return res.status(outcome.errorStatus).json({ error: outcome.error });
         }
         const { attachment } = outcome;
-        // The bytes go to disk; the row keeps only the pointer. If the write
-        // fails the row is rolled back so no attachment points at nothing.
+        // The bytes go to the user's own storage (or platform storage); the row
+        // keeps only the pointer. If the write fails the row is rolled back so
+        // no attachment points at nothing.
+        if (userBackend) {
+            try {
+                const { remoteKey } = await userBackend.upload(req.file!.originalname.slice(0, 160), req.file.buffer, req.file.mimetype);
+                await prisma.attachment.update({ where: { id: attachment.id }, data: { storageKey: remoteKey, storageBackend: userBackend.provider } });
+            } catch (uploadError) {
+                await prisma.attachment.deleteMany({ where: { id: attachment.id, userId: req.user!.id } });
+                if (uploadError instanceof StorageProviderError) {
+                    return res.status(uploadError.status).json({ error: uploadError.message });
+                }
+                throw uploadError;
+            }
+            res.status(201).json(shape(attachment));
+            return;
+        }
         const storageKey = storageKeyFor(req.user!.id, attachment.id);
         try {
             await writeAttachmentFile(storageKey, req.file.buffer, req.file.mimetype);
@@ -171,14 +231,24 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
                 },
             ],
         },
-        select: { storageKey: true, mimeType: true, filename: true },
+        select: { storageKey: true, storageBackend: true, mimeType: true, filename: true, userId: true },
     });
     if (!attachment) return res.status(404).json({ error: 'Attachment not found.' });
     if (!attachment.storageKey) return res.status(404).json({ error: 'Attachment file is missing.' });
     let body: Buffer | null = null;
     try {
-        body = await readAttachmentFile(attachment.storageKey);
+        if (isStorageProvider(attachment.storageBackend)) {
+            // Bytes live in the uploader's Drive/Telegram; use the matching connection for that provider.
+            const { backend } = await resolveUserBackend(attachment.userId, attachment.storageBackend);
+            if (!backend) return res.status(503).json({ error: 'The storage this receipt was saved to is not connected right now.' });
+            body = await backend.download(attachment.storageKey);
+        } else {
+            body = await readAttachmentFile(attachment.storageKey);
+        }
     } catch (error) {
+        if (error instanceof StorageProviderError) {
+            return res.status(error.status).json({ error: error.message });
+        }
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     if (!body) return res.status(404).json({ error: 'Attachment file is missing.' });
@@ -256,7 +326,7 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     const existing = await prisma.attachment.findFirst({
         where: { id: req.params.id, userId: req.user!.id },
-        select: { id: true, storageKey: true },
+        select: { id: true, storageKey: true, storageBackend: true },
     });
     if (!existing) return res.status(404).json({ error: 'Attachment not found.' });
     const deleted = await prisma.attachment.deleteMany({ where: { id: existing.id, userId: req.user!.id } });
@@ -264,7 +334,12 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const stillReferenced = await prisma.attachment.count({ where: { storageKey: existing.storageKey } });
         if (stillReferenced === 0) {
             // Only remove underlying bytes once no personal or shared transaction copies point to them.
-            await removeAttachmentFile(existing.storageKey).catch(() => undefined);
+            if (isStorageProvider(existing.storageBackend)) {
+                const { backend } = await resolveUserBackend(req.user!.id, existing.storageBackend);
+                if (backend) await backend.remove(existing.storageKey).catch(() => undefined);
+            } else {
+                await removeAttachmentFile(existing.storageKey).catch(() => undefined);
+            }
         }
     }
     res.json({ deleted: deleted.count });
