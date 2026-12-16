@@ -9,6 +9,7 @@ import {
     safeLogUrl,
     validateTelegramCreds,
     validateGoogleDriveCreds,
+    getGoogleDriveQuota,
     sanitizeStorageReturnTo,
     MOBILE_STORAGE_RETURN,
 } from '../src/lib/storage-providers';
@@ -89,9 +90,13 @@ describe('telegram provider', () => {
         assert.ok(!redacted.includes('abc'));
         assert.ok(redacted.includes('/bot[REDACTED]/getMe'));
         assert.ok(redacted.includes('access_token=[REDACTED]'));
+
+        const fileRedacted = safeLogUrl('https://api.telegram.org/file/bot123456:SECRET_TOKEN/docs/receipt.pdf');
+        assert.ok(!fileRedacted.includes('123456:SECRET_TOKEN'));
+        assert.equal(fileRedacted, 'https://api.telegram.org/file/bot[REDACTED]/docs/receipt.pdf');
     });
 
-    it('upload returns a key with message id, download uses the file id and delete uses the message id', async () => {
+    it('upload returns a key with message id, download uses the Telegram /file/bot<token> URL, and delete uses message id', async () => {
         const calls: string[] = [];
         const stub = stubFetch((url) => {
             const target = String(url);
@@ -99,7 +104,7 @@ describe('telegram provider', () => {
             if (target.includes('/getFile')) {
                 return jsonStub(true, 200, { ok: true, result: { file_path: 'docs/receipt.pdf' } });
             }
-            if (target.includes('/file/')) {
+            if (target.includes('/file/bot')) {
                 return {
                     ok: true,
                     status: 200,
@@ -114,18 +119,19 @@ describe('telegram provider', () => {
             return jsonStub(true, 200, { ok: true, result: { message_id: 7, document: { file_id: 'FID1' } } });
         });
         try {
-            const backend = backendFor('telegram', { botToken: 'tok', chatId: '42' });
+            const backend = backendFor('telegram', { botToken: '123456:tok_ABC', chatId: '42' });
             const { remoteKey } = await backend.upload('receipt.pdf', Buffer.from('x'), 'application/pdf');
             assert.equal(remoteKey, 'tg:42:7:FID1');
             const data = await backend.download(remoteKey);
             assert.deepEqual([...data], [1, 2, 3]);
-            assert.ok(calls.some((c) => c.includes('/getFile?file_id=FID1')));
+            assert.ok(calls.some((c) => c === 'https://api.telegram.org/bot123456:tok_ABC/getFile?file_id=FID1'));
+            assert.ok(calls.some((c) => c === 'https://api.telegram.org/file/bot123456:tok_ABC/docs/receipt.pdf'));
             await backend.remove(remoteKey);
             const deleteCall = calls.find((c) => c.includes('/deleteMessage'));
             assert.ok(deleteCall, 'deleteMessage was called');
             assert.ok(deleteCall!.includes('message_id=7'), 'deleteMessage receives the message id');
             assert.ok(deleteCall!.includes('chat_id=42'), 'deleteMessage receives the chat id');
-            assert.ok(calls.some((c) => c.includes('/sendDocument')));
+            assert.ok(calls.some((c) => c === 'https://api.telegram.org/bot123456:tok_ABC/sendDocument'));
         } finally {
             stub.mock.restore();
         }
@@ -164,9 +170,54 @@ describe('google drive provider', () => {
 
     it('reports a token refresh rejection as a reconnect error', async () => {
         const stub = stubFetch(() => jsonStub(false, 400, { error: 'invalid_grant' }));
-        const result = await validateGoogleDriveCreds(creds);
-        assert.equal(result.ok, false);
-        assert.match(result.ok === false ? result.error : '', /reconnect/i);
-        stub.mock.restore();
+        try {
+            const result = await validateGoogleDriveCreds(creds);
+            assert.equal(result.ok, false);
+            assert.match(result.ok === false ? result.error : '', /reconnect/i);
+        } finally {
+            stub.mock.restore();
+        }
+    });
+
+    it('reads Google Drive storageQuota usage and limit bytes', async () => {
+        const stub = stubFetch((url) => {
+            if (url.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'at' });
+            }
+            assert.ok(String(url).includes('/drive/v3/about?fields=storageQuota'));
+            return jsonStub(true, 200, {
+                storageQuota: {
+                    usage: '4294967296',
+                    limit: '16106127360',
+                },
+            });
+        });
+        try {
+            const direct = await getGoogleDriveQuota(creds);
+            assert.deepEqual(direct, { usedBytes: 4294967296, limitBytes: 16106127360 });
+            const viaBackend = await backendFor('google_drive', creds).quota!();
+            assert.deepEqual(viaBackend, { usedBytes: 4294967296, limitBytes: 16106127360 });
+        } finally {
+            stub.mock.restore();
+        }
+    });
+
+    it('returns null limitBytes when Workspace Google Drive omits storageQuota.limit', async () => {
+        const stub = stubFetch((url) => {
+            if (url.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'at' });
+            }
+            return jsonStub(true, 200, {
+                storageQuota: {
+                    usage: '104857600',
+                },
+            });
+        });
+        try {
+            const quota = await getGoogleDriveQuota(creds);
+            assert.deepEqual(quota, { usedBytes: 104857600, limitBytes: null });
+        } finally {
+            stub.mock.restore();
+        }
     });
 });

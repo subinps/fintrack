@@ -849,6 +849,8 @@ export interface TransactionAttachment {
 export interface AttachmentUsage {
   usedBytes: number;
   maxBytes: number | null;
+  externalUsedBytes?: number | null;
+  externalMaxBytes?: number | null;
   maxFileBytes: number;
   count: number;
   provider: 'r2' | 'disk' | 'google_drive' | 'telegram';

@@ -94,8 +94,12 @@ export default function StorageConnectionsScreen() {
         value: 'google_drive',
         label: 'Google Drive',
         subtitle: driveConnection
-          ? `${activeChoice === 'google_drive' ? 'Active' : 'Connected'} · ${driveConnection.label ?? 'Your Drive'}`
-          : 'Unlimited receipts in your Google Drive',
+          ? `${activeChoice === 'google_drive' ? 'Active' : 'Connected'}${
+              activeChoice === 'google_drive' && usage?.externalUsedBytes != null && usage?.externalMaxBytes != null
+                ? ` · ${formatFileBytes(usage.externalUsedBytes)} / ${formatFileBytes(usage.externalMaxBytes)}`
+                : ''
+            } · ${driveConnection.label ?? 'Your Drive'}`
+          : 'Use your Google Drive storage quota',
         icon: 'logo-google',
         tone: colors.assets,
       },
@@ -109,7 +113,7 @@ export default function StorageConnectionsScreen() {
         tone: colors.income,
       },
     ],
-    [activeChoice, driveConnection, telegramConnection, colors],
+    [activeChoice, driveConnection, telegramConnection, colors, usage?.externalUsedBytes, usage?.externalMaxBytes],
   );
 
   const refresh = () => {
@@ -291,7 +295,7 @@ export default function StorageConnectionsScreen() {
                       style={{ marginTop: space.sm }}
                     />
                     <Text variant="caption" tone="muted" style={{ marginTop: space.sm }}>
-                      Built-in fynd.money storage includes a 50 MB quota per account. Pick Google Drive or Telegram above for unlimited receipts.
+                      Built-in fynd.money storage includes a 50 MB quota per account. Pick Google Drive (your Drive quota) or Telegram (unlimited) above.
                     </Text>
                   </>
                 ) : (
@@ -312,9 +316,46 @@ export default function StorageConnectionsScreen() {
                     <View style={{ gap: space.xs }}>
                       <Text variant="title">{driveConnection.label ?? 'Google Drive'}</Text>
                       <Text variant="caption" tone="muted">
-                        {activeChoice === 'google_drive' ? 'Active · Unlimited storage' : 'Connected (inactive)'} ·{' '}
-                        {usage ? `${usage.count} receipts (${formatFileBytes(usage.usedBytes)})` : ''}
+                        {activeChoice === 'google_drive' ? 'Active' : 'Connected (inactive)'}
+                        {usage
+                          ? ` · ${usage.count} ${usage.count === 1 ? 'receipt' : 'receipts'} (${formatFileBytes(usage.usedBytes)})`
+                          : ''}
                       </Text>
+                      {activeChoice === 'google_drive' && usage ? (
+                        usage.externalMaxBytes != null ? (
+                          <View style={{ gap: space.xs, marginTop: space.xs }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                              <Text variant="caption" tone="muted">
+                                Google Drive space
+                              </Text>
+                              <Text variant="caption" tone="muted" tabular>
+                                {formatFileBytes(usage.externalUsedBytes ?? 0)} of {formatFileBytes(usage.externalMaxBytes)}
+                              </Text>
+                            </View>
+                            <ProgressBar
+                              value={
+                                usage.externalMaxBytes > 0
+                                  ? Math.min(1, (usage.externalUsedBytes ?? 0) / usage.externalMaxBytes)
+                                  : 0
+                              }
+                              tone={
+                                usage.externalMaxBytes > 0 && (usage.externalUsedBytes ?? 0) >= usage.externalMaxBytes
+                                  ? colors.expense
+                                  : colors.assets
+                              }
+                              height={6}
+                            />
+                          </View>
+                        ) : usage.externalUsedBytes != null ? (
+                          <Text variant="caption" tone="muted" tabular>
+                            Google Drive space: {formatFileBytes(usage.externalUsedBytes)} used (no fixed Drive limit)
+                          </Text>
+                        ) : (
+                          <Text variant="caption" tone="muted">
+                            Drive space unavailable right now.
+                          </Text>
+                        )
+                      ) : null}
                       {driveConnection.status === 'ERROR' && driveConnection.lastError ? (
                         <Text variant="caption" style={{ color: colors.expense }}>
                           {driveConnection.lastError}

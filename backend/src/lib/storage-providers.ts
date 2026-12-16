@@ -110,8 +110,17 @@ async function providerRequest(url: string, init?: Parameters<FetchLike>[1], una
 // Telegram (Bot API as a document store)
 // ---------------------------------------------------------------------------
 
+function encodeTelegramToken(token: string): string {
+    // Keep the literal ':' between bot id and secret while encoding any unsafe path characters.
+    return encodeURIComponent(token).replace(/%3A/gi, ':');
+}
+
 export function telegramApiBase(token: string): string {
-    return `${providerUrl('telegram')}/bot${encodeURIComponent(token)}`;
+    return `${providerUrl('telegram')}/bot${encodeTelegramToken(token)}`;
+}
+
+export function telegramFileBase(token: string): string {
+    return `${providerUrl('telegram')}/file/bot${encodeTelegramToken(token)}`;
 }
 
 export async function validateTelegramCreds(creds: StorageCredentials): Promise<{ ok: true; label: string } | { ok: false; error: string }> {
@@ -144,9 +153,19 @@ async function telegramUpload(creds: StorageCredentials, filename: string, data:
     form.append('document', blob, filename);
     const body = (await providerRequest(`${telegramApiBase(token)}/sendDocument`, { method: 'POST', body: form })) as {
         ok?: boolean;
-        result?: { message_id?: number; document?: { file_id?: string } };
+        result?: {
+            message_id?: number;
+            document?: { file_id?: string };
+            animation?: { file_id?: string };
+            sticker?: { file_id?: string };
+            photo?: Array<{ file_id?: string }>;
+        };
     };
-    const fileId = body.result?.document?.file_id;
+    const fileId =
+        body.result?.document?.file_id ??
+        body.result?.animation?.file_id ??
+        body.result?.sticker?.file_id ??
+        body.result?.photo?.at(-1)?.file_id;
     const messageId = body.result?.message_id;
     if (!fileId) throw new StorageProviderError('Telegram did not return a file id for the upload.');
     if (typeof messageId !== 'number') throw new StorageProviderError('Telegram did not return a message id for the upload.');
@@ -183,7 +202,7 @@ async function telegramDownload(creds: StorageCredentials, remoteKey: string): P
     }
     const safePath = filePath.split('/').filter((seg) => seg && seg !== '.' && seg !== '..').map(encodeURIComponent).join('/');
     if (!safePath) throw new StorageProviderError('Telegram could not locate that file.');
-    const response = await providerRawRequest(`${telegramApiBase(token)}/file/${safePath}`);
+    const response = await providerRawRequest(`${telegramFileBase(token)}/${safePath}`);
     if (!response.arrayBuffer) {
         return Buffer.from(await response.text(), 'utf8');
     }
@@ -301,6 +320,30 @@ export async function validateGoogleDriveCreds(creds: StorageCredentials): Promi
     }
 }
 
+export interface StorageQuotaInfo {
+    usedBytes: number | null;
+    limitBytes: number | null;
+}
+
+export async function getGoogleDriveQuota(creds: StorageCredentials): Promise<StorageQuotaInfo> {
+    const { clientId, clientSecret, refreshToken } = creds;
+    if (!clientId || !clientSecret || !refreshToken) {
+        return { usedBytes: null, limitBytes: null };
+    }
+    const accessToken = await googleDriveAccessToken(clientId, clientSecret, refreshToken);
+    const body = (await providerRequest(
+        `${providerUrl('drive')}/drive/v3/about?fields=storageQuota`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+        'Google Drive access expired. Reconnect your Drive.',
+    )) as { storageQuota?: { limit?: string | number; usage?: string | number } };
+    const usageRaw = body.storageQuota?.usage != null ? Number(body.storageQuota.usage) : Number.NaN;
+    const limitRaw = body.storageQuota?.limit != null ? Number(body.storageQuota.limit) : Number.NaN;
+    return {
+        usedBytes: Number.isFinite(usageRaw) && usageRaw >= 0 ? usageRaw : null,
+        limitBytes: Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : null,
+    };
+}
+
 // ---------------------------------------------------------------------------
 // Unified backend interface
 // ---------------------------------------------------------------------------
@@ -310,6 +353,7 @@ export interface UserStorageBackend {
     upload(filename: string, data: Buffer, mimeType: string): Promise<{ remoteKey: string }>;
     download(remoteKey: string): Promise<Buffer>;
     remove(remoteKey: string): Promise<void>;
+    quota?: () => Promise<StorageQuotaInfo>;
 }
 
 export function backendFor(provider: StorageProviderId, creds: StorageCredentials): UserStorageBackend {
@@ -326,6 +370,7 @@ export function backendFor(provider: StorageProviderId, creds: StorageCredential
         upload: (f, d, m) => driveUpload(creds, f, d, m),
         download: (key) => driveDownload(creds, key),
         remove: (key) => driveRemove(creds, key),
+        quota: () => getGoogleDriveQuota(creds),
     };
 }
 

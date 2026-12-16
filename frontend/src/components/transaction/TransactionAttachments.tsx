@@ -1032,10 +1032,12 @@ export function ReceiptsVaultView({
     });
   }, [attachments, scope, search]);
 
+  const displayUsed =
+    usage?.provider === 'google_drive' && usage.externalUsedBytes != null ? usage.externalUsedBytes : (usage?.usedBytes ?? 0);
+  const displayMax =
+    usage?.provider === 'google_drive' ? (usage.externalMaxBytes ?? usage.maxBytes ?? null) : (usage?.maxBytes ?? null);
   const usedPercent =
-    usage && usage.maxBytes != null && usage.maxBytes > 0
-      ? Math.min(100, Math.round((usage.usedBytes / usage.maxBytes) * 100))
-      : 0;
+    displayMax != null && displayMax > 0 ? Math.min(100, Math.round((displayUsed / displayMax) * 100)) : 0;
 
   const uploadStandalone = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -1080,9 +1082,15 @@ export function ReceiptsVaultView({
                 )}
                 <span className="font-mono text-xs text-muted-foreground">
                   {usage
-                    ? `${formatBytes(usage.usedBytes)} / ${
-                        usage.maxBytes == null ? 'Unlimited' : formatBytes(usage.maxBytes)
-                      } (${usage.count} files)`
+                    ? usage.provider === 'google_drive'
+                      ? displayMax != null
+                        ? `${formatBytes(displayUsed)} / ${formatBytes(displayMax)} Drive (${usage.count} receipts · ${formatBytes(usage.usedBytes)})`
+                        : usage.externalUsedBytes != null
+                          ? `${formatBytes(usage.externalUsedBytes)} Drive (${usage.count} receipts)`
+                          : `${formatBytes(usage.usedBytes)} (${usage.count} receipts)`
+                      : `${formatBytes(usage.usedBytes)} / ${
+                          usage.maxBytes == null ? 'Unlimited' : formatBytes(usage.maxBytes)
+                        } (${usage.count} files)`
                     : 'Loading…'}
                 </span>
               </div>

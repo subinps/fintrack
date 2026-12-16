@@ -82,17 +82,22 @@ async function resolveUserBackend(
 
 router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
     const { backend } = await resolveUserBackend(req.user!.id);
-    const agg = await prisma.attachment.aggregate({
-        where: {
-            userId: req.user!.id,
-            ...(backend ? {} : { storageBackend: null }),
-        },
-        _sum: { sizeBytes: true },
-        _count: { _all: true },
-    });
+    const [agg, externalQuota] = await Promise.all([
+        prisma.attachment.aggregate({
+            where: {
+                userId: req.user!.id,
+                ...(backend ? {} : { storageBackend: null }),
+            },
+            _sum: { sizeBytes: true },
+            _count: { _all: true },
+        }),
+        backend?.quota ? backend.quota().catch(() => null) : Promise.resolve(null),
+    ]);
     res.json({
         usedBytes: agg._sum.sizeBytes ?? 0,
-        maxBytes: backend ? null : MAX_STORAGE_BYTES,
+        maxBytes: backend ? (externalQuota?.limitBytes ?? null) : MAX_STORAGE_BYTES,
+        externalUsedBytes: externalQuota?.usedBytes ?? null,
+        externalMaxBytes: externalQuota?.limitBytes ?? null,
         maxFileBytes: 5 * 1024 * 1024,
         count: agg._count._all,
         provider: backend?.provider ?? attachmentStorageProvider(),

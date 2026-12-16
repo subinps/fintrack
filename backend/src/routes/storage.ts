@@ -340,6 +340,7 @@ router.post('/:provider/test', authenticateToken, strictLimiter, async (req: Aut
         const backend = backendFor(provider, creds);
         const marker = Buffer.from(`fynd.money storage test ${new Date().toISOString()}`);
         const { remoteKey } = await backend.upload('fynd-money-storage-test.txt', marker, 'text/plain');
+        await backend.download(remoteKey);
         await backend.remove(remoteKey);
         await prisma.storageConnection.update({
             where: { id: connection.id },

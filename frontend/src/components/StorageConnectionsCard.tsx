@@ -14,6 +14,8 @@ type StorageChoice = 'platform' | 'google_drive' | 'telegram';
 type Usage = {
   usedBytes: number;
   maxBytes: number | null;
+  externalUsedBytes?: number | null;
+  externalMaxBytes?: number | null;
   maxFileBytes: number;
   count: number;
   provider: string;
@@ -175,7 +177,10 @@ export function StorageConnectionsCard() {
 
   const used = usage.data?.usedBytes ?? 0;
   const max = usage.data?.maxBytes;
-  const percent = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
+  const externalUsed = usage.data?.externalUsedBytes;
+  const externalMax = usage.data?.externalMaxBytes;
+  const platformPercent = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
+  const drivePercent = externalMax && externalUsed != null ? Math.min(100, Math.round((externalUsed / externalMax) * 100)) : 0;
   const driveProvider = providers.data?.find((provider) => provider.id === 'google_drive');
 
   return (
@@ -265,16 +270,16 @@ export function StorageConnectionsCard() {
                 </div>
                 <div
                   role="progressbar"
-                  aria-valuenow={percent}
+                  aria-valuenow={platformPercent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label={`${percent}% of storage used`}
+                  aria-label={`${platformPercent}% of storage used`}
                   className="h-2 w-full overflow-hidden rounded-full bg-muted"
                 >
-                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
+                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${platformPercent}%` }} />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Receipts are stored on fynd.money up to the 50 MB platform limit. Switch to Google Drive or Telegram anytime for unlimited storage.
+                  Receipts are stored on fynd.money up to the 50 MB platform limit. Switch to Google Drive or Telegram anytime to use your own storage.
                 </p>
               </div>
             )}
@@ -295,10 +300,35 @@ export function StorageConnectionsCard() {
 
                 {driveConnection ? (
                   <>
-                    <div className="space-y-0.5 text-xs text-muted-foreground">
+                    <div className="space-y-1.5 text-xs text-muted-foreground">
                       <p className="font-medium text-foreground">{driveConnection.label ?? 'Google Drive connected'}</p>
+                      {activeChoice === 'google_drive' && externalMax != null ? (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span>Google Drive space</span>
+                            <span className="font-mono tabular-nums text-foreground">
+                              {externalUsed != null ? `${formatBytes(externalUsed)} of ` : ''}
+                              {formatBytes(externalMax)}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-valuenow={drivePercent}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={`${drivePercent}% of Google Drive storage used`}
+                            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                          >
+                            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${drivePercent}%` }} />
+                          </div>
+                        </div>
+                      ) : activeChoice === 'google_drive' && externalUsed != null ? (
+                        <p className="font-mono tabular-nums text-foreground">
+                          Google Drive: {formatBytes(externalUsed)} used (no fixed Drive limit)
+                        </p>
+                      ) : null}
                       <p>
-                        {usage.data?.count ?? 0} receipts · {formatBytes(used)} · Unlimited (own Drive). fynd.money only accesses files it creates.
+                        {usage.data?.count ?? 0} fynd.money receipts ({formatBytes(used)}). fynd.money only accesses files it creates.
                       </p>
                       {driveConnection.lastError ? <p className="text-destructive">{driveConnection.lastError}</p> : null}
                     </div>
