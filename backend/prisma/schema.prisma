@@ -58,6 +58,7 @@ model User {
   importRules          ImportRule[]
   savedViews           SavedView[]
   attachments          Attachment[]
+  storageConnections   StorageConnection[]
   taxProfile           TaxProfile?
   splitGroups          SplitGroup[]
   splitMemberships     SplitMember[]
@@ -706,12 +707,31 @@ model Attachment {
   mimeType       String
   sizeBytes      Int
   storageKey     String?
+  storageBackend String?
   createdAt      DateTime      @default(now())
 
   @@index([userId, transactionId])
   @@index([transactionId])
   @@index([splitExpenseId])
   @@index([storageKey])
+}
+
+model StorageConnection {
+  id                   String    @id @default(uuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider             String
+  label                String?
+  credentialsEncrypted String
+  credentialsIv        String
+  status               String    @default("ACTIVE")
+  lastError            String?
+  lastCheckedAt        DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@unique([userId, provider])
+  @@index([userId])
 }
 
 model TaxProfile {

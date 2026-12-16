@@ -60,6 +60,7 @@ import {
   type WebWorkspacePrefs,
 } from '@/lib/ui-prefs';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StorageConnectionsCard } from './StorageConnectionsCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1451,6 +1452,8 @@ export function ProfileTab({
 
         {/* TAB 3: DATA, BACKUP & DANGER ZONE */}
         <TabsContent value="data" className="space-y-6">
+          {/* Receipt storage connections */}
+          <StorageConnectionsCard />
           {/* Backup & Restore */}
           <Card className="border-border shadow-panel">
             <CardHeader>

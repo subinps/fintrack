@@ -219,10 +219,15 @@ export default function ReceiptsVaultScreen() {
               <View style={styles.usageRow}>
                 <Text variant="label">Storage used</Text>
                 <Text variant="caption" tone="muted" tabular>
-                  {formatFileBytes(usage.usedBytes)} / {formatFileBytes(usage.maxBytes)} ({usage.count} files)
+                  {formatFileBytes(usage.usedBytes)}
+                  {usage.maxBytes == null ? ' · Unlimited' : ` / ${formatFileBytes(usage.maxBytes)}`} ({usage.count}{' '}
+                  files)
                 </Text>
               </View>
-              <ProgressBar value={usage.maxBytes > 0 ? usage.usedBytes / usage.maxBytes : 0} height={6} />
+              <ProgressBar
+                value={usage.maxBytes != null && usage.maxBytes > 0 ? usage.usedBytes / usage.maxBytes : 0}
+                height={6}
+              />
             </Card>
           ) : null}
 
