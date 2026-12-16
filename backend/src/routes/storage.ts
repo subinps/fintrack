@@ -19,9 +19,14 @@ import {
     validateGoogleDriveCreds,
     validateTelegramCreds,
 } from '../lib/storage-providers';
-import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
+import { resolveApiOrigin, resolveRequestOrigin, resolveWebOrigin } from '../lib/request-origin';
 
 const router = createAsyncRouter();
+const STORAGE_STATE_PREFIX = 'storage_';
+
+export function isStorageOAuthState(state: string): boolean {
+    return typeof state === 'string' && state.startsWith(STORAGE_STATE_PREFIX);
+}
 
 function googleDriveOAuthConfig() {
     const clientId = process.env.GOOGLE_CLIENT_ID?.trim() || '';
@@ -29,8 +34,31 @@ function googleDriveOAuthConfig() {
     return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/**
+ * Reuse the server's registered Google OAuth callback URI (`/api/auth/google/callback`)
+ * unless a separate `GOOGLE_DRIVE_CALLBACK_URL` is configured, avoiding redirect_uri_mismatch
+ * errors for deployments with one callback URI configured in Google Cloud Console.
+ */
+function resolveStorageGoogleCallbackUri(req: express.Request): string {
+    const explicitDrive = process.env.GOOGLE_DRIVE_CALLBACK_URL?.trim();
+    if (explicitDrive) return explicitDrive;
+    const explicitAuth = process.env.GOOGLE_CALLBACK_URL?.trim();
+    if (explicitAuth) return explicitAuth;
+    const reqOrigin = resolveRequestOrigin(req);
+    const reqHostIsLocal = !reqOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin);
+    const fallbackApp =
+        process.env.APP_URL && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(process.env.APP_URL)
+            ? process.env.APP_URL
+            : null;
+    const base =
+        process.env.PUBLIC_URL?.trim() ||
+        (reqHostIsLocal && fallbackApp ? fallbackApp : reqOrigin) ||
+        resolveApiOrigin(req);
+    return `${base.replace(/\/+$/, '')}/api/auth/google/callback`;
+}
+
 // In-memory state store for storage OAuth; short-lived and bounded.
-const pendingStates = new Map<string, { userId: string; expiresAt: number; returnTo?: string }>();
+const pendingStates = new Map<string, { userId: string; redirectUri: string; expiresAt: number; returnTo?: string }>();
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 2000;
 
@@ -95,8 +123,9 @@ router.get('/connections', authenticateToken, async (req: AuthRequest, res) => {
     );
 });
 
-// Starts the Google OAuth flow for Drive. The redirect lands back here with the
-// code; the app stores only the refresh token.
+// Starts the Google OAuth flow for Drive. The redirect lands back on the
+// server's Google callback URI with a storage-prefixed state; the app stores only
+// the refresh token.
 router.get('/google/start', authenticateToken, strictLimiter, (req: AuthRequest, res) => {
     const cfg = googleDriveOAuthConfig();
     if (!cfg) {
@@ -106,10 +135,10 @@ router.get('/google/start', authenticateToken, strictLimiter, (req: AuthRequest,
     if (pendingStates.size >= MAX_PENDING_STATES) {
         return res.status(429).json({ error: 'Too many pending storage authorization attempts. Try again shortly.' });
     }
-    const state = crypto.randomBytes(32).toString('base64url');
+    const state = `${STORAGE_STATE_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
     const returnTo = sanitizeStorageReturnTo(req.query.redirect);
-    pendingStates.set(state, { userId: req.user!.id, expiresAt: Date.now() + STATE_TTL_MS, ...(returnTo ? { returnTo } : {}) });
-    const redirectUri = `${resolveApiOrigin(req)}/api/storage/google/callback`;
+    const redirectUri = resolveStorageGoogleCallbackUri(req);
+    pendingStates.set(state, { userId: req.user!.id, redirectUri, expiresAt: Date.now() + STATE_TTL_MS, ...(returnTo ? { returnTo } : {}) });
     const params = new URLSearchParams({
         client_id: cfg.clientId,
         redirect_uri: redirectUri,
@@ -122,9 +151,10 @@ router.get('/google/start', authenticateToken, strictLimiter, (req: AuthRequest,
     res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
 });
 
-router.get('/google/callback', async (req, res) => {
+export async function handleGoogleDriveCallback(req: express.Request, res: express.Response) {
     const code = String(req.query.code ?? '');
     const state = String(req.query.state ?? '');
+    const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
     const entry = pendingStates.get(state);
     const webBase = `${resolveWebOrigin(req)}/?tab=profile&section=data`;
     const returnBase = entry?.returnTo || webBase;
@@ -134,6 +164,9 @@ router.get('/google/callback', async (req, res) => {
         return res.redirect(`${returnBase}${sep}storage=google&error=expired`);
     }
     pendingStates.delete(state);
+    if (oauthError) {
+        return res.redirect(`${returnBase}${sep}storage=google&error=failed&detail=${encodeURIComponent(oauthError.slice(0, 120))}`);
+    }
     const cfg = googleDriveOAuthConfig();
     if (!cfg || !code) {
         return res.redirect(`${returnBase}${sep}storage=google&error=not_configured`);
@@ -148,7 +181,7 @@ router.get('/google/callback', async (req, res) => {
                 client_secret: cfg.clientSecret,
                 code,
                 grant_type: 'authorization_code',
-                redirect_uri: `${resolveApiOrigin(req)}/api/storage/google/callback`,
+                redirect_uri: entry.redirectUri,
             }).toString(),
         });
         if (!tokenResponse.ok) throw new Error('token exchange failed');
@@ -158,11 +191,58 @@ router.get('/google/callback', async (req, res) => {
         const check = await validateGoogleDriveCreds(creds);
         if (!check.ok) throw new Error(check.error);
         const encrypted = encryptCredentials(creds);
-        await prisma.storageConnection.upsert({
-            where: { userId_provider: { userId: entry.userId, provider: 'google_drive' } },
+        await prisma.$transaction(async (tx) => {
+            await tx.storageConnection.updateMany({
+                where: { userId: entry.userId, provider: { not: 'google_drive' }, status: 'ACTIVE' },
+                data: { status: 'INACTIVE' },
+            });
+            await tx.storageConnection.upsert({
+                where: { userId_provider: { userId: entry.userId, provider: 'google_drive' } },
+                create: {
+                    userId: entry.userId,
+                    provider: 'google_drive',
+                    label: check.label,
+                    credentialsEncrypted: encrypted.credentialsEncrypted,
+                    credentialsIv: encrypted.credentialsIv,
+                    status: 'ACTIVE',
+                    lastCheckedAt: new Date(),
+                },
+                update: {
+                    label: check.label,
+                    credentialsEncrypted: encrypted.credentialsEncrypted,
+                    credentialsIv: encrypted.credentialsIv,
+                    status: 'ACTIVE',
+                    lastError: null,
+                    lastCheckedAt: new Date(),
+                },
+            });
+        });
+        res.redirect(`${returnBase}${sep}storage=google&connected=1`);
+    } catch (error) {
+        const message = error instanceof StorageProviderError ? error.message : 'connection failed';
+        res.redirect(`${returnBase}${sep}storage=google&error=failed&detail=${encodeURIComponent(message.slice(0, 120))}`);
+    }
+}
+
+router.get('/google/callback', handleGoogleDriveCallback);
+
+router.post('/telegram', authenticateToken, strictLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(telegramSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    const creds = { botToken: parsed.data.botToken.trim(), chatId: parsed.data.chatId.trim() };
+    const check = await validateTelegramCreds(creds);
+    if (!check.ok) return res.status(400).json({ error: check.error });
+    const encrypted = encryptCredentials(creds);
+    const connection = await prisma.$transaction(async (tx) => {
+        await tx.storageConnection.updateMany({
+            where: { userId: req.user!.id, provider: { not: 'telegram' }, status: 'ACTIVE' },
+            data: { status: 'INACTIVE' },
+        });
+        return tx.storageConnection.upsert({
+            where: { userId_provider: { userId: req.user!.id, provider: 'telegram' } },
             create: {
-                userId: entry.userId,
-                provider: 'google_drive',
+                userId: req.user!.id,
+                provider: 'telegram',
                 label: check.label,
                 credentialsEncrypted: encrypted.credentialsEncrypted,
                 credentialsIv: encrypted.credentialsIv,
@@ -178,41 +258,43 @@ router.get('/google/callback', async (req, res) => {
                 lastCheckedAt: new Date(),
             },
         });
-        res.redirect(`${returnBase}${sep}storage=google&connected=1`);
-    } catch (error) {
-        const message = error instanceof StorageProviderError ? error.message : 'connection failed';
-        res.redirect(`${returnBase}${sep}storage=google&error=failed&detail=${encodeURIComponent(message.slice(0, 120))}`);
-    }
-});
-
-router.post('/telegram', authenticateToken, strictLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(telegramSchema, req.body);
-    if (!parsed.ok) return res.status(400).json(parsed.error);
-    const creds = { botToken: parsed.data.botToken.trim(), chatId: parsed.data.chatId.trim() };
-    const check = await validateTelegramCreds(creds);
-    if (!check.ok) return res.status(400).json({ error: check.error });
-    const encrypted = encryptCredentials(creds);
-    const connection = await prisma.storageConnection.upsert({
-        where: { userId_provider: { userId: req.user!.id, provider: 'telegram' } },
-        create: {
-            userId: req.user!.id,
-            provider: 'telegram',
-            label: check.label,
-            credentialsEncrypted: encrypted.credentialsEncrypted,
-            credentialsIv: encrypted.credentialsIv,
-            status: 'ACTIVE',
-            lastCheckedAt: new Date(),
-        },
-        update: {
-            label: check.label,
-            credentialsEncrypted: encrypted.credentialsEncrypted,
-            credentialsIv: encrypted.credentialsIv,
-            status: 'ACTIVE',
-            lastError: null,
-            lastCheckedAt: new Date(),
-        },
     });
     res.json({ id: connection.id, provider: connection.provider, label: connection.label, status: connection.status });
+});
+
+const activeSchema = z.object({
+    provider: z.enum(['platform', 'google_drive', 'telegram']),
+});
+
+router.put('/active', authenticateToken, async (req: AuthRequest, res) => {
+    const parsed = parseBody(activeSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    const target = parsed.data.provider;
+    if (target === 'platform') {
+        await prisma.storageConnection.updateMany({
+            where: { userId: req.user!.id, status: 'ACTIVE' },
+            data: { status: 'INACTIVE' },
+        });
+        return res.json({ activeProvider: 'platform' });
+    }
+    const existing = await prisma.storageConnection.findUnique({
+        where: { userId_provider: { userId: req.user!.id, provider: target } },
+        select: { id: true },
+    });
+    if (!existing) {
+        return res.status(404).json({ error: 'Connect this storage provider before selecting it.' });
+    }
+    await prisma.$transaction([
+        prisma.storageConnection.updateMany({
+            where: { userId: req.user!.id, provider: { not: target }, status: 'ACTIVE' },
+            data: { status: 'INACTIVE' },
+        }),
+        prisma.storageConnection.update({
+            where: { id: existing.id },
+            data: { status: 'ACTIVE' },
+        }),
+    ]);
+    return res.json({ activeProvider: target });
 });
 
 router.delete('/:provider', authenticateToken, async (req: AuthRequest, res) => {

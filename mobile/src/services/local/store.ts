@@ -230,6 +230,9 @@ export interface HistoryDoc {
     id: number;
     transactionId: number;
     action: string;
+    actor?: string;
+    before?: Record<string, unknown> | null;
+    after?: Record<string, unknown> | null;
     snapshot: string | null;
     createdAt: string;
 }

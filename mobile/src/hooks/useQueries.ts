@@ -856,6 +856,7 @@ export function useGetNetWorthBreakdown(date?: string) {
 function invalidateLedgerViews(queryClient: ReturnType<typeof useQueryClient>) {
   void queryClient.invalidateQueries({ queryKey: ['transactions'], refetchType: 'all' });
   void queryClient.invalidateQueries({ queryKey: ['transaction'], refetchType: 'all' });
+  void queryClient.invalidateQueries({ queryKey: ['transactionHistory'], refetchType: 'all' });
   void queryClient.invalidateQueries({ queryKey: ['trash'], refetchType: 'all' });
   void queryClient.invalidateQueries({ queryKey: ['accounts'], refetchType: 'all' });
   void queryClient.invalidateQueries({ queryKey: ['netWorthHistory'], refetchType: 'all' });
@@ -917,8 +918,11 @@ export function useBulkTransactionAction() {
 export interface TransactionHistoryEntry {
   id: number;
   action: string;
+  actor?: string | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
   createdAt: string;
-  user?: { name?: string; email?: string } | null;
+  user?: { name?: string | null; email?: string | null } | null;
 }
 
 export function useGetTransactionHistory(id: number) {
@@ -1067,6 +1071,7 @@ export interface AttachmentUsage {
   maxFileBytes: number;
   count: number;
   provider: 'r2' | 'disk' | 'google_drive' | 'telegram';
+  activeProvider?: 'platform' | 'google_drive' | 'telegram';
 }
 
 export interface MobilePickedFile {

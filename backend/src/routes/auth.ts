@@ -23,6 +23,7 @@ import { isAllowedGoogleRedirect, isValidPkceChallenge, verifyGooglePkceChalleng
 import { deleteUserAccount } from '../lib/delete-user-account';
 import { sendMailDetailed } from '../lib/mailer';
 import { queueEmail } from '../services/email-queue';
+import { handleGoogleDriveCallback, isStorageOAuthState } from './storage';
 import { maybeBootstrapAdmin } from '../lib/admin-bootstrap';
 import { claimPendingSplitInvitesForUser } from '../services/splits';
 import { prisma } from '../lib/prisma';
@@ -448,6 +449,9 @@ router.get('/google/start', (req, res) => {
 
 router.get('/google/callback', async (req, res) => {
     const rawState = typeof req.query.state === 'string' ? req.query.state : '';
+    if (isStorageOAuthState(rawState)) {
+        return handleGoogleDriveCallback(req, res);
+    }
     let redirect = 'fyndmoney://auth/google';
     let decodedState: { type?: string; redirect?: string; codeChallenge?: string; timezone?: string };
     try {

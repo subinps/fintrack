@@ -316,6 +316,29 @@ export interface TransactionDetail extends Transaction {
   history?: { id: number; action: string; actor: string | null; createdAt: string }[];
 }
 
+export interface TransactionHistoryEntry {
+  id: number;
+  transactionId?: number;
+  action: string;
+  actor?: string | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  createdAt: string;
+  user?: { name?: string | null; email?: string | null } | null;
+}
+
+export function useGetTransactionHistory(id: number | null, options?: { enabled?: boolean }) {
+  return useQuery<TransactionHistoryEntry[]>({
+    queryKey: ['transactions', 'history', id],
+    queryFn: async () => {
+      const res = await api.get(`/transactions/${id}/history`);
+      const payload = res.data?.data ?? res.data;
+      return Array.isArray(payload) ? (payload as TransactionHistoryEntry[]) : [];
+    },
+    enabled: id != null && (options?.enabled ?? true),
+  });
+}
+
 export function useGetTransaction(id: number | null) {
   return useQuery<TransactionDetail>({
     queryKey: ['transactions', 'detail', id],
@@ -829,6 +852,7 @@ export interface AttachmentUsage {
   maxFileBytes: number;
   count: number;
   provider: 'r2' | 'disk' | 'google_drive' | 'telegram';
+  activeProvider?: 'platform' | 'google_drive' | 'telegram';
 }
 
 export function useTransactionAttachments(transactionId: number | null) {

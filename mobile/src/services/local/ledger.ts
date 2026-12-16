@@ -362,8 +362,58 @@ function postTransaction(
             units: line.units ?? null,
         });
     }
-    data.history.push({ id: nextId(data, 'history'), transactionId: transaction.id, action: 'created', snapshot: null, createdAt: now });
+    data.history.push({
+        id: nextId(data, 'history'),
+        transactionId: transaction.id,
+        action: 'CREATE',
+        actor: 'USER',
+        before: null,
+        after: null,
+        snapshot: null,
+        createdAt: now,
+    });
     return transaction;
+}
+
+type LocalHistorySnapshot = {
+    description: string;
+    date: string;
+    status: string;
+    tags: string[];
+    voidReason: string | null;
+    splits: { accountId: number; amount: string; units: string | null }[];
+};
+
+function captureLocalSnapshot(data: Db, transaction: TransactionDoc): LocalHistorySnapshot {
+    const splits = data.splits
+        .filter((s) => s.transactionId === transaction.id)
+        .map((s) => ({
+            accountId: s.accountId,
+            amount: String(s.amount),
+            units: s.units === null || s.units === undefined ? null : String(s.units),
+        }))
+        .sort((a, b) => a.accountId - b.accountId || a.amount.localeCompare(b.amount) || (a.units ?? '').localeCompare(b.units ?? ''));
+    return {
+        description: transaction.description,
+        date: String(transaction.date).slice(0, 10),
+        status: transaction.status,
+        tags: [...(transaction.tags ?? [])],
+        voidReason: null,
+        splits,
+    };
+}
+
+function diffLocalSnapshots(previous: LocalHistorySnapshot, next: LocalHistorySnapshot) {
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    const keys: (keyof LocalHistorySnapshot)[] = ['description', 'date', 'status', 'tags', 'voidReason', 'splits'];
+    for (const key of keys) {
+        if (JSON.stringify(previous[key]) !== JSON.stringify(next[key])) {
+            before[key] = previous[key];
+            after[key] = next[key];
+        }
+    }
+    return { before, after, hasChanges: Object.keys(after).length > 0 };
 }
 
 /** Parse a client openingBalance / rupee value (major units / rupees) into paise, matching backend POST /accounts. */
@@ -782,6 +832,7 @@ export async function updateTransaction(id: number, body: Record<string, unknown
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         if (transaction.status === 'VOIDED') throw new ApiError(409, 'Restore this transaction before editing it');
+        const prevSnap = captureLocalSnapshot(data, transaction);
         if (body.description !== undefined) transaction.description = String(body.description).trim() || 'Transaction';
         if (body.date !== undefined) {
             transaction.date = resolveLocalTransactionDate(String(body.date), transaction.date);
@@ -799,7 +850,20 @@ export async function updateTransaction(id: number, body: Record<string, unknown
             if (total !== 0) throw new ApiError(400, 'Transaction is not balanced');
         }
         transaction.updatedAt = new Date().toISOString();
-        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'edited', snapshot: null, createdAt: transaction.updatedAt });
+        const nextSnap = captureLocalSnapshot(data, transaction);
+        const diff = diffLocalSnapshots(prevSnap, nextSnap);
+        if (diff.hasChanges) {
+            data.history.push({
+                id: nextId(data, 'history'),
+                transactionId: id,
+                action: 'UPDATE',
+                actor: 'USER',
+                before: diff.before,
+                after: diff.after,
+                snapshot: null,
+                createdAt: transaction.updatedAt,
+            });
+        }
         return serializeTransaction(data, transaction);
     });
 }
@@ -808,10 +872,22 @@ export async function voidTransaction(id: number) {
     return mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
+        const prevSnap = captureLocalSnapshot(data, transaction);
         transaction.status = 'VOIDED';
         transaction.voidedAt = new Date().toISOString();
         transaction.updatedAt = transaction.voidedAt;
-        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'deleted', snapshot: null, createdAt: transaction.voidedAt });
+        const nextSnap = captureLocalSnapshot(data, transaction);
+        const diff = diffLocalSnapshots(prevSnap, nextSnap);
+        data.history.push({
+            id: nextId(data, 'history'),
+            transactionId: id,
+            action: 'VOID',
+            actor: 'USER',
+            before: diff.hasChanges ? diff.before : null,
+            after: diff.hasChanges ? diff.after : null,
+            snapshot: null,
+            createdAt: transaction.voidedAt,
+        });
         data.reconciled = data.reconciled.filter((row) => !data.splits.some((split) => split.transactionId === id && split.id === row.splitId));
         return { success: true, id, status: 'VOIDED' };
     });
@@ -821,10 +897,22 @@ export async function restoreTransaction(id: number) {
     return mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
+        const prevSnap = captureLocalSnapshot(data, transaction);
         transaction.status = 'COMPLETED';
         transaction.voidedAt = null;
         transaction.updatedAt = new Date().toISOString();
-        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'restored', snapshot: null, createdAt: transaction.updatedAt });
+        const nextSnap = captureLocalSnapshot(data, transaction);
+        const diff = diffLocalSnapshots(prevSnap, nextSnap);
+        data.history.push({
+            id: nextId(data, 'history'),
+            transactionId: id,
+            action: 'RESTORE',
+            actor: 'USER',
+            before: diff.hasChanges ? diff.before : null,
+            after: diff.hasChanges ? diff.after : null,
+            snapshot: null,
+            createdAt: transaction.updatedAt,
+        });
         return serializeTransaction(data, transaction);
     });
 }
@@ -834,9 +922,21 @@ export async function approveTransaction(id: number) {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         if (transaction.status !== 'DRAFT') throw new ApiError(409, 'Only a draft can be approved');
+        const prevSnap = captureLocalSnapshot(data, transaction);
         transaction.status = 'COMPLETED';
         transaction.updatedAt = new Date().toISOString();
-        data.history.push({ id: nextId(data, 'history'), transactionId: id, action: 'approved', snapshot: null, createdAt: transaction.updatedAt });
+        const nextSnap = captureLocalSnapshot(data, transaction);
+        const diff = diffLocalSnapshots(prevSnap, nextSnap);
+        data.history.push({
+            id: nextId(data, 'history'),
+            transactionId: id,
+            action: 'UPDATE',
+            actor: 'USER',
+            before: diff.hasChanges ? diff.before : null,
+            after: diff.hasChanges ? diff.after : null,
+            snapshot: null,
+            createdAt: transaction.updatedAt,
+        });
         return serializeTransaction(data, transaction);
     });
 }
@@ -873,8 +973,16 @@ export async function transactionHistory(id: number) {
     const data = await load();
     return data.history
         .filter((row) => row.transactionId === id)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .map((row) => ({ id: row.id, action: row.action, createdAt: row.createdAt, user: null }));
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id - a.id)
+        .map((row) => ({
+            id: row.id,
+            action: row.action,
+            actor: row.actor ?? 'USER',
+            before: row.before ?? null,
+            after: row.after ?? null,
+            createdAt: row.createdAt,
+            user: null,
+        }));
 }
 
 export async function listCategories() {

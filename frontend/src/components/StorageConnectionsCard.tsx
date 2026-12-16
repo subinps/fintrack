@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Cloud, FolderOpen, Loader2, Plug, Send, Trash2, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Cloud, FolderOpen, HardDrive, Loader2, Plug, Send, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+
+type StorageChoice = 'platform' | 'google_drive' | 'telegram';
 
 type Usage = {
   usedBytes: number;
@@ -14,20 +17,27 @@ type Usage = {
   maxFileBytes: number;
   count: number;
   provider: string;
+  activeProvider?: StorageChoice;
 };
 
 type Connection = {
   id: string;
-  provider: string;
+  provider: 'google_drive' | 'telegram';
   providerName: string;
   label: string | null;
-  status: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'ERROR';
   lastError: string | null;
   lastCheckedAt: string | null;
   createdAt: string;
 };
 
 type ProviderInfo = { id: string; name: string; configured: boolean; authType: string };
+
+const STORAGE_LABELS: Record<StorageChoice, string> = {
+  platform: 'fynd.money Default (50 MB)',
+  google_drive: 'Google Drive (Your Drive)',
+  telegram: 'Telegram Bot (Your Chat)',
+};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,8 +48,10 @@ function formatBytes(bytes: number): string {
 
 export function StorageConnectionsCard() {
   const queryClient = useQueryClient();
+  const [selectedChoice, setSelectedChoice] = useState<StorageChoice | null>(null);
   const [telegramBotToken, setTelegramBotToken] = useState('');
   const [telegramChatId, setTelegramChatId] = useState('');
+  const [editingTelegram, setEditingTelegram] = useState(false);
   const [oauthError, setOauthError] = useState<string | null>(null);
 
   const usage = useQuery<Usage>({ queryKey: ['attachment-usage'], queryFn: async () => (await api.get('/attachments/usage')).data });
@@ -55,8 +67,10 @@ export function StorageConnectionsCard() {
     if (params.get('storage') === 'google') {
       if (params.get('connected')) {
         toast.success('Google Drive connected');
+        setSelectedChoice('google_drive');
       } else {
         setOauthError(params.get('detail') || params.get('error') || 'Google Drive connection failed.');
+        setSelectedChoice('google_drive');
       }
       params.delete('storage');
       params.delete('connected');
@@ -71,11 +85,28 @@ export function StorageConnectionsCard() {
     }
   }, [queryClient]);
 
-  const connectedProviders = useMemo(
-    () => new Set((connections.data ?? []).map((connection) => connection.provider)),
-    [connections.data],
-  );
-  const hasExternal = connectedProviders.size > 0;
+  const activeChoice: StorageChoice = useMemo(() => {
+    if (usage.data?.activeProvider) return usage.data.activeProvider;
+    const activeConn = (connections.data ?? []).find((c) => c.status === 'ACTIVE');
+    return activeConn?.provider ?? 'platform';
+  }, [usage.data?.activeProvider, connections.data]);
+
+  const currentChoice = selectedChoice ?? activeChoice;
+  const driveConnection = (connections.data ?? []).find((c) => c.provider === 'google_drive');
+  const telegramConnection = (connections.data ?? []).find((c) => c.provider === 'telegram');
+
+  const setActiveStorage = useMutation({
+    mutationFn: async (provider: StorageChoice) => (await api.put('/storage/active', { provider })).data as { activeProvider: StorageChoice },
+    onSuccess: (data) => {
+      toast.success(`Receipt storage set to ${STORAGE_LABELS[data.activeProvider]}`);
+      void queryClient.invalidateQueries({ queryKey: ['storage-connections'] });
+      void queryClient.invalidateQueries({ queryKey: ['attachment-usage'] });
+    },
+    onError: (error) => {
+      const message = (error as { response?: { data?: { error?: string } } }).response?.data?.error ?? 'Could not switch storage.';
+      toast.error(message);
+    },
+  });
 
   const startGoogle = useMutation({
     mutationFn: async () => (await api.get('/storage/google/start')).data as { url: string },
@@ -97,6 +128,8 @@ export function StorageConnectionsCard() {
       toast.success(`Telegram connected (${connection.label ?? 'ok'})`);
       setTelegramBotToken('');
       setTelegramChatId('');
+      setEditingTelegram(false);
+      setSelectedChoice('telegram');
       void queryClient.invalidateQueries({ queryKey: ['storage-connections'] });
       void queryClient.invalidateQueries({ queryKey: ['attachment-usage'] });
     },
@@ -109,7 +142,8 @@ export function StorageConnectionsCard() {
   const disconnect = useMutation({
     mutationFn: async (provider: string) => api.delete(`/storage/${provider}`),
     onSuccess: () => {
-      toast.success('Storage disconnected. New receipts go back to fynd.money storage.');
+      toast.success('Storage disconnected. New receipts use fynd.money Default storage.');
+      setSelectedChoice('platform');
       void queryClient.invalidateQueries({ queryKey: ['storage-connections'] });
       void queryClient.invalidateQueries({ queryKey: ['attachment-usage'] });
     },
@@ -126,13 +160,23 @@ export function StorageConnectionsCard() {
     },
   });
 
+  const handleSelectChoice = (next: StorageChoice) => {
+    setSelectedChoice(next);
+    setOauthError(null);
+    if (next === 'platform') {
+      if (activeChoice !== 'platform') setActiveStorage.mutate('platform');
+      return;
+    }
+    const existing = (connections.data ?? []).find((c) => c.provider === next);
+    if (existing && activeChoice !== next) {
+      setActiveStorage.mutate(next);
+    }
+  };
+
   const used = usage.data?.usedBytes ?? 0;
   const max = usage.data?.maxBytes;
   const percent = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
-
   const driveProvider = providers.data?.find((provider) => provider.id === 'google_drive');
-  const driveConnected = connectedProviders.has('google_drive');
-  const telegramConnected = connectedProviders.has('telegram');
 
   return (
     <Card className="border-border shadow-panel">
@@ -142,16 +186,13 @@ export function StorageConnectionsCard() {
           Receipt storage
         </CardTitle>
         <CardDescription>
-          {hasExternal
-            ? 'Receipts upload to your own connected storage with no fynd.money cap.'
-            : `Receipts save to fynd.money storage with a ${formatBytes(max ?? 50 * 1024 * 1024)} cap. Connect your own storage for more room.`}
+          Choose one destination for your receipt attachments: fynd.money Default (50 MB), Google Drive, or Telegram.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-4">
         {connections.isLoading || usage.isLoading ? (
-          <div className="space-y-4" aria-busy="true" aria-label="Loading storage settings">
-            <div className="h-20 animate-pulse rounded-xl border border-border bg-muted/50" />
-            <div className="h-24 animate-pulse rounded-xl border border-border bg-muted/50" />
+          <div className="space-y-3" aria-busy="true" aria-label="Loading storage settings">
+            <div className="h-10 animate-pulse rounded-lg border border-border bg-muted/50" />
             <div className="h-28 animate-pulse rounded-xl border border-border bg-muted/50" />
           </div>
         ) : connections.isError || usage.isError ? (
@@ -176,148 +217,264 @@ export function StorageConnectionsCard() {
           </div>
         ) : (
           <>
-        {/* Usage */}
-        <div className="rounded-xl border border-border bg-surface/60 p-4">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-medium text-foreground">{usage.data?.count ?? 0} receipts</span>
-            <span className="text-muted-foreground">
-              {formatBytes(used)}
-              {max ? ` of ${formatBytes(max)}` : ' · unlimited (own storage)'}
-            </span>
-          </div>
-          {max ? (
-            <div
-              role="progressbar"
-              aria-valuenow={percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={`${percent}% of storage used`}
-              className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted"
-            >
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
+            <div className="space-y-1.5">
+              <Label htmlFor="storage-destination-select">Storage destination</Label>
+              <Select value={currentChoice} onValueChange={(v) => handleSelectChoice(v as StorageChoice)}>
+                <SelectTrigger id="storage-destination-select" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="platform">
+                    fynd.money Default (50 MB){activeChoice === 'platform' ? ' · Active' : ''}
+                  </SelectItem>
+                  <SelectItem value="google_drive">
+                    Google Drive{driveConnection ? (activeChoice === 'google_drive' ? ' · Active' : ' · Connected') : ''}
+                  </SelectItem>
+                  <SelectItem value="telegram">
+                    Telegram{telegramConnection ? (activeChoice === 'telegram' ? ' · Active' : ' · Connected') : ''}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          ) : (
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              External storage connected: the fynd.money cap does not apply.
-            </p>
-          )}
-        </div>
 
-        {oauthError && (
-          <p className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {oauthError}
-          </p>
-        )}
-
-        {/* Existing connections */}
-        {(connections.data ?? []).map((connection) => (
-          <div key={connection.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4">
-            <div className="min-w-0">
-              <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-                {connection.provider === 'google_drive' ? <FolderOpen className="h-4 w-4 text-primary" /> : <Send className="h-4 w-4 text-primary" />}
-                {connection.providerName}
-                {connection.status === 'ERROR' && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
-                    <TriangleAlert className="h-3 w-3" /> needs attention
-                  </span>
-                )}
+            {oauthError && (
+              <p className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {oauthError}
               </p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                {connection.label ?? connection.provider}
-                {connection.lastError ? `: ${connection.lastError}` : ''}
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => testConnection.mutate(connection.provider)} disabled={testConnection.isPending}>
-                {testConnection.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
-                Test
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="text-destructive hover:text-destructive"
-                onClick={() => disconnect.mutate(connection.provider)}
-                disabled={disconnect.isPending}
-              >
-                <Trash2 className="h-4 w-4" />
-                Disconnect
-              </Button>
-            </div>
-          </div>
-        ))}
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* Google Drive */}
-          <div className="rounded-xl border border-border p-4">
-            <p className="text-sm font-medium text-foreground">Google Drive</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {driveConnected
-                ? 'Connected. Receipts upload to a folder only fynd.money created in your Drive.'
-                : 'Sign in with Google to store receipts in your own Drive (files the app creates only).'}
-            </p>
-            {driveProvider && !driveProvider.configured && !driveConnected && (
-              <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">This server has not configured Google sign-in yet.</p>
             )}
-            <Button
-              type="button"
-              size="sm"
-              className="mt-3"
-              onClick={() => startGoogle.mutate()}
-              disabled={driveConnected || !driveProvider?.configured || startGoogle.isPending}
-            >
-              {startGoogle.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-              {driveConnected ? 'Connected' : 'Connect Google Drive'}
-            </Button>
-          </div>
 
-          {/* Telegram */}
-          <div className="rounded-xl border border-border p-4">
-            <p className="text-sm font-medium text-foreground">Telegram</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {telegramConnected
-                ? 'Connected. Receipts are sent to your bot chat, effectively unlimited.'
-                : 'Create a bot with @BotFather, message it once, and paste the token plus your chat id. Files stay in your own chat.'}
-            </p>
-            {!telegramConnected && (
-              <div className="mt-3 space-y-2">
-                <div className="space-y-1">
-                  <Label htmlFor="telegram-bot-token" className="text-xs">Bot token</Label>
-                  <Input
-                    id="telegram-bot-token"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="123456:ABC-your-token"
-                    value={telegramBotToken}
-                    onChange={(event) => setTelegramBotToken(event.target.value)}
-                  />
+            {currentChoice === 'platform' && (
+              <div className="space-y-3 rounded-xl border border-border bg-surface/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <HardDrive className="h-4 w-4 text-primary" />
+                    fynd.money Default storage
+                  </div>
+                  {activeChoice === 'platform' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="telegram-chat-id" className="text-xs">Chat ID</Label>
-                  <Input
-                    id="telegram-chat-id"
-                    inputMode="numeric"
-                    placeholder="e.g. 123456789"
-                    value={telegramChatId}
-                    onChange={(event) => setTelegramChatId(event.target.value)}
-                  />
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{usage.data?.count ?? 0} receipts</span>
+                  <span className="font-mono tabular-nums">
+                    {formatBytes(used)} of {formatBytes(max ?? 50 * 1024 * 1024)}
+                  </span>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="w-full"
-                  disabled={!telegramBotToken.trim() || !telegramChatId.trim() || connectTelegram.isPending}
-                  onClick={() => connectTelegram.mutate()}
+                <div
+                  role="progressbar"
+                  aria-valuenow={percent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${percent}% of storage used`}
+                  className="h-2 w-full overflow-hidden rounded-full bg-muted"
                 >
-                  {connectTelegram.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  Connect Telegram
-                </Button>
+                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Receipts are stored on fynd.money up to the 50 MB platform limit. Switch to Google Drive or Telegram anytime for unlimited storage.
+                </p>
               </div>
             )}
-          </div>
-        </div>
+
+            {currentChoice === 'google_drive' && (
+              <div className="space-y-3 rounded-xl border border-border bg-surface/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <FolderOpen className="h-4 w-4 text-primary" />
+                    Google Drive
+                  </div>
+                  {driveConnection && activeChoice === 'google_drive' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  )}
+                </div>
+
+                {driveConnection ? (
+                  <>
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
+                      <p className="font-medium text-foreground">{driveConnection.label ?? 'Google Drive connected'}</p>
+                      <p>
+                        {usage.data?.count ?? 0} receipts · {formatBytes(used)} · Unlimited (own Drive). fynd.money only accesses files it creates.
+                      </p>
+                      {driveConnection.lastError ? <p className="text-destructive">{driveConnection.lastError}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {activeChoice !== 'google_drive' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setActiveStorage.mutate('google_drive')}
+                          disabled={setActiveStorage.isPending}
+                        >
+                          Use Google Drive
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => testConnection.mutate('google_drive')}
+                        disabled={testConnection.isPending}
+                      >
+                        {testConnection.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
+                        Test
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => startGoogle.mutate()}
+                        disabled={!driveProvider?.configured || startGoogle.isPending}
+                      >
+                        Reconnect
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => disconnect.mutate('google_drive')}
+                        disabled={disconnect.isPending}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Disconnect
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      Sign in with Google to store receipts in your own Drive (limited to files fynd.money creates) with no 50 MB cap.
+                    </p>
+                    {driveProvider && !driveProvider.configured && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        This server has not configured Google OAuth (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`).
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => startGoogle.mutate()}
+                      disabled={!driveProvider?.configured || startGoogle.isPending}
+                    >
+                      {startGoogle.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+                      Connect Google Drive
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {currentChoice === 'telegram' && (
+              <div className="space-y-3 rounded-xl border border-border bg-surface/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <Send className="h-4 w-4 text-primary" />
+                    Telegram
+                  </div>
+                  {telegramConnection && activeChoice === 'telegram' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  )}
+                </div>
+
+                {telegramConnection && !editingTelegram ? (
+                  <>
+                    <div className="space-y-0.5 text-xs text-muted-foreground">
+                      <p className="font-medium text-foreground">{telegramConnection.label ?? 'Telegram bot connected'}</p>
+                      <p>
+                        {usage.data?.count ?? 0} receipts · {formatBytes(used)} · Effectively unlimited (files saved to your own chat).
+                      </p>
+                      {telegramConnection.lastError ? <p className="text-destructive">{telegramConnection.lastError}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {activeChoice !== 'telegram' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setActiveStorage.mutate('telegram')}
+                          disabled={setActiveStorage.isPending}
+                        >
+                          Use Telegram
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => testConnection.mutate('telegram')}
+                        disabled={testConnection.isPending}
+                      >
+                        {testConnection.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
+                        Test
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setEditingTelegram(true)}>
+                        Update bot
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => disconnect.mutate('telegram')}
+                        disabled={disconnect.isPending}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Disconnect
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-xs text-muted-foreground">
+                      Create a bot with @BotFather, message it once, and paste its bot token and your chat ID.
+                    </p>
+                    <div className="space-y-1">
+                      <Label htmlFor="telegram-bot-token" className="text-xs">Bot token</Label>
+                      <Input
+                        id="telegram-bot-token"
+                        type="password"
+                        autoComplete="off"
+                        placeholder="123456:ABC-your-token"
+                        value={telegramBotToken}
+                        onChange={(event) => setTelegramBotToken(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="telegram-chat-id" className="text-xs">Chat ID</Label>
+                      <Input
+                        id="telegram-chat-id"
+                        inputMode="numeric"
+                        placeholder="e.g. 123456789"
+                        value={telegramChatId}
+                        onChange={(event) => setTelegramChatId(event.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!telegramBotToken.trim() || !telegramChatId.trim() || connectTelegram.isPending}
+                        onClick={() => connectTelegram.mutate()}
+                      >
+                        {connectTelegram.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                        Connect Telegram
+                      </Button>
+                      {telegramConnection && (
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setEditingTelegram(false)}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </CardContent>

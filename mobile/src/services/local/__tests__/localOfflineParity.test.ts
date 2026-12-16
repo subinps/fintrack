@@ -354,4 +354,54 @@ describe('local API: offline parity additions', () => {
     // Sold 5 units bought at avg ₹150 (₹750 cost) for ₹1100 -> realised gain ₹350.00
     expect(holding.realised).toBe('350.00');
   });
+
+  it('records field-level before/after diffs in offline transaction history', async () => {
+    const bank = ok<{ id: number }>(
+      await call('post', '/accounts', { name: 'Bank', type: 'ASSET', subType: 'bank', openingBalance: '5000' }),
+    );
+    const food = ok<{ id: number }>(
+      await call('post', '/accounts', { name: 'Food', type: 'EXPENSE', subType: 'Food' }),
+    );
+    const created = ok<{ id: number }>(
+      await call('post', '/transactions', {
+        description: 'Coffee',
+        date: '2026-12-10',
+        tags: ['cafe'],
+        splits: [
+          { accountId: bank.id, amount: '-12000' },
+          { accountId: food.id, amount: '12000' },
+        ],
+      }),
+    );
+
+    ok(
+      await call('put', `/transactions/${created.id}`, {
+        description: 'Team lunch',
+        date: '2026-12-11',
+        tags: ['office', 'food'],
+        splits: [
+          { accountId: bank.id, amount: '-45000' },
+          { accountId: food.id, amount: '45000' },
+        ],
+      }),
+    );
+
+    const history = ok<
+      {
+        id: number;
+        action: string;
+        actor: string;
+        before: Record<string, unknown> | null;
+        after: Record<string, unknown> | null;
+      }[]
+    >(await call('get', `/transactions/${created.id}/history`));
+
+    expect(history.length).toBe(2);
+    expect(history[0].action).toBe('UPDATE');
+    expect(history[0].actor).toBe('USER');
+    expect(history[0].before).toMatchObject({ description: 'Coffee', date: '2026-12-10', tags: ['cafe'] });
+    expect(history[0].after).toMatchObject({ description: 'Team lunch', date: '2026-12-11', tags: ['office', 'food'] });
+    expect(Array.isArray(history[0].before?.splits)).toBe(true);
+    expect(history[1].action).toBe('CREATE');
+  });
 });

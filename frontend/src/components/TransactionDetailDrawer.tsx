@@ -1,14 +1,107 @@
-import { useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Copy, History, Pencil, Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useGetTransaction, type Transaction } from '@/hooks/useQueries';
+import { useGetAccounts, useGetTransaction, useGetTransactionHistory, type Transaction } from '@/hooks/useQueries';
 import { SourceBadge } from '@/components/system/SourceBadge';
 import { TransactionAttachmentsPanel } from '@/components/transaction/TransactionAttachments';
+import { formatHistoryChanges, historyActionLabel, historyActorLabel } from '@/lib/transactionHistory';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
+
+export function TransactionHistoryList({
+  transactionId,
+  enabled = true,
+}: {
+  transactionId: number | null;
+  enabled?: boolean;
+}) {
+  const { data: accounts } = useGetAccounts();
+  const { data: history, isLoading, isError, refetch } = useGetTransactionHistory(transactionId, { enabled });
+
+  const accountNames = useMemo(
+    () => new Map((accounts ?? []).map((account) => [account.id, account.name])),
+    [accounts],
+  );
+
+  if (isLoading) {
+    return (
+      <div className="space-y-2" aria-busy="true">
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+        <p>Could not load history.</p>
+        <Button type="button" variant="outline" size="sm" className="mt-2 h-7 text-[11px]" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  if (!history || history.length === 0) {
+    return <p className="text-xs text-muted-foreground">No changes recorded yet.</p>;
+  }
+
+  return (
+    <ul className="space-y-2.5">
+      {history.map((entry) => {
+        const changes = formatHistoryChanges(entry, accountNames);
+        const actor = historyActorLabel(entry);
+        const actionText = historyActionLabel(entry.action);
+        return (
+          <li key={entry.id} className="space-y-2 rounded-[14px] border border-border/80 bg-surface/55 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <History className="size-3.5 text-primary" aria-hidden />
+                <span className="text-xs font-semibold text-foreground">{actionText}</span>
+                {actor ? (
+                  <span className="rounded-full border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    {actor}
+                  </span>
+                ) : null}
+              </div>
+              <time className="font-mono text-[11px] text-muted-foreground">
+                {new Date(entry.createdAt).toLocaleString('en-IN')}
+              </time>
+            </div>
+            {changes.length > 0 ? (
+              <div className="space-y-2 border-t border-border/70 pt-2">
+                {changes.map((change) => (
+                  <div key={change.field} className="space-y-1">
+                    <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      {change.field}
+                    </p>
+                    <div className="flex flex-wrap items-start gap-1.5 text-[11px]">
+                      <span className="whitespace-pre-line rounded border border-expense/25 bg-expense/10 px-2 py-0.5 font-mono text-expense">
+                        {change.before}
+                      </span>
+                      <ArrowRight className="mt-1 size-3 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="whitespace-pre-line rounded border border-income/25 bg-income/10 px-2 py-0.5 font-mono text-income">
+                        {change.after}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {actionText === 'Created' ? 'Initial entry recorded.' : 'No field-level diff recorded.'}
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 export function formatEntryDate(value: string): string {
   return new Date(value).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -34,6 +127,11 @@ export function TransactionDetailDrawer({
   onNavigate,
 }: DrawerProps) {
   const { data: transaction, isLoading } = useGetTransaction(transactionId);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  useEffect(() => {
+    setHistoryOpen(false);
+  }, [transactionId]);
   const position = transactionId != null ? ids.indexOf(transactionId) : -1;
   const previousId = position > 0 ? ids[position - 1] : null;
   const nextId = position >= 0 && position < ids.length - 1 ? ids[position + 1] : null;
@@ -164,6 +262,33 @@ export function TransactionDetailDrawer({
           )}
 
           {transaction && <TransactionAttachmentsPanel transactionId={transaction.id} />}
+
+          {transaction && (
+            <section aria-labelledby="drawer-history" className="space-y-2.5">
+              <button
+                type="button"
+                id="drawer-history"
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between rounded-[14px] border border-border/80 bg-surface/60 px-3 py-2.5 text-left transition-colors hover:border-primary/40"
+              >
+                <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <History className="size-3.5 text-primary" aria-hidden />
+                  Edit history
+                  {transaction.history?.length ? (
+                    <span className="rounded-full border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                      {transaction.history.length}
+                    </span>
+                  ) : null}
+                </span>
+                <ChevronDown
+                  className={cn('size-4 text-muted-foreground transition-transform', historyOpen && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {historyOpen && <TransactionHistoryList transactionId={transaction.id} enabled={historyOpen} />}
+            </section>
+          )}
 
           <section aria-labelledby="drawer-rule" className="space-y-1 rounded-control border border-border bg-surface/60 p-3">
             <h3 id="drawer-rule" className="eyebrow text-muted-foreground">

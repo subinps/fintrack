@@ -73,6 +73,7 @@ import {
 import { errorMessage, notifyError, notifySuccess } from '../../lib/notify';
 import * as SecureStore from '../../lib/secureStore';
 import { selectionHaptic } from '../../lib/haptics';
+import { formatHistoryChanges, historyActionLabel, historyActorLabel } from '../../lib/transactionHistory';
 import { transactionSourceDetail } from '../../lib/transactionSources';
 import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
 import { SourceBadge } from '../../components/SourceBadge';
@@ -172,6 +173,7 @@ export function EntryScreen({
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const accountNames = useMemo(() => new Map(accounts.map((account) => [account.id, account.name])), [accounts]);
   const nameOf = (id: number | null) =>
     id === null
       ? '-'
@@ -1726,25 +1728,99 @@ export function EntryScreen({
         visible={historyOpen}
         onClose={() => setHistoryOpen(false)}
         title="Entry history"
-        description="Audit trail for this transaction"
+        description="Audit trail of every edit made to this transaction"
       >
-        {(historyQuery.data ?? []).length === 0 ? (
+        {historyQuery.isLoading ? (
+          <SkeletonCard lines={3} />
+        ) : historyQuery.isError ? (
+          <ErrorState
+            title="Could not load history"
+            message="Try again in a moment."
+            onRetry={() => void historyQuery.refetch()}
+          />
+        ) : (historyQuery.data ?? []).length === 0 ? (
           <Text variant="body" tone="muted">
-            No edits recorded yet.
+            No history recorded yet.
           </Text>
         ) : (
-          <Card padding={0}>
-            {(historyQuery.data ?? []).map((entry, idx, arr) => (
-              <ListItem
-                key={entry.id}
-                title={entry.action}
-                subtitle={new Date(entry.createdAt).toLocaleString(locale)}
-                meta={entry.user?.name ?? entry.user?.email ?? undefined}
-                icon="time-outline"
-                divider={idx < arr.length - 1}
-              />
-            ))}
-          </Card>
+          <View style={{ gap: space.md }}>
+            {(historyQuery.data ?? []).map((entry) => {
+              const changes = formatHistoryChanges(entry, accountNames, { currency, locale });
+              const actor = historyActorLabel(entry);
+              const actionText = historyActionLabel(entry.action);
+              return (
+                <Card key={entry.id} padding={space.md} style={{ gap: space.sm }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                      <Ionicons name="time-outline" size={16} color={colors.primaryStrong} />
+                      <Text variant="label" weight="600">
+                        {actionText}
+                      </Text>
+                    </View>
+                    {actor ? (
+                      <Text variant="caption" tone="muted">
+                        {actor}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Text variant="caption" tone="muted">
+                    {new Date(entry.createdAt).toLocaleString(locale)}
+                  </Text>
+                  {changes.length > 0 ? (
+                    <View
+                      style={{
+                        gap: space.sm,
+                        paddingTop: space.xs,
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.border,
+                      }}
+                    >
+                      {changes.map((change) => (
+                        <View key={change.field} style={{ gap: 2 }}>
+                          <Text variant="eyebrow" tone="muted">
+                            {change.field.toUpperCase()}
+                          </Text>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: space.xs }}>
+                            <View
+                              style={{
+                                borderRadius: radius.sm,
+                                backgroundColor: alpha(colors.expense, 0.1),
+                                paddingHorizontal: space.xs + 2,
+                                paddingVertical: 2,
+                                maxWidth: '100%',
+                              }}
+                            >
+                              <Text variant="caption" color={colors.expense}>
+                                {change.before}
+                              </Text>
+                            </View>
+                            <Ionicons name="arrow-forward" size={12} color={colors.mutedForeground} style={{ marginTop: 3 }} />
+                            <View
+                              style={{
+                                borderRadius: radius.sm,
+                                backgroundColor: alpha(colors.income, 0.12),
+                                paddingHorizontal: space.xs + 2,
+                                paddingVertical: 2,
+                                maxWidth: '100%',
+                              }}
+                            >
+                              <Text variant="caption" color={colors.income}>
+                                {change.after}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text variant="caption" tone="muted">
+                      {actionText === 'Created' ? 'Initial entry recorded.' : 'No field-level diff recorded.'}
+                    </Text>
+                  )}
+                </Card>
+              );
+            })}
+          </View>
         )}
       </Sheet>
 

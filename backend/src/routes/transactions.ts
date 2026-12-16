@@ -406,6 +406,7 @@ router.get('/:id/history', authenticateToken, async (req: AuthRequest, res) => {
         const history = await prisma.transactionHistory.findMany({
             where: { transactionId: transaction.id },
             orderBy: { createdAt: 'desc' },
+            include: { user: { select: { name: true, email: true } } },
         });
         res.json(history);
     } catch (error) {

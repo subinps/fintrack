@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Plus, PlusCircle, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowUpRight, Check, ChevronDown, History, Plus, PlusCircle, Trash2, X } from 'lucide-react';
+import { TransactionHistoryList } from '@/components/TransactionDetailDrawer';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -340,6 +341,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [linkedReceipts, setLinkedReceipts] = useState<TransactionAttachment[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
   const debitRef = useRef<HTMLInputElement>(null);
@@ -403,6 +405,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     setTagInput('');
     setPendingFiles([]);
     setLinkedReceipts([]);
+    setHistoryOpen(false);
     setFormError(null);
     setMode('simple');
   }, []);
@@ -761,19 +764,41 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2 text-left sm:px-5">
           <div className="min-w-0">
             <DialogTitle className="text-base leading-tight tracking-[-0.02em]">
-              {transaction ? 'Edit transaction' : 'New transaction'}
+              {historyOpen && transaction ? 'Edit history' : transaction ? 'Edit transaction' : 'New transaction'}
             </DialogTitle>
             <DialogDescription className="text-[11px] text-muted-foreground">
-              {mode === 'simple'
-                ? 'Amount first, then Tab through account, date, note and tags.'
-                : 'Every posting needs an account; debits must equal credits.'}
+              {historyOpen && transaction
+                ? 'Audit trail of changes made to this entry.'
+                : mode === 'simple'
+                  ? 'Amount first, then Tab through account, date, note and tags.'
+                  : 'Every posting needs an account; debits must equal credits.'}
             </DialogDescription>
           </div>
-          <Button type="button" variant="ghost" size="icon" onClick={askClose} aria-label="Close" title="Close transaction form" className="shrink-0">
-            <X className="size-4" aria-hidden />
-          </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            {transaction?.id != null && (
+              <Button
+                type="button"
+                variant={historyOpen ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => setHistoryOpen((prev) => !prev)}
+                aria-label="Edit history"
+                className="h-8 gap-1.5 px-2.5 text-xs"
+              >
+                <History className="size-3.5" aria-hidden />
+                {historyOpen ? 'Back to edit' : 'History'}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="icon" onClick={askClose} aria-label="Close" title="Close transaction form" className="shrink-0">
+              <X className="size-4" aria-hidden />
+            </Button>
+          </div>
         </DialogHeader>
 
+        {historyOpen && transaction?.id != null ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+            <TransactionHistoryList transactionId={transaction.id} enabled={historyOpen} />
+          </div>
+        ) : (
         <form onSubmit={(event) => void handleSubmit(event)} onKeyDown={onFormKeyDown} className="flex min-h-0 flex-1 flex-col">
           <div data-sheet-body="" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-2 [scroll-behavior:auto] sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1213,6 +1238,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
             </div>
           </div>
         </form>
+        )}
       </DialogContent>
     </Dialog>
       <CreateAccountDialog

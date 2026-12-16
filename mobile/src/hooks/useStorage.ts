@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 
 export type StorageProviderId = 'google_drive' | 'telegram';
+export type StorageChoice = 'platform' | StorageProviderId;
 
 export const MOBILE_STORAGE_RETURN = 'fyndmoney://settings/storage';
 
@@ -17,7 +18,7 @@ export interface StorageConnection {
   provider: StorageProviderId;
   providerName: string;
   label: string;
-  status: 'ACTIVE' | 'ERROR';
+  status: 'ACTIVE' | 'INACTIVE' | 'ERROR';
   lastError: string | null;
   lastCheckedAt: string | null;
   credentialHints: Record<string, string>;
@@ -93,6 +94,20 @@ export function useTestStorage() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['storage', 'connections'] });
+    },
+  });
+}
+
+export function useSetActiveStorage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (provider: StorageChoice) => {
+      const res = await api.put('/storage/active', { provider });
+      return res.data as { activeProvider: StorageChoice };
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['storage'] });
+      void queryClient.invalidateQueries({ queryKey: ['attachments', 'usage'] });
     },
   });
 }

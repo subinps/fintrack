@@ -1230,4 +1230,74 @@ describe('UI rendering and native interaction components', () => {
     fireEvent.changeText(amountField, '4000');
     expect(onOpeningChange).toHaveBeenCalledWith('4000');
   });
+
+  it('displays before and after field changes in EntryScreen history sheet', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            { id: 2, name: 'Dining', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/77') {
+        return {
+          data: {
+            id: 77,
+            description: 'Team dinner',
+            date: '2026-12-12',
+            status: 'COMPLETED',
+            tags: ['work'],
+            splits: [
+              { id: 10, accountId: 1, amount: '-50000', account: { id: 1, name: 'HDFC Bank', type: 'ASSET' } },
+              { id: 11, accountId: 2, amount: '50000', account: { id: 2, name: 'Dining', type: 'EXPENSE' } },
+            ],
+          },
+        } as any;
+      }
+      if (url === '/transactions/77/history') {
+        return {
+          data: [
+            {
+              id: 2,
+              action: 'UPDATE',
+              actor: 'USER',
+              createdAt: '2026-12-12T10:15:00.000Z',
+              before: {
+                description: 'Lunch',
+                splits: [
+                  { accountId: 1, amount: '-25000', units: null },
+                  { accountId: 2, amount: '25000', units: null },
+                ],
+              },
+              after: {
+                description: 'Team dinner',
+                splits: [
+                  { accountId: 1, amount: '-50000', units: null },
+                  { accountId: 2, amount: '50000', units: null },
+                ],
+              },
+              user: { name: 'Subin' },
+            },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/tags') {
+        return { data: { data: [] } } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    const { getByLabelText, getByText } = wrap(<EntryScreen mode="edit" transactionId={77} />);
+    await waitFor(() => expect(getByLabelText('Edit history')).toBeTruthy());
+
+    fireEvent.press(getByLabelText('Edit history'));
+    await waitFor(() => expect(getByText('Edited')).toBeTruthy());
+    expect(getByText('Lunch')).toBeTruthy();
+    expect(getByText('Team dinner')).toBeTruthy();
+    expect(getByText(/HDFC Bank: -₹250\.00/)).toBeTruthy();
+    expect(getByText(/Dining: \+₹500\.00/)).toBeTruthy();
+    getSpy.mockRestore();
+  });
 });

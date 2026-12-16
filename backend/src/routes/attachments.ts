@@ -64,9 +64,9 @@ async function resolveUserBackend(
         where: {
             userId,
             provider: provider ?? { in: ['google_drive', 'telegram'] },
-            status: 'ACTIVE',
+            status: provider ? { in: ['ACTIVE', 'INACTIVE', 'ERROR'] } : 'ACTIVE',
         },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ status: 'asc' }, { createdAt: 'asc' }],
     });
     for (const connection of connections) {
         if (!isStorageProvider(connection.provider)) continue;
@@ -96,6 +96,7 @@ router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
         maxFileBytes: 5 * 1024 * 1024,
         count: agg._count._all,
         provider: backend?.provider ?? attachmentStorageProvider(),
+        activeProvider: backend?.provider ?? 'platform',
     });
 });
 
