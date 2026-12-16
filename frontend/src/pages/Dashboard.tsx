@@ -384,7 +384,17 @@ export function Dashboard() {
   useEffect(() => {
     // Notification and mail deep links carry the destination tab (/?tab=shared, ?tab=budgets).
     const tab = searchParams.get('tab');
-    if (tab && navItems.some((item) => item.id === tab)) setActiveTab(tab);
+    const section = searchParams.get('section');
+    const storageParam = searchParams.get('storage');
+    if (tab && navItems.some((item) => item.id === tab)) {
+      setActiveTab(tab);
+      if (tab === 'profile' && (section === 'data' || section === 'account' || section === 'appearance' || section === 'workspace')) {
+        setProfileSection((prev) => ({ section, seq: (prev?.seq ?? 0) + 1 }));
+      }
+    } else if (storageParam === 'google') {
+      setActiveTab('profile');
+      setProfileSection((prev) => ({ section: 'data', seq: (prev?.seq ?? 0) + 1 }));
+    }
     if (searchParams.get('tx')) setActiveTab('transactions');
   }, [searchParams]);
 

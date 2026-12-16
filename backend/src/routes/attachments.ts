@@ -81,12 +81,15 @@ async function resolveUserBackend(
 }
 
 router.get('/usage', authenticateToken, async (req: AuthRequest, res) => {
+    const { backend } = await resolveUserBackend(req.user!.id);
     const agg = await prisma.attachment.aggregate({
-        where: { userId: req.user!.id },
+        where: {
+            userId: req.user!.id,
+            ...(backend ? {} : { storageBackend: null }),
+        },
         _sum: { sizeBytes: true },
         _count: { _all: true },
     });
-    const { backend } = await resolveUserBackend(req.user!.id);
     res.json({
         usedBytes: agg._sum.sizeBytes ?? 0,
         maxBytes: backend ? null : MAX_STORAGE_BYTES,
@@ -146,11 +149,12 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
                     return { ok: false as const, errorStatus: 400 as const, error: 'This receipt already has 10 attachments.' };
                 }
             }
-            // BE-A12: cap total storage per account so uploads cannot grow without
-            // bound. Users with their own Drive/Telegram connection skip this cap.
+            // BE-A12: cap total platform storage per account so uploads cannot grow without
+            // bound. Users with their own Drive/Telegram connection skip this cap, and
+            // bytes already hosted on external storage do not count against platform storage.
             if (!userBackend) {
                 const stored = await tx.attachment.aggregate({
-                    where: { userId: req.user!.id },
+                    where: { userId: req.user!.id, storageBackend: null },
                     _sum: { sizeBytes: true },
                 });
                 if ((stored._sum.sizeBytes ?? 0) + req.file!.size > MAX_STORAGE_BYTES) {
@@ -242,6 +246,9 @@ router.get('/:id/file', authenticateToken, async (req: AuthRequest, res) => {
             body = await readAttachmentFile(attachment.storageKey);
         }
     } catch (error) {
+        if (error instanceof StorageProviderError) {
+            return res.status(error.status).json({ error: error.message });
+        }
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     if (!body) return res.status(404).json({ error: 'Attachment file is missing.' });

@@ -31,16 +31,32 @@ export function maskCredentials(creds: StorageCredentials): Record<string, strin
     return masked;
 }
 
-type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: unknown }) => Promise<{
+type FetchLikeResult = {
     ok: boolean;
     status: number;
     json: () => Promise<unknown>;
     text: () => Promise<string>;
-}>;
+    arrayBuffer?: () => Promise<ArrayBuffer>;
+};
+
+type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal }) => Promise<FetchLikeResult>;
+
+const PROVIDER_TIMEOUT_MS = 15_000;
+
+/** Redacts Telegram bot tokens and query secrets before writing URLs to logs. */
+export function safeLogUrl(url: string): string {
+    return url
+        .replace(/\/bot[^/]+/gi, '/bot[REDACTED]')
+        .replace(/([?&](?:access_token|token|secret|key)=)[^&]+/gi, '$1[REDACTED]');
+}
 
 // Injectable so tests can stub network calls.
 export const providerFetch: { impl: FetchLike } = {
-    impl: (url, init) => fetch(url, init as RequestInit) as unknown as Promise<{ ok: boolean; status: number; json: () => Promise<unknown>; text: () => Promise<string> }>,
+    impl: (url, init) =>
+        fetch(url, {
+            ...(init as RequestInit),
+            signal: init?.signal ?? AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+        }) as unknown as Promise<FetchLikeResult>,
 };
 
 export class StorageProviderError extends Error {
@@ -57,12 +73,12 @@ function providerUrl(name: string): string {
     return 'https://api.telegram.org';
 }
 
-async function providerRequest(url: string, init?: Parameters<FetchLike>[1]): Promise<unknown> {
-    let response: Awaited<ReturnType<FetchLike>>;
+async function providerRawRequest(url: string, init?: Parameters<FetchLike>[1], unauthorizedMessage?: string): Promise<FetchLikeResult> {
+    let response: FetchLikeResult;
     try {
         response = await providerFetch.impl(url, init);
     } catch (error) {
-        logger.error({ err: error, url }, 'storage provider request failed');
+        logger.error({ err: error, url: safeLogUrl(url) }, 'storage provider request failed');
         throw new StorageProviderError('Could not reach the storage provider. Try again later.');
     }
     if (!response.ok) {
@@ -72,12 +88,17 @@ async function providerRequest(url: string, init?: Parameters<FetchLike>[1]): Pr
         } catch {
             detail = '';
         }
-        logger.warn({ status: response.status, url, detail }, 'storage provider returned an error');
+        logger.warn({ status: response.status, url: safeLogUrl(url), detail }, 'storage provider returned an error');
         if (response.status === 401 || response.status === 403) {
-            throw new StorageProviderError('The connected storage account refused access. Reconnect it.', 401);
+            throw new StorageProviderError(unauthorizedMessage || 'The connected storage account refused access. Reconnect it.', 401);
         }
         throw new StorageProviderError('The storage provider rejected the request.');
     }
+    return response;
+}
+
+async function providerRequest(url: string, init?: Parameters<FetchLike>[1], unauthorizedMessage?: string): Promise<unknown> {
+    const response = await providerRawRequest(url, init, unauthorizedMessage);
     try {
         return await response.json();
     } catch {
@@ -121,11 +142,7 @@ async function telegramUpload(creds: StorageCredentials, filename: string, data:
     form.append('chat_id', chatId);
     const blob = new Blob([new Uint8Array(data)], { type: mimeType || 'application/octet-stream' });
     form.append('document', blob, filename);
-    const response = await fetch(`${telegramApiBase(token)}/sendDocument`, { method: 'POST', body: form });
-    if (!response.ok) {
-        throw new StorageProviderError('Telegram refused the upload. Check that the bot can message the chat.');
-    }
-    const body = (await response.json()) as {
+    const body = (await providerRequest(`${telegramApiBase(token)}/sendDocument`, { method: 'POST', body: form })) as {
         ok?: boolean;
         result?: { message_id?: number; document?: { file_id?: string } };
     };
@@ -161,9 +178,15 @@ async function telegramDownload(creds: StorageCredentials, remoteKey: string): P
         result?: { file_path?: string };
     };
     const filePath = file.result?.file_path;
-    if (!filePath) throw new StorageProviderError('Telegram could not locate that file.');
-    const response = await fetch(`${telegramApiBase(token)}/file/${filePath}`);
-    if (!response.ok) throw new StorageProviderError('Telegram refused the download.');
+    if (!filePath || filePath.includes('..') || filePath.startsWith('/')) {
+        throw new StorageProviderError('Telegram could not locate that file.');
+    }
+    const safePath = filePath.split('/').filter((seg) => seg && seg !== '.' && seg !== '..').map(encodeURIComponent).join('/');
+    if (!safePath) throw new StorageProviderError('Telegram could not locate that file.');
+    const response = await providerRawRequest(`${telegramApiBase(token)}/file/${safePath}`);
+    if (!response.arrayBuffer) {
+        return Buffer.from(await response.text(), 'utf8');
+    }
     return Buffer.from(await response.arrayBuffer());
 }
 
@@ -215,15 +238,15 @@ async function driveUpload(creds: StorageCredentials, filename: string, data: Bu
     const form = new FormData();
     form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
     form.append('file', new Blob([new Uint8Array(data)], { type: mimeType || 'application/octet-stream' }), filename);
-    const response = await fetch(`${providerUrl('drive')}/upload/drive/v3/files?uploadType=multipart&fields=id`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body: form,
-    });
-    if (!response.ok) {
-        throw new StorageProviderError('Google Drive refused the upload.');
-    }
-    const body = (await response.json()) as { id?: string };
+    const body = (await providerRequest(
+        `${providerUrl('drive')}/upload/drive/v3/files?uploadType=multipart&fields=id`,
+        {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: form,
+        },
+        'Google Drive access expired. Reconnect your Drive.',
+    )) as { id?: string };
     if (!body.id) throw new StorageProviderError('Google Drive did not return a file id.');
     return { remoteKey: `gdrive:${body.id}` };
 }
@@ -231,22 +254,32 @@ async function driveUpload(creds: StorageCredentials, filename: string, data: Bu
 async function driveDownload(creds: StorageCredentials, remoteKey: string): Promise<Buffer> {
     const accessToken = await googleDriveAccessToken(creds.clientId, creds.clientSecret, creds.refreshToken);
     const fileId = remoteKey.replace(/^gdrive:/, '');
-    const response = await fetch(`${providerUrl('drive')}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!response.ok) throw new StorageProviderError('Google Drive refused the download.');
+    const response = await providerRawRequest(
+        `${providerUrl('drive')}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+        'Google Drive access expired. Reconnect your Drive.',
+    );
+    if (!response.arrayBuffer) {
+        return Buffer.from(await response.text(), 'utf8');
+    }
     return Buffer.from(await response.arrayBuffer());
 }
 
 async function driveRemove(creds: StorageCredentials, remoteKey: string): Promise<void> {
     const accessToken = await googleDriveAccessToken(creds.clientId, creds.clientSecret, creds.refreshToken);
     const fileId = remoteKey.replace(/^gdrive:/, '');
-    const response = await fetch(`${providerUrl('drive')}/drive/v3/files/${encodeURIComponent(fileId)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!response.ok && response.status !== 404) {
-        throw new StorageProviderError('Google Drive refused the delete.');
+    try {
+        const response = await providerFetch.impl(`${providerUrl('drive')}/drive/v3/files/${encodeURIComponent(fileId)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!response.ok && response.status !== 404) {
+            throw new StorageProviderError('Google Drive refused the delete.');
+        }
+    } catch (error) {
+        if (error instanceof StorageProviderError) throw error;
+        logger.error({ err: error }, 'google drive delete failed');
+        throw new StorageProviderError('Could not reach Google Drive. Try again later.');
     }
 }
 
@@ -257,11 +290,11 @@ export async function validateGoogleDriveCreds(creds: StorageCredentials): Promi
     }
     try {
         const accessToken = await googleDriveAccessToken(clientId, clientSecret, refreshToken);
-        const response = await fetch(`${providerUrl('drive')}/drive/v3/about?fields=user`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (!response.ok) return { ok: false, error: 'Google Drive refused access to the account.' };
-        const body = (await response.json()) as { user?: { emailAddress?: string; displayName?: string } };
+        const body = (await providerRequest(
+            `${providerUrl('drive')}/drive/v3/about?fields=user`,
+            { headers: { Authorization: `Bearer ${accessToken}` } },
+            'Google Drive refused access to the account.',
+        )) as { user?: { emailAddress?: string; displayName?: string } };
         return { ok: true, label: body.user?.emailAddress || body.user?.displayName || 'Google Drive' };
     } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : 'Google Drive validation failed.' };

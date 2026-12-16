@@ -1066,7 +1066,7 @@ export interface AttachmentUsage {
   maxBytes: number | null;
   maxFileBytes: number;
   count: number;
-  provider: 'r2' | 'disk';
+  provider: 'r2' | 'disk' | 'google_drive' | 'telegram';
 }
 
 export interface MobilePickedFile {

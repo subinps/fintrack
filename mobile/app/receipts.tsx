@@ -217,7 +217,16 @@ export default function ReceiptsVaultScreen() {
           {usage ? (
             <Card padding={space.md} style={styles.usageCard}>
               <View style={styles.usageRow}>
-                <Text variant="label">Storage used</Text>
+                <Text variant="label">
+                  Storage used
+                  {usage.provider === 'google_drive'
+                    ? ' · Google Drive'
+                    : usage.provider === 'telegram'
+                      ? ' · Telegram'
+                      : usage.provider === 'r2'
+                        ? ' · R2'
+                        : ''}
+                </Text>
                 <Text variant="caption" tone="muted" tabular>
                   {formatFileBytes(usage.usedBytes)}
                   {usage.maxBytes == null ? ' · Unlimited' : ` / ${formatFileBytes(usage.maxBytes)}`} ({usage.count}{' '}

@@ -62,6 +62,8 @@ export function StorageConnectionsCard() {
       params.delete('connected');
       params.delete('error');
       params.delete('detail');
+      if (params.get('tab') === 'profile') params.delete('tab');
+      if (params.get('section') === 'data') params.delete('section');
       const next = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (next ? `?${next}` : ''));
       void queryClient.invalidateQueries({ queryKey: ['storage-connections'] });
@@ -197,7 +199,7 @@ export function StorageConnectionsCard() {
           ) : (
             <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              External storage connected — the fynd.money cap does not apply.
+              External storage connected: the fynd.money cap does not apply.
             </p>
           )}
         </div>
@@ -224,7 +226,7 @@ export function StorageConnectionsCard() {
               </p>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
                 {connection.label ?? connection.provider}
-                {connection.lastError ? ` — ${connection.lastError}` : ''}
+                {connection.lastError ? `: ${connection.lastError}` : ''}
               </p>
             </div>
             <div className="flex shrink-0 gap-2">

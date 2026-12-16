@@ -1,9 +1,10 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { parseBody } from '../lib/validation';
+import { parseBody, strictLimiter } from '../lib/validation';
 import {
     backendFor,
     decryptCredentials,
@@ -18,7 +19,7 @@ import {
     validateGoogleDriveCreds,
     validateTelegramCreds,
 } from '../lib/storage-providers';
-import { resolveApiOrigin } from '../lib/request-origin';
+import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
 
 const router = createAsyncRouter();
 
@@ -28,9 +29,10 @@ function googleDriveOAuthConfig() {
     return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-// In-memory PKCE/state store; short-lived and per-process like the auth flow.
+// In-memory state store for storage OAuth; short-lived and bounded.
 const pendingStates = new Map<string, { userId: string; expiresAt: number; returnTo?: string }>();
 const STATE_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_STATES = 2000;
 
 function pruneStates() {
     const now = Date.now();
@@ -95,13 +97,16 @@ router.get('/connections', authenticateToken, async (req: AuthRequest, res) => {
 
 // Starts the Google OAuth flow for Drive. The redirect lands back here with the
 // code; the app stores only the refresh token.
-router.get('/google/start', authenticateToken, (req: AuthRequest, res) => {
+router.get('/google/start', authenticateToken, strictLimiter, (req: AuthRequest, res) => {
     const cfg = googleDriveOAuthConfig();
     if (!cfg) {
         return res.status(400).json({ error: 'Google Drive is not configured on this server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).' });
     }
     pruneStates();
-    const state = `${req.user!.id}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 14)}`;
+    if (pendingStates.size >= MAX_PENDING_STATES) {
+        return res.status(429).json({ error: 'Too many pending storage authorization attempts. Try again shortly.' });
+    }
+    const state = crypto.randomBytes(32).toString('base64url');
     const returnTo = sanitizeStorageReturnTo(req.query.redirect);
     pendingStates.set(state, { userId: req.user!.id, expiresAt: Date.now() + STATE_TTL_MS, ...(returnTo ? { returnTo } : {}) });
     const redirectUri = `${resolveApiOrigin(req)}/api/storage/google/callback`;
@@ -121,21 +126,23 @@ router.get('/google/callback', async (req, res) => {
     const code = String(req.query.code ?? '');
     const state = String(req.query.state ?? '');
     const entry = pendingStates.get(state);
-    const appOrigin = process.env.PUBLIC_URL?.trim() || resolveApiOrigin(req);
-    const returnBase = entry?.returnTo || appOrigin;
+    const webBase = `${resolveWebOrigin(req)}/?tab=profile&section=data`;
+    const returnBase = entry?.returnTo || webBase;
+    const sep = returnBase.includes('?') ? '&' : '?';
     if (!entry || entry.expiresAt < Date.now()) {
         pendingStates.delete(state);
-        return res.redirect(`${returnBase}?storage=google&error=expired`);
+        return res.redirect(`${returnBase}${sep}storage=google&error=expired`);
     }
     pendingStates.delete(state);
     const cfg = googleDriveOAuthConfig();
     if (!cfg || !code) {
-        return res.redirect(`${returnBase}?storage=google&error=not_configured`);
+        return res.redirect(`${returnBase}${sep}storage=google&error=not_configured`);
     }
     try {
         const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(15_000),
             body: new URLSearchParams({
                 client_id: cfg.clientId,
                 client_secret: cfg.clientSecret,
@@ -171,14 +178,14 @@ router.get('/google/callback', async (req, res) => {
                 lastCheckedAt: new Date(),
             },
         });
-        res.redirect(`${returnBase}?storage=google&connected=1`);
+        res.redirect(`${returnBase}${sep}storage=google&connected=1`);
     } catch (error) {
-        const message = error instanceof Error ? error.message : 'connection failed';
-        res.redirect(`${returnBase}?storage=google&error=failed&detail=${encodeURIComponent(message.slice(0, 120))}`);
+        const message = error instanceof StorageProviderError ? error.message : 'connection failed';
+        res.redirect(`${returnBase}${sep}storage=google&error=failed&detail=${encodeURIComponent(message.slice(0, 120))}`);
     }
 });
 
-router.post('/telegram', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/telegram', authenticateToken, strictLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(telegramSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
     const creds = { botToken: parsed.data.botToken.trim(), chatId: parsed.data.chatId.trim() };
@@ -220,7 +227,7 @@ router.delete('/:provider', authenticateToken, async (req: AuthRequest, res) => 
 
 // Health check: tries a cheap call against the connected provider and records
 // the result so the settings screen can show a stale or broken connection.
-router.post('/:provider/check', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:provider/check', authenticateToken, strictLimiter, async (req: AuthRequest, res) => {
     const provider = req.params.provider;
     if (!isStorageProvider(provider)) return res.status(400).json({ error: 'Unknown storage provider.' });
     const connection = await prisma.storageConnection.findUnique({
@@ -239,7 +246,7 @@ router.post('/:provider/check', authenticateToken, async (req: AuthRequest, res)
 });
 
 // Round-trip probe: uploads a small marker file to the user's own storage.
-router.post('/:provider/test', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:provider/test', authenticateToken, strictLimiter, async (req: AuthRequest, res) => {
     const provider = req.params.provider;
     if (!isStorageProvider(provider)) return res.status(400).json({ error: 'Unknown storage provider.' });
     const connection = await prisma.storageConnection.findUnique({

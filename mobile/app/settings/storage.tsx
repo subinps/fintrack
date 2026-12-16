@@ -50,7 +50,7 @@ export default function StorageConnectionsScreen() {
   const params = useLocalSearchParams<{ storage?: string; connected?: string; error?: string; detail?: string }>();
 
   const { data: connections, isLoading: connectionsLoading, refetch: refetchConnections } = useStorageConnections(!isLocalMode);
-  const { data: providers } = useStorageProviders(!isLocalMode);
+  const { data: providers, isLoading: providersLoading } = useStorageProviders(!isLocalMode);
   const { data: usage, isLoading: usageLoading } = useAttachmentUsage();
   const startDrive = useStartGoogleDrive();
   const connectTelegram = useConnectTelegram();
@@ -62,7 +62,7 @@ export default function StorageConnectionsScreen() {
   const [telegramError, setTelegramError] = useState<string | null>(null);
   const [testingProvider, setTestingProvider] = useState<StorageProviderId | null>(null);
 
-  const driveConfigured = providers?.find((p) => p.id === 'google_drive')?.configured ?? true;
+  const driveConfigured = Boolean(providers?.find((p) => p.id === 'google_drive')?.configured);
   const driveConnection = connections?.find((c) => c.provider === 'google_drive');
   const telegramConnection = connections?.find((c) => c.provider === 'telegram');
   const unlimited = usage?.maxBytes == null;
@@ -270,7 +270,7 @@ export default function StorageConnectionsScreen() {
                 Receipts upload to a private Drive folder owned by your Google account. fynd.money only sees files
                 it creates.
               </Text>
-              {!driveConfigured ? (
+              {!providersLoading && !driveConfigured ? (
                 <View style={{ marginTop: space.md }}>
                   <InlineBanner
                     tone="warning"
@@ -285,6 +285,7 @@ export default function StorageConnectionsScreen() {
                   icon="logo-google"
                   variant={driveConnection ? 'tonal' : 'filled'}
                   fullWidth
+                  disabled={providersLoading}
                   loading={startDrive.isPending}
                   onPress={() => void connectDrive()}
                   style={{ marginTop: space.md }}

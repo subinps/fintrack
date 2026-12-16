@@ -6,6 +6,7 @@ import {
     decryptCredentials,
     maskCredentials,
     providerFetch,
+    safeLogUrl,
     validateTelegramCreds,
     validateGoogleDriveCreds,
     sanitizeStorageReturnTo,
@@ -82,23 +83,36 @@ describe('telegram provider', () => {
         stub.mock.restore();
     });
 
+    it('redacts Telegram bot tokens and query secrets in logged URLs', () => {
+        const redacted = safeLogUrl('https://api.telegram.org/bot123456:SECRET_TOKEN/getMe?access_token=abc');
+        assert.ok(!redacted.includes('123456:SECRET_TOKEN'));
+        assert.ok(!redacted.includes('abc'));
+        assert.ok(redacted.includes('/bot[REDACTED]/getMe'));
+        assert.ok(redacted.includes('access_token=[REDACTED]'));
+    });
+
     it('upload returns a key with message id, download uses the file id and delete uses the message id', async () => {
         const calls: string[] = [];
-        const realFetch = globalThis.fetch;
-        (globalThis as { fetch: typeof fetch }).fetch = (async (url: unknown) => {
+        const stub = stubFetch((url) => {
             const target = String(url);
             calls.push(target);
             if (target.includes('/getFile')) {
-                return new Response(JSON.stringify({ ok: true, result: { file_path: 'docs/receipt.pdf' } }), { status: 200 });
+                return jsonStub(true, 200, { ok: true, result: { file_path: 'docs/receipt.pdf' } });
             }
             if (target.includes('/file/')) {
-                return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({}),
+                    text: async () => '',
+                    arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+                } as StubResponse & { arrayBuffer: () => Promise<ArrayBuffer> };
             }
             if (target.includes('/deleteMessage')) {
-                return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+                return jsonStub(true, 200, { ok: true, result: true });
             }
-            return new Response(JSON.stringify({ ok: true, result: { message_id: 7, document: { file_id: 'FID1' } } }), { status: 200 });
-        }) as typeof fetch;
+            return jsonStub(true, 200, { ok: true, result: { message_id: 7, document: { file_id: 'FID1' } } });
+        });
         try {
             const backend = backendFor('telegram', { botToken: 'tok', chatId: '42' });
             const { remoteKey } = await backend.upload('receipt.pdf', Buffer.from('x'), 'application/pdf');
@@ -113,7 +127,17 @@ describe('telegram provider', () => {
             assert.ok(deleteCall!.includes('chat_id=42'), 'deleteMessage receives the chat id');
             assert.ok(calls.some((c) => c.includes('/sendDocument')));
         } finally {
-            (globalThis as { fetch: typeof fetch }).fetch = realFetch;
+            stub.mock.restore();
+        }
+    });
+
+    it('rejects path-traversal file paths returned by Telegram getFile', async () => {
+        const stub = stubFetch(() => jsonStub(true, 200, { ok: true, result: { file_path: '../etc/passwd' } }));
+        try {
+            const backend = backendFor('telegram', { botToken: 'tok', chatId: '42' });
+            await assert.rejects(() => backend.download('tg:42:7:FID1'), /locate/i);
+        } finally {
+            stub.mock.restore();
         }
     });
 });
@@ -123,20 +147,17 @@ describe('google drive provider', () => {
 
     it('exchanges the refresh token and reads the account label', async () => {
         const stub = stubFetch((url) => {
-            assert.ok(url.startsWith('https://oauth2.googleapis.com/token'));
-            return jsonStub(true, 200, { access_token: 'at' });
-        });
-        const realFetch = globalThis.fetch;
-        (globalThis as { fetch: typeof fetch }).fetch = (async (url: unknown) => {
+            if (url.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'at' });
+            }
             assert.ok(String(url).includes('/drive/v3/about'));
-            return new Response(JSON.stringify({ user: { emailAddress: 'me@example.com' } }), { status: 200 });
-        }) as typeof fetch;
+            return jsonStub(true, 200, { user: { emailAddress: 'me@example.com' } });
+        });
         try {
             const result = await validateGoogleDriveCreds(creds);
             assert.equal(result.ok, true);
             assert.equal(result.ok ? result.label : '', 'me@example.com');
         } finally {
-            (globalThis as { fetch: typeof fetch }).fetch = realFetch;
             stub.mock.restore();
         }
     });
