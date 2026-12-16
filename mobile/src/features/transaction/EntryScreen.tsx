@@ -94,7 +94,7 @@ export interface EntryScreenProps {
 }
 
 type Tab = 'simple' | 'advanced';
-type EntryIntent = 'EXPENSE' | 'INCOME';
+type EntryIntent = 'EXPENSE' | 'INCOME' | 'TRANSFER';
 
 interface Row {
   key: string;
@@ -305,7 +305,7 @@ export function EntryScreen({
       );
       if (firstBank) setFromId((cur) => cur ?? firstBank.id);
     }
-    if (recentToIds[0] && accountById.has(recentToIds[0])) {
+    if (recentToIds[0] && accountById.get(recentToIds[0])?.type === 'EXPENSE') {
       setToId((cur) => cur ?? recentToIds[0]);
     }
   }, [mode, duplicateId, accounts, accountById, recentFromIds, recentToIds]);
@@ -343,15 +343,13 @@ export function EntryScreen({
       if (drSplit && crSplit && minor(drSplit.amount) === -minor(crSplit.amount)) {
         const drType = drSplit.account?.type ?? accountById.get(drSplit.accountId)?.type;
         const crType = crSplit.account?.type ?? accountById.get(crSplit.accountId)?.type;
-        if (crType === 'INCOME' || drType === 'EXPENSE') {
-          setIntent(crType === 'INCOME' ? 'INCOME' : 'EXPENSE');
-          setFromId(crSplit.accountId);
-          setToId(drSplit.accountId);
-          commitAmountNow(cleanDecimalDisplay(minor(drSplit.amount), currency));
-          const u = drSplit.units || crSplit.units;
-          commitUnitsNow(u ? String(Math.abs(Number(u))) : '');
-          openSimple = true;
-        }
+        setIntent(crType === 'INCOME' ? 'INCOME' : drType === 'EXPENSE' ? 'EXPENSE' : 'TRANSFER');
+        setFromId(crSplit.accountId);
+        setToId(drSplit.accountId);
+        commitAmountNow(cleanDecimalDisplay(minor(drSplit.amount), currency));
+        const u = drSplit.units || crSplit.units;
+        commitUnitsNow(u ? String(Math.abs(Number(u))) : '');
+        openSimple = true;
       }
     }
 
@@ -469,13 +467,9 @@ export function EntryScreen({
       if (dr && cr && entryAmount(dr.debit, currency) === entryAmount(cr.credit, currency)) {
         const drAcc = dr.accountId !== null ? accountById.get(dr.accountId) : undefined;
         const crAcc = cr.accountId !== null ? accountById.get(cr.accountId) : undefined;
-        if (crAcc?.type !== 'INCOME' && drAcc?.type !== 'EXPENSE') {
-          notifyError('Entries between balance accounts stay in Journal mode.');
-          return;
-        }
         setToId(dr.accountId);
         setFromId(cr.accountId);
-        setIntent(crAcc?.type === 'INCOME' ? 'INCOME' : 'EXPENSE');
+        setIntent(crAcc?.type === 'INCOME' ? 'INCOME' : drAcc?.type === 'EXPENSE' ? 'EXPENSE' : 'TRANSFER');
         commitAmountNow(dr.debit);
         commitUnitsNow(dr.units || cr.units);
       }
@@ -525,7 +519,7 @@ export function EntryScreen({
             : quickAccountsFor(['EXPENSE'], recentToIds, nextFrom, 1)[0]?.id ?? null;
         setFromId(nextFrom);
         setToId(nextTo);
-      } else {
+      } else if (next === 'INCOME') {
         const nextTo =
           curTo && (curTo.type === 'ASSET' || curTo.type === 'LIABILITY')
             ? curTo.id
@@ -538,9 +532,19 @@ export function EntryScreen({
             : quickAccountsFor(['INCOME'], recentFromIds, nextTo, 1)[0]?.id ?? null;
         setFromId(nextFrom);
         setToId(nextTo);
+      } else {
+        const nextFrom = curFrom?.id ?? primaryAsset?.id ?? accounts[0]?.id ?? null;
+        const nextTo =
+          curTo && curTo.id !== nextFrom && curTo.type !== 'EXPENSE' && curTo.type !== 'INCOME'
+            ? curTo.id
+            : quickAccountsFor(['ASSET', 'LIABILITY', 'EQUITY'], recentToIds, nextFrom, 1)[0]?.id ??
+              accounts.find((a) => a.id !== nextFrom)?.id ??
+              null;
+        setFromId(nextFrom);
+        setToId(nextTo);
       }
     },
-    [intent, fromId, toId, accountById, quickAccountsFor, recentFromIds, recentToIds],
+    [intent, fromId, toId, accounts, accountById, quickAccountsFor, recentFromIds, recentToIds],
   );
 
   // Matches web `applyRemainder`: finds a posting without an amount (or last opposite row) and fills the gap.
@@ -580,12 +584,20 @@ export function EntryScreen({
 
     if (tab === 'simple') {
       if (fromId === null) {
-        return intent === 'INCOME' ? 'Pick the income source' : 'Pick which account paid';
+        return intent === 'INCOME'
+          ? 'Pick the income ledger'
+          : intent === 'TRANSFER'
+            ? 'Pick the source ledger'
+            : 'Pick which account paid';
       }
       if (toId === null) {
-        return intent === 'EXPENSE' ? 'Pick an expense category' : 'Pick which account received it';
+        return intent === 'EXPENSE'
+          ? 'Pick an expense ledger'
+          : intent === 'TRANSFER'
+            ? 'Pick the destination ledger'
+            : 'Pick which account received it';
       }
-      if (fromId === toId) return 'Both accounts must be different';
+      if (fromId === toId) return 'Both ledgers must be different';
       if (liveAmountValue <= 0n) return 'Enter an amount above zero';
       return { problem: null as string | null, liveSplits: buildSplits(liveAmountValue, liveUnitsValue, liveRows) };
     }
@@ -607,12 +619,20 @@ export function EntryScreen({
     if (!attempted) return null;
     if (tab === 'simple') {
       if (fromId === null) {
-        return intent === 'INCOME' ? 'Pick the income source' : 'Pick which account paid';
+        return intent === 'INCOME'
+          ? 'Pick the income ledger'
+          : intent === 'TRANSFER'
+            ? 'Pick the source ledger'
+            : 'Pick which account paid';
       }
       if (toId === null) {
-        return intent === 'EXPENSE' ? 'Pick an expense category' : 'Pick which account received it';
+        return intent === 'EXPENSE'
+          ? 'Pick an expense ledger'
+          : intent === 'TRANSFER'
+            ? 'Pick the destination ledger'
+            : 'Pick which account received it';
       }
-      if (fromId === toId) return 'Both accounts must be different';
+      if (fromId === toId) return 'Both ledgers must be different';
       if (amountValue <= 0n) return 'Enter an amount above zero';
       return null;
     }
@@ -681,7 +701,11 @@ export function EntryScreen({
       tab === 'simple'
         ? intent === 'EXPENSE'
           ? toAccount?.name || 'Expense'
-          : fromAccount?.name || 'Income'
+          : intent === 'INCOME'
+            ? fromAccount?.name || 'Income'
+            : fromAccount && toAccount
+              ? `${fromAccount.name} to ${toAccount.name}`
+              : toAccount?.name || fromAccount?.name || 'Transfer'
         : 'Transaction';
 
     const body = {
@@ -823,15 +847,24 @@ export function EntryScreen({
       return {
         eyebrow: 'RECEIVED FROM',
         placeholder: 'Salary, freelance, refund…',
-        pickerTitle: 'Income source',
+        pickerTitle: 'Income ledger',
         defaultFilter: 'INCOME',
         quick: quickAccountsFor(['INCOME'], recentFromIds, toId, 4),
+      };
+    }
+    if (intent === 'TRANSFER') {
+      return {
+        eyebrow: 'FROM LEDGER',
+        placeholder: 'Bank, card, investment, liability…',
+        pickerTitle: 'From ledger',
+        defaultFilter: 'ALL',
+        quick: quickAccountsFor(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'], recentFromIds, toId, 4),
       };
     }
     return {
       eyebrow: 'PAID WITH',
       placeholder: 'Bank, cash or card',
-      pickerTitle: 'Paid from account',
+      pickerTitle: 'Paid from ledger',
       defaultFilter: 'ASSET',
       quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
     };
@@ -840,17 +873,26 @@ export function EntryScreen({
   const simpleToMeta = useMemo(() => {
     if (intent === 'INCOME') {
       return {
-        eyebrow: 'INTO ACCOUNT',
+        eyebrow: 'INTO LEDGER',
         placeholder: 'Bank, cash or wallet',
-        pickerTitle: 'Deposit into account',
+        pickerTitle: 'Deposit into ledger',
         defaultFilter: 'ASSET',
         quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
       };
     }
+    if (intent === 'TRANSFER') {
+      return {
+        eyebrow: 'TO LEDGER',
+        placeholder: 'Investment, loan, card, bank…',
+        pickerTitle: 'To ledger',
+        defaultFilter: 'ALL',
+        quick: quickAccountsFor(['ASSET', 'LIABILITY', 'EQUITY', 'EXPENSE', 'INCOME'], recentToIds, fromId, 4),
+      };
+    }
     return {
-      eyebrow: 'CATEGORY',
+      eyebrow: 'EXPENSE LEDGER',
       placeholder: 'Food, rent, groceries…',
-      pickerTitle: 'Expense category',
+      pickerTitle: 'Expense ledger',
       defaultFilter: 'EXPENSE',
       quick: quickAccountsFor(['EXPENSE'], recentToIds, fromId, 5),
     };
@@ -972,7 +1014,14 @@ export function EntryScreen({
                 >
                   <LinearGradient
                     colors={[
-                      alpha(intent === 'INCOME' ? colors.income : colors.expense, 0.14),
+                      alpha(
+                        intent === 'INCOME'
+                          ? colors.income
+                          : intent === 'TRANSFER'
+                            ? colors.primary
+                            : colors.expense,
+                        0.14,
+                      ),
                       alpha(colors.primary, 0.04),
                       'transparent',
                     ]}
@@ -988,6 +1037,7 @@ export function EntryScreen({
                         options={[
                           { value: 'EXPENSE', label: 'Expense', icon: 'arrow-up-circle-outline' },
                           { value: 'INCOME', label: 'Income', icon: 'arrow-down-circle-outline' },
+                          { value: 'TRANSFER', label: 'Transfer', icon: 'swap-horizontal-outline' },
                         ]}
                         value={intent}
                         onChange={switchIntent}
@@ -1063,8 +1113,20 @@ export function EntryScreen({
                       eyebrow={simpleFromMeta.eyebrow}
                       account={fromAccount}
                       placeholder={simpleFromMeta.placeholder}
-                      icon={intent === 'INCOME' ? 'trending-up-outline' : 'wallet-outline'}
-                      accent={intent === 'INCOME' ? colors.income : colors.expense}
+                      icon={
+                        intent === 'INCOME'
+                          ? 'trending-up-outline'
+                          : intent === 'TRANSFER'
+                            ? 'arrow-up-circle-outline'
+                            : 'wallet-outline'
+                      }
+                      accent={
+                        intent === 'INCOME'
+                          ? colors.income
+                          : intent === 'TRANSFER'
+                            ? colors.primary
+                            : colors.expense
+                      }
                       onPress={() => openPicker('from')}
                     />
                     {simpleFromMeta.quick.length > 0 ? (
@@ -1090,12 +1152,40 @@ export function EntryScreen({
                       </ScrollView>
                     ) : null}
 
+                    {intent === 'TRANSFER' ? (
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Button
+                          label="Swap"
+                          icon="swap-vertical-outline"
+                          variant="ghost"
+                          size="sm"
+                          onPress={() => {
+                            void selectionHaptic();
+                            setFromId(toId);
+                            setToId(fromId);
+                          }}
+                        />
+                      </View>
+                    ) : null}
+
                     <AccountTrigger
                       eyebrow={simpleToMeta.eyebrow}
                       account={toAccount}
                       placeholder={simpleToMeta.placeholder}
-                      icon={intent === 'EXPENSE' ? 'pricetag-outline' : 'arrow-down-circle-outline'}
-                      accent={intent === 'EXPENSE' ? colors.expense : colors.income}
+                      icon={
+                        intent === 'EXPENSE'
+                          ? 'pricetag-outline'
+                          : intent === 'TRANSFER'
+                            ? 'trending-up-outline'
+                            : 'arrow-down-circle-outline'
+                      }
+                      accent={
+                        intent === 'EXPENSE'
+                          ? colors.expense
+                          : intent === 'TRANSFER'
+                            ? colors.investments
+                            : colors.income
+                      }
                       onPress={() => openPicker('to')}
                     />
                     {simpleToMeta.quick.length > 0 ? (
@@ -1123,28 +1213,51 @@ export function EntryScreen({
                   </View>
 
                   {showSimpleUnits ? (
-                    <TextField
-                      label="Units bought or sold (optional)"
-                      placeholder="0.0000"
-                      value={units}
-                      onChangeText={(t) => {
-                        const clean = t.replace(/[^\d.]/g, '');
-                        liveUnitsRef.current = clean;
-                        if (isTestEnv) {
-                          setUnits(clean);
-                          return;
-                        }
-                        if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
-                        unitsTimerRef.current = setTimeout(() => {
-                          unitsTimerRef.current = null;
-                          setUnits(liveUnitsRef.current);
-                        }, 450);
-                      }}
-                      onBlur={flushPendingNumericEdits}
-                      keyboardType="decimal-pad"
-                      hint="Updates average cost and calculates realized gain or loss."
-                      icon="layers-outline"
-                    />
+                    <View style={{ gap: space.sm }}>
+                      <TextField
+                        label="Quantity (units bought or sold)"
+                        placeholder="0.0000"
+                        value={units}
+                        onChangeText={(t) => {
+                          const clean = t.replace(/[^\d.]/g, '');
+                          liveUnitsRef.current = clean;
+                          if (isTestEnv) {
+                            setUnits(clean);
+                            return;
+                          }
+                          if (unitsTimerRef.current) clearTimeout(unitsTimerRef.current);
+                          unitsTimerRef.current = setTimeout(() => {
+                            unitsTimerRef.current = null;
+                            setUnits(liveUnitsRef.current);
+                          }, 450);
+                        }}
+                        onBlur={flushPendingNumericEdits}
+                        keyboardType="decimal-pad"
+                        hint={(() => {
+                          const qty = unitsValue ?? 0;
+                          const amtPaise = Number(amountValue);
+                          if (!(qty > 0 && amtPaise > 0)) {
+                            return 'Updates average purchase price and calculates realised gain or loss.';
+                          }
+                          const tradePrice = amtPaise / 100 / qty;
+                          if (isInvestmentAccount(toAccount) && !isInvestmentAccount(fromAccount)) {
+                            const prevUnits = Number(toAccount?.units ?? 0);
+                            const prevAvgPaise = Number(toAccount?.averageBuyPrice ?? 0);
+                            const prevCostPaise =
+                              prevUnits > 0 && prevAvgPaise > 0
+                                ? prevUnits * prevAvgPaise
+                                : prevUnits > 0 && Number(toAccount?.balance ?? 0) > 0
+                                  ? Number(toAccount?.balance)
+                                  : 0;
+                            const nextUnits = prevUnits + qty;
+                            const nextAvg = nextUnits > 0 ? (prevCostPaise + amtPaise) / 100 / nextUnits : tradePrice;
+                            return `Trade price: ${symbol}${tradePrice.toFixed(2)}/unit · New avg purchase price: ${symbol}${nextAvg.toFixed(2)}/unit`;
+                          }
+                          return `Trade price: ${symbol}${tradePrice.toFixed(2)}/unit`;
+                        })()}
+                        icon="layers-outline"
+                      />
+                    </View>
                   ) : null}
                 </Card>
               </Animated.View>

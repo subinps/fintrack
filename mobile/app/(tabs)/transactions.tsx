@@ -814,7 +814,7 @@ const TransactionRow = React.memo(function TransactionRow({
 
   const flowLabel =
     debits.length === 1 && credits.length === 1
-      ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Category'}`
+      ? `${credits[0].account?.name ?? 'Account'} → ${debits[0].account?.name ?? 'Ledger'}`
       : entry.splits.length > 2
         ? `Split across ${entry.splits.length} accounts`
         : [

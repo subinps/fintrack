@@ -289,4 +289,69 @@ describe('local API: offline parity additions', () => {
     expect(pushStatus.latestError).toBeNull();
     expect(pushStatus.lastSentAt).toBeNull();
   });
+
+  it('computes weighted-average purchase price offline across buys, sells, and portfolio analytics', async () => {
+    const bank = ok<{ id: number }>(
+      await call('post', '/accounts', { name: 'HDFC Savings', type: 'ASSET', subType: 'bank', openingBalance: '50000' }),
+    );
+    const mf = ok<{ id: number; units: number | null; averageBuyPrice: number | null }>(
+      await call('post', '/accounts', {
+        name: 'Nifty 50 Index',
+        type: 'ASSET',
+        subType: 'mutual-fund',
+        units: 10,
+        openingBalance: '1000',
+        lastMarketPrice: 150,
+      }),
+    );
+    expect(mf.units).toBe(10);
+    // averageBuyPrice is stored in paise per unit: ₹1000 / 10 units = ₹100 = 10000 paise
+    expect(mf.averageBuyPrice).toBe(10000);
+
+    // Buy 10 more units at ₹200/unit (₹2000 = 200000 paise) after opening date
+    ok(
+      await call('post', '/transactions', {
+        description: 'SIP #2',
+        date: '2027-01-10',
+        splits: [
+          { accountId: bank.id, amount: '-200000' },
+          { accountId: mf.id, amount: '200000', units: '10' },
+        ],
+      }),
+    );
+
+    let accounts = ok<{ id: number; units: number | null; averageBuyPrice: number | null }[]>(await call('get', '/accounts'));
+    let updatedMf = accounts.find((a) => a.id === mf.id)!;
+    expect(updatedMf.units).toBe(20);
+    // New weighted average: (100000 + 200000) / 20 = 15000 paise (₹150/unit)
+    expect(updatedMf.averageBuyPrice).toBe(15000);
+
+    // Partial sell of 5 units at ₹220/unit (proceeds ₹1100 = 110000 paise)
+    ok(
+      await call('post', '/transactions', {
+        description: 'Redeem 5 units',
+        date: '2027-01-12',
+        splits: [
+          { accountId: mf.id, amount: '-110000', units: '-5' },
+          { accountId: bank.id, amount: '110000' },
+        ],
+      }),
+    );
+
+    accounts = ok<{ id: number; units: number | null; averageBuyPrice: number | null }[]>(await call('get', '/accounts'));
+    updatedMf = accounts.find((a) => a.id === mf.id)!;
+    expect(updatedMf.units).toBe(15);
+    // Remaining cost basis preserves avg buy price of 15000 paise/unit (₹150/unit)
+    expect(updatedMf.averageBuyPrice).toBe(15000);
+
+    const analytics = ok<{
+      holdings: { accountId: number; units: number; averageCost: string; invested: string; realised: string }[];
+    }>(await call('get', '/investments/analytics'));
+    const holding = analytics.holdings.find((h) => h.accountId === mf.id)!;
+    expect(holding.units).toBe(15);
+    expect(holding.averageCost).toBe('150.00');
+    expect(holding.invested).toBe('2250.00');
+    // Sold 5 units bought at avg ₹150 (₹750 cost) for ₹1100 -> realised gain ₹350.00
+    expect(holding.realised).toBe('350.00');
+  });
 });

@@ -57,14 +57,15 @@ export const FEATURE_HELP = {
     tip: 'Use Tags (like "travel", "80C", or "medical") to group Tax deductions and trips without cluttering Expense categories.',
   },
   entryKinds: {
-    title: 'Expense, Income & Journal',
-    summary: 'Record money spending or receiving in seconds:',
+    title: 'Expense, Income, Transfer & Journal',
+    summary: 'Record any two-ledger entry in Quick entry or split across multiple ledgers:',
     bullets: [
-      'Expense: Money spent from your bank, wallet, or card on food, rent, shopping, or bills.',
-      'Income: Money earned or received from salary, freelance, interest, or refunds.',
-      'Journal: Optional double-entry view for multi-category splits or balance adjustments.',
+      'Expense: Money spent from your bank, wallet, or card to an expense ledger.',
+      'Income: Money earned or received into your bank, wallet, or card.',
+      'Transfer: Any two ledgers (investments, credit card/loan repayments, bank transfers, equity).',
+      'Journal: Double-entry view for multi-line splits and custom adjustments.',
     ],
-    tip: 'Most daily entries only need Expense or Income in Quick entry.',
+    tip: 'Pick Transfer in Quick entry whenever you are investing, paying a card/loan, or moving money between accounts.',
   },
   wealthAndAccounts: {
     title: 'Accounts, Wealth & Debts',

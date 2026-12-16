@@ -185,10 +185,10 @@ export default function EditAccountScreen() {
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Category" />
+        <SectionHeader title="Ledger group" />
         <Card padding={0}>
           <ListItem
-            title={subType || 'Choose a category'}
+            title={subType || 'Choose a group'}
             subtitle={subType ? 'Tap to change' : 'Not set'}
             icon="pricetags-outline"
             iconTone={colors.mutedForeground}
@@ -228,7 +228,7 @@ export default function EditAccountScreen() {
         The balance above is the posted balance from the ledger, not an editable field for history.
       </Text>
 
-      <Sheet visible={showCategories} onClose={() => setShowCategories(false)} title="Category" height="72%" scroll={false}>
+      <Sheet visible={showCategories} onClose={() => setShowCategories(false)} title="Ledger group" height="72%" scroll={false}>
         {showCategories ? (
           <View style={{ flex: 1, minHeight: 0, gap: space.md }}>
             <TextField

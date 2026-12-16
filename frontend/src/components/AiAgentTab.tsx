@@ -321,7 +321,7 @@ function SuggestedAccountsCard({
                 </div>
                 <div className="space-y-1">
                   <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Category
+                    Ledger group
                   </Label>
                   <Select
                     value={resolvedSubType}
@@ -337,7 +337,7 @@ function SuggestedAccountsCard({
                     }}
                   >
                     <SelectTrigger className="h-8 text-[12px]">
-                      <SelectValue placeholder="Choose category" />
+                      <SelectValue placeholder="Choose group" />
                     </SelectTrigger>
                     <SelectContent>
                       {availableCategories.map((cat) => (
@@ -345,7 +345,7 @@ function SuggestedAccountsCard({
                           {cat}
                         </SelectItem>
                       ))}
-                      <SelectItem value="__create_new__">+ Create new category…</SelectItem>
+                      <SelectItem value="__create_new__">+ Create new group…</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -374,7 +374,7 @@ function SuggestedAccountsCard({
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface/60 p-2">
                   <Input
                     value={newCategoryDraft}
-                    placeholder={`New ${spec.type.toLowerCase()} category name…`}
+                    placeholder={`New ${spec.type.toLowerCase()} group name…`}
                     onChange={(e) => setNewCategoryDraft(e.target.value)}
                     className="h-8 flex-1 text-[12px]"
                   />
@@ -398,7 +398,7 @@ function SuggestedAccountsCard({
                     }}
                   >
                     {savingCategory ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
-                    Save category
+                    Save group
                   </Button>
                   <Button
                     type="button"
@@ -692,7 +692,7 @@ function ActionApprovalCard({
             <div className="space-y-1.5 rounded-lg border border-border bg-background/80 p-2">
               <div className="flex items-center justify-between">
                 <Label className="text-[11px] font-medium text-foreground">
-                  {missingCategory ? 'Choose expense category' : 'Change category'}
+                  {missingCategory ? 'Choose expense ledger' : 'Change expense ledger'}
                 </Label>
                 {editingCategory && !missingCategory ? (
                   <button
@@ -712,7 +712,7 @@ function ActionApprovalCard({
                 }}
               >
                 <SelectTrigger className={cn('h-8 bg-background text-[12px]', missingCategory && 'border-primary')}>
-                  <SelectValue placeholder="Choose category…" />
+                  <SelectValue placeholder="Choose expense ledger…" />
                 </SelectTrigger>
                 <SelectContent>
                   {expenseAccounts.map((acc) => (
@@ -745,14 +745,14 @@ function ActionApprovalCard({
                   }}
                 >
                   <Plus className="h-3 w-3" />
-                  Create “{initialCategory}” expense category
+                  Create “{initialCategory}” expense ledger
                 </Button>
               ) : null}
             </div>
           ) : selectedCategory ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
               <span className="truncate text-[11px] text-muted-foreground">
-                Category: <strong className="font-medium text-foreground">{selectedCategory}</strong>
+                Ledger: <strong className="font-medium text-foreground">{selectedCategory}</strong>
               </span>
               {expenseAccounts.length > 0 ? (
                 <button

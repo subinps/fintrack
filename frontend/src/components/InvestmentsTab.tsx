@@ -51,7 +51,7 @@ export function InvestmentsTab() {
   const [formData, setFormData] = useState({
     name: '',
     subType: 'stock',
-    purchasePrice: '',
+    amount: '',
     symbol: '',
     units: '',
   });
@@ -124,15 +124,23 @@ export function InvestmentsTab() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.subType || !formData.units || !formData.purchasePrice) {
+    if (!formData.name || !formData.subType || !formData.units || (!editMode && !formData.amount)) {
       toast.error('Please fill in all fields');
       return;
     }
 
     try {
       const units = parseFloat(formData.units);
-      const price = parseFloat(formData.purchasePrice);
-      const openingBalance = (units * price).toString(); // Send as Rupees, backend converts to cents
+      const amountNum = parseFloat(formData.amount || '0');
+      if (!Number.isFinite(units) || units <= 0) {
+        toast.error('Enter a valid quantity of units');
+        return;
+      }
+      if (!editMode && (!Number.isFinite(amountNum) || amountNum <= 0)) {
+        toast.error('Enter a valid invested amount');
+        return;
+      }
+      const openingBalance = amountNum.toString(); // Send as Rupees, backend converts to paise
 
       const payload = {
         name: formData.name,
@@ -140,6 +148,7 @@ export function InvestmentsTab() {
         subType: formData.subType,
         symbol: formData.symbol ? formData.symbol.toUpperCase() : null,
         units: units,
+        ...(profile?.price != null ? { lastMarketPrice: profile.price } : {}),
         openingBalance: editMode ? undefined : openingBalance, // Only set opening balance on creation
       };
 
@@ -156,7 +165,7 @@ export function InvestmentsTab() {
       setOpen(false);
       setEditMode(false);
       setEditingInvestment(null);
-      setFormData({ name: '', subType: 'stock', purchasePrice: '', symbol: '', units: '' });
+      setFormData({ name: '', subType: 'stock', amount: '', symbol: '', units: '' });
     } catch (error) {
       toast.error(editMode ? 'Failed to update investment' : 'Failed to add investment');
     }
@@ -166,15 +175,16 @@ export function InvestmentsTab() {
     setEditingInvestment(investment);
     setEditMode(true);
 
-    // Calculate purchase price from balance (cost basis) / units
-    const balance = parseFloat(investment.balance) / 100;
     const units = investment.units || 0;
-    const purchasePrice = units > 0 ? (balance / units).toFixed(2) : '0';
+    const costRupees =
+      units > 0 && investment.averageBuyPrice
+        ? ((units * investment.averageBuyPrice) / 100).toFixed(2)
+        : (parseFloat(investment.balance) / 100).toFixed(2);
 
     setFormData({
       name: investment.name,
       subType: investment.subType || 'stock',
-      purchasePrice: purchasePrice,
+      amount: Number(costRupees) > 0 ? costRupees : '',
       symbol: investment.symbol || '',
       units: investment.units?.toString() || '',
     });
@@ -255,7 +265,7 @@ export function InvestmentsTab() {
       setTickerSearch('');
       setSearchTerm('');
       setSearchOpen(false);
-      setFormData({ name: '', subType: 'stock', purchasePrice: '', symbol: '', units: '' });
+      setFormData({ name: '', subType: 'stock', amount: '', symbol: '', units: '' });
     }
   };
 
@@ -552,7 +562,21 @@ export function InvestmentsTab() {
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="units">Number of Units</Label>
+                      <Label htmlFor="amount">{editMode ? 'Invested Amount / Cost Basis (₹)' : 'Invested Amount (₹)'}</Label>
+                      <Input
+                        id="amount"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={formData.amount}
+                        readOnly={editMode}
+                        disabled={editMode}
+                        onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="units">Quantity (Units)</Label>
                       <Input
                         id="units"
                         type="number"
@@ -562,22 +586,27 @@ export function InvestmentsTab() {
                         onChange={(e) => setFormData({ ...formData, units: e.target.value })}
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="purchasePrice">Purchase Price (₹)</Label>
-                      <Input
-                        id="purchasePrice"
-                        type="number"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={formData.purchasePrice}
-                        onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })}
-                      />
-                    </div>
                   </div>
-                  <div className="text-sm text-muted-foreground">
-                    Total Invested: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(
-                      (parseFloat(formData.units || '0') * parseFloat(formData.purchasePrice || '0'))
-                    )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="computedPurchasePrice">
+                      {editMode ? 'Avg Purchase Price / Unit (₹, computed)' : 'Purchase Price / Unit (₹, computed)'}
+                    </Label>
+                    <Input
+                      id="computedPurchasePrice"
+                      type="text"
+                      readOnly
+                      disabled
+                      placeholder="Auto (Amount / Quantity)"
+                      value={(() => {
+                        const u = parseFloat(formData.units || '0');
+                        const amt = parseFloat(formData.amount || '0');
+                        return u > 0 && amt > 0 ? `₹${(amt / u).toFixed(2)}` : '';
+                      })()}
+                      className="bg-muted/60 text-muted-foreground"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Computed as Invested Amount ÷ Quantity. Additional purchases update this weighted average automatically.
+                    </p>
                   </div>
                 </div>
                 <DialogFooter>

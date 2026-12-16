@@ -458,7 +458,7 @@ class FyndShareHeadlessService : HeadlessJsTaskService() {
     return HeadlessJsTaskConfig(
       "FyndShareHeadlessJs",
       Arguments.fromBundle(extras),
-      60000L,
+      120000L,
       true
     )
   }
@@ -746,7 +746,7 @@ class FyndShareActivity : Activity() {
   private fun openAppNow() {
     handler.removeCallbacks(autoStartRunnable)
     val json = preparedJson
-    if (json != null && !headlessStarted) {
+    if (json != null) {
       FyndShareStore.setPendingForUi(applicationContext, json)
     }
     val launchIntent = Intent(this, MainActivity::class.java).apply {

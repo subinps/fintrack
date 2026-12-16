@@ -618,7 +618,7 @@ export function ChartOfAccountsTab() {
                                         </Select>
                                     </div>
                                     <div className="space-y-2 flex flex-col">
-                                        <Label htmlFor="subType">Sub Type / Category</Label>
+                                        <Label htmlFor="subType">Sub Type / Ledger Group</Label>
                                         <Popover open={subTypeOpen} onOpenChange={setSubTypeOpen}>
                                             <PopoverTrigger asChild>
                                                 <Button
@@ -680,7 +680,7 @@ export function ChartOfAccountsTab() {
                                                 </Command>
                                             </PopoverContent>
                                         </Popover>
-                                        <p className="text-xs text-muted-foreground">Select from existing or type a new one to create a new category.</p>
+                                        <p className="text-xs text-muted-foreground">Select from existing or type a new one to create a ledger group.</p>
                                     </div>
                                     <CategoryAccountFields
                                         type={formData.type}
@@ -692,7 +692,7 @@ export function ChartOfAccountsTab() {
                                         editMode={editMode}
                                         idPrefix="coa"
                                     />
-                                    {!editMode && (
+                                    {!editMode && accountCategoryKind(formData.type, formData.subType) !== 'investment' && (
                                         <div className="space-y-2">
                                             <Label htmlFor="openingBalance">Opening Balance (₹)</Label>
                                             <Input

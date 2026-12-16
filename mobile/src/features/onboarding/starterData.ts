@@ -145,7 +145,7 @@ export interface OnboardingInvestmentDraft {
   subType: 'stock' | 'mutual-fund' | 'etf' | 'crypto' | 'bond' | 'gold' | 'other-investment';
   symbol: string;
   units: string;
-  pricePerUnit: string;
+  amount: string;
 }
 
 export interface StarterTemplatePack {

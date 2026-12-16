@@ -1,5 +1,13 @@
 import * as FileSystem from 'expo-file-system';
 import { NativeEventEmitter, NativeModules, Platform, type EmitterSubscription } from 'react-native';
+import {
+  appendChatMessages,
+  getChatThread,
+  shareChatId,
+  updateChatThreadMeta,
+  upsertChatThread,
+  type PersistedChatImage,
+} from './chatHistory';
 
 export interface SharedIntentFile {
   uri: string;
@@ -27,6 +35,7 @@ export type ShareHistoryStatus = ShareProcessingOutcome['status'] | 'queued';
 
 export interface ShareHistoryEntry {
   id: string;
+  chatId?: string;
   createdAt: number;
   updatedAt: number;
   kind: 'image' | 'text' | 'mixed';
@@ -52,13 +61,16 @@ interface NativeShareIntentModule {
 const SHARE_EVENT = 'FyndShareReceived';
 const MAX_HANDLED_IDS = 50;
 const MAX_HISTORY_ITEMS = 100;
+const STALE_PROCESSING_MS = 120_000;
 const CLAIMED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_claimed_shares.json';
 const DEFERRED_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_deferred_shares.json';
 const HISTORY_FILE = (FileSystem.documentDirectory ?? '') + 'fynd_share_history.json';
 
+let processBootAt = Date.now();
 let queuedShare: SharedIntentPayload | null = null;
 const handledIds = new Set<string>();
 const claimedInMemory = new Set<string>();
+const inFlightShares = new Set<string>();
 const outcomeCache = new Map<string, ShareProcessingOutcome>();
 let historyCache: ShareHistoryEntry[] | null = null;
 let writeChain: Promise<void> = Promise.resolve();
@@ -213,6 +225,35 @@ function emitHistory(entries: ShareHistoryEntry[]): void {
   }
 }
 
+export function markShareInFlight(shareId: string, active: boolean): void {
+  if (!shareId) return;
+  if (active) {
+    inFlightShares.add(shareId);
+  } else {
+    inFlightShares.delete(shareId);
+  }
+}
+
+export function isShareActiveInFlight(shareId: string): boolean {
+  return Boolean(shareId && inFlightShares.has(shareId));
+}
+
+function isStaleProcessingEntry(entry: ShareHistoryEntry, now = Date.now()): boolean {
+  if (entry.status !== 'processing') return false;
+  if (inFlightShares.has(entry.id)) return false;
+  return entry.updatedAt < processBootAt - 2000 || now - entry.updatedAt > STALE_PROCESSING_MS;
+}
+
+function toChatImages(payload: SharedIntentPayload): PersistedChatImage[] | undefined {
+  if (!payload.files.length) return undefined;
+  return payload.files.map((file) => ({
+    uri: file.uri,
+    mimeType: file.mimeType || 'image/jpeg',
+    name: file.name,
+    size: file.size,
+  }));
+}
+
 async function readHistoryInternal(): Promise<ShareHistoryEntry[]> {
   if (historyCache) return [...historyCache];
   const stored = await readJsonFile<ShareHistoryEntry[]>(HISTORY_FILE, []);
@@ -224,7 +265,69 @@ async function readHistoryInternal(): Promise<ShareHistoryEntry[]> {
 }
 
 export async function getShareHistory(): Promise<ShareHistoryEntry[]> {
-  return readHistoryInternal();
+  const staleTargets: ShareHistoryEntry[] = [];
+  const list = await withWriteLock(async () => {
+    const current = await readHistoryInternal();
+    const now = Date.now();
+    let changed = false;
+    const recovered = current.map((entry) => {
+      if (!isStaleProcessingEntry(entry, now)) return entry;
+      changed = true;
+      const updated: ShareHistoryEntry = {
+        ...entry,
+        chatId: entry.chatId ?? shareChatId(entry.id),
+        status: 'error',
+        summary: 'Processing interrupted',
+        message: 'Background processing was interrupted before finishing. Tap to open chat or retry.',
+        updatedAt: now,
+      };
+      staleTargets.push(updated);
+      return updated;
+    });
+    if (changed) {
+      historyCache = recovered;
+      await writeJsonFile(HISTORY_FILE, recovered);
+      emitHistory(recovered);
+    }
+    return recovered;
+  });
+
+  if (staleTargets.length > 0) {
+    const storedClaims = await readJsonFile<Record<string, ShareProcessingOutcome>>(CLAIMED_FILE, {});
+    for (const entry of staleTargets) {
+      const outcome: ShareProcessingOutcome = {
+        status: 'error',
+        updatedAt: entry.updatedAt,
+        summary: entry.summary,
+        message: entry.message,
+      };
+      outcomeCache.set(entry.id, outcome);
+      storedClaims[entry.id] = outcome;
+      const cid = entry.chatId ?? shareChatId(entry.id);
+      await appendChatMessages(
+        cid,
+        [
+          {
+            id: `err_stale_${entry.id}_${entry.updatedAt}`,
+            role: 'assistant',
+            content: entry.message || 'Processing was interrupted before finishing. Tap retry below.',
+            createdAt: entry.updatedAt,
+            isError: true,
+            retryShareId: entry.id,
+          },
+        ],
+        {
+          source: 'share',
+          shareId: entry.id,
+          status: 'error',
+          errorMessage: entry.message ?? 'Processing interrupted',
+        },
+      );
+    }
+    await writeJsonFile(CLAIMED_FILE, storedClaims);
+  }
+
+  return list;
 }
 
 export function subscribeShareHistory(listener: (entries: ShareHistoryEntry[]) => void): () => void {
@@ -238,6 +341,39 @@ export async function recordShareHistoryStart(
   payload: SharedIntentPayload,
   source: 'background' | 'foreground',
 ): Promise<ShareHistoryEntry> {
+  markShareInFlight(payload.id, true);
+  const chatId = shareChatId(payload.id);
+  const prompt = buildSharedTransactionPrompt(payload);
+  const images = toChatImages(payload);
+
+  const existingThread = await getChatThread(chatId);
+  if (!existingThread || existingThread.messages.length === 0) {
+    await upsertChatThread({
+      id: chatId,
+      title:
+        [payload.subject, payload.text].filter(Boolean).join(' · ').slice(0, 80) ||
+        (payload.files.length > 0 ? 'Shared receipt screenshot' : 'Shared payment message'),
+      source: 'share',
+      shareId: payload.id,
+      status: 'processing',
+      errorMessage: null,
+      messages: [
+        {
+          id: `user_share_${payload.id}`,
+          role: 'user',
+          content: prompt,
+          createdAt: payload.createdAt || Date.now(),
+          ...(images ? { images } : {}),
+        },
+      ],
+    });
+  } else {
+    await updateChatThreadMeta(chatId, {
+      status: 'processing',
+      errorMessage: null,
+    });
+  }
+
   return withWriteLock(async () => {
     const list = await readHistoryInternal();
     const now = Date.now();
@@ -245,6 +381,7 @@ export async function recordShareHistoryStart(
     const preview = [payload.subject, payload.text].filter(Boolean).join(' · ').slice(0, 220) || undefined;
     const entry: ShareHistoryEntry = {
       id: payload.id,
+      chatId,
       createdAt: existing?.createdAt ?? payload.createdAt ?? now,
       updatedAt: now,
       kind: inferShareKind(payload),
@@ -268,6 +405,7 @@ export async function recordShareHistoryStart(
 export async function updateShareHistoryEntry(
   shareId: string,
   patch: {
+    chatId?: string;
     status: ShareHistoryStatus;
     summary?: string;
     message?: string;
@@ -277,6 +415,9 @@ export async function updateShareHistoryEntry(
   },
 ): Promise<ShareHistoryEntry | null> {
   if (!shareId) return null;
+  if (patch.status !== 'processing') {
+    markShareInFlight(shareId, false);
+  }
   return withWriteLock(async () => {
     const list = await readHistoryInternal();
     const idx = list.findIndex((item) => item.id === shareId);
@@ -286,6 +427,7 @@ export async function updateShareHistoryEntry(
         ? list[idx]
         : {
             id: shareId,
+            chatId: patch.chatId ?? shareChatId(shareId),
             createdAt: now,
             updatedAt: now,
             kind: patch.retryPayload ? inferShareKind(patch.retryPayload) : 'text',
@@ -296,6 +438,7 @@ export async function updateShareHistoryEntry(
 
     const updated: ShareHistoryEntry = {
       ...base,
+      chatId: patch.chatId ?? base.chatId ?? shareChatId(shareId),
       updatedAt: now,
       status: patch.status,
       ...(patch.summary !== undefined ? { summary: patch.summary } : {}),
@@ -379,6 +522,19 @@ export async function getShareOutcome(shareId: string): Promise<ShareProcessingO
   return hit;
 }
 
+export async function resetShareClaim(shareId: string): Promise<void> {
+  if (!shareId) return;
+  handledIds.delete(shareId);
+  claimedInMemory.delete(shareId);
+  inFlightShares.delete(shareId);
+  outcomeCache.delete(shareId);
+  const stored = await readJsonFile<Record<string, ShareProcessingOutcome>>(CLAIMED_FILE, {});
+  if (stored[shareId]) {
+    delete stored[shareId];
+    await writeJsonFile(CLAIMED_FILE, stored);
+  }
+}
+
 export async function saveDeferredSharePayload(payload: SharedIntentPayload): Promise<void> {
   const list = await readJsonFile<SharedIntentPayload[]>(DEFERRED_FILE, []);
   const filtered = list.filter((item) => item.id !== payload.id);
@@ -401,11 +557,17 @@ export function clearNativeShare(id: string | null): void {
   }
 }
 
-export function enqueueSharedPayload(raw: unknown): SharedIntentPayload | null {
+export function enqueueSharedPayload(
+  raw: unknown,
+  options?: { force?: boolean },
+): SharedIntentPayload | null {
   const parsed = parseSharedIntentPayload(raw);
   if (!parsed) return null;
-  if (handledIds.has(parsed.id) || queuedShare?.id === parsed.id) {
+  if (!options?.force && (handledIds.has(parsed.id) || queuedShare?.id === parsed.id)) {
     return null;
+  }
+  if (options?.force) {
+    handledIds.delete(parsed.id);
   }
   queuedShare = parsed;
   clearNativeShare(parsed.id);
@@ -469,9 +631,11 @@ export function subscribePendingShare(listener: (payload: SharedIntentPayload) =
 }
 
 export function resetShareIntentStateForTests(): void {
+  processBootAt = Date.now();
   queuedShare = null;
   handledIds.clear();
   claimedInMemory.clear();
+  inFlightShares.clear();
   outcomeCache.clear();
   historyCache = null;
   writeChain = Promise.resolve();

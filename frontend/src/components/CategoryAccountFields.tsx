@@ -13,6 +13,7 @@ export interface CategoryAccountTerms {
   dueDay: string;
   symbol: string;
   units: string;
+  investedAmount?: string;
   purchasePrice: string;
 }
 
@@ -26,6 +27,7 @@ export const EMPTY_CATEGORY_TERMS: CategoryAccountTerms = {
   dueDay: '',
   symbol: '',
   units: '',
+  investedAmount: '',
   purchasePrice: '',
 };
 
@@ -37,6 +39,20 @@ const paiseToRupeeString = (value: string | number | null | undefined): string =
 };
 
 export function termsFromAccount(account: Account): CategoryAccountTerms {
+  const units = account.units != null ? Number(account.units) : 0;
+  const avgPaise = account.averageBuyPrice != null ? Number(account.averageBuyPrice) : 0;
+  const derivedCostRupees =
+    units > 0 && avgPaise > 0
+      ? ((units * avgPaise) / 100).toFixed(2)
+      : account.balance != null && Number(account.balance) !== 0
+        ? (Number(account.balance) / 100).toFixed(2)
+        : '';
+  const avgRupees =
+    avgPaise > 0
+      ? (avgPaise / 100).toFixed(2)
+      : units > 0 && Number(account.balance) > 0
+        ? (Number(account.balance) / 100 / units).toFixed(2)
+        : '';
   return {
     interestRate: account.interestRate != null ? String(account.interestRate) : '',
     tenureMonths: account.tenureMonths != null ? String(account.tenureMonths) : '',
@@ -52,12 +68,8 @@ export function termsFromAccount(account: Account): CategoryAccountTerms {
           : '',
     symbol: account.symbol ?? '',
     units: account.units != null ? String(account.units) : '',
-    purchasePrice:
-      account.lastMarketPrice != null
-        ? String(account.lastMarketPrice)
-        : account.averageBuyPrice
-          ? String(account.averageBuyPrice / 100)
-          : '',
+    investedAmount: derivedCostRupees,
+    purchasePrice: avgRupees,
   };
 }
 
@@ -97,7 +109,6 @@ export function termsToAccountPayload(
     return {
       symbol: terms.symbol.trim() === '' ? null : terms.symbol.trim().toUpperCase(),
       units: numOrNull(terms.units),
-      lastMarketPrice: numOrNull(terms.purchasePrice),
     };
   }
   return {};
@@ -130,12 +141,8 @@ export function CategoryAccountFields({
   const set = <K extends keyof CategoryAccountTerms>(key: K, value: CategoryAccountTerms[K]) => {
     const next = { ...terms, [key]: value };
     onChange(next);
-    if (kind === 'investment' && !editMode && onOpeningBalanceChange && (key === 'units' || key === 'purchasePrice')) {
-      const u = Number(next.units);
-      const p = Number(next.purchasePrice);
-      if (Number.isFinite(u) && u > 0 && Number.isFinite(p) && p > 0) {
-        onOpeningBalanceChange((u * p).toFixed(2));
-      }
+    if (kind === 'investment' && !editMode && onOpeningBalanceChange && key === 'investedAmount') {
+      onOpeningBalanceChange(String(value ?? ''));
     }
   };
 
@@ -293,17 +300,27 @@ export function CategoryAccountFields({
   }
 
   // investment
-  const computedTotal =
-    Number(terms.units) > 0 && Number(terms.purchasePrice) > 0
-      ? Number(terms.units) * Number(terms.purchasePrice)
-      : null;
+  const effectiveAmountStr =
+    !editMode && onOpeningBalanceChange
+      ? openingBalance
+      : terms.investedAmount !== undefined && terms.investedAmount !== ''
+        ? terms.investedAmount
+        : openingBalance;
+  const amountNum = Number(effectiveAmountStr);
+  const unitsNum = Number(terms.units);
+  const computedPrice =
+    Number.isFinite(amountNum) && amountNum > 0 && Number.isFinite(unitsNum) && unitsNum > 0
+      ? (amountNum / unitsNum).toFixed(2)
+      : editMode
+        ? terms.purchasePrice
+        : '';
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-surface/50 p-3">
       <div>
         <p className="eyebrow">Holding details</p>
         <p className="text-xs text-muted-foreground">
-          Sets ticker, purchase units, and unit price for portfolio tracking.
+          Enter invested amount and quantity; purchase price is computed automatically.
         </p>
       </div>
       <div className="space-y-1.5">
@@ -317,7 +334,23 @@ export function CategoryAccountFields({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-units`}>Purchase Units</Label>
+          <Label htmlFor={`${idPrefix}-amount`}>
+            {editMode ? 'Cost Basis / Amount (₹)' : 'Invested Amount (₹)'}
+          </Label>
+          <Input
+            id={`${idPrefix}-amount`}
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="24500.00"
+            value={effectiveAmountStr}
+            readOnly={editMode}
+            disabled={editMode}
+            onChange={(e) => set('investedAmount', e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-units`}>Quantity (Units)</Label>
           <Input
             id={`${idPrefix}-units`}
             type="number"
@@ -328,24 +361,26 @@ export function CategoryAccountFields({
             onChange={(e) => set('units', e.target.value)}
           />
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-price`}>Price / Unit (₹)</Label>
-          <Input
-            id={`${idPrefix}-price`}
-            type="number"
-            step="any"
-            min="0"
-            placeholder="2450.00"
-            value={terms.purchasePrice}
-            onChange={(e) => set('purchasePrice', e.target.value)}
-          />
-        </div>
       </div>
-      {!editMode && computedTotal !== null && (
-        <p className="text-xs text-primary">
-          Opening value: ₹{computedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({terms.units} × ₹{terms.purchasePrice})
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-price`}>
+          {editMode ? 'Avg Purchase Price / Unit (₹, computed)' : 'Purchase Price / Unit (₹, computed)'}
+        </Label>
+        <Input
+          id={`${idPrefix}-price`}
+          type="text"
+          readOnly
+          disabled
+          placeholder="Auto (Amount / Quantity)"
+          value={computedPrice ? `₹${computedPrice}` : ''}
+          className="bg-muted/60 text-muted-foreground"
+        />
+        <p className="text-[11px] text-muted-foreground">
+          {editMode
+            ? 'Weighted average across purchases; adding more units updates this average.'
+            : 'Interlinked with opening balance: Purchase price x Quantity = Invested amount.'}
         </p>
-      )}
+      </div>
     </div>
   );
 }

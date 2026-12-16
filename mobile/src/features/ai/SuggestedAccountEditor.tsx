@@ -117,12 +117,12 @@ export function SuggestedAccountEditor({
       />
 
       <SelectField
-        label="Category"
-        placeholder="Choose category…"
+        label="Ledger group"
+        placeholder="Choose group…"
         value={resolvedSubType}
         options={categoryOptions}
         searchable={categoryOptions.length > 6}
-        sheetTitle={`${spec.type} category`}
+        sheetTitle={`${spec.type} ledger group`}
         disabled={disabled}
         onChange={(val) => {
           if (val === '__create_new__') {
@@ -138,7 +138,7 @@ export function SuggestedAccountEditor({
       {!disabled && creatingCategory ? (
         <View style={styles.newCategoryBox}>
           <TextField
-            label={`New ${spec.type.toLowerCase()} category`}
+            label={`New ${spec.type.toLowerCase()} group`}
             placeholder="e.g. Pet Care, Cloud Hosting"
             value={newCategoryDraft}
             onChangeText={setNewCategoryDraft}
@@ -146,7 +146,7 @@ export function SuggestedAccountEditor({
           />
           <View style={styles.rowActions}>
             <Button
-              label="Save category"
+              label="Save group"
               size="sm"
               icon="checkmark"
               loading={savingCategory}

@@ -83,8 +83,92 @@ export function accountBalance(data: Db, accountId: number): number {
         .reduce((total, split) => total + split.amount, 0);
 }
 
+/**
+ * Replays non-voided COMPLETED splits chronologically to compute live units,
+ * cost basis (paise), weighted-average buy price (paise/unit), and realised P&L (paise),
+ * matching the backend accounts/investments average-cost logic.
+ */
+export function computeInvestmentPosition(data: Db, account: AccountDoc, idx?: LedgerIndex) {
+    const txById = new Map<number, TransactionDoc>();
+    for (const tx of data.transactions) txById.set(tx.id, tx);
+
+    const splitsForAccount = data.splits
+        .filter((split) => {
+            if (split.accountId !== account.id) return false;
+            const tx = txById.get(split.transactionId);
+            return Boolean(tx && tx.status === 'COMPLETED');
+        })
+        .map((split) => ({ split, tx: txById.get(split.transactionId)! }))
+        .sort((a, b) => {
+            const cmp = String(a.tx.date).localeCompare(String(b.tx.date));
+            return cmp !== 0 ? cmp : a.split.id - b.split.id;
+        });
+
+    const tracksUnits = account.units !== null && account.units !== undefined
+        ? true
+        : Boolean(account.symbol) || splitsForAccount.some(({ split }) => split.units !== null && split.units !== undefined);
+
+    if (!tracksUnits) {
+        const rawBalance = idx ? (idx.balancesByAccountId.get(account.id) ?? 0) : accountBalance(data, account.id);
+        return {
+            tracksUnits: false,
+            units: account.units ?? null,
+            costBasisPaise: rawBalance,
+            averageBuyPrice: null as number | null,
+            realisedPaise: 0,
+            firstBuy: null as string | null,
+        };
+    }
+
+    const openingItem = splitsForAccount.find(({ tx }) => tx.description.toLowerCase().includes('opening balance'));
+    let currentUnits = !openingItem && account.units ? Number(account.units) : 0;
+    let currentCostBasis = 0;
+    let realisedPaise = 0;
+    let firstBuy: string | null = null;
+
+    for (const item of splitsForAccount) {
+        let units = item.split.units !== null && item.split.units !== undefined ? Number(item.split.units) : 0;
+        const amount = Number(item.split.amount);
+
+        if (openingItem && item === openingItem && units === 0 && account.units) {
+            units = Number(account.units);
+        }
+
+        if (units > 0) {
+            currentUnits += units;
+            currentCostBasis += amount;
+            if (!firstBuy) firstBuy = item.tx.date;
+        } else if (units < 0) {
+            if (currentUnits > 0) {
+                const avgCost = currentCostBasis / currentUnits;
+                const soldCost = Math.abs(units) * avgCost;
+                realisedPaise += Math.round(-amount - soldCost);
+                currentCostBasis -= soldCost;
+                currentUnits += units;
+            } else {
+                currentUnits += units;
+            }
+        }
+    }
+
+    const averageBuyPrice = currentUnits > 0 ? currentCostBasis / currentUnits : 0;
+    return {
+        tracksUnits: true,
+        units: currentUnits || account.units || 0,
+        costBasisPaise: Math.round(currentCostBasis),
+        averageBuyPrice,
+        realisedPaise,
+        firstBuy,
+    };
+}
+
 export function serializeAccount(data: Db, account: AccountDoc, idx?: LedgerIndex) {
     const rawBalance = idx ? (idx.balancesByAccountId.get(account.id) ?? 0) : accountBalance(data, account.id);
+    const hasUnitTracking =
+        Boolean(account.symbol) ||
+        (account.units !== null && account.units !== undefined) ||
+        data.splits.some((s) => s.accountId === account.id && s.units !== null && s.units !== undefined);
+    const position = hasUnitTracking ? computeInvestmentPosition(data, account, idx) : null;
     return {
         id: account.id,
         name: account.name,
@@ -96,8 +180,8 @@ export function serializeAccount(data: Db, account: AccountDoc, idx?: LedgerInde
         interestRate: account.interestRate ?? null,
         dueDate: account.dueDate ?? null,
         symbol: account.symbol ?? null,
-        units: account.units ?? null,
-        averageBuyPrice: account.averageBuyPrice ?? null,
+        units: position ? position.units : (account.units ?? null),
+        averageBuyPrice: position ? position.averageBuyPrice : (account.averageBuyPrice ?? null),
         lastMarketPrice: account.lastMarketPrice ?? null,
         lastMarketUpdate: account.lastMarketUpdate ?? null,
         creditLimit: account.creditLimit ?? null,
@@ -334,12 +418,13 @@ export async function createAccount(body: Record<string, unknown>) {
             dueDate: resolvedDueDate,
             symbol: body.symbol ? String(body.symbol).trim().toUpperCase() : null,
             units: body.units === undefined || body.units === null || body.units === '' ? null : Number(body.units),
-            averageBuyPrice:
-                body.averageBuyPrice !== undefined && body.averageBuyPrice !== null && body.averageBuyPrice !== ''
-                    ? Number(body.averageBuyPrice)
-                    : body.lastMarketPrice !== undefined && body.lastMarketPrice !== null && body.lastMarketPrice !== ''
-                      ? Number(body.lastMarketPrice)
-                      : null,
+            averageBuyPrice: (() => {
+                const parsedUnits = body.units === undefined || body.units === null || body.units === '' ? 0 : Number(body.units);
+                if (opening > 0 && Number.isFinite(parsedUnits) && parsedUnits > 0) {
+                    return opening / parsedUnits;
+                }
+                return null;
+            })(),
             lastMarketPrice: body.lastMarketPrice === undefined || body.lastMarketPrice === null || body.lastMarketPrice === '' ? null : Number(body.lastMarketPrice),
             creditLimit: creditLimitVal,
             minimumDue: emiPaise ?? (body.minimumDue === undefined || body.minimumDue === null || body.minimumDue === '' ? null : money(body.minimumDue as string)),

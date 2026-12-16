@@ -178,10 +178,10 @@ export default function AddAccountScreen() {
       </View>
 
       <View style={{ gap: space.sm }}>
-        <SectionHeader title="Category" hint="Optional, but it makes the chart readable" />
+        <SectionHeader title="Ledger group" hint="Optional, but it makes your chart easy to browse" />
         <Card padding={0}>
           <ListItem
-            title={subType || 'Choose a category'}
+            title={subType || 'Choose a group'}
             subtitle={subType ? 'Tap to change' : `${categories.length} suggestions for ${type.toLowerCase()}`}
             icon="pricetags-outline"
             chevron
@@ -216,7 +216,7 @@ export default function AddAccountScreen() {
       <Sheet
         visible={showCategories}
         onClose={() => setShowCategories(false)}
-        title="Category"
+        title="Ledger group"
         description={`Matches the ${type.toLowerCase()} account types the web app offers.`}
         height="72%"
         scroll={false}

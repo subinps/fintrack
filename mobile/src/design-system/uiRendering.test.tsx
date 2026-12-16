@@ -42,6 +42,7 @@ import { PortalHost } from './Portal';
 import { SectionHeader } from './SectionHeader';
 import { EmptyState } from './States';
 import { SourceBadge } from '../components/SourceBadge';
+import { CategoryAccountFields, EMPTY_CATEGORY_TERMS } from '../components/CategoryAccountFields';
 import api from '../lib/api';
 
 jest.mock('expo-secure-store', () => ({
@@ -213,13 +214,13 @@ describe('UI rendering and native interaction components', () => {
     );
 
     await waitFor(() => expect(getByText('Groceries')).toBeTruthy());
-    fireEvent.changeText(getByPlaceholderText('Search account or category…'), 'Grocer');
+    fireEvent.changeText(getByPlaceholderText('Search ledger or account…'), 'Grocer');
     expect(queryByText('HDFC Bank')).toBeNull();
     fireEvent.press(getByText('Groceries'));
     expect(onPick).toHaveBeenCalledWith(accounts[1]);
   });
 
-  it('switches to inline account and category steps inside AccountPickerSheet without nested modals', async () => {
+  it('switches to inline account and ledger group steps inside AccountPickerSheet without nested modals', async () => {
     const onCreate = jest.fn(async (input) => ({ id: 99, name: input.name, type: input.type, subType: input.subType, balance: '0' }));
     const onPick = jest.fn();
     const { getByText, getByPlaceholderText, getByRole } = wrap(
@@ -233,12 +234,12 @@ describe('UI rendering and native interaction components', () => {
       />,
     );
 
-    await waitFor(() => expect(getByText('New account or category')).toBeTruthy());
-    fireEvent.press(getByText('New account or category'));
+    await waitFor(() => expect(getByText('New ledger')).toBeTruthy());
+    fireEvent.press(getByText('New ledger'));
     await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());
     fireEvent.changeText(getByPlaceholderText('e.g. Groceries, HDFC Savings'), 'Coffee');
-    fireEvent.press(getByRole('button', { name: /Category,/ }));
-    await waitFor(() => expect(getByText('Choose category')).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: /Ledger group,/ }));
+    await waitFor(() => expect(getByText('Choose ledger group')).toBeTruthy());
     fireEvent.press(getByText('Groceries'));
     await waitFor(() => expect(getByText('Create & select')).toBeTruthy());
     fireEvent.press(getByText('Create & select'));
@@ -1155,5 +1156,78 @@ describe('UI rendering and native interaction components', () => {
       delSpy.mockRestore();
       client.clear();
     }
+  });
+
+  it('supports any two ledgers in Quick entry Transfer mode and shows computed avg investment price', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'HDFC Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            {
+              id: 2,
+              name: 'Nifty 50 Index',
+              type: 'ASSET',
+              subType: 'mutual-fund',
+              balance: '100000',
+              units: 10,
+              averageBuyPrice: 10000,
+            },
+            { id: 3, name: 'Food Expense', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/tags') {
+        return { data: { data: [] } } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    const { getAllByText, getByPlaceholderText, getByRole, getByText } = wrap(<EntryScreen mode="create" />);
+    await waitFor(() => expect(getByText('Transfer')).toBeTruthy());
+
+    fireEvent.press(getByText('Transfer'));
+    await waitFor(() => expect(getByText('FROM LEDGER')).toBeTruthy());
+    expect(getByText('TO LEDGER')).toBeTruthy();
+
+    fireEvent.press(getAllByText('Nifty 50 Index')[0]);
+    await waitFor(() => expect(getByPlaceholderText('0.0000')).toBeTruthy());
+
+    fireEvent.changeText(getByPlaceholderText('0.00'), '2000');
+    fireEvent.changeText(getByPlaceholderText('0.0000'), '10');
+
+    await waitFor(() => {
+      expect(getByText(/Trade price: ₹200\.00\/unit · New avg purchase price: ₹150\.00\/unit/)).toBeTruthy();
+    });
+
+    // Switching to Journal and back to Quick entry between balance accounts works seamlessly
+    fireEvent.press(getByRole('tab', { name: 'Journal' }));
+    await waitFor(() => expect(getByText('Add posting')).toBeTruthy());
+    fireEvent.press(getByRole('tab', { name: 'Quick entry' }));
+    await waitFor(() => expect(getByText('TO LEDGER')).toBeTruthy());
+    getSpy.mockRestore();
+  });
+
+  it('renders non-editable computed purchase price from amount and quantity in CategoryAccountFields', async () => {
+    const onChange = jest.fn();
+    const onOpeningChange = jest.fn();
+    const { getByLabelText } = wrap(
+      <CategoryAccountFields
+        type="ASSET"
+        subType="mutual-fund"
+        terms={{ ...EMPTY_CATEGORY_TERMS, units: '20' }}
+        onChange={onChange}
+        openingBalance="3000"
+        onOpeningBalanceChange={onOpeningChange}
+      />,
+    );
+
+    const priceField = getByLabelText('Purchase price / unit (computed)');
+    expect(priceField.props.editable).toBe(false);
+    expect(priceField.props.value).toBe('150.00');
+
+    const amountField = getByLabelText('Invested amount');
+    fireEvent.changeText(amountField, '4000');
+    expect(onOpeningChange).toHaveBeenCalledWith('4000');
   });
 });

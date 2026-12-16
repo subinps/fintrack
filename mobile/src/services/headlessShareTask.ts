@@ -10,11 +10,13 @@ import {
   type AgentImageAttachment,
 } from './aiProviders';
 import { DraftAccountProposalStore } from './draftProposals';
+import { appendChatMessages, shareChatId } from './chatHistory';
 import { ensureNotificationChannelsAsync } from './pushNotifications';
 import {
   buildSharedTransactionPrompt,
   claimShareProcessing,
   clearNativeShare,
+  markShareInFlight,
   markShareOutcome,
   parseSharedIntentPayload,
   recordShareHistoryStart,
@@ -24,9 +26,17 @@ import {
 } from './shareIntent';
 
 const MAX_SHARE_IMAGES = 3;
+const BACKGROUND_TURN_TIMEOUT_MS = 105_000;
+const WRITE_TX_TOOLS = new Set([
+  'quick_add_expense',
+  'post_transaction',
+  'create_transaction',
+  'update_transaction',
+]);
 
 function extractDraftTransactionIds(
   executedTools: Array<{
+    tool?: string;
     access: string;
     isError: boolean;
     result: unknown;
@@ -34,15 +44,43 @@ function extractDraftTransactionIds(
 ): number[] {
   const ids: number[] = [];
   for (const tool of executedTools) {
-    if (tool.access !== 'write:transactions' || tool.isError) continue;
-    const res = tool.result as { id?: unknown; transactionId?: unknown; transaction?: { id?: unknown } } | null | undefined;
-    const rawId = res?.id ?? res?.transactionId ?? res?.transaction?.id;
+    const isWriteTool = tool.access === 'write:transactions' || (tool.tool ? WRITE_TX_TOOLS.has(tool.tool) : false);
+    if (!isWriteTool || tool.isError) continue;
+    const res = tool.result as
+      | {
+          id?: unknown;
+          transactionId?: unknown;
+          status?: unknown;
+          transaction?: { id?: unknown; status?: unknown };
+          created?: { id?: unknown; status?: unknown };
+        }
+      | null
+      | undefined;
+    const status = String(res?.status ?? res?.created?.status ?? res?.transaction?.status ?? 'DRAFT').toUpperCase();
+    if (status === 'VOIDED') continue;
+    const rawId = res?.id ?? res?.transactionId ?? res?.transaction?.id ?? res?.created?.id;
     const numeric = Number(rawId);
     if (Number.isInteger(numeric) && numeric > 0 && !ids.includes(numeric)) {
       ids.push(numeric);
     }
   }
   return ids;
+}
+
+function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 async function notifyShareResult(params: {
@@ -122,6 +160,7 @@ export async function processSharedPayloadInBackground(
   if (!claimed) return 'skipped';
 
   clearNativeShare(payload.id);
+  const chatId = shareChatId(payload.id);
   await recordShareHistoryStart(payload, 'background');
 
   try {
@@ -131,15 +170,36 @@ export async function processSharedPayloadInBackground(
       SecureStore.getItemAsync('refreshToken'),
     ]);
     if (mode !== 'local' && !accessToken && !refreshToken) {
+      const authMsg = 'Sign in so fynd.money AI can draft your shared receipt.';
       await saveDeferredSharePayload(payload);
       await markShareOutcome(payload.id, {
         status: 'needs_auth',
-        message: 'Sign in so fynd.money AI can draft your shared receipt.',
+        message: authMsg,
       });
+      await appendChatMessages(
+        chatId,
+        [
+          {
+            id: `assistant_auth_${payload.id}`,
+            role: 'assistant',
+            content: authMsg,
+            createdAt: Date.now(),
+            isError: true,
+            retryShareId: payload.id,
+          },
+        ],
+        {
+          source: 'share',
+          shareId: payload.id,
+          status: 'needs_auth',
+          errorMessage: authMsg,
+        },
+      );
       await updateShareHistoryEntry(payload.id, {
+        chatId,
         status: 'needs_auth',
         summary: 'Sign in required',
-        message: 'Sign in so fynd.money AI can draft your shared receipt.',
+        message: authMsg,
         retryPayload: payload,
       });
       await notifyShareResult({
@@ -174,7 +234,27 @@ export async function processSharedPayloadInBackground(
         status: 'needs_input',
         message: needsKeyMsg,
       });
+      await appendChatMessages(
+        chatId,
+        [
+          {
+            id: `err_key_${payload.id}_${Date.now()}`,
+            role: 'assistant',
+            content: needsKeyMsg,
+            createdAt: Date.now(),
+            isError: true,
+            retryShareId: payload.id,
+          },
+        ],
+        {
+          source: 'share',
+          shareId: payload.id,
+          status: 'needs_input',
+          errorMessage: needsKeyMsg,
+        },
+      );
       await updateShareHistoryEntry(payload.id, {
+        chatId,
         status: 'needs_input',
         summary: 'AI setup needed',
         message: needsKeyMsg,
@@ -215,7 +295,27 @@ export async function processSharedPayloadInBackground(
         status: 'error',
         message: readErr,
       });
+      await appendChatMessages(
+        chatId,
+        [
+          {
+            id: `err_read_${payload.id}_${Date.now()}`,
+            role: 'assistant',
+            content: readErr,
+            createdAt: Date.now(),
+            isError: true,
+            retryShareId: payload.id,
+          },
+        ],
+        {
+          source: 'share',
+          shareId: payload.id,
+          status: 'error',
+          errorMessage: readErr,
+        },
+      );
       await updateShareHistoryEntry(payload.id, {
+        chatId,
         status: 'error',
         summary: 'Unreadable share',
         message: readErr,
@@ -225,35 +325,65 @@ export async function processSharedPayloadInBackground(
     }
 
     const prompt = buildSharedTransactionPrompt(payload);
-    const result = await runMobileAgentTurn(
-      [
+    const result = await runWithTimeout(
+      runMobileAgentTurn(
+        [
+          {
+            role: 'user',
+            content: prompt,
+            ...(images.length > 0 ? { images } : {}),
+          },
+        ],
+        undefined,
         {
-          role: 'user',
-          content: prompt,
-          ...(images.length > 0 ? { images } : {}),
+          writePolicy: 'AUTO',
+          writeMode: 'DRAFT',
+          autonomous: true,
         },
-      ],
-      undefined,
-      {
-        writePolicy: 'AUTO',
-        writeMode: 'DRAFT',
-        autonomous: true,
-      },
+      ),
+      BACKGROUND_TURN_TIMEOUT_MS,
+      'AI request timed out while reading this receipt. Tap retry in chat to try again.',
     );
 
     const hasDrafted = result.executedTools.some(
-      (t) => t.access === 'write:transactions' && !t.isError,
+      (t) =>
+        (t.access === 'write:transactions' || WRITE_TX_TOOLS.has(t.tool)) &&
+        !t.isError,
     );
 
     if (hasDrafted) {
       const summary = summarizeDraftFromTools(result.executedTools);
       const draftTransactionIds = extractDraftTransactionIds(result.executedTools);
+      await appendChatMessages(
+        chatId,
+        [
+          {
+            id: `assistant_share_${payload.id}_${Date.now()}`,
+            role: 'assistant',
+            content: result.reply || `${summary.title}. ${summary.body}`,
+            createdAt: Date.now(),
+            executedTools: result.executedTools,
+            pendingActions: result.pendingActions,
+            resolvedActionIds: [],
+            skippedActionIds: [],
+          },
+        ],
+        {
+          title: summary.title,
+          source: 'share',
+          shareId: payload.id,
+          status: 'drafted',
+          errorMessage: null,
+          draftTransactionIds,
+        },
+      );
       await markShareOutcome(payload.id, {
         status: 'drafted',
         summary: summary.title,
         message: summary.body,
       });
       await updateShareHistoryEntry(payload.id, {
+        chatId,
         status: 'drafted',
         summary: summary.title,
         message: summary.body,
@@ -285,11 +415,33 @@ export async function processSharedPayloadInBackground(
 
     await saveDeferredSharePayload(payload);
     const detail = (result.reply || 'Tap to finish drafting in fynd.money AI.').slice(0, 140);
+    await appendChatMessages(
+      chatId,
+      [
+        {
+          id: `assistant_share_${payload.id}_${Date.now()}`,
+          role: 'assistant',
+          content: result.reply || detail,
+          createdAt: Date.now(),
+          executedTools: result.executedTools,
+          pendingActions: result.pendingActions,
+          resolvedActionIds: [],
+          skippedActionIds: [],
+        },
+      ],
+      {
+        source: 'share',
+        shareId: payload.id,
+        status: 'needs_input',
+        errorMessage: null,
+      },
+    );
     await markShareOutcome(payload.id, {
       status: 'needs_input',
       message: detail,
     });
     await updateShareHistoryEntry(payload.id, {
+      chatId,
       status: 'needs_input',
       summary: 'Quick detail needed',
       message: detail,
@@ -298,16 +450,36 @@ export async function processSharedPayloadInBackground(
     await notifyShareResult({
       title: 'Receipt needs a quick detail',
       body: detail,
-      route: '/ai-agent',
+      route: `/ai-agent?chatId=${encodeURIComponent(chatId)}`,
       shareId: payload.id,
       type: 'share_needs_input',
     });
     return 'needs_input';
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Could not process shared receipt.';
+    const message = err instanceof Error && err.message ? err.message : 'Could not process shared receipt.';
     await saveDeferredSharePayload(payload);
+    await appendChatMessages(
+      chatId,
+      [
+        {
+          id: `err_share_${payload.id}_${Date.now()}`,
+          role: 'assistant',
+          content: message,
+          createdAt: Date.now(),
+          isError: true,
+          retryShareId: payload.id,
+        },
+      ],
+      {
+        source: 'share',
+        shareId: payload.id,
+        status: 'error',
+        errorMessage: message,
+      },
+    );
     await markShareOutcome(payload.id, { status: 'error', message });
     await updateShareHistoryEntry(payload.id, {
+      chatId,
       status: 'error',
       summary: 'Auto-draft failed',
       message,
@@ -315,12 +487,14 @@ export async function processSharedPayloadInBackground(
     });
     await notifyShareResult({
       title: 'Could not auto-draft receipt',
-      body: 'Tap to view status and retry in fynd.money.',
-      route: '/automation/share-history',
+      body: message.slice(0, 140),
+      route: `/ai-agent?chatId=${encodeURIComponent(chatId)}`,
       shareId: payload.id,
       type: 'share_error',
     });
     return 'error';
+  } finally {
+    markShareInFlight(payload.id, false);
   }
 }
 

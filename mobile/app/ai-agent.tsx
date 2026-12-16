@@ -22,7 +22,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,8 +30,11 @@ import {
   Button,
   Card,
   Chip,
+  EmptyState,
   IconButton,
+  SegmentedControl,
   SelectField,
+  Sheet,
   Text,
   useScaledTextMetrics,
   useSnackbar,
@@ -85,14 +88,31 @@ import {
   claimShareProcessing,
   consumeDeferredSharePayload,
   consumePendingShare,
+  getShareHistory,
   getShareOutcome,
+  isShareActiveInFlight,
   markShareOutcome,
   recordShareHistoryStart,
+  resetShareClaim,
   subscribePendingShare,
   syncPendingShareFromNative,
   updateShareHistoryEntry,
+  type ShareHistoryEntry,
   type SharedIntentPayload,
 } from '../src/services/shareIntent';
+import {
+  createChatThreadId,
+  deleteChatThread,
+  findChatThreadByShareId,
+  getChatThread,
+  getChatThreads,
+  shareChatId,
+  subscribeChatThreads,
+  updateChatThreadMeta,
+  upsertChatThread,
+  type ChatThread,
+  type PersistedChatImage,
+} from '../src/services/chatHistory';
 import {
   executeMobilePendingAction,
   runMobileAgentTurn,
@@ -109,13 +129,23 @@ interface ChatBubble {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  images?: AgentImageAttachment[];
+  createdAt?: number;
+  images?: PersistedChatImage[];
   executedTools?: MobileExecutedTool[];
   pendingActions?: MobilePendingAction[];
   resolvedActionIds?: string[];
   skippedActionIds?: string[];
   postedDraftIds?: number[];
+  isError?: boolean;
+  retryShareId?: string;
 }
+
+const WELCOME_BUBBLE: ChatBubble = {
+  id: 'welcome',
+  role: 'assistant',
+  content:
+    'Ask fynd.money AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
+};
 
 interface DraftedTxInfo {
   id: number;
@@ -146,13 +176,20 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
     const res = tool.result as Record<string, unknown>;
     const createdObj =
       res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
-    const status = String(res.status ?? createdObj?.status ?? 'DRAFT').toUpperCase();
+    const txObj =
+      res.transaction && typeof res.transaction === 'object' ? (res.transaction as Record<string, unknown>) : null;
+    const status = String(res.status ?? createdObj?.status ?? txObj?.status ?? 'DRAFT').toUpperCase();
     if (status === 'VOIDED') continue;
-    const rawId = Number(res.id ?? createdObj?.id);
+    const rawId = Number(res.id ?? res.transactionId ?? createdObj?.id ?? txObj?.id);
     if (!Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
     seen.add(rawId);
     const description = String(
-      res.description ?? createdObj?.description ?? tool.arguments?.description ?? tool.label ?? 'Draft entry',
+      res.description ??
+        createdObj?.description ??
+        txObj?.description ??
+        tool.arguments?.description ??
+        tool.label ??
+        'Draft entry',
     );
     out.push({
       id: rawId,
@@ -455,7 +492,7 @@ function MobileActionCard({
       expenseAccounts.map((a) => ({
         value: a.name,
         label: a.name,
-        subtitle: 'Expense category',
+        subtitle: 'Expense ledger',
         icon: 'pricetag-outline',
       })),
     [expenseAccounts],
@@ -575,12 +612,12 @@ function MobileActionCard({
           {missingCategory || editingCategory ? (
             <View style={styles.pickerStack}>
               <SelectField
-                label={missingCategory ? 'Choose expense category' : 'Change category'}
-                placeholder="Select category…"
+                label={missingCategory ? 'Choose expense ledger' : 'Change expense ledger'}
+                placeholder="Select ledger…"
                 value={category}
                 options={categoryOptions}
                 searchable={categoryOptions.length > 5}
-                sheetTitle="Select expense category"
+                sheetTitle="Select expense ledger"
                 onChange={(val) => {
                   setCategory(val);
                   setEditingCategory(false);
@@ -589,7 +626,7 @@ function MobileActionCard({
               />
               {initialCategory && !matchedInitialCategory && onQuickCreateAccount ? (
                 <Button
-                  label={`Create "${initialCategory}" category`}
+                  label={`Create "${initialCategory}" ledger`}
                   size="sm"
                   variant="tonal"
                   icon="add"
@@ -630,7 +667,7 @@ function MobileActionCard({
               ]}
             >
               <Text variant="caption" tone="muted" numberOfLines={1} style={styles.flex}>
-                Category: <Text variant="caption" style={{ fontWeight: '600' }}>{category}</Text>
+                Ledger: <Text variant="caption" style={{ fontWeight: '600' }}>{category}</Text>
               </Text>
               {categoryOptions.length > 0 ? (
                 <Chip
@@ -750,6 +787,11 @@ export default function AiAgentScreen() {
   const { colors, dark, fonts, shadow, reduceMotion } = useTheme();
   const inputMetrics = useScaledTextMetrics('body');
   const router = useRouter();
+  const { chatId: paramChatId, shareId: paramShareId, retry: paramRetry } = useLocalSearchParams<{
+    chatId?: string;
+    shareId?: string;
+    retry?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
@@ -779,26 +821,27 @@ export default function AiAgentScreen() {
   const [engineConfig, setEngineConfig] = useState<AiEngineConfig | null>(null);
   const [memories, setMemories] = useState<string[]>([]);
 
-  const [messages, setMessages] = useState<ChatBubble[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content:
-        'Ask fynd.money AI to record expenses, check budgets, inspect balances, or save default rules (like which bank account to use automatically).',
-    },
-  ]);
+  const [activeChatId, setActiveChatId] = useState<string>(() => paramChatId || (paramShareId ? shareChatId(paramShareId) : createChatThreadId()));
+  const [messages, setMessages] = useState<ChatBubble[]>([WELCOME_BUBBLE]);
+  const [allThreads, setAllThreads] = useState<ChatThread[]>([]);
+  const [historySheetOpen, setHistorySheetOpen] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<'ALL' | 'SHARE' | 'CHAT'>('ALL');
+  const [failedThumbUris, setFailedThumbUris] = useState<Record<string, boolean>>({});
   const visibleMessages = useMemo(() => messages.filter((msg) => msg.id !== 'welcome'), [messages]);
   const [draft, setDraft] = useState('');
   const [pendingImages, setPendingImages] = useState<AgentImageAttachment[]>([]);
   const [attachingImage, setAttachingImage] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ uri: string; title?: string } | null>(null);
   const [sending, setSending] = useState(false);
+  const [backgroundProcessing, setBackgroundProcessing] = useState(false);
   const [statusText, setStatusText] = useState('Thinking…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const handledShareIdsRef = useRef<Set<string>>(new Set());
+  const handledRouteKeyRef = useRef<string | null>(null);
   const sendingRef = useRef(false);
   const messagesRef = useRef(messages);
+  const activeChatIdRef = useRef(activeChatId);
 
   useEffect(() => {
     sendingRef.current = sending;
@@ -807,6 +850,10 @@ export default function AiAgentScreen() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
 
   const refreshEngineAndMemories = useCallback(() => {
     void Promise.all([getActiveAiParserInfo(), getActiveAiConfig(), getAiMemories()]).then(
@@ -878,47 +925,174 @@ export default function AiAgentScreen() {
     void queryClient.invalidateQueries({ queryKey: ['goals'] });
   }, [queryClient]);
 
+  const loadThreadIntoView = useCallback((thread: ChatThread) => {
+    activeChatIdRef.current = thread.id;
+    setActiveChatId(thread.id);
+    const hydrated: ChatBubble[] = [WELCOME_BUBBLE, ...thread.messages];
+    messagesRef.current = hydrated;
+    setMessages(hydrated);
+    const bgActive =
+      thread.source === 'share' &&
+      thread.status === 'processing' &&
+      Boolean(thread.shareId && isShareActiveInFlight(thread.shareId));
+    setBackgroundProcessing(bgActive);
+    if (bgActive) {
+      setStatusText('Processing receipt in background with fynd.money AI…');
+    }
+  }, []);
+
+  const persistMessagesForChat = useCallback(
+    async (
+      chatId: string,
+      nextBubbles: ChatBubble[],
+      meta?: {
+        title?: string;
+        source?: 'chat' | 'share';
+        shareId?: string;
+        status?: ChatThread['status'];
+        errorMessage?: string | null;
+        draftTransactionIds?: number[];
+      },
+    ) => {
+      return upsertChatThread({
+        id: chatId,
+        ...(meta ?? {}),
+        messages: nextBubbles.filter((b) => b.id !== 'welcome'),
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void getChatThreads().then(setAllThreads);
+    const unsub = subscribeChatThreads((nextThreads) => {
+      setAllThreads(nextThreads);
+      const current = nextThreads.find((t) => t.id === activeChatIdRef.current);
+      if (current && !sendingRef.current) {
+        loadThreadIntoView(current);
+        if (current.status === 'drafted' && (current.draftTransactionIds?.length ?? 0) > 0) {
+          invalidateLedger();
+        }
+      }
+    });
+    return unsub;
+  }, [invalidateLedger, loadThreadIntoView]);
+
   const dispatchTurn = useCallback(
     async (
       prompt: string,
-      imagesToSend: AgentImageAttachment[],
+      imagesToSend: PersistedChatImage[],
       options?: {
         writeModeOverride?: 'DRAFT' | 'DIRECT';
         writePolicyOverride?: 'AUTO' | 'CONFIRM';
         clearComposer?: boolean;
+        targetChatId?: string;
+        threadSource?: 'chat' | 'share';
+        shareId?: string;
+        retryShareId?: string;
+        baseMessages?: ChatBubble[];
+        userBubbleId?: string;
       },
-    ) => {
-      if ((!prompt && imagesToSend.length === 0) || sendingRef.current) return;
+    ): Promise<{
+      ok: boolean;
+      reply?: string;
+      executedTools: MobileExecutedTool[];
+      pendingActions: MobilePendingAction[];
+      errorMessage?: string;
+    }> => {
+      if ((!prompt && imagesToSend.length === 0) || sendingRef.current) {
+        return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Request already in progress.' };
+      }
 
+      const targetChatId = options?.targetChatId ?? activeChatIdRef.current;
+      if (targetChatId !== activeChatIdRef.current) {
+        activeChatIdRef.current = targetChatId;
+        setActiveChatId(targetChatId);
+      }
+
+      const hydratedImages: AgentImageAttachment[] = [];
+      for (const img of imagesToSend) {
+        if (img.base64) {
+          hydratedImages.push({
+            uri: img.uri,
+            mimeType: img.mimeType || 'image/jpeg',
+            base64: img.base64,
+            name: img.name,
+            size: img.size,
+          });
+        } else if (img.uri) {
+          try {
+            const b64 = await readFileAsBase64(img.uri);
+            if (b64) {
+              hydratedImages.push({
+                uri: img.uri,
+                mimeType: img.mimeType || 'image/jpeg',
+                base64: b64,
+                name: img.name,
+                size: img.size,
+              });
+            }
+          } catch {
+            // Cached image may have been cleaned up; continue with text if present
+          }
+        }
+      }
+
+      if (!prompt && hydratedImages.length === 0) {
+        const msg = 'Could not read that receipt image from device cache. Please re-attach it and try again.';
+        snackbar.show({ message: msg, tone: 'expense' });
+        return { ok: false, executedTools: [], pendingActions: [], errorMessage: msg };
+      }
+
+      const base = options?.baseMessages ?? messagesRef.current;
+      const userBubbleId = options?.userBubbleId ?? `user_${Date.now()}`;
+      const existingUserIdx = base.findIndex((m) => m.id === userBubbleId);
       const userMsg: ChatBubble = {
-        id: `user_${Date.now()}`,
+        id: userBubbleId,
         role: 'user',
         content: prompt,
-        ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+        createdAt: Date.now(),
+        ...(hydratedImages.length > 0 ? { images: hydratedImages } : {}),
       };
-      const nextHistory = [...messagesRef.current, userMsg];
+      const nextHistory =
+        existingUserIdx >= 0
+          ? base.map((m, idx) => (idx === existingUserIdx ? userMsg : m))
+          : [...base, userMsg];
+
       messagesRef.current = nextHistory;
       setMessages(nextHistory);
       if (options?.clearComposer) {
         setDraft('');
         setPendingImages([]);
       }
+      setBackgroundProcessing(false);
       sendingRef.current = true;
       setSending(true);
       setStatusText(
-        imagesToSend.length > 0
+        hydratedImages.length > 0
           ? 'Reading your uploaded screenshot…'
           : 'Understanding your request…',
       );
 
+      await persistMessagesForChat(targetChatId, nextHistory, {
+        source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
+        ...(options?.shareId ? { shareId: options.shareId } : {}),
+        ...(options?.shareId ? { status: 'processing', errorMessage: null } : {}),
+      });
+
       try {
-        const apiMessages = nextHistory
-          .filter((m) => m.id !== 'welcome')
-          .map((m) => ({
-            role: m.role,
-            content: m.content,
-            ...(m.images?.length ? { images: m.images } : {}),
-          }));
+        const nonWelcome = nextHistory.filter((m) => m.id !== 'welcome');
+        const apiMessages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }> = [];
+        for (let i = 0; i < nonWelcome.length; i += 1) {
+          const m = nonWelcome[i];
+          const isLast = i === nonWelcome.length - 1;
+          if (isLast && m.role === 'user' && hydratedImages.length > 0) {
+            apiMessages.push({ role: m.role, content: m.content, images: hydratedImages });
+          } else {
+            apiMessages.push({ role: m.role, content: m.content });
+          }
+        }
+
         const result = await runMobileAgentTurn(
           apiMessages,
           (status) => {
@@ -936,70 +1110,178 @@ export default function AiAgentScreen() {
           setMemories(await getAiMemories());
         }
 
-        if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
+        const drafted = extractDraftTransactions(result.executedTools);
+        if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError) || drafted.length > 0) {
           invalidateLedger();
         }
 
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `assistant_${Date.now()}`,
-            role: 'assistant',
-            content: result.reply,
-            executedTools: result.executedTools,
-            pendingActions: result.pendingActions,
-            resolvedActionIds: [],
-            skippedActionIds: [],
-          },
-        ]);
+        const assistantMsg: ChatBubble = {
+          id: `assistant_${Date.now()}`,
+          role: 'assistant',
+          content: result.reply,
+          createdAt: Date.now(),
+          executedTools: result.executedTools,
+          pendingActions: result.pendingActions,
+          resolvedActionIds: [],
+          skippedActionIds: [],
+        };
+        const updatedHistory = [...messagesRef.current, assistantMsg];
+        messagesRef.current = updatedHistory;
+        setMessages(updatedHistory);
+
+        const persistedThread = await persistMessagesForChat(targetChatId, updatedHistory, {
+          source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
+          ...(options?.shareId ? { shareId: options.shareId } : {}),
+          ...(drafted.length > 0
+            ? { status: 'drafted', draftTransactionIds: drafted.map((d) => d.id), errorMessage: null }
+            : result.pendingActions.length > 0
+              ? { status: 'needs_input', errorMessage: null }
+              : {}),
+        });
+        if (!options?.shareId && persistedThread.shareId && drafted.length > 0) {
+          const summaryTitle =
+            drafted.length === 1
+              ? `Draft saved · ${drafted[0].description}`
+              : `${drafted.length} drafts saved`;
+          await markShareOutcome(persistedThread.shareId, {
+            status: 'drafted',
+            summary: summaryTitle,
+            message: result.reply,
+          });
+          await updateShareHistoryEntry(persistedThread.shareId, {
+            chatId: targetChatId,
+            status: 'drafted',
+            summary: summaryTitle,
+            message: result.reply,
+            draftTransactionIds: drafted.map((d) => d.id),
+            retryPayload: null,
+          });
+        }
+
+        return {
+          ok: true,
+          reply: result.reply,
+          executedTools: result.executedTools,
+          pendingActions: result.pendingActions,
+        };
       } catch (error) {
         const msg = errorMessage(error, 'Could not reach AI engine');
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err_${Date.now()}`,
-            role: 'assistant',
-            content: msg,
-          },
-        ]);
+        const errBubble: ChatBubble = {
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          content: msg,
+          createdAt: Date.now(),
+          isError: true,
+          ...(options?.retryShareId ? { retryShareId: options.retryShareId } : {}),
+        };
+        const updatedHistory = [...messagesRef.current, errBubble];
+        messagesRef.current = updatedHistory;
+        setMessages(updatedHistory);
+        await persistMessagesForChat(targetChatId, updatedHistory, {
+          source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
+          ...(options?.shareId ? { shareId: options.shareId } : {}),
+          status: 'error',
+          errorMessage: msg,
+        });
         snackbar.show({ message: msg, tone: 'expense' });
+        return {
+          ok: false,
+          executedTools: [],
+          pendingActions: [],
+          errorMessage: msg,
+        };
       } finally {
         sendingRef.current = false;
         setSending(false);
       }
     },
-    [invalidateLedger, snackbar],
+    [invalidateLedger, loadThreadIntoView, persistMessagesForChat, snackbar],
   );
 
   const processSharedPayload = useCallback(
-    async (shared: SharedIntentPayload) => {
-      if (handledShareIdsRef.current.has(shared.id)) return;
+    async (
+      shared: SharedIntentPayload,
+      options?: { forceRetry?: boolean },
+    ) => {
+      const forceRetry = Boolean(options?.forceRetry);
+      if (!forceRetry && handledShareIdsRef.current.has(shared.id)) return;
       handledShareIdsRef.current.add(shared.id);
 
+      const cid = shareChatId(shared.id);
+      if (forceRetry) {
+        await resetShareClaim(shared.id);
+      }
+
       const outcome = await getShareOutcome(shared.id);
-      if (outcome?.status === 'drafted') {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `share_done_${Date.now()}`,
-            role: 'assistant',
-            content: `${outcome.summary || 'Draft saved by fynd.money AI'}. ${outcome.message || 'Check Activity Drafts to review or post it.'}`,
-          },
-        ]);
+      const existingThread = await getChatThread(cid);
+
+      if (!forceRetry && outcome?.status === 'drafted') {
+        if (existingThread && existingThread.messages.length > 0) {
+          loadThreadIntoView(existingThread);
+        } else {
+          const fallbackMsgs: ChatBubble[] = [
+            WELCOME_BUBBLE,
+            {
+              id: `user_share_${shared.id}`,
+              role: 'user',
+              content: buildSharedTransactionPrompt(shared),
+              createdAt: shared.createdAt || Date.now(),
+              ...(shared.files.length > 0
+                ? {
+                    images: shared.files.map((f) => ({
+                      uri: f.uri,
+                      mimeType: f.mimeType || 'image/jpeg',
+                      name: f.name,
+                      size: f.size,
+                    })),
+                  }
+                : {}),
+            },
+            {
+              id: `share_done_${shared.id}`,
+              role: 'assistant',
+              content: `${outcome.summary || 'Draft saved by fynd.money AI'}. ${outcome.message || 'Check Activity Drafts to review or post it.'}`,
+              createdAt: outcome.updatedAt || Date.now(),
+            },
+          ];
+          await persistMessagesForChat(cid, fallbackMsgs, {
+            source: 'share',
+            shareId: shared.id,
+            status: 'drafted',
+          });
+          activeChatIdRef.current = cid;
+          setActiveChatId(cid);
+          messagesRef.current = fallbackMsgs;
+          setMessages(fallbackMsgs);
+        }
         invalidateLedger();
         return;
       }
 
       const claimed = await claimShareProcessing(shared.id);
-      if (!claimed && outcome?.status === 'processing') {
-        setStatusText('Finishing shared receipt draft in background…');
-        return;
+      if (!claimed && !forceRetry) {
+        if (existingThread && existingThread.messages.length > 0) {
+          loadThreadIntoView(existingThread);
+        }
+        if (outcome?.status === 'processing' && isShareActiveInFlight(shared.id)) {
+          setBackgroundProcessing(true);
+          setStatusText('Finishing shared receipt draft in background…');
+          return;
+        }
+        if (outcome?.status === 'error' || outcome?.status === 'needs_input') {
+          return;
+        }
       }
 
       await recordShareHistoryStart(shared, 'foreground');
+      const startedThread = await getChatThread(cid);
+      if (startedThread) {
+        loadThreadIntoView(startedThread);
+      }
 
       setAttachingImage(true);
       const attachments: AgentImageAttachment[] = [];
+      let imageReadError: string | null = null;
       try {
         for (const file of shared.files.slice(0, MAX_CHAT_IMAGES)) {
           const base64 = await readFileAsBase64(file.uri);
@@ -1013,28 +1295,41 @@ export default function AiAgentScreen() {
           });
         }
       } catch (err) {
-        const readMsg = errorMessage(err, 'Could not read shared screenshot');
-        await updateShareHistoryEntry(shared.id, {
-          status: 'error',
-          summary: 'Unreadable screenshot',
-          message: readMsg,
-          retryPayload: shared,
-        });
-        snackbar.show({
-          message: readMsg,
-          tone: 'expense',
-        });
+        imageReadError = errorMessage(err, 'Could not read shared screenshot');
       } finally {
         setAttachingImage(false);
       }
 
       if (attachments.length === 0 && !shared.text) {
+        const readMsg = imageReadError || 'No readable image or text was included.';
+        const errMsgs: ChatBubble[] = [
+          ...(startedThread ? [WELCOME_BUBBLE, ...startedThread.messages] : [WELCOME_BUBBLE]),
+          {
+            id: `err_read_${shared.id}_${Date.now()}`,
+            role: 'assistant',
+            content: readMsg,
+            createdAt: Date.now(),
+            isError: true,
+            retryShareId: shared.id,
+          },
+        ];
+        await persistMessagesForChat(cid, errMsgs, {
+          source: 'share',
+          shareId: shared.id,
+          status: 'error',
+          errorMessage: readMsg,
+        });
+        await markShareOutcome(shared.id, { status: 'error', message: readMsg });
         await updateShareHistoryEntry(shared.id, {
+          chatId: cid,
           status: 'error',
           summary: 'Unreadable share',
-          message: 'No readable image or text was included.',
+          message: readMsg,
           retryPayload: shared,
         });
+        messagesRef.current = errMsgs;
+        setMessages(errMsgs);
+        snackbar.show({ message: readMsg, tone: 'expense' });
         return;
       }
 
@@ -1051,63 +1346,247 @@ export default function AiAgentScreen() {
         } else if (shared.text) {
           setDraft(shared.text);
         }
-        const keyMsg = `Add your ${preset.shortLabel} API key in AI Settings so fynd.money AI can draft this shared item.`;
+        const keyMsg = `Add your ${preset.shortLabel} API key in AI Settings so fynd.money AI can read this shared item and draft the transaction automatically.`;
+        const setupMsgs: ChatBubble[] = [
+          ...(startedThread ? [WELCOME_BUBBLE, ...startedThread.messages] : [WELCOME_BUBBLE]),
+          {
+            id: `err_share_key_${shared.id}_${Date.now()}`,
+            role: 'assistant',
+            content: keyMsg,
+            createdAt: Date.now(),
+            isError: true,
+            retryShareId: shared.id,
+          },
+        ];
+        await persistMessagesForChat(cid, setupMsgs, {
+          source: 'share',
+          shareId: shared.id,
+          status: 'needs_input',
+          errorMessage: keyMsg,
+        });
         await markShareOutcome(shared.id, { status: 'needs_input', message: keyMsg });
         await updateShareHistoryEntry(shared.id, {
+          chatId: cid,
           status: 'needs_input',
           summary: 'AI setup needed',
           message: keyMsg,
           retryPayload: shared,
         });
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err_share_${Date.now()}`,
-            role: 'assistant',
-            content: `Your shared ${attachments.length > 0 ? 'screenshot is attached below' : 'message is ready'}. Add your ${preset.shortLabel} API key in AI Settings so fynd.money AI can read it and draft the transaction automatically.`,
-          },
-        ]);
+        messagesRef.current = setupMsgs;
+        setMessages(setupMsgs);
         return;
       }
 
-      try {
-        await dispatchTurn(prompt, attachments, {
-          writeModeOverride: 'DRAFT',
-          writePolicyOverride: 'AUTO',
-        });
-        await markShareOutcome(shared.id, {
-          status: 'drafted',
-          summary: 'Processed in fynd.money AI',
-          message: 'Opened and processed in assistant chat.',
-        });
+      const turnResult = await dispatchTurn(prompt, attachments, {
+        writeModeOverride: 'DRAFT',
+        writePolicyOverride: 'AUTO',
+        targetChatId: cid,
+        threadSource: 'share',
+        shareId: shared.id,
+        retryShareId: shared.id,
+        baseMessages: [WELCOME_BUBBLE],
+        userBubbleId: `user_share_${shared.id}`,
+      });
+
+      if (!turnResult.ok) {
+        const failMsg = turnResult.errorMessage || 'Could not process shared receipt.';
+        await markShareOutcome(shared.id, { status: 'error', message: failMsg });
         await updateShareHistoryEntry(shared.id, {
-          status: 'drafted',
-          summary: 'Processed in fynd.money AI',
-          message: 'Opened and processed in assistant chat.',
-          retryPayload: null,
-        });
-      } catch (err) {
-        const msg = errorMessage(err, 'Could not process shared receipt');
-        await markShareOutcome(shared.id, { status: 'error', message: msg });
-        await updateShareHistoryEntry(shared.id, {
+          chatId: cid,
           status: 'error',
           summary: 'Processing failed',
-          message: msg,
+          message: failMsg,
           retryPayload: shared,
+        });
+        await updateChatThreadMeta(cid, { status: 'error', errorMessage: failMsg });
+        return;
+      }
+
+      const draftedTxs = extractDraftTransactions(turnResult.executedTools);
+      if (draftedTxs.length > 0) {
+        const draftSummary =
+          draftedTxs.length === 1
+            ? `Draft saved · ${draftedTxs[0].description}`
+            : `${draftedTxs.length} drafts saved`;
+        const replySnippet = (turnResult.reply || 'Drafted in fynd.money AI chat.').slice(0, 140);
+        await markShareOutcome(shared.id, {
+          status: 'drafted',
+          summary: draftSummary,
+          message: replySnippet,
+        });
+        await updateShareHistoryEntry(shared.id, {
+          chatId: cid,
+          status: 'drafted',
+          summary: draftSummary,
+          message: replySnippet,
+          draftTransactionIds: draftedTxs.map((d) => d.id),
+          retryPayload: null,
+        });
+        await updateChatThreadMeta(cid, {
+          title: draftSummary,
+          status: 'drafted',
+          errorMessage: null,
+          draftTransactionIds: draftedTxs.map((d) => d.id),
+        });
+        return;
+      }
+
+      const needsDetailMsg = (turnResult.reply || 'Check fynd.money AI chat to finish drafting.').slice(0, 140);
+      await markShareOutcome(shared.id, {
+        status: 'needs_input',
+        message: needsDetailMsg,
+      });
+      await updateShareHistoryEntry(shared.id, {
+        chatId: cid,
+        status: 'needs_input',
+        summary: turnResult.pendingActions.length > 0 ? 'Quick detail needed' : 'Reply in chat',
+        message: needsDetailMsg,
+        retryPayload: shared,
+      });
+      await updateChatThreadMeta(cid, {
+        status: 'needs_input',
+        errorMessage: null,
+      });
+    },
+    [dispatchTurn, invalidateLedger, loadThreadIntoView, persistMessagesForChat, snackbar],
+  );
+
+  const openThreadOrHistoryEntry = useCallback(
+    async (chatId?: string, shareId?: string, retry?: boolean) => {
+      const targetCid = chatId || (shareId ? shareChatId(shareId) : '');
+      const historyList = await getShareHistory();
+      const histEntry: ShareHistoryEntry | undefined = historyList.find(
+        (h) => (shareId && h.id === shareId) || (targetCid && (h.chatId === targetCid || shareChatId(h.id) === targetCid)),
+      );
+
+      let thread =
+        (targetCid ? await getChatThread(targetCid) : null) ??
+        (shareId ? await findChatThreadByShareId(shareId) : null);
+
+      if (!thread && histEntry) {
+        const cid = histEntry.chatId ?? shareChatId(histEntry.id);
+        const promptText = histEntry.retryPayload
+          ? buildSharedTransactionPrompt(histEntry.retryPayload)
+          : histEntry.previewText || histEntry.fileNames.join(', ') || histEntry.summary || 'Shared receipt';
+        const reconstructed: ChatBubble[] = [
+          WELCOME_BUBBLE,
+          {
+            id: `user_share_${histEntry.id}`,
+            role: 'user',
+            content: promptText,
+            createdAt: histEntry.createdAt,
+            ...(histEntry.retryPayload?.files?.length
+              ? {
+                  images: histEntry.retryPayload.files.map((f) => ({
+                    uri: f.uri,
+                    mimeType: f.mimeType || 'image/jpeg',
+                    name: f.name,
+                    size: f.size,
+                  })),
+                }
+              : {}),
+          },
+        ];
+        if (histEntry.status !== 'processing' && histEntry.status !== 'queued') {
+          const syntheticTools: MobileExecutedTool[] = (histEntry.draftTransactionIds ?? []).map((txId) => ({
+            id: `hist_tx_${txId}`,
+            tool: 'quick_add_expense',
+            label: histEntry.summary || `Draft #${txId}`,
+            access: 'write:transactions',
+            arguments: {},
+            isError: false,
+            result: {
+              id: txId,
+              description: histEntry.summary || histEntry.previewText || `Draft #${txId}`,
+              status: 'DRAFT',
+            },
+          }));
+          reconstructed.push({
+            id: `${histEntry.status === 'error' ? 'err' : 'assistant'}_hist_${histEntry.id}`,
+            role: 'assistant',
+            content:
+              histEntry.message ||
+              histEntry.summary ||
+              (histEntry.status === 'drafted' ? 'Drafted in Activity Drafts.' : 'Could not process shared item.'),
+            createdAt: histEntry.updatedAt,
+            ...(syntheticTools.length > 0 ? { executedTools: syntheticTools } : {}),
+            isError: histEntry.status === 'error' || histEntry.status === 'needs_auth',
+            retryShareId: histEntry.retryPayload ? histEntry.id : undefined,
+          });
+        }
+        thread = await upsertChatThread({
+          id: cid,
+          title: histEntry.summary || histEntry.previewText || 'Shared receipt',
+          source: 'share',
+          shareId: histEntry.id,
+          status: histEntry.status,
+          errorMessage: histEntry.status === 'error' ? histEntry.message : undefined,
+          draftTransactionIds: histEntry.draftTransactionIds,
+          messages: reconstructed,
+        });
+      }
+
+      if (thread) {
+        loadThreadIntoView(thread);
+        if (retry && histEntry?.retryPayload && !isShareActiveInFlight(histEntry.id)) {
+          consumePendingShare();
+          await processSharedPayload(histEntry.retryPayload, { forceRetry: true });
+        }
+        return;
+      }
+
+      if (retry && histEntry?.retryPayload) {
+        consumePendingShare();
+        await processSharedPayload(histEntry.retryPayload, { forceRetry: true });
+      }
+    },
+    [loadThreadIntoView, processSharedPayload],
+  );
+
+  const retryFromChat = useCallback(
+    async (msg: ChatBubble) => {
+      if (sendingRef.current) return;
+      if (msg.retryShareId) {
+        const list = await getShareHistory();
+        const entry = list.find((h) => h.id === msg.retryShareId);
+        if (entry?.retryPayload) {
+          await processSharedPayload(entry.retryPayload, { forceRetry: true });
+          return;
+        }
+      }
+      const prevUser = [...messagesRef.current]
+        .reverse()
+        .find((m) => m.role === 'user');
+      if (prevUser) {
+        const cleanBase = messagesRef.current.filter((m) => m.id !== msg.id);
+        await dispatchTurn(prevUser.content, prevUser.images ?? [], {
+          baseMessages: cleanBase,
+          userBubbleId: prevUser.id,
         });
       }
     },
-    [dispatchTurn, invalidateLedger, snackbar],
+    [dispatchTurn, processSharedPayload],
   );
+
+  useEffect(() => {
+    if (!paramChatId && !paramShareId) return;
+    const key = `${paramChatId ?? ''}|${paramShareId ?? ''}|${paramRetry ?? ''}`;
+    if (handledRouteKeyRef.current === key) return;
+    handledRouteKeyRef.current = key;
+    void openThreadOrHistoryEntry(paramChatId, paramShareId, paramRetry === '1');
+  }, [openThreadOrHistoryEntry, paramChatId, paramRetry, paramShareId]);
 
   useFocusEffect(
     useCallback(() => {
       refreshEngineAndMemories();
+      void getShareHistory().then(() => getChatThreads().then(setAllThreads));
       void consumePendingReceiptPhoto().then((res) => {
         if (res.files.length > 0) {
           void attachPickedFiles(res.files);
         }
       });
+
+      if (paramChatId || paramShareId) return;
 
       if (!sendingRef.current) {
         const immediateShare = consumePendingShare();
@@ -1128,7 +1607,7 @@ export default function AiAgentScreen() {
           });
         }
       }
-    }, [attachPickedFiles, processSharedPayload, refreshEngineAndMemories]),
+    }, [attachPickedFiles, paramChatId, paramShareId, processSharedPayload, refreshEngineAndMemories]),
   );
 
   useEffect(() => {
@@ -1140,19 +1619,25 @@ export default function AiAgentScreen() {
       }
     };
     const unsubscribe = subscribePendingShare(consumeIfIdle);
-    if (!sending) {
+    if (!sending && !paramChatId && !paramShareId) {
       consumeIfIdle();
     }
     return unsubscribe;
-  }, [processSharedPayload, sending]);
+  }, [paramChatId, paramShareId, processSharedPayload, sending]);
 
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(timer);
-  }, [messages.length, sending, statusText, pendingImages.length]);
+  }, [messages.length, sending, backgroundProcessing, statusText, pendingImages.length]);
 
   const handleResetChat = () => {
-    setMessages((prev) => (prev.length > 0 ? [prev[0]] : []));
+    const freshId = createChatThreadId();
+    activeChatIdRef.current = freshId;
+    setActiveChatId(freshId);
+    setBackgroundProcessing(false);
+    const resetMsgs = [WELCOME_BUBBLE];
+    messagesRef.current = resetMsgs;
+    setMessages(resetMsgs);
     setDraft('');
     setPendingImages([]);
   };
@@ -1226,8 +1711,8 @@ export default function AiAgentScreen() {
         invalidateLedger();
         snackbar.show({ message: 'Saved to ledger', tone: 'income' });
       }
-      setMessages((prev) =>
-        prev.map((bubble) =>
+      setMessages((prev) => {
+        const next = prev.map((bubble) =>
           bubble.id === bubbleId
             ? {
                 ...bubble,
@@ -1237,8 +1722,10 @@ export default function AiAgentScreen() {
                   : [...(bubble.resolvedActionIds ?? []), action.id],
               }
             : bubble,
-        ),
-      );
+        );
+        void persistMessagesForChat(activeChatIdRef.current, next);
+        return next;
+      });
     } catch (error) {
       snackbar.show({ message: errorMessage(error, 'Could not run action'), tone: 'expense' });
     } finally {
@@ -1285,13 +1772,15 @@ export default function AiAgentScreen() {
     try {
       await approveTx.mutateAsync(txId);
       invalidateLedger();
-      setMessages((prev) =>
-        prev.map((bubble) =>
+      setMessages((prev) => {
+        const next = prev.map((bubble) =>
           bubble.id === bubbleId
             ? { ...bubble, postedDraftIds: [...(bubble.postedDraftIds ?? []), txId] }
             : bubble,
-        ),
-      );
+        );
+        void persistMessagesForChat(activeChatIdRef.current, next);
+        return next;
+      });
       snackbar.show({ message: 'Posted to main ledger', tone: 'income' });
     } catch (error) {
       snackbar.show({ message: errorMessage(error, 'Could not post draft'), tone: 'expense' });
@@ -1301,13 +1790,15 @@ export default function AiAgentScreen() {
   };
 
   const handleSkipAction = (bubbleId: string, actionId: string) => {
-    setMessages((prev) =>
-      prev.map((bubble) =>
+    setMessages((prev) => {
+      const next = prev.map((bubble) =>
         bubble.id === bubbleId
           ? { ...bubble, skippedActionIds: [...(bubble.skippedActionIds ?? []), actionId] }
           : bubble,
-      ),
-    );
+      );
+      void persistMessagesForChat(activeChatIdRef.current, next);
+      return next;
+    });
   };
 
   return (
@@ -1331,8 +1822,11 @@ export default function AiAgentScreen() {
             ) : null}
             <IconButton
               icon="time-outline"
-              label="Share history"
-              onPress={() => router.push('/automation/share-history')}
+              label="Chat & share history"
+              onPress={() => {
+                void getShareHistory().then(() => getChatThreads().then(setAllThreads));
+                setHistorySheetOpen(true);
+              }}
             />
             <IconButton
               icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
@@ -1364,13 +1858,13 @@ export default function AiAgentScreen() {
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.chatContent,
-            messages.length === 1 && !sending ? styles.emptyChatContent : undefined,
+            messages.length === 1 && !sending && !backgroundProcessing ? styles.emptyChatContent : undefined,
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={
-            messages.length === 1 && !sending ? (
+            messages.length === 1 && !sending && !backgroundProcessing ? (
             <View style={styles.emptyHero}>
               <View style={styles.heroHeader}>
                 <View
@@ -1513,14 +2007,33 @@ export default function AiAgentScreen() {
                               },
                             ]}
                           >
-                            <Image
-                              source={{ uri: img.uri }}
-                              style={styles.bubbleImageThumb}
-                              resizeMode="cover"
-                            />
-                            <View style={styles.bubbleImageBadge}>
-                              <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
-                            </View>
+                            {failedThumbUris[img.uri] ? (
+                              <View
+                                style={[
+                                  styles.bubbleImageThumb,
+                                  { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, gap: 2 },
+                                ]}
+                              >
+                                <Ionicons name="image-outline" size={20} color={colors.mutedForeground} />
+                                <Text variant="caption" tone="muted" numberOfLines={1}>
+                                  Receipt
+                                </Text>
+                              </View>
+                            ) : (
+                              <>
+                                <Image
+                                  source={{ uri: img.uri }}
+                                  style={styles.bubbleImageThumb}
+                                  resizeMode="cover"
+                                  onError={() =>
+                                    setFailedThumbUris((prev) => ({ ...prev, [img.uri]: true }))
+                                  }
+                                />
+                                <View style={styles.bubbleImageBadge}>
+                                  <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
+                                </View>
+                              </>
+                            )}
                           </Pressable>
                         ))}
                       </View>
@@ -1534,31 +2047,65 @@ export default function AiAgentScreen() {
                         style={[
                           styles.assistantDot,
                           {
-                            backgroundColor: alpha(colors.primary, 0.14),
-                            borderColor: alpha(colors.primary, 0.25),
+                            backgroundColor: msg.isError || msg.id.startsWith('err_')
+                              ? alpha(colors.expense, 0.14)
+                              : alpha(colors.primary, 0.14),
+                            borderColor: msg.isError || msg.id.startsWith('err_')
+                              ? alpha(colors.expense, 0.3)
+                              : alpha(colors.primary, 0.25),
                           },
                         ]}
                       >
-                        <AiMark size={13} color={colors.primaryStrong} />
+                        {msg.isError || msg.id.startsWith('err_') ? (
+                          <Ionicons name="alert-circle" size={13} color={colors.expense} />
+                        ) : (
+                          <AiMark size={13} color={colors.primaryStrong} />
+                        )}
                       </View>
-                      <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>
-                        fynd.money AI
+                      <Text
+                        variant="caption"
+                        color={msg.isError || msg.id.startsWith('err_') ? colors.expense : colors.mutedForeground}
+                        style={{ fontWeight: '600' }}
+                      >
+                        {msg.isError || msg.id.startsWith('err_') ? 'fynd.money AI · Failed' : 'fynd.money AI'}
                       </Text>
                     </View>
-                    <ChatMarkdown content={msg.content} />
-
-                  {msg.id.startsWith('err_') &&
-                  /ai settings|api key|image input|vision/i.test(msg.content) ? (
-                    <View style={{ marginTop: space.xs }}>
-                      <Button
-                        label="Open AI Settings"
-                        icon="options-outline"
-                        size="sm"
-                        variant="tonal"
-                        onPress={() => router.push('/automation/engine-cloud')}
-                      />
-                    </View>
-                  ) : null}
+                    {msg.isError || msg.id.startsWith('err_') ? (
+                      <View
+                        style={[
+                          styles.errorBubbleBox,
+                          {
+                            backgroundColor: alpha(colors.expense, 0.08),
+                            borderColor: alpha(colors.expense, 0.28),
+                          },
+                        ]}
+                      >
+                        <Text variant="body" color={colors.expense}>
+                          {msg.content}
+                        </Text>
+                        <View style={styles.pendingButtons}>
+                          <Button
+                            label="Retry"
+                            icon="refresh-outline"
+                            size="sm"
+                            variant="tonal"
+                            disabled={sending}
+                            onPress={() => void retryFromChat(msg)}
+                          />
+                          {/ai settings|api key|image input|vision|model|provider/i.test(msg.content) ? (
+                            <Button
+                              label="AI Settings"
+                              icon="options-outline"
+                              size="sm"
+                              variant="outline"
+                              onPress={() => router.push('/automation/engine-cloud')}
+                            />
+                          ) : null}
+                        </View>
+                      </View>
+                    ) : (
+                      <ChatMarkdown content={msg.content} />
+                    )}
 
                   {msg.executedTools && msg.executedTools.length > 0 ? (
                     <View style={styles.toolChips}>
@@ -1682,7 +2229,7 @@ export default function AiAgentScreen() {
             );
           }}
           ListFooterComponent={
-            sending ? (
+            sending || backgroundProcessing ? (
             <Animated.View
               entering={reduceMotion ? undefined : FadeInDown.duration(160).easing(EASE_OUT_FN)}
               style={[styles.bubbleWrap, styles.bubbleLeft]}
@@ -1879,6 +2426,164 @@ export default function AiAgentScreen() {
         title={previewImage?.title}
         onClose={() => setPreviewImage(null)}
       />
+
+      <Sheet
+        visible={historySheetOpen}
+        onClose={() => setHistorySheetOpen(false)}
+        title="Chat & share history"
+        description="Reopen any conversation or shared receipt to view details, drafts, or failure messages."
+        footer={
+          <Button
+            label="Full Share History"
+            variant="tonal"
+            icon="share-social-outline"
+            fullWidth
+            onPress={() => {
+              setHistorySheetOpen(false);
+              router.push('/automation/share-history');
+            }}
+          />
+        }
+      >
+        <View style={{ gap: space.md, paddingBottom: space.xl }}>
+          <SegmentedControl<'ALL' | 'SHARE' | 'CHAT'>
+            value={historyFilter}
+            onChange={setHistoryFilter}
+            dense
+            options={[
+              { value: 'ALL', label: 'All', count: allThreads.length },
+              {
+                value: 'SHARE',
+                label: 'Shared',
+                count: allThreads.filter((t) => t.source === 'share').length,
+              },
+              {
+                value: 'CHAT',
+                label: 'Chats',
+                count: allThreads.filter((t) => t.source === 'chat').length,
+              },
+            ]}
+          />
+
+          {(() => {
+            const visibleThreads = allThreads.filter((t) =>
+              historyFilter === 'ALL'
+                ? true
+                : historyFilter === 'SHARE'
+                  ? t.source === 'share'
+                  : t.source === 'chat',
+            );
+            if (visibleThreads.length === 0) {
+              return (
+                <EmptyState
+                  icon="chatbubbles-outline"
+                  title="No saved conversations yet"
+                  body="Chats and shared receipts appear here automatically so you can revisit drafts or retry failed runs anytime."
+                />
+              );
+            }
+            return (
+              <View style={{ gap: space.xs }}>
+                {visibleThreads.map((thread) => {
+                  const statusTone =
+                    thread.status === 'drafted'
+                      ? colors.income
+                      : thread.status === 'error'
+                        ? colors.expense
+                        : thread.status === 'needs_input' || thread.status === 'needs_auth'
+                          ? colors.warning
+                          : colors.primary;
+                  const statusLabel =
+                    thread.status === 'drafted'
+                      ? 'Drafted'
+                      : thread.status === 'error'
+                        ? 'Failed'
+                        : thread.status === 'processing'
+                          ? 'Processing'
+                          : thread.status === 'needs_input'
+                            ? 'Needs detail'
+                            : thread.status === 'needs_auth'
+                              ? 'Sign in'
+                              : thread.source === 'share'
+                                ? 'Shared'
+                                : 'Chat';
+                  const lastBubble = thread.messages[thread.messages.length - 1];
+                  const snippet =
+                    thread.errorMessage ||
+                    lastBubble?.content ||
+                    'Tap to open conversation';
+                  const timeLabel = new Date(thread.updatedAt).toLocaleString('en-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+                  const isActive = thread.id === activeChatId;
+
+                  return (
+                    <Pressable
+                      key={thread.id}
+                      onPress={() => {
+                        setHistorySheetOpen(false);
+                        loadThreadIntoView(thread);
+                      }}
+                      style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}
+                    >
+                      <Card
+                        padding={space.sm + 4}
+                        style={[
+                          styles.historyRowCard,
+                          isActive ? { borderColor: alpha(colors.primary, 0.45) } : undefined,
+                          thread.status === 'error' ? { borderColor: alpha(colors.expense, 0.3) } : undefined,
+                        ]}
+                      >
+                        <View style={styles.inlineRowBetween}>
+                          <Text variant="label" numberOfLines={1} style={styles.flex}>
+                            {thread.title}
+                          </Text>
+                          <View
+                            style={[
+                              styles.historyStatusBadge,
+                              { backgroundColor: alpha(statusTone, 0.14) },
+                            ]}
+                          >
+                            <Text variant="caption" color={statusTone} style={{ fontWeight: '700' }}>
+                              {statusLabel}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text
+                          variant="caption"
+                          color={thread.status === 'error' ? colors.expense : colors.mutedForeground}
+                          numberOfLines={2}
+                        >
+                          {snippet}
+                        </Text>
+                        <View style={styles.inlineRowBetween}>
+                          <Text variant="caption" tone="muted">
+                            {timeLabel} · {thread.messages.length} msg{thread.messages.length === 1 ? '' : 's'}
+                          </Text>
+                          <Pressable
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${thread.title}`}
+                            onPress={() => {
+                              void deleteChatThread(thread.id);
+                              if (thread.id === activeChatId) handleResetChat();
+                            }}
+                          >
+                            <Ionicons name="trash-outline" size={15} color={colors.mutedForeground} />
+                          </Pressable>
+                        </View>
+                      </Card>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            );
+          })()}
+        </View>
+      </Sheet>
     </View>
   );
 }
@@ -2225,6 +2930,20 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: space.sm,
     gap: space.xs,
+  },
+  errorBubbleBox: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: space.sm + 2,
+    gap: space.xs,
+  },
+  historyRowCard: {
+    gap: 4,
+  },
+  historyStatusBadge: {
+    borderRadius: 999,
+    paddingHorizontal: space.sm,
+    paddingVertical: 2,
   },
   newCategoryBox: {
     gap: space.xs,

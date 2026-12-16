@@ -1,6 +1,6 @@
 import { featureFor } from '../../lib/categories';
 import { AccountDoc, Db, SplitDoc, TransactionDoc, money, mutate, nextId, paise, load } from './store';
-import { ApiError, accountBalance, buildLedgerIndex } from './ledger';
+import { ApiError, accountBalance, buildLedgerIndex, computeInvestmentPosition } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -952,11 +952,11 @@ export async function portfolioAnalytics() {
         .filter((account) => account.type === 'ASSET' && !account.isArchived && (account.units || account.symbol || INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase())))
         .map((account) => {
             const subType = (account.subType || 'other-investment').toLowerCase();
-            const tracksUnits = Boolean(account.units);
-            if (tracksUnits) {
-                const units = account.units ?? 0;
-                const averageCost = account.averageBuyPrice ?? account.lastMarketPrice ?? 0;
-                const invested = Math.round(units * averageCost * 100);
+            const position = computeInvestmentPosition(data, account, idx);
+            if (position.tracksUnits) {
+                const units = position.units ?? 0;
+                const invested = position.costBasisPaise;
+                const averageCost = units > 0 ? invested / units / 100 : 0;
                 const lastPrice = account.lastMarketPrice ?? averageCost;
                 const marketValue = Math.round(units * lastPrice * 100);
                 return {
@@ -965,16 +965,16 @@ export async function portfolioAnalytics() {
                     symbol: account.symbol ?? null,
                     subType,
                     kind: 'units' as const,
-                    units,
+                    units: Math.round(units * 1e6) / 1e6,
                     averageCost: averageCost.toFixed(2),
                     invested: decimal(invested),
                     lastPrice: lastPrice.toFixed(2),
                     marketValue: decimal(marketValue),
                     unrealised: decimal(marketValue - invested),
                     unrealisedPercent: invested > 0 ? Math.round(((marketValue - invested) / invested) * 1000) / 10 : null,
-                    realised: '0.00',
+                    realised: decimal(position.realisedPaise),
                     weightPercent: 0,
-                    firstBuy: null,
+                    firstBuy: position.firstBuy ? position.firstBuy.slice(0, 10) : null,
                     xirrPercent: null,
                     _marketPaise: marketValue,
                 };

@@ -243,12 +243,27 @@ export default function EditInvestmentScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
-            <TextField label="Units" value={units} onChangeText={setUnits} keyboardType="decimal-pad" />
+            <TextField label="Quantity (units)" value={units} onChangeText={setUnits} keyboardType="decimal-pad" />
           </View>
           <View style={{ flex: 1 }}>
-            <TextField label="Invested" value={balance} onChangeText={setBalance} keyboardType="decimal-pad" amount />
+            <TextField label="Invested amount" value={balance} onChangeText={setBalance} keyboardType="decimal-pad" amount />
           </View>
         </View>
+        <TextField
+          label="Avg purchase price / unit (computed)"
+          value={(() => {
+            const u = Number.parseFloat(units);
+            const b = Number.parseFloat(balance);
+            if (Number.isFinite(u) && u > 0 && Number.isFinite(b) && b > 0) {
+              return (b / u).toFixed(2);
+            }
+            return investment?.averageBuyPrice ? (investment.averageBuyPrice / 100).toFixed(2) : '';
+          })()}
+          placeholder="Auto (Amount / Quantity)"
+          prefix="₹"
+          editable={false}
+          hint="Computed cost basis divided by units; adding more units updates this weighted average."
+        />
       </Card>
 
       <View style={{ gap: space.sm }}>

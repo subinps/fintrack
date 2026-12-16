@@ -68,7 +68,8 @@ export const TextField = React.memo(
     );
 
     const isTest = typeof jest !== 'undefined' || process.env.NODE_ENV === 'test';
-    const useUncontrolledBuffer = !isTest && value !== undefined;
+    const isReadOnly = rest.editable === false;
+    const useUncontrolledBuffer = !isTest && !isReadOnly && value !== undefined;
     const initialDefaultRef = useRef<string>(value ?? defaultValue ?? '');
     const lastTypedRef = useRef<string>(value ?? defaultValue ?? '');
     const emittedQueueRef = useRef<string[]>([]);
@@ -140,7 +141,7 @@ export const TextField = React.memo(
             styles.field,
             {
               borderColor,
-              backgroundColor: bare ? 'transparent' : colors.surface,
+              backgroundColor: bare ? 'transparent' : isReadOnly ? colors.surfaceStrong : colors.surface,
               minHeight: amount ? 68 : 50,
               paddingHorizontal: space.lg,
             },
@@ -188,7 +189,7 @@ export const TextField = React.memo(
             }}
             style={[
               styles.input,
-              { color: error ? colors.expense : colors.foreground },
+              { color: error ? colors.expense : isReadOnly ? colors.mutedForeground : colors.foreground },
               inputStyle,
             ]}
           />

@@ -14,6 +14,7 @@ export interface CategoryAccountTerms {
   dueDay: string;
   symbol: string;
   units: string;
+  investedAmount?: string;
   purchasePrice: string;
 }
 
@@ -27,6 +28,7 @@ export const EMPTY_CATEGORY_TERMS: CategoryAccountTerms = {
   dueDay: '',
   symbol: '',
   units: '',
+  investedAmount: '',
   purchasePrice: '',
 };
 
@@ -38,6 +40,20 @@ const paiseToRupeeString = (value: string | number | null | undefined): string =
 };
 
 export function termsFromAccount(account: Account): CategoryAccountTerms {
+  const units = account.units != null ? Number(account.units) : 0;
+  const avgPaise = account.averageBuyPrice != null ? Number(account.averageBuyPrice) : 0;
+  const derivedCostRupees =
+    units > 0 && avgPaise > 0
+      ? ((units * avgPaise) / 100).toFixed(2)
+      : account.balance != null && Number(account.balance) !== 0
+        ? (Number(account.balance) / 100).toFixed(2)
+        : '';
+  const avgRupees =
+    avgPaise > 0
+      ? (avgPaise / 100).toFixed(2)
+      : units > 0 && Number(account.balance) > 0
+        ? (Number(account.balance) / 100 / units).toFixed(2)
+        : '';
   return {
     interestRate: account.interestRate != null ? String(account.interestRate) : '',
     tenureMonths: account.tenureMonths != null ? String(account.tenureMonths) : '',
@@ -53,12 +69,8 @@ export function termsFromAccount(account: Account): CategoryAccountTerms {
           : '',
     symbol: account.symbol ?? '',
     units: account.units != null ? String(account.units) : '',
-    purchasePrice:
-      account.lastMarketPrice != null
-        ? String(account.lastMarketPrice)
-        : account.averageBuyPrice
-          ? String(account.averageBuyPrice / 100)
-          : '',
+    investedAmount: derivedCostRupees,
+    purchasePrice: avgRupees,
   };
 }
 
@@ -98,7 +110,6 @@ export function termsToAccountPayload(
     return {
       symbol: terms.symbol.trim() === '' ? null : terms.symbol.trim().toUpperCase(),
       units: numOrNull(terms.units),
-      lastMarketPrice: numOrNull(terms.purchasePrice),
     };
   }
   return {};
@@ -129,12 +140,8 @@ export function CategoryAccountFields({
   const set = <K extends keyof CategoryAccountTerms>(key: K, value: CategoryAccountTerms[K]) => {
     const next = { ...terms, [key]: value };
     onChange(next);
-    if (kind === 'investment' && !editMode && onOpeningBalanceChange && (key === 'units' || key === 'purchasePrice')) {
-      const u = Number(next.units);
-      const p = Number(next.purchasePrice);
-      if (Number.isFinite(u) && u > 0 && Number.isFinite(p) && p > 0) {
-        onOpeningBalanceChange((u * p).toFixed(2));
-      }
+    if (kind === 'investment' && !editMode && onOpeningBalanceChange && key === 'investedAmount') {
+      onOpeningBalanceChange(String(value ?? ''));
     }
   };
 
@@ -257,14 +264,27 @@ export function CategoryAccountFields({
     );
   }
 
-  const computedTotal =
-    Number(terms.units) > 0 && Number(terms.purchasePrice) > 0
-      ? Number(terms.units) * Number(terms.purchasePrice)
-      : null;
+  const effectiveAmountStr =
+    !editMode && onOpeningBalanceChange
+      ? openingBalance
+      : terms.investedAmount !== undefined && terms.investedAmount !== ''
+        ? terms.investedAmount
+        : openingBalance;
+  const amountNum = Number(effectiveAmountStr);
+  const unitsNum = Number(terms.units);
+  const computedPrice =
+    Number.isFinite(amountNum) && amountNum > 0 && Number.isFinite(unitsNum) && unitsNum > 0
+      ? (amountNum / unitsNum).toFixed(2)
+      : editMode
+        ? terms.purchasePrice
+        : '';
 
   return (
     <View style={{ gap: space.sm }}>
-      <SectionHeader title="Holding details" hint="Sets units and price for portfolio" />
+      <SectionHeader
+        title="Holding details"
+        hint="Enter invested amount and quantity; purchase price is computed"
+      />
       <Card padding={space.lg} style={{ gap: space.md }}>
         <TextField
           label="Ticker / symbol"
@@ -275,28 +295,36 @@ export function CategoryAccountFields({
         />
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <TextField
-            label="Purchase units"
+            label={editMode ? 'Cost basis / amount' : 'Invested amount'}
+            value={effectiveAmountStr}
+            onChangeText={(v) => set('investedAmount', v)}
+            placeholder="24500.00"
+            keyboardType="decimal-pad"
+            prefix="₹"
+            editable={!editMode}
+            containerStyle={{ flex: 1 }}
+          />
+          <TextField
+            label="Quantity (units)"
             value={terms.units}
             onChangeText={(v) => set('units', v)}
             placeholder="10"
             keyboardType="decimal-pad"
             containerStyle={{ flex: 1 }}
           />
-          <TextField
-            label="Price / unit"
-            value={terms.purchasePrice}
-            onChangeText={(v) => set('purchasePrice', v)}
-            placeholder="2450.00"
-            keyboardType="decimal-pad"
-            prefix="₹"
-            containerStyle={{ flex: 1 }}
-          />
         </View>
-        {!editMode && computedTotal !== null ? (
-          <Text variant="caption" tone="primary">
-            Opening value: ₹{computedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-          </Text>
-        ) : null}
+        <TextField
+          label={editMode ? 'Avg purchase price / unit (computed)' : 'Purchase price / unit (computed)'}
+          value={computedPrice}
+          placeholder="Auto (Amount / Quantity)"
+          prefix="₹"
+          editable={false}
+          hint={
+            editMode
+              ? 'Weighted average across purchases; buying more units updates this average.'
+              : 'Computed automatically: Purchase price x Quantity = Opening balance.'
+          }
+        />
       </Card>
     </View>
   );

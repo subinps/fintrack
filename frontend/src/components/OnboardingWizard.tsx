@@ -93,7 +93,7 @@ export function OnboardingWizard({
   const [invType, setInvType] = useState<OnboardingInvestmentDraft['subType']>('mutual-fund');
   const [invSymbol, setInvSymbol] = useState('');
   const [invUnits, setInvUnits] = useState('');
-  const [invPrice, setInvPrice] = useState('');
+  const [invAmount, setInvAmount] = useState('');
 
   const [importSummary, setImportSummary] = useState<{ created: number; skipped: number; source: string } | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
@@ -178,14 +178,14 @@ export function OnboardingWizard({
         subType: preset?.subType ?? invType,
         symbol: (preset?.symbol ?? invSymbol).trim().toUpperCase(),
         units: preset ? '1' : invUnits.trim() || '1',
-        pricePerUnit: preset ? '' : invPrice.trim(),
+        amount: preset ? '' : invAmount.trim(),
       },
     ]);
     if (!preset) {
       setInvName('');
       setInvSymbol('');
       setInvUnits('');
-      setInvPrice('');
+      setInvAmount('');
     }
   };
 
@@ -302,9 +302,8 @@ export function OnboardingWizard({
           if (seen.has(key)) continue;
 
           const units = Number.parseFloat(inv.units || '1');
-          const price = Number.parseFloat(inv.pricePerUnit.replace(/,/g, ''));
+          const totalRupees = Number.parseFloat(inv.amount.replace(/,/g, ''));
           const safeUnits = Number.isFinite(units) && units > 0 ? units : 1;
-          const totalRupees = Number.isFinite(price) && price > 0 ? safeUnits * price : 0;
 
           seen.add(key);
           pendingPayloads.push({
@@ -313,7 +312,7 @@ export function OnboardingWizard({
             subType: inv.subType,
             symbol: inv.symbol || null,
             units: safeUnits,
-            openingBalance: totalRupees > 0 ? String(totalRupees) : undefined,
+            openingBalance: Number.isFinite(totalRupees) && totalRupees > 0 ? String(totalRupees) : undefined,
           });
         }
       }
@@ -856,66 +855,80 @@ export function OnboardingWizard({
 
                   {investments.length > 0 && (
                     <div className="space-y-2">
-                      {investments.map((inv) => (
-                        <div
-                          key={inv.key}
-                          className="grid grid-cols-1 gap-2 rounded-[16px] border border-border/80 bg-surface/65 p-3 sm:grid-cols-[1.2fr_0.9fr_0.7fr_0.8fr_auto] sm:items-center"
-                        >
-                          <Input
-                            value={inv.name}
-                            onChange={(e) =>
-                              setInvestments((prev) => prev.map((x) => (x.key === inv.key ? { ...x, name: e.target.value } : x)))
-                            }
-                            placeholder="Holding name"
-                            className="h-9 bg-card"
-                          />
-                          <Input
-                            value={inv.symbol}
-                            onChange={(e) =>
-                              setInvestments((prev) =>
-                                prev.map((x) => (x.key === inv.key ? { ...x, symbol: e.target.value.toUpperCase() } : x)),
-                              )
-                            }
-                            placeholder="Symbol (opt)"
-                            className="h-9 bg-card font-mono text-xs"
-                          />
-                          <Input
-                            type="number"
-                            step="any"
-                            value={inv.units}
-                            onChange={(e) =>
-                              setInvestments((prev) => prev.map((x) => (x.key === inv.key ? { ...x, units: e.target.value } : x)))
-                            }
-                            placeholder="Units"
-                            className="h-9 bg-card text-right tabular-nums"
-                          />
-                          <Input
-                            type="number"
-                            step="0.01"
-                            value={inv.pricePerUnit}
-                            onChange={(e) =>
-                              setInvestments((prev) =>
-                                prev.map((x) => (x.key === inv.key ? { ...x, pricePerUnit: e.target.value } : x)),
-                              )
-                            }
-                            placeholder="₹ price/unit"
-                            className="h-9 bg-card text-right tabular-nums"
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Remove ${inv.name}`}
-                            onClick={() => setInvestments((prev) => prev.filter((x) => x.key !== inv.key))}
+                      {investments.map((inv) => {
+                        const u = Number.parseFloat(inv.units || '0');
+                        const amt = Number.parseFloat((inv.amount || '0').replace(/,/g, ''));
+                        const computedUnitPrice = u > 0 && amt > 0 ? (amt / u).toFixed(2) : '';
+                        return (
+                          <div
+                            key={inv.key}
+                            className="grid grid-cols-1 gap-2 rounded-[16px] border border-border/80 bg-surface/65 p-3 sm:grid-cols-[1.1fr_0.8fr_0.65fr_0.75fr_0.75fr_auto] sm:items-center"
                           >
-                            <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
-                          </Button>
-                        </div>
-                      ))}
+                            <Input
+                              value={inv.name}
+                              onChange={(e) =>
+                                setInvestments((prev) => prev.map((x) => (x.key === inv.key ? { ...x, name: e.target.value } : x)))
+                              }
+                              placeholder="Holding name"
+                              className="h-9 bg-card"
+                            />
+                            <Input
+                              value={inv.symbol}
+                              onChange={(e) =>
+                                setInvestments((prev) =>
+                                  prev.map((x) => (x.key === inv.key ? { ...x, symbol: e.target.value.toUpperCase() } : x)),
+                                )
+                              }
+                              placeholder="Symbol (opt)"
+                              className="h-9 bg-card font-mono text-xs"
+                            />
+                            <Input
+                              type="number"
+                              step="any"
+                              value={inv.units}
+                              onChange={(e) =>
+                                setInvestments((prev) => prev.map((x) => (x.key === inv.key ? { ...x, units: e.target.value } : x)))
+                              }
+                              placeholder="Units"
+                              className="h-9 bg-card text-right tabular-nums"
+                            />
+                            <Input
+                              type="number"
+                              step="0.01"
+                              value={inv.amount}
+                              onChange={(e) =>
+                                setInvestments((prev) =>
+                                  prev.map((x) => (x.key === inv.key ? { ...x, amount: e.target.value } : x)),
+                                )
+                              }
+                              placeholder="₹ amount"
+                              className="h-9 bg-card text-right tabular-nums"
+                            />
+                            <Input
+                              type="text"
+                              readOnly
+                              disabled
+                              value={computedUnitPrice ? `₹${computedUnitPrice}/u` : ''}
+                              placeholder="₹ price/u"
+                              title="Computed automatically: Amount / Units"
+                              className="h-9 bg-muted/60 text-right tabular-nums text-muted-foreground"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Remove ${inv.name}`}
+                              onClick={() => setInvestments((prev) => prev.filter((x) => x.key !== inv.key))}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                            </Button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 gap-2 rounded-[16px] border border-dashed border-border p-3 sm:grid-cols-[1.2fr_0.9fr_0.7fr_0.8fr_auto] sm:items-end">
+                  <div className="grid grid-cols-1 gap-2 rounded-[16px] border border-dashed border-border p-3 sm:grid-cols-[1.1fr_0.85fr_0.65fr_0.75fr_0.75fr_auto] sm:items-end">
                     <div className="space-y-1">
                       <Label className="text-[11px] text-muted-foreground">Name</Label>
                       <Input value={invName} onChange={(e) => setInvName(e.target.value)} placeholder="e.g. Parag Parikh Flexi Cap" className="h-9" />
@@ -941,8 +954,23 @@ export function OnboardingWizard({
                       <Input type="number" step="any" value={invUnits} onChange={(e) => setInvUnits(e.target.value)} placeholder="1" className="h-9 text-right tabular-nums" />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-[11px] text-muted-foreground">Buy price (₹)</Label>
-                      <Input type="number" step="0.01" value={invPrice} onChange={(e) => setInvPrice(e.target.value)} placeholder="0" className="h-9 text-right tabular-nums" />
+                      <Label className="text-[11px] text-muted-foreground">Amount (₹)</Label>
+                      <Input type="number" step="0.01" value={invAmount} onChange={(e) => setInvAmount(e.target.value)} placeholder="0" className="h-9 text-right tabular-nums" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Price/unit</Label>
+                      <Input
+                        type="text"
+                        readOnly
+                        disabled
+                        value={(() => {
+                          const u = Number.parseFloat(invUnits || '0');
+                          const amt = Number.parseFloat(invAmount || '0');
+                          return u > 0 && amt > 0 ? `₹${(amt / u).toFixed(2)}` : '';
+                        })()}
+                        placeholder="Auto"
+                        className="h-9 bg-muted/60 text-right tabular-nums text-muted-foreground"
+                      />
                     </div>
                     <Button type="button" size="sm" variant="secondary" className="h-9 gap-1" onClick={() => addInvestmentRow()}>
                       <Plus className="h-3.5 w-3.5" /> Add

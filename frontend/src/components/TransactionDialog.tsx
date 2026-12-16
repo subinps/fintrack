@@ -154,7 +154,7 @@ function CreateAccountDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent resizeKey="new-account" className="max-h-[85vh] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>New account or category</DialogTitle>
+          <DialogTitle>New ledger or account</DialogTitle>
           <DialogDescription>It appears in the pickers straight away.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
@@ -197,7 +197,7 @@ function CreateAccountDialog({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="new-account-subtype">Category</Label>
+                <Label htmlFor="new-account-subtype">Ledger group</Label>
                 <div className="relative">
                   <Input
                     id="new-account-subtype"
@@ -283,7 +283,7 @@ function CreateAccountDialog({
               </div>
             )}
           </div>
-          {accountCategoryKind(type, subType) && (
+          {(accountCategoryKind(type, subType) === 'loan' || accountCategoryKind(type, subType) === 'credit-card') && (
             <div className="space-y-1.5">
               <Label htmlFor="new-account-opening">Opening balance (₹, optional)</Label>
               <Input
@@ -926,7 +926,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   </div>
                   {showSimpleUnitsInput && (
                     <div className="space-y-1.5 rounded-control border border-primary/25 bg-primary/10 p-3">
-                      <Label htmlFor="tx-units">Units bought or sold</Label>
+                      <Label htmlFor="tx-units">Quantity (units bought or sold)</Label>
                       <Input
                         id="tx-units"
                         inputMode="decimal"
@@ -937,7 +937,29 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                           setSimpleForm((current) => ({ ...current, units: event.target.value }));
                         }}
                       />
-                      <p className="text-[11px] text-muted-foreground">Used to update average cost and realised gain.</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {(() => {
+                          const qty = Math.abs(parseFloat(simpleForm.units || '0'));
+                          if (!(qty > 0 && simplePaise && simplePaise > 0)) {
+                            return 'Used to compute purchase/sale price and update your weighted average cost.';
+                          }
+                          const tradePrice = simplePaise / 100 / qty;
+                          if (isInvestmentAccount(simpleForm.toAccountId) && !isInvestmentAccount(simpleForm.fromAccountId)) {
+                            const prevUnits = Number(toAccount?.units ?? 0);
+                            const prevAvgPaise = Number(toAccount?.averageBuyPrice ?? 0);
+                            const prevCostPaise =
+                              prevUnits > 0 && prevAvgPaise > 0
+                                ? prevUnits * prevAvgPaise
+                                : prevUnits > 0 && Number(toAccount?.balance ?? 0) > 0
+                                  ? Number(toAccount?.balance)
+                                  : 0;
+                            const nextUnits = prevUnits + qty;
+                            const nextAvg = nextUnits > 0 ? (prevCostPaise + simplePaise) / 100 / nextUnits : tradePrice;
+                            return `Trade price: ₹${tradePrice.toFixed(2)}/unit · New avg purchase price: ₹${nextAvg.toFixed(2)}/unit (${nextUnits} units total)`;
+                          }
+                          return `Trade price: ₹${tradePrice.toFixed(2)}/unit`;
+                        })()}
+                      </p>
                     </div>
                   )}
                   </>

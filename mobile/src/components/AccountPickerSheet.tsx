@@ -304,9 +304,9 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
       }}
       title={
         step === 'create'
-          ? 'New account or category'
+          ? 'New ledger'
           : step === 'category'
-            ? 'Choose category'
+            ? 'Choose ledger group'
             : title
       }
       description={
@@ -322,7 +322,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
       {step === 'category' ? (
         <View style={styles.body}>
           <TextField
-            placeholder="Search or enter custom category…"
+            placeholder="Search or enter custom group…"
             value={catQuery}
             onChangeText={setCatQuery}
             icon="search-outline"
@@ -417,11 +417,11 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
             </View>
             <View style={{ gap: space.xs }}>
               <Text variant="caption" tone="muted">
-                Category
+                Ledger group
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Category, ${newSubType}`}
+                accessibilityLabel={`Ledger group, ${newSubType}`}
                 unstable_pressDelay={0}
                 pressRetentionOffset={8}
                 android_ripple={{ color: colors.borderStrong }}
@@ -441,7 +441,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
               >
                 <Ionicons name="pricetags-outline" size={18} color={colors.mutedForeground} />
                 <Text variant="body" style={styles.flex}>
-                  {newSubType || 'Choose category'}
+                  {newSubType || 'Choose group'}
                 </Text>
                 <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
               </Pressable>
@@ -463,7 +463,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
       ) : (
         <View style={styles.body}>
           <TextField
-            placeholder="Search account or category…"
+            placeholder="Search ledger or account…"
             value={query}
             onChangeText={setQuery}
             icon="search-outline"
@@ -557,7 +557,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
           </ScrollView>
 
           <Button
-            label={query.trim() ? `Create “${query.trim()}”` : 'New account or category'}
+            label={query.trim() ? `Create “${query.trim()}”` : 'New ledger'}
             variant="outline"
             icon="add"
             fullWidth

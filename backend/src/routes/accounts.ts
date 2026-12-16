@@ -16,6 +16,41 @@ import { createAccount, updateAccount } from '../services/accounts';
 
 const router = createAsyncRouter();
 
+function computeInvestmentCostState(
+    accountUnits: number | Prisma.Decimal | null,
+    sortedSplits: { amount: bigint; units: Prisma.Decimal | number | null; transaction: { description: string } }[],
+) {
+    const openingTx = sortedSplits.find((s) => s.transaction.description.toLowerCase().includes('opening balance'));
+    let currentUnits = !openingTx && accountUnits ? Number(accountUnits) : 0;
+    let currentCostBasis = 0;
+
+    for (const split of sortedSplits) {
+        let units = split.units ? Number(split.units.toString()) : 0;
+        const amount = Number(split.amount);
+
+        // Legacy Fix: If Opening Balance has no units, use Account.units
+        if (openingTx && split === openingTx && units === 0 && accountUnits) {
+            units = Number(accountUnits);
+        }
+
+        if (units > 0) {
+            currentUnits += units;
+            currentCostBasis += amount;
+        } else if (units < 0) {
+            if (currentUnits > 0) {
+                const avgCost = currentCostBasis / currentUnits;
+                currentCostBasis -= Math.abs(units) * avgCost;
+                currentUnits += units;
+            } else {
+                currentUnits += units;
+            }
+        }
+    }
+
+    const averageBuyPrice = currentUnits > 0 ? currentCostBasis / currentUnits : 0;
+    return { currentUnits, averageBuyPrice };
+}
+
 // Get all accounts
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
@@ -83,41 +118,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
         const accountsWithBalance = accounts.map((acc: Account) => {
             const balance = balanceMap.get(acc.id) ?? BigInt(0);
             const sortedSplits = splitsMap.get(acc.id) ?? [];
-
-            // Check for Opening Balance transaction
-            const openingTx = sortedSplits.find(s => s.transaction.description.toLowerCase().includes('opening balance'));
-
-            // If no Opening Balance transaction exists, but account has initial units (e.g. 0 cost basis), use that as starting point
-            let currentUnits = (!openingTx && acc.units) ? Number(acc.units) : 0;
-            let currentCostBasis = 0;
-
-            for (const split of sortedSplits) {
-                let units = split.units ? Number(split.units.toString()) : 0;
-                const amount = Number(split.amount);
-
-                // Legacy Fix: If Opening Balance has no units, use Account.units
-                if (openingTx && split === openingTx && units === 0 && acc.units) {
-                    units = Number(acc.units);
-                }
-
-                if (units > 0) {
-                    // Buy
-                    currentUnits += units;
-                    currentCostBasis += amount;
-                } else if (units < 0) {
-                    // Sell
-                    if (currentUnits > 0) {
-                        const avgCost = currentCostBasis / currentUnits;
-                        currentCostBasis -= (Math.abs(units) * avgCost);
-                        currentUnits += units; // units is negative
-                    } else {
-                        // Selling short or error state, just adjust units
-                        currentUnits += units;
-                    }
-                }
-            }
-
-            const averageBuyPrice = currentUnits > 0 ? currentCostBasis / currentUnits : 0;
+            const { currentUnits, averageBuyPrice } = computeInvestmentCostState(acc.units, sortedSplits);
 
             // Merge Market Price
             let lastMarketPrice = acc.lastMarketPrice;
@@ -232,9 +233,15 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
             openingPaise,
         });
 
+        const averageBuyPrice =
+            account.units && Number(account.units) > 0 && openingPaise > 0n
+                ? Number(openingPaise) / Number(account.units)
+                : 0;
+
         res.json(serializeAccount({
             ...account,
             balance: openingPaise.toString(),
+            ...(account.symbol || account.units != null ? { averageBuyPrice } : {}),
         }));
     } catch (error) {
         if (error instanceof LedgerError) {
@@ -277,16 +284,32 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
             dueDay,
         });
 
-        // Fetch balance
-        const balanceAggregate = await prisma.transactionSplit.aggregate({
-            where: { accountId: account.id, transaction: { status: 'COMPLETED', deletedAt: null } },
-            _sum: { amount: true },
-        });
+        // Fetch balance and weighted-average purchase state
+        const [balanceAggregate, unitSplits] = await Promise.all([
+            prisma.transactionSplit.aggregate({
+                where: { accountId: account.id, transaction: { status: 'COMPLETED', deletedAt: null } },
+                _sum: { amount: true },
+            }),
+            account.symbol || account.units != null
+                ? prisma.transactionSplit.findMany({
+                      where: { accountId: account.id, transaction: { status: 'COMPLETED', deletedAt: null } },
+                      select: {
+                          id: true,
+                          amount: true,
+                          units: true,
+                          transaction: { select: { date: true, description: true } },
+                      },
+                      orderBy: [{ transaction: { date: 'asc' } }, { id: 'asc' }],
+                  })
+                : Promise.resolve([]),
+        ]);
         const balance = BigInt(balanceAggregate._sum.amount ?? BigInt(0));
+        const unitState = account.symbol || account.units != null ? computeInvestmentCostState(account.units, unitSplits) : null;
 
         res.json(serializeAccount({
             ...account,
             balance: balance.toString(),
+            ...(unitState ? { units: unitState.currentUnits || account.units, averageBuyPrice: unitState.averageBuyPrice } : {}),
         }));
     } catch (error) {
         if (error instanceof LedgerError) {

@@ -32,7 +32,8 @@ export default function AddInvestmentScreen() {
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
   const [units, setUnits] = useState('');
-  const [purchasePrice, setPurchasePrice] = useState('');
+  const [investedAmount, setInvestedAmount] = useState('');
+  const [livePrice, setLivePrice] = useState<number | null>(null);
   const [subType, setSubType] = useState<string>('stock');
   const [lookupMeta, setLookupMeta] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export default function AddInvestmentScreen() {
     try {
       const profile = await lookupSymbol.mutateAsync(cleaned);
       if (!name.trim() && profile.name) setName(profile.name);
-      if (!purchasePrice.trim() && profile.price !== null) setPurchasePrice(profile.price.toFixed(2));
+      setLivePrice(profile.price ?? null);
       const kind = (profile.instrumentType ?? '').toUpperCase();
       if (kind === 'ETF') setSubType('etf');
       else if (kind === 'MUTUALFUND') setSubType('mutual-fund');
@@ -84,42 +85,25 @@ export default function AddInvestmentScreen() {
   };
 
   const handleLookup = async () => {
-    const cleaned = symbol.trim().toUpperCase();
-    if (!cleaned) {
-      setError('Enter a ticker symbol first, e.g. RELIANCE.NS.');
-      return;
-    }
-    setError(null);
-    setLookupMeta(null);
-    try {
-      const profile = await lookupSymbol.mutateAsync(cleaned);
-      if (!name.trim() && profile.name) setName(profile.name);
-      if (!purchasePrice.trim() && profile.price !== null) setPurchasePrice(profile.price.toFixed(2));
-      const kind = (profile.instrumentType ?? '').toUpperCase();
-      if (kind === 'ETF') setSubType('etf');
-      else if (kind === 'MUTUALFUND') setSubType('mutual-fund');
-      else if (kind === 'CRYPTOCURRENCY') setSubType('crypto');
-      else if (kind === 'EQUITY') setSubType('stock');
-      const bits = [profile.exchange, profile.currency, profile.price !== null ? `Last ${profile.price.toFixed(2)}` : null].filter(Boolean);
-      setLookupMeta(bits.length > 0 ? bits.join(' · ') : `Resolved ${profile.symbol}`);
-    } catch (lookupError: unknown) {
-      const msg = (lookupError as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error
-        || (lookupError as Error)?.message
-        || `Could not find "${cleaned}".`;
-      snackbar.show({ message: msg, tone: 'expense' });
-    }
+    await runLookup();
   };
 
   const invested = useMemo(() => {
+    const amt = Number.parseFloat(investedAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return 0n;
+    return decimalToMinor(amt.toFixed(2));
+  }, [investedAmount]);
+
+  const computedPricePerUnit = useMemo(() => {
     const unitCount = Number.parseFloat(units);
-    const price = Number.parseFloat(purchasePrice);
-    if (!Number.isFinite(unitCount) || !Number.isFinite(price)) return 0n;
-    return decimalToMinor((unitCount * price).toFixed(2));
-  }, [units, purchasePrice]);
+    const amt = Number.parseFloat(investedAmount);
+    if (!Number.isFinite(unitCount) || unitCount <= 0 || !Number.isFinite(amt) || amt <= 0) return '';
+    return (amt / unitCount).toFixed(2);
+  }, [units, investedAmount]);
 
   const save = async () => {
     const unitCount = Number.parseFloat(units);
-    const price = Number.parseFloat(purchasePrice);
+    const amt = Number.parseFloat(investedAmount);
     if (!name.trim()) {
       setError('Name the holding, for example Nifty 50 Index Fund.');
       return;
@@ -128,8 +112,8 @@ export default function AddInvestmentScreen() {
       setError('Enter how many units or shares you hold.');
       return;
     }
-    if (!Number.isFinite(price) || price <= 0) {
-      setError('Enter the price you paid per unit.');
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setError('Enter the total amount you invested.');
       return;
     }
     setError(null);
@@ -140,6 +124,7 @@ export default function AddInvestmentScreen() {
         subType,
         symbol: symbol ? symbol.toUpperCase() : undefined,
         units: unitCount,
+        ...(livePrice !== null ? { lastMarketPrice: livePrice } : {}),
         // POST /accounts expects openingBalance in major units (rupees), unlike transaction splits.
         openingBalance: minorToDecimal(invested),
       });
@@ -223,6 +208,7 @@ export default function AddInvestmentScreen() {
               value={symbol}
               onChangeText={(text) => {
                 setSymbol(text.toUpperCase());
+                setLivePrice(null);
                 setLookupMeta(null);
               }}
               placeholder="e.g. RELIANCE.NS"
@@ -241,19 +227,33 @@ export default function AddInvestmentScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
-            <TextField label="Units" value={units} onChangeText={setUnits} keyboardType="decimal-pad" placeholder="0" />
+            <TextField
+              label="Invested amount"
+              value={investedAmount}
+              onChangeText={setInvestedAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              prefix="₹"
+            />
           </View>
           <View style={{ flex: 1 }}>
             <TextField
-              label="Buy price"
-              value={purchasePrice}
-              onChangeText={setPurchasePrice}
+              label="Quantity (units)"
+              value={units}
+              onChangeText={setUnits}
               keyboardType="decimal-pad"
-              placeholder="0.00"
-              amount
+              placeholder="0"
             />
           </View>
         </View>
+        <TextField
+          label="Purchase price / unit (computed)"
+          value={computedPricePerUnit}
+          placeholder="Auto (Amount / Quantity)"
+          prefix="₹"
+          editable={false}
+          hint="Computed from invested amount divided by quantity; later purchases update the average."
+        />
       </Card>
 
       <View style={{ gap: space.sm }}>

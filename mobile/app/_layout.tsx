@@ -36,12 +36,12 @@ import { COLORS, PortalHost, SnackbarProvider, ThemeProvider, useTheme } from '.
 import {
   consumeDeferredSharePayload,
   enqueueSharedPayload,
-  getShareOutcome,
   peekPendingShare,
   startShareIntentListener,
   subscribePendingShare,
   syncPendingShareFromNative,
 } from '../src/services/shareIntent';
+import { shareChatId } from '../src/services/chatHistory';
 
 configureReanimatedLogger({
   level: ReanimatedLogLevel.warn,
@@ -273,17 +273,10 @@ function ShareIntentBridge() {
       });
       return;
     }
-    void getShareOutcome(pending.id).then((outcome) => {
-      if (outcome?.status === 'drafted') {
-        if (pathnameRef.current !== '/(tabs)/transactions') {
-          router.push('/(tabs)/transactions?view=drafts' as never);
-        }
-        return;
-      }
-      if (pathnameRef.current !== '/ai-agent') {
-        router.push('/ai-agent' as never);
-      }
-    });
+    const chatRoute = `/ai-agent?chatId=${encodeURIComponent(shareChatId(pending.id))}&shareId=${encodeURIComponent(pending.id)}`;
+    if (pathnameRef.current !== '/ai-agent') {
+      router.push(chatRoute as never);
+    }
   };
 
   useEffect(() => {

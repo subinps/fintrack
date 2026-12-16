@@ -167,7 +167,7 @@ export default function LedgerOnboardingScreen() {
     useState<OnboardingInvestmentDraft['subType']>('mutual-fund');
   const [invSymbolDraft, setInvSymbolDraft] = useState('');
   const [invUnitsDraft, setInvUnitsDraft] = useState('');
-  const [invPriceDraft, setInvPriceDraft] = useState('');
+  const [invAmountDraft, setInvAmountDraft] = useState('');
 
   const [importing, setImporting] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
@@ -470,7 +470,7 @@ export default function LedgerOnboardingScreen() {
     setInvTypeDraft('mutual-fund');
     setInvSymbolDraft('');
     setInvUnitsDraft('');
-    setInvPriceDraft('');
+    setInvAmountDraft('');
     setInvSheetOpen(true);
   };
 
@@ -481,7 +481,7 @@ export default function LedgerOnboardingScreen() {
     setInvTypeDraft(inv.subType);
     setInvSymbolDraft(inv.symbol);
     setInvUnitsDraft(inv.units);
-    setInvPriceDraft(inv.pricePerUnit);
+    setInvAmountDraft(inv.amount);
     setInvSheetOpen(true);
   };
 
@@ -496,7 +496,7 @@ export default function LedgerOnboardingScreen() {
       subType: invTypeDraft,
       symbol: invSymbolDraft.trim().toUpperCase(),
       units: invUnitsDraft.replace(/,/g, '').trim(),
-      pricePerUnit: invPriceDraft.replace(/,/g, '').trim(),
+      amount: invAmountDraft.replace(/,/g, '').trim(),
     };
     if (editingInvKey) {
       setInvestments((prev) =>
@@ -527,7 +527,7 @@ export default function LedgerOnboardingScreen() {
       subType,
       symbol,
       units: '',
-      pricePerUnit: '',
+      amount: '',
     };
     setInvestments((prev) => [...prev, item]);
     openEditInvSheet(item);
@@ -719,18 +719,16 @@ export default function LedgerOnboardingScreen() {
 
       for (const inv of validInvestments) {
         const unitsNum = Number(inv.units.replace(/,/g, '').trim());
-        const priceNum = Number(inv.pricePerUnit.replace(/,/g, '').trim());
+        const amtNum = Number(inv.amount.replace(/,/g, '').trim());
         const hasUnits = Number.isFinite(unitsNum) && unitsNum > 0;
-        const hasPrice = Number.isFinite(priceNum) && priceNum > 0;
-        const estValue = hasUnits && hasPrice ? unitsNum * priceNum : hasPrice ? priceNum : 0;
+        const hasAmt = Number.isFinite(amtNum) && amtNum > 0;
         await createSafe({
           name: inv.name.trim(),
           type: 'ASSET',
           subType: inv.subType,
           symbol: inv.symbol.trim().toUpperCase() || undefined,
           units: hasUnits ? unitsNum : undefined,
-          lastMarketPrice: hasPrice ? priceNum : undefined,
-          openingBalance: estValue > 0 ? String(estValue) : undefined,
+          openingBalance: hasAmt ? String(amtNum) : undefined,
         });
       }
 
@@ -1251,18 +1249,14 @@ export default function LedgerOnboardingScreen() {
                     <Card padding={0}>
                       {investments.map((inv, idx) => {
                         const unitsNum = Number(inv.units || 0);
-                        const priceNum = Number(inv.pricePerUnit || 0);
-                        const totalVal =
-                          unitsNum > 0 && priceNum > 0
-                            ? unitsNum * priceNum
-                            : priceNum > 0
-                              ? priceNum
-                              : 0;
+                        const totalVal = Number(inv.amount || 0);
+                        const unitPrice =
+                          unitsNum > 0 && totalVal > 0 ? totalVal / unitsNum : null;
                         return (
                           <ListItem
                             key={inv.key}
                             title={inv.name || 'Untitled holding'}
-                            subtitle={`${INV_TYPE_LABELS[inv.subType]}${inv.symbol ? ` · ${inv.symbol}` : ''}${unitsNum > 0 ? ` · ${unitsNum} units` : ''}`}
+                            subtitle={`${INV_TYPE_LABELS[inv.subType]}${inv.symbol ? ` · ${inv.symbol}` : ''}${unitsNum > 0 ? ` · ${unitsNum} units` : ''}${unitPrice !== null ? ` · ₹${unitPrice.toFixed(2)}/u` : ''}`}
                             icon="trending-up-outline"
                             iconTone={colors.investments}
                             divider={idx < investments.length - 1}
@@ -1649,22 +1643,36 @@ export default function LedgerOnboardingScreen() {
           <View style={styles.twoCol}>
             <TextField
               containerStyle={{ flex: 1 }}
-              label="Units"
+              label="Invested amount"
+              placeholder="0"
+              prefix={currencySymbol}
+              keyboardType="decimal-pad"
+              value={invAmountDraft}
+              onChangeText={setInvAmountDraft}
+            />
+            <TextField
+              containerStyle={{ flex: 1 }}
+              label="Quantity (units)"
               placeholder="0"
               keyboardType="decimal-pad"
               value={invUnitsDraft}
               onChangeText={setInvUnitsDraft}
             />
-            <TextField
-              containerStyle={{ flex: 1 }}
-              label="Avg price / value"
-              placeholder="0"
-              prefix={currencySymbol}
-              keyboardType="decimal-pad"
-              value={invPriceDraft}
-              onChangeText={setInvPriceDraft}
-            />
           </View>
+          <TextField
+            label="Purchase price / unit (computed)"
+            prefix={currencySymbol}
+            placeholder="Auto (Amount / Quantity)"
+            editable={false}
+            value={(() => {
+              const u = Number(invUnitsDraft.replace(/,/g, '').trim());
+              const amt = Number(invAmountDraft.replace(/,/g, '').trim());
+              return Number.isFinite(u) && u > 0 && Number.isFinite(amt) && amt > 0
+                ? (amt / u).toFixed(2)
+                : '';
+            })()}
+            hint="Computed automatically: Purchase price x Quantity = Invested amount."
+          />
         </View>
       </Sheet>
     </Screen>

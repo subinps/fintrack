@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from './secureStore';
 import { clearTokens } from './api';
 import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
+import { clearChatThreads } from '../services/chatHistory';
 import { wipeLocalStore } from '../services/local/store';
 import { clearHomeWidgets } from '../services/widgets';
 
@@ -23,6 +24,7 @@ const SESSION_DOCUMENT_FILES = [
   'fynd_claimed_shares.json',
   'fynd_deferred_shares.json',
   'fynd_share_history.json',
+  'fynd_chat_threads.json',
 ] as const;
 
 /**
@@ -49,7 +51,10 @@ export async function clearClientSessionAndCache(
   );
 
   if (clearAiSecrets || wipePreferences) {
-    await clearHomeWidgets().catch(() => undefined);
+    await Promise.allSettled([
+      clearHomeWidgets(),
+      clearChatThreads(),
+    ]);
     if (Platform.OS !== 'web') {
       const docsDir = FileSystem.documentDirectory;
       if (docsDir) {
