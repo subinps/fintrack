@@ -31,6 +31,7 @@ import {
 import { useAuth } from '../../src/context/AuthContext';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { useGetAccounts } from '../../src/hooks/useQueries';
 import {
   type BudgetStatus,
@@ -93,6 +94,7 @@ function PlanScreenContent() {
 
   const [tab, setTab] = useState<Tab>('BUDGETS');
   const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
+  const { swipeNextTab: goNextBottomTab, swipePrevTab: goPrevBottomTab } = useTabNavigation('plan');
 
   const selectTab = (next: Tab) => {
     if (next === tab) return;
@@ -104,6 +106,8 @@ function PlanScreenContent() {
     const idx = PLAN_TABS.indexOf(tab);
     if (idx < PLAN_TABS.length - 1) {
       selectTab(PLAN_TABS[idx + 1]);
+    } else {
+      goNextBottomTab?.();
     }
   };
 
@@ -111,6 +115,8 @@ function PlanScreenContent() {
     const idx = PLAN_TABS.indexOf(tab);
     if (idx > 0) {
       selectTab(PLAN_TABS[idx - 1]);
+    } else {
+      goPrevBottomTab?.();
     }
   };
   const [newPlanOpen, setNewPlanOpen] = useState(false);
@@ -208,8 +214,8 @@ function PlanScreenContent() {
       }
       refreshing={refreshing}
       onRefresh={onRefresh}
-      onSwipeLeft={swipeNextTab}
-      onSwipeRight={swipePrevTab}
+      onSwipeLeft={tab !== 'BILLS' || goNextBottomTab ? swipeNextTab : undefined}
+      onSwipeRight={tab !== 'BUDGETS' || goPrevBottomTab ? swipePrevTab : undefined}
     >
       <Card
         entering
@@ -871,7 +877,7 @@ function PlanScreenContent() {
 
 export default function PlanScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="plan">
       <PlanScreenContent />
     </TabScene>
   );

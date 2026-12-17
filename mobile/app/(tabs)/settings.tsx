@@ -28,6 +28,7 @@ import { selectionHaptic } from '../../src/lib/haptics';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import { HUB_GROUP_META, HUB_SCREENS } from '../../src/lib/navigationLayout';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 
 type HubSection = 'SETTINGS' | 'TOOLS';
 
@@ -53,6 +54,7 @@ function SettingsScreenContent() {
   const { data: pushPrefsData } = usePushPreferences();
   const { data: usage } = useAttachmentUsage();
   const pushPrefs = pushPrefsData ?? DEFAULT_PUSH_PREFERENCES;
+  const { swipePrevTab } = useTabNavigation('settings');
 
   const {
     colors,
@@ -366,6 +368,14 @@ function SettingsScreenContent() {
       onRefresh={() => {
         if (!isLocalMode) void refetchUser();
       }}
+      onSwipeLeft={!isSearching && tab === 'SETTINGS' ? () => switchSection('TOOLS') : undefined}
+      onSwipeRight={
+        !isSearching
+          ? tab === 'TOOLS'
+            ? () => switchSection('SETTINGS')
+            : swipePrevTab
+          : undefined
+      }
       right={
         <Button
           label="Customize"
@@ -682,7 +692,7 @@ function SettingsScreenContent() {
 
 export default function SettingsScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="settings">
       <SettingsScreenContent />
     </TabScene>
   );

@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
 import { motion } from './tokens';
+import { buildSpatialTabSequence, consumeTabSlideDirection } from '../lib/tabNavigation';
 
 const TabFocusContext = createContext<boolean>(true);
 const InsideTabContext = createContext<boolean>(false);
@@ -30,21 +31,28 @@ export function TabFocusProvider({ focused, children }: { focused: boolean; chil
 }
 
 /**
- * Marks a tab page's accessibility visibility inside the native tab navigator
- * and runs a lightweight GPU entrance when switching back into focus.
+ * Marks a tab page's accessibility visibility inside the tab navigator and runs a
+ * crisp directional horizontal glide matching swipe/tap direction.
  */
-export function TabScene({ children }: { children: React.ReactNode }) {
+export function TabScene({ routeName, children }: { routeName?: string; children: React.ReactNode }) {
   const ctxFocused = useContext(TabFocusContext);
   const navigation = useContext(NavigationContext);
-  const { reduceMotion } = useTheme();
+  const { reduceMotion, screenWidth, tabLayout, enabledModules } = useTheme();
   const focused = navigation ? navigation.isFocused() : ctxFocused;
+  const resolvedRoute =
+    routeName ??
+    (navigation && typeof (navigation as { getState?: () => { routes?: Array<{ name?: string }>; index?: number } }).getState === 'function'
+      ? (() => {
+          const st = (navigation as { getState: () => { routes?: Array<{ name?: string }>; index?: number } }).getState();
+          return st?.routes?.[st.index ?? 0]?.name;
+        })()
+      : undefined);
 
   const hasMountedFocusedRef = useRef(false);
   const prevFocusedRef = useRef(focused);
 
   const opacity = useSharedValue(1);
-  const translateY = useSharedValue(0);
-  const scale = useSharedValue(1);
+  const translateX = useSharedValue(0);
 
   useEffect(() => {
     const wasFocused = prevFocusedRef.current;
@@ -52,34 +60,33 @@ export function TabScene({ children }: { children: React.ReactNode }) {
 
     if (reduceMotion) {
       cancelAnimation(opacity);
-      cancelAnimation(translateY);
-      cancelAnimation(scale);
+      cancelAnimation(translateX);
       opacity.value = 1;
-      translateY.value = 0;
-      scale.value = 1;
+      translateX.value = 0;
       return;
     }
 
     if (focused && (!wasFocused || !hasMountedFocusedRef.current)) {
+      const sequence = buildSpatialTabSequence(tabLayout, enabledModules);
+      const dir = resolvedRoute ? consumeTabSlideDirection(resolvedRoute, sequence) : 'none';
       const isInitial = !hasMountedFocusedRef.current;
       hasMountedFocusedRef.current = true;
-      if (isInitial) return;
+      if (isInitial && dir === 'none') return;
 
       cancelAnimation(opacity);
-      cancelAnimation(translateY);
-      cancelAnimation(scale);
-      opacity.value = 0.84;
-      translateY.value = 6;
-      scale.value = 0.992;
-      opacity.value = withTiming(1, { duration: 190, easing: EASE_OUT });
-      translateY.value = withSpring(0, motion.navSpring);
-      scale.value = withSpring(1, motion.navSpring);
+      cancelAnimation(translateX);
+
+      const shift = Math.min(64, Math.max(32, screenWidth * 0.14));
+      translateX.value = dir === 'next' ? shift : dir === 'prev' ? -shift : 0;
+      opacity.value = dir === 'none' ? 0.92 : 0.72;
+      opacity.value = withTiming(1, { duration: 155, easing: EASE_OUT });
+      translateX.value = withSpring(0, motion.navSpring);
     }
-  }, [focused, reduceMotion, opacity, translateY, scale]);
+  }, [focused, reduceMotion, resolvedRoute, screenWidth, tabLayout, enabledModules, opacity, translateX]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
-    transform: [{ translateY: translateY.value }, { scale: scale.value }],
+    transform: [{ translateX: translateX.value }],
   }));
 
   return (

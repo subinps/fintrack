@@ -23,6 +23,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts, useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
 import { useAddSplitSettlement, useSplitPeople, type SplitPerson } from '../../src/hooks/useSplits';
@@ -35,6 +36,7 @@ const DEBT_MODES: readonly Mode[] = ['DEBT', 'RECEIVABLE', 'PEOPLE'];
 function DebtsScreenContent() {
   const router = useRouter();
   const { colors, currency, locale, enabledModules } = useTheme();
+  const { goToTab, swipeNextTab: goNextBottomTab, swipePrevTab: goPrevBottomTab } = useTabNavigation('debts');
   const wealthOptions = [
     { value: 'ACCOUNTS', label: 'Accounts' },
     ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
@@ -58,11 +60,13 @@ function DebtsScreenContent() {
   const swipeNextMode = () => {
     const idx = DEBT_MODES.indexOf(mode);
     if (idx < DEBT_MODES.length - 1) selectMode(DEBT_MODES[idx + 1]);
+    else goNextBottomTab?.();
   };
 
   const swipePrevMode = () => {
     const idx = DEBT_MODES.indexOf(mode);
     if (idx > 0) selectMode(DEBT_MODES[idx - 1]);
+    else goPrevBottomTab?.();
   };
 
   const debts = useGetDebts();
@@ -145,8 +149,8 @@ function DebtsScreenContent() {
       eyebrow="Owed both ways"
       refreshing={debts.isRefetching || receivables.isRefetching || people.isRefetching}
       onRefresh={onRefresh}
-      onSwipeLeft={swipeNextMode}
-      onSwipeRight={swipePrevMode}
+      onSwipeLeft={mode !== 'PEOPLE' || goNextBottomTab ? swipeNextMode : undefined}
+      onSwipeRight={mode !== 'DEBT' || goPrevBottomTab ? swipePrevMode : undefined}
       headerExtra={
         <View style={{ gap: space.md }}>
           {wealthOptions.length > 1 ? (
@@ -154,8 +158,8 @@ function DebtsScreenContent() {
               variant="tabs"
               value="DEBTS"
               onChange={(next) => {
-                if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
-                else if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
+                if (next === 'ACCOUNTS') goToTab('accounts');
+                else if (next === 'INVESTMENTS') goToTab('investments');
               }}
               accessibilityLabel="Wealth sections"
               options={wealthOptions}
@@ -456,7 +460,7 @@ function DebtsScreenContent() {
 
 export default function DebtsScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="debts">
       <DebtsScreenContent />
     </TabScene>
   );

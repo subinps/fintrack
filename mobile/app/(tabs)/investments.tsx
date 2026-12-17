@@ -28,6 +28,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space } from '../../src/design-system/tokens';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
 import { usePortfolioAnalytics } from '../../src/hooks/useFinance';
 import { useRefreshAllPrices, useCachedMarketData } from '../../src/hooks/useMarketData';
@@ -59,6 +60,7 @@ function typeLabel(subType?: string) {
 function InvestmentsScreenContent() {
   const router = useRouter();
   const { colors, dark, locale, screenWidth, enabledModules } = useTheme();
+  const { goToTab, swipeNextTab, swipePrevTab } = useTabNavigation('investments');
   const compact = screenWidth < 360;
   const wealthOptions = [
     { value: 'ACCOUNTS', label: 'Accounts' },
@@ -202,6 +204,8 @@ function InvestmentsScreenContent() {
       eyebrow="Investments"
       refreshing={busy || isRefetching}
       onRefresh={onRefresh}
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
       right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
       headerExtra={
         <View style={{ gap: space.md }}>
@@ -210,8 +214,8 @@ function InvestmentsScreenContent() {
               variant="tabs"
               value="INVESTMENTS"
               onChange={(next) => {
-                if (next === 'ACCOUNTS') router.navigate('/(tabs)/accounts');
-                else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
+                if (next === 'ACCOUNTS') goToTab('accounts');
+                else if (next === 'DEBTS') goToTab('debts');
               }}
               accessibilityLabel="Wealth sections"
               options={wealthOptions}
@@ -349,7 +353,7 @@ function InvestmentsScreenContent() {
 
 export default function InvestmentsScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="investments">
       <InvestmentsScreenContent />
     </TabScene>
   );

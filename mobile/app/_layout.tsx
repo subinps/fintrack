@@ -325,12 +325,12 @@ function Shell() {
       | 'none'
       | 'default'
       | 'slide_from_bottom',
-    animationDuration: 300,
+    animationDuration: 240,
     gestureEnabled: true,
   };
   const fadeBottomOptions = {
     animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 260,
+    animationDuration: 210,
   };
 
   return (
@@ -346,7 +346,7 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 310,
+            animationDuration: 240,
             gestureEnabled: Platform.OS === 'ios',
             fullScreenGestureEnabled: Platform.OS === 'ios',
           }}

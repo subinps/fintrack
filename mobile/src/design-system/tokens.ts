@@ -565,8 +565,8 @@ export const motion = {
   easeEmphasized: [0.2, 0, 0, 1] as const,
   spring: { damping: 20, stiffness: 260, mass: 0.88 },
   softSpring: { damping: 24, stiffness: 200, mass: 0.92 },
-  pressSpring: { damping: 24, stiffness: 420, mass: 0.7 },
-  navSpring: { damping: 26, stiffness: 300, mass: 0.85 },
+  pressSpring: { damping: 22, stiffness: 460, mass: 0.65 },
+  navSpring: { damping: 28, stiffness: 360, mass: 0.78 },
   sheetSpring: { damping: 28, stiffness: 310, mass: 0.85 },
 } as const;
 

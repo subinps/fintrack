@@ -16,6 +16,7 @@ import { Text, computeScaledFontMetrics, useTheme } from '../../src/design-syste
 import { alpha, space, motion } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
+import { buildSpatialTabSequence, markTabTransition } from '../../src/lib/tabNavigation';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTransactionDrafts } from '../../src/hooks/useQueries';
 import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
@@ -154,7 +155,7 @@ const TabBarButton = React.memo(function TabBarButton({
 });
 
 function FyndTabBar({ state, navigation }: BottomTabBarProps) {
-  const { colors, tabLayout } = useTheme();
+  const { colors, tabLayout, enabledModules } = useTheme();
   const { token, isLocalMode } = useAuth();
   const draftsQuery = useTransactionDrafts({ enabled: Boolean(token || isLocalMode) });
   const { count: accountProposalCount } = useDraftAccountProposals();
@@ -198,6 +199,12 @@ function FyndTabBar({ state, navigation }: BottomTabBarProps) {
                   canPreventDefault: true,
                 });
                 if (!event.defaultPrevented && currentRouteName !== routeName) {
+                  markTabTransition(
+                    currentRouteName,
+                    routeName,
+                    undefined,
+                    buildSpatialTabSequence(tabLayout, enabledModules),
+                  );
                   navigation.navigate(routeName as never);
                 }
               }}
@@ -220,7 +227,7 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         lazy: true,
-        freezeOnBlur: true,
+        freezeOnBlur: false,
         animation: 'none',
         sceneStyle: { backgroundColor: colors.background },
       }}

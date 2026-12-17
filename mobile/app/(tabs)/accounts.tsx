@@ -24,6 +24,7 @@ import {
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space } from '../../src/design-system/tokens';
 import { useGetBankAccounts, type Account } from '../../src/hooks/useQueries';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { minor, sumPaise, type Paise } from '../../src/lib/money';
 
 const LABELS: Record<string, string> = {
@@ -50,6 +51,7 @@ type Row =
 function AccountsScreenContent() {
   const router = useRouter();
   const { colors, dark, enabledModules } = useTheme();
+  const { goToTab, swipeNextTab, swipePrevTab } = useTabNavigation('accounts');
   const wealthOptions = [
     { value: 'ACCOUNTS', label: 'Accounts' },
     ...(enabledModules.investments ? [{ value: 'INVESTMENTS', label: 'Investments' }] : []),
@@ -101,6 +103,8 @@ function AccountsScreenContent() {
       eyebrow="Liquidity"
       refreshing={isRefetching}
       onRefresh={onRefresh}
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
       headerExtra={
         <View style={{ gap: space.md }}>
           {wealthOptions.length > 1 ? (
@@ -108,8 +112,8 @@ function AccountsScreenContent() {
               variant="tabs"
               value="ACCOUNTS"
               onChange={(next) => {
-                if (next === 'INVESTMENTS') router.navigate('/(tabs)/investments');
-                else if (next === 'DEBTS') router.navigate('/(tabs)/debts');
+                if (next === 'INVESTMENTS') goToTab('investments');
+                else if (next === 'DEBTS') goToTab('debts');
               }}
               accessibilityLabel="Wealth sections"
               options={wealthOptions}
@@ -212,7 +216,7 @@ function AccountsScreenContent() {
 
 export default function AccountsScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="accounts">
       <AccountsScreenContent />
     </TabScene>
   );

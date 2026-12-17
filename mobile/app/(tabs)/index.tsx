@@ -43,6 +43,7 @@ import { readLedgerOnboarded } from '../../src/features/onboarding/starterData';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { useSplitInvites } from '../../src/hooks/useSplits';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
@@ -101,6 +102,7 @@ function HomeScreenContent() {
   } = useTheme();
 
   const { isLocalMode } = useAuth();
+  const { swipeNextTab, swipePrevTab } = useTabNavigation('index');
   const accounts = useGetAccounts();
   const splitInvites = useSplitInvites(enabledModules.splits && !isLocalMode);
   const points = useNetWorthPoints();
@@ -925,6 +927,8 @@ function HomeScreenContent() {
       title="Overview"
       subtitle={new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
       refreshing={accounts.isRefetching || transactions.isRefetching || timeline.isRefetching}
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
       onRefresh={() => {
         void Promise.all([
           accounts.refetch(),
@@ -1116,7 +1120,7 @@ const styles = StyleSheet.create({
 
 export default function HomeScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="index">
       <HomeScreenContent />
     </TabScene>
   );

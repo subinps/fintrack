@@ -36,6 +36,7 @@ import {
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
+import { useTabNavigation } from '../../src/lib/tabNavigation';
 import {
   type Transaction,
   transactionAmount,
@@ -87,6 +88,7 @@ function ActivityScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
   const { colors, dark, shadow, currency, locale, screenWidth } = useTheme();
+  const { swipeNextTab, swipePrevTab } = useTabNavigation('transactions');
   const { height: windowHeight } = useWindowDimensions();
   const compact = screenWidth < 360;
   const symbol = currencySymbol(currency, locale);
@@ -342,6 +344,8 @@ function ActivityScreenContent() {
       subtitle={`${rows.length} ${rows.length === 1 ? 'entry' : 'entries'} · ${periodLabel}`}
       refreshing={feed.isRefetching}
       onRefresh={() => void feed.refetch()}
+      onSwipeLeft={swipeNextTab}
+      onSwipeRight={swipePrevTab}
       scroll={false}
       right={
         <>
@@ -754,7 +758,7 @@ function ActivityScreenContent() {
 
 export default function TransactionsScreen() {
   return (
-    <TabScene>
+    <TabScene routeName="transactions">
       <ActivityScreenContent />
     </TabScene>
   );
