@@ -40,4 +40,32 @@ describe('SEC-23 / PERF-02 dependency hygiene, dead native code removal, and wor
       expect(maj > 1 || (maj === 1 && min >= 21)).toBe(true);
     }
   });
+
+  it('triggers apk-build on any mobile push and gates mobile-ota to JS-supported pushes with SHA-pinned actions', () => {
+    const repoRoot = path.resolve(__dirname, '../../../..');
+    const apkSrc = fs.readFileSync(path.join(repoRoot, '.github/workflows/apk-build.yml'), 'utf8');
+    const otaSrc = fs.readFileSync(path.join(repoRoot, '.github/workflows/mobile-ota.yml'), 'utf8');
+
+    // Every third-party action remains pinned to a 40-char commit SHA and read-only contents permission
+    for (const src of [apkSrc, otaSrc]) {
+      expect(src).toMatch(/permissions:\s*\n\s*contents:\s*read/);
+      const usesMatches = [...src.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
+      expect(usesMatches.length).toBeGreaterThan(0);
+      for (const action of usesMatches) {
+        expect(action).toMatch(/@[0-9a-f]{40}$/);
+      }
+    }
+
+    // apk-build triggers on any mobile/** push to main and falls back to prod-apk on push
+    expect(apkSrc).toContain('"mobile/**"');
+    expect(apkSrc).toContain('".github/workflows/apk-build.yml"');
+    expect(apkSrc).toContain("BUILD_TYPE: ${{ inputs.buildType || 'prod-apk' }}");
+    expect(apkSrc).toContain("(inputs.buildType || 'prod-apk') == 'prod-apk'");
+
+    // mobile-ota triggers on mobile/** pushes and skips ota job when native files changed
+    expect(otaSrc).toContain('"mobile/**"');
+    expect(otaSrc).toContain('needs: detect');
+    expect(otaSrc).toContain("if: needs.detect.outputs.should_run == 'true'");
+    expect(otaSrc).toContain('should_run=false');
+  });
 });

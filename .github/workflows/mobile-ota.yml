@@ -1,6 +1,12 @@
 name: Mobile OTA Update
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-ota.yml"
   workflow_dispatch:
     inputs:
       channel:
@@ -30,8 +36,67 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mobile-ota-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - name: Checkout repository to classify mobile changes
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify changes as JS-only vs native
+        id: check
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "reason=manual workflow_dispatch" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BEFORE="${{ github.event.before }}"
+          AFTER="${{ github.sha }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            if git rev-parse "${AFTER}^" >/dev/null 2>&1; then
+              CHANGED="$(git diff --name-only "${AFTER}^" "$AFTER" -- mobile/ .github/workflows/apk-build.yml .github/workflows/mobile-ota.yml)"
+            else
+              CHANGED="$(git diff-tree --no-commit-id --name-only -r "$AFTER" -- mobile/ .github/workflows/apk-build.yml .github/workflows/mobile-ota.yml)"
+            fi
+          else
+            CHANGED="$(git diff --name-only "$BEFORE" "$AFTER" -- mobile/ .github/workflows/apk-build.yml .github/workflows/mobile-ota.yml)"
+          fi
+
+          echo "Changed files:"
+          printf '%s\n' "$CHANGED"
+
+          NATIVE_RE='^(mobile/(app\.json|app\.config\.|eas\.json|package(-lock)?\.json|google-services\.json|plugins/|patches/|android/|ios/|assets/(icon|adaptive-icon|splash-icon)\.png)|\.github/workflows/apk-build\.yml)'
+          if printf '%s\n' "$CHANGED" | grep -Eq "$NATIVE_RE"; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "reason=native-affecting mobile changes detected (APK build handles release)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "$CHANGED" | grep -Ev '^(mobile/.*\.md|mobile/\.env\.example|)$' | grep -q .; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "reason=JS-only mobile changes detected" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_run=false" >> "$GITHUB_OUTPUT"
+          echo "reason=no runtime mobile changes detected" >> "$GITHUB_OUTPUT"
+
   ota:
+    needs: detect
+    if: needs.detect.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
