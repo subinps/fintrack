@@ -581,7 +581,8 @@ describe('net worth history', () => {
     });
 
     it('rebuilds daily points from completed transactions even when no prior snapshots exist', async () => {
-        const fresh = await createTestUser('nw-daily-ledger');
+        const fresh = await createUser('nw-daily-ledger');
+        await chartOfAccounts(fresh);
         const opening = await prisma.transaction.create({
             data: {
                 userId: fresh.id,
