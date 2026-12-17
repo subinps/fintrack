@@ -15,6 +15,7 @@ import {
 import { space } from '../../src/design-system/tokens';
 import {
   DEFAULT_NOTIFICATION_KEYWORDS,
+  findMatchingKeyword,
   loadNotificationFilterSettings,
   parseKeywordList,
   saveNotificationFilterSettings,
@@ -29,6 +30,7 @@ export default function KeywordFilterSettingsScreen() {
   const [keywordList, setKeywordList] = useState<string[]>([...DEFAULT_NOTIFICATION_KEYWORDS]);
   const [keywordFilterEnabled, setKeywordFilterEnabled] = useState(true);
   const [newKeywordDraft, setNewKeywordDraft] = useState('');
+  const [sampleAlertText, setSampleAlertText] = useState('');
 
   useEffect(() => {
     void loadNotificationFilterSettings().then((saved) => {
@@ -68,16 +70,26 @@ export default function KeywordFilterSettingsScreen() {
   };
 
   const handleRemove = async (word: string) => {
+    const nextList = keywordList.filter((item) => item !== word);
     await persistKeywords(
-      keywordList.filter((item) => item !== word),
-      keywordFilterEnabled,
+      nextList,
+      nextList.length > 0 ? keywordFilterEnabled : false,
     );
+    if (nextList.length === 0 && keywordFilterEnabled) {
+      snackbar.show({ message: 'All keywords removed - filter turned off' });
+    }
   };
 
   const extraSuggested = useMemo(
     () => SUGGESTED_EXTRA_KEYWORDS.filter((kw) => !keywordList.includes(kw)),
     [keywordList],
   );
+
+  const sampleMatch = useMemo(() => {
+    if (!sampleAlertText.trim()) return null;
+    if (!keywordFilterEnabled || keywordList.length === 0) return '__all__';
+    return findMatchingKeyword(sampleAlertText, keywordList);
+  }, [sampleAlertText, keywordFilterEnabled, keywordList]);
 
   return (
     <Screen
@@ -190,6 +202,37 @@ export default function KeywordFilterSettingsScreen() {
           </Card>
         </View>
       ) : null}
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader title="Test your filter" />
+        <Card padding={space.lg} style={{ gap: space.sm }}>
+          <TextField
+            label="Sample bank or UPI alert"
+            value={sampleAlertText}
+            onChangeText={setSampleAlertText}
+            placeholder="Paste an alert like: Rs. 450 debited via UPI to Zomato"
+            multiline
+          />
+          {sampleAlertText.trim() ? (
+            <Chip
+              label={
+                sampleMatch === '__all__'
+                  ? 'Filter off - all selected app alerts capture'
+                  : sampleMatch
+                    ? `Matched keyword: "${sampleMatch}"`
+                    : 'Blocked - no active keyword matched'
+              }
+              icon={sampleMatch ? 'checkmark-circle-outline' : 'close-circle-outline'}
+              compact
+              tone={sampleMatch ? colors.income : colors.expense}
+            />
+          ) : (
+            <Text variant="caption" tone="muted">
+              Check right here whether an alert text passes your keyword filter before waiting for a live notification.
+            </Text>
+          )}
+        </Card>
+      </View>
     </Screen>
   );
 }

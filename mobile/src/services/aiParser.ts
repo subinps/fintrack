@@ -5,6 +5,11 @@ import {
   type AiEngineId,
 } from './aiProviders';
 import { runMobileAgentTurn, type MobileExecutedTool } from './aiAgent';
+import {
+  extractNotificationContent,
+  loadNotificationFilterSettings,
+  shouldCaptureNotification,
+} from './notificationFilter';
 import { NotificationStore } from './notificationStore';
 import { AutomationHistoryService } from './automationHistory';
 import {
@@ -46,6 +51,61 @@ export interface QueueAutoRunResult {
   accountProposalCount: number;
   createdTransactionIds: number[];
   reply: string;
+}
+
+export function isTransientNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    const raw = String(error ?? '').toLowerCase();
+    return raw.includes('network error') || raw.includes('network request failed') || raw.includes('timed out');
+  }
+  const err = error as { code?: unknown; message?: unknown; response?: { status?: number } };
+  const status = typeof err.response?.status === 'number' ? err.response.status : undefined;
+  if (status && (status === 408 || status === 429 || status >= 502)) return true;
+  if (status && status >= 400 && status < 500) return false;
+  const code = typeof err.code === 'string' ? err.code.toUpperCase() : '';
+  if (code === 'ERR_NETWORK' || code === 'ECONNABORTED' || code === 'ECONNRESET' || code === 'ETIMEDOUT') {
+    return true;
+  }
+  const msg = typeof err.message === 'string' ? err.message.toLowerCase() : '';
+  return (
+    msg.includes('network error') ||
+    msg.includes('network request failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('socket') ||
+    msg.includes('econnreset') ||
+    msg.includes('aborted')
+  );
+}
+
+export function describeAiProcessingError(error: unknown): string {
+  if (isTransientNetworkError(error)) {
+    return 'Network unavailable during background capture; alert kept in queue to retry automatically.';
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  return 'Auto-draft queued for manual review.';
+}
+
+export async function withNetworkRetry<T>(
+  fn: () => Promise<T>,
+  delaysMs: readonly number[] = [1500, 3000],
+): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt >= delaysMs.length || !isTransientNetworkError(error)) {
+        throw error;
+      }
+      const waitMs = delaysMs[attempt];
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
 }
 
 export async function getAutoProcessNotificationsEnabled(): Promise<boolean> {
@@ -190,6 +250,7 @@ let queuePromise: Promise<QueueAutoRunResult> | null = null;
  */
 export async function runAgenticQueueProcessing(options?: {
   notificationIds?: string[];
+  respectFilter?: boolean;
   onStatus?: (status: string) => void;
 }): Promise<QueueAutoRunResult> {
   if (queuePromise) return queuePromise;
@@ -197,9 +258,43 @@ export async function runAgenticQueueProcessing(options?: {
   const task = (async (): Promise<QueueAutoRunResult> => {
     const allPending = await NotificationStore.getPending();
     const idFilter = options?.notificationIds ? new Set(options.notificationIds) : null;
-    const toProcess = idFilter
+    let toProcess = idFilter
       ? allPending.filter((entry) => idFilter.has(entry.id))
       : allPending;
+
+    if (options?.respectFilter && !idFilter && toProcess.length > 0) {
+      const [whitelistedApps, ignoredApps, filterSettings] = await Promise.all([
+        NotificationStore.getWhitelistedApps(),
+        NotificationStore.getIgnoredApps(),
+        loadNotificationFilterSettings(),
+      ]);
+      const staleIds: string[] = [];
+      const kept: typeof toProcess = [];
+      for (const entry of toProcess) {
+        const extracted = entry.fullData
+          ? extractNotificationContent(entry.fullData)
+          : { packageName: entry.packageName, title: entry.title, text: entry.text, subText: '' };
+        const check = shouldCaptureNotification({
+          packageName: extracted.packageName || entry.packageName,
+          title: extracted.title || entry.title,
+          text: extracted.text || entry.text,
+          subText: extracted.subText,
+          whitelistedPackages: whitelistedApps.map((a) => a.packageName),
+          ignoredPackages: ignoredApps,
+          keywords: filterSettings.keywords,
+          keywordFilterEnabled: filterSettings.keywordFilterEnabled,
+        });
+        if (check.capture) {
+          kept.push(entry);
+        } else {
+          staleIds.push(entry.id);
+        }
+      }
+      if (staleIds.length > 0) {
+        await NotificationStore.removePending(staleIds);
+      }
+      toProcess = kept;
+    }
 
     if (toProcess.length === 0) {
       return {
@@ -211,15 +306,17 @@ export async function runAgenticQueueProcessing(options?: {
       };
     }
 
-    const result = await processNotificationsWithAgenticAi(
-      toProcess.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-        text: entry.text,
-        timestamp: entry.timestamp,
-        appName: entry.appName,
-      })),
-      options?.onStatus,
+    const result = await withNetworkRetry(() =>
+      processNotificationsWithAgenticAi(
+        toProcess.map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          text: entry.text,
+          timestamp: entry.timestamp,
+          appName: entry.appName,
+        })),
+        options?.onStatus,
+      ),
     );
 
     const hasWriteFailure =

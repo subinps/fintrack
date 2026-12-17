@@ -1,0 +1,42 @@
+diff --git a/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListener.java b/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListener.java
+index 3fd4647..e6bbbb8 100644
+--- a/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListener.java
++++ b/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListener.java
+@@ -28,15 +28,21 @@ public class RNAndroidNotificationListener extends NotificationListenerService {
+         Intent serviceIntent = new Intent(context, RNAndroidNotificationListenerHeadlessJsTaskService.class);
+ 
+         RNNotification notification = new RNNotification(context, sbn);
++        notification.icon = "";
++        notification.iconLarge = "";
++        notification.image = "";
+ 
+         Gson gson = new Gson();
+         String serializedNotification = gson.toJson(notification);
+ 
+         serviceIntent.putExtra("notification", serializedNotification);
+ 
+-        HeadlessJsTaskService.acquireWakeLockNow(context);
+-
+-        context.startService(serviceIntent);
++        try {
++            HeadlessJsTaskService.acquireWakeLockNow(context);
++            context.startService(serviceIntent);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to start headless notification task: " + e.getMessage());
++        }
+     }
+ 
+     @Override
+diff --git a/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListenerHeadlessJsTaskService.java b/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListenerHeadlessJsTaskService.java
+index 8f424b9..c85c217 100644
+--- a/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListenerHeadlessJsTaskService.java
++++ b/node_modules/react-native-notification-listener/android/src/main/java/com/lesimoes/androidnotificationlistener/RNAndroidNotificationListenerHeadlessJsTaskService.java
+@@ -15,7 +15,7 @@ public class RNAndroidNotificationListenerHeadlessJsTaskService extends Headless
+             return new HeadlessJsTaskConfig(
+                     "RNAndroidNotificationListenerHeadlessJs",
+                     Arguments.fromBundle(extras),
+-                    15000, // timeout for the task
++                    120000, // allow enough time for background AI parsing and network wakeup
+                     true // optional: defines whether or not  the task is allowed in foreground. Default is false
+             );
+         }

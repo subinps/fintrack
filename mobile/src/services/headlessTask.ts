@@ -1,18 +1,25 @@
 import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
+import { getApiBaseUrl } from '../lib/api';
+import * as SecureStore from '../lib/secureStore';
+import { syncAiSettingsFromServer } from './aiProviders';
 import {
+  describeAiProcessingError,
   getActiveAiParserInfo,
   getAutoProcessNotificationsEnabled,
   runAgenticQueueProcessing,
 } from './aiParser';
 import { AutomationHistoryService } from './automationHistory';
 import {
+  extractNotificationContent,
   loadNotificationFilterSettings,
   shouldCaptureNotification,
 } from './notificationFilter';
 import { NotificationStore } from './notificationStore';
+import { ensureNotificationChannelsAsync } from './pushNotifications';
 
 export const headlessNotificationHandler = async (data: any) => {
-  let { notification } = data;
+  let { notification } = data ?? {};
 
   if (typeof notification === 'string') {
     try {
@@ -25,18 +32,12 @@ export const headlessNotificationHandler = async (data: any) => {
 
   if (!notification) return;
 
-  const text = notification.text || notification.bigText || '';
-  const title = notification.title || notification.titleBig || '';
-  const subText = notification.subText || '';
-  const packageName = notification.app || notification.packageName || 'unknown';
-  const appName = notification.appName || packageName;
+  const { packageName, appName, title, text, subText } = extractNotificationContent(notification);
 
   if (!text && !title) return;
 
   try {
-    // 1. Strict allowlist + keyword check:
-    //    Only capture notifications from apps selected by the user,
-    //    and only when active keywords match (if keyword filtering is set).
+    // 1. Strict allowlist + keyword check against full notification text (including bigText & grouped lines)
     const [whitelistedApps, ignoredApps, filterSettings] = await Promise.all([
       NotificationStore.getWhitelistedApps(),
       NotificationStore.getIgnoredApps(),
@@ -56,8 +57,9 @@ export const headlessNotificationHandler = async (data: any) => {
 
     if (!check.capture) return;
 
-    // Update lastSeen timestamp for the already-selected app
-    const matchedApp = whitelistedApps.find((a) => a.packageName === packageName);
+    const matchedApp = whitelistedApps.find(
+      (a) => a.packageName.toLowerCase() === packageName.toLowerCase(),
+    );
     if (matchedApp) {
       await NotificationStore.addWhitelistedApp({
         ...matchedApp,
@@ -77,7 +79,7 @@ export const headlessNotificationHandler = async (data: any) => {
     );
     if (isDup) return;
 
-    // 2. Always persist to pending queue first so nothing is lost if offline
+    // 2. Persist to pending queue first so nothing is lost if background network is sleeping
     await NotificationStore.addPending({
       packageName,
       appName: matchedApp?.appName || appName,
@@ -86,62 +88,66 @@ export const headlessNotificationHandler = async (data: any) => {
       fullData: notification,
     });
 
-    // 3. Automatically process with fynd.money Agentic AI & MCP tools when configured
-    const [autoProcess, parserInfo] = await Promise.all([
+    // 3. Process with AI only when auto-draft is enabled and the session is ready;
+    //    never emit a notification before processing completes with real drafts.
+    const [autoProcess, mode, accessToken, refreshToken] = await Promise.all([
       getAutoProcessNotificationsEnabled(),
-      getActiveAiParserInfo(),
+      SecureStore.getItemAsync('app_mode'),
+      SecureStore.getItemAsync('accessToken'),
+      SecureStore.getItemAsync('refreshToken'),
     ]);
 
-    if (autoProcess && parserInfo.ready) {
-      try {
-        const res = await runAgenticQueueProcessing();
-        if (res.draftedCount > 0 || res.accountProposalCount > 0) {
-          const parts: string[] = [];
-          if (res.draftedCount > 0) {
-            parts.push(`${res.draftedCount} Transaction Draft${res.draftedCount > 1 ? 's' : ''}`);
-          }
-          if (res.accountProposalCount > 0) {
-            parts.push(
-              `${res.accountProposalCount} Account Proposal${res.accountProposalCount > 1 ? 's' : ''}`,
-            );
-          }
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title: `${parts.join(' & ')} Ready`,
-              body:
-                res.accountProposalCount > 0
-                  ? 'Tap to approve suggested accounts and review your drafted alerts in Drafts.'
-                  : 'fynd.money AI drafted your alert using your accounts. Tap to review and approve.',
-              data: {
-                route: '/(tabs)/transactions?view=drafts',
-                url: '/(tabs)/transactions?view=drafts',
-              },
-            },
-            trigger: null,
-          });
-        }
-        return;
-      } catch (agentErr) {
-        await AutomationHistoryService.addLog({
-          notificationText: `${title || appName}: ${text}`,
-          status: 'FAILED',
-          result:
-            agentErr instanceof Error
-              ? `Auto-draft queued: ${agentErr.message}`
-              : 'Auto-draft queued for manual review.',
-        });
-      }
+    if (!autoProcess) return;
+    if (mode !== 'local' && !accessToken && !refreshToken) return;
+
+    if (mode !== 'local') {
+      await getApiBaseUrl();
     }
 
-    // Fallback: let the user know an alert is queued for review
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Transaction Alert Captured',
-        body: 'Tap to let fynd.money AI draft and file this alert.',
-        data: { route: '/automation', url: '/automation' },
-      },
-      trigger: null,
-    });
+    let parserInfo = await getActiveAiParserInfo();
+    if (!parserInfo.ready && mode !== 'local') {
+      await syncAiSettingsFromServer().catch(() => ({ synced: false }));
+      parserInfo = await getActiveAiParserInfo();
+    }
+    if (!parserInfo.ready) return;
+
+    try {
+      const res = await runAgenticQueueProcessing({ respectFilter: true });
+      if (res.draftedCount > 0 || res.accountProposalCount > 0) {
+        const parts: string[] = [];
+        if (res.draftedCount > 0) {
+          parts.push(`${res.draftedCount} Transaction Draft${res.draftedCount > 1 ? 's' : ''}`);
+        }
+        if (res.accountProposalCount > 0) {
+          parts.push(
+            `${res.accountProposalCount} Account Proposal${res.accountProposalCount > 1 ? 's' : ''}`,
+          );
+        }
+        await ensureNotificationChannelsAsync().catch(() => undefined);
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: `${parts.join(' & ')} Ready`,
+            body:
+              res.accountProposalCount > 0
+                ? 'Tap to approve suggested accounts and review your drafted alerts in Drafts.'
+                : 'fynd.money AI drafted your alert using your accounts. Tap to review and approve.',
+            sound: 'default',
+            data: {
+              route: '/(tabs)/transactions?view=drafts',
+              url: '/(tabs)/transactions?view=drafts',
+            },
+            ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
+          },
+          trigger: null,
+        });
+      }
+    } catch (agentErr) {
+      await AutomationHistoryService.addLog({
+        notificationText: `${title || appName}: ${text}`,
+        status: 'FAILED',
+        result: describeAiProcessingError(agentErr),
+      });
+    }
   } catch (error) {
     console.error('[HeadlessTask] Error:', error);
   }

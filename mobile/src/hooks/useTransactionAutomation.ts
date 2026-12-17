@@ -15,6 +15,7 @@ export const useTransactionAutomation = () => {
 
   const invalidateLedger = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    void queryClient.invalidateQueries({ queryKey: ['transactions', 'drafts'] });
     void queryClient.invalidateQueries({ queryKey: ['accounts'] });
     void queryClient.invalidateQueries({ queryKey: ['networth'] });
   }, [queryClient]);
@@ -29,7 +30,7 @@ export const useTransactionAutomation = () => {
       if (!autoEnabled || !aiInfo.ready || pending.length === 0) return;
 
       setIsProcessing(true);
-      const res = await runAgenticQueueProcessing();
+      const res = await runAgenticQueueProcessing({ respectFilter: true });
       if (res.draftedCount > 0 || res.accountProposalCount > 0) {
         invalidateLedger();
       }

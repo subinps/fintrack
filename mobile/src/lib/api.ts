@@ -24,10 +24,18 @@ const api = axios.create({
 const ACCESS_TOKEN_KEY = 'accessToken';
 const REFRESH_TOKEN_KEY = 'refreshToken';
 export const CUSTOM_API_URL_KEY = 'custom_api_url';
+const RESOLVED_CANONICAL_URL_KEY = 'resolved_canonical_api_url';
 
 /** The server URL in force right now (runtime override wins over the build-time env). */
 export async function getApiBaseUrl(): Promise<string> {
-    const resolved = (await SecureStore.getItemAsync(CUSTOM_API_URL_KEY)) || canonicalBaseOverride || API_URL;
+    const [custom, storedCanonical] = await Promise.all([
+        SecureStore.getItemAsync(CUSTOM_API_URL_KEY),
+        canonicalBaseOverride ? Promise.resolve(canonicalBaseOverride) : SecureStore.getItemAsync(RESOLVED_CANONICAL_URL_KEY),
+    ]);
+    if (!canonicalBaseOverride && storedCanonical) {
+        canonicalBaseOverride = storedCanonical;
+    }
+    const resolved = custom || canonicalBaseOverride || API_URL;
     api.defaults.baseURL = resolved;
     return resolved;
 }
@@ -40,7 +48,10 @@ const FULL_URL = /^(https?):\/\/([^/?#\s]+)(\/[^?#\s]*)?$/i;
 export async function setApiBaseUrl(url: string | null): Promise<void> {
     if (!url) {
         canonicalBaseOverride = null;
-        await SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY);
+        await Promise.all([
+            SecureStore.deleteItemAsync(CUSTOM_API_URL_KEY),
+            SecureStore.deleteItemAsync(RESOLVED_CANONICAL_URL_KEY),
+        ]);
         api.defaults.baseURL = API_URL;
         return;
     }
@@ -97,6 +108,7 @@ async function promoteRedirectedBase(canonicalBase: string): Promise<void> {
     canonicalBaseOverride = canonicalBase;
     api.defaults.baseURL = canonicalBase;
     try {
+        await SecureStore.setItemAsync(RESOLVED_CANONICAL_URL_KEY, canonicalBase);
         const existingCustom = await SecureStore.getItemAsync(CUSTOM_API_URL_KEY);
         if (existingCustom) {
             await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, canonicalBase);
@@ -194,12 +206,17 @@ async function endSession(): Promise<void> {
 // Request interceptor to add auth token and dynamic baseURL
 api.interceptors.request.use(
     async (config) => {
-        // Handle dynamic baseURL
-        const customApiUrl = await SecureStore.getItemAsync('custom_api_url');
+        // Handle dynamic baseURL (resolve persisted canonical apex->www redirect on cold wakes too)
+        const customApiUrl = await SecureStore.getItemAsync(CUSTOM_API_URL_KEY);
         if (customApiUrl) {
             config.baseURL = normalizeApiBaseUrl(customApiUrl);
-        } else if (canonicalBaseOverride && (!config.baseURL || config.baseURL === API_URL)) {
-            config.baseURL = canonicalBaseOverride;
+        } else {
+            if (!canonicalBaseOverride) {
+                canonicalBaseOverride = await SecureStore.getItemAsync(RESOLVED_CANONICAL_URL_KEY);
+            }
+            if (canonicalBaseOverride && (!config.baseURL || config.baseURL === API_URL)) {
+                config.baseURL = canonicalBaseOverride;
+            }
         }
 
         const token = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);

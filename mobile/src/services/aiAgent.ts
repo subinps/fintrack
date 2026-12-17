@@ -849,17 +849,21 @@ export async function runMobileAgentTurn(
       throw new Error(`Add your ${preset.label} API key in AI Settings.`);
     }
     onStatus?.(`Asking ${preset.shortLabel} & checking fynd.money tools…`);
-    const res = await api.post<{ data: MobileAgentTurnResult }>('/ai/agent', {
-      provider: config.provider,
-      apiKey: config.apiKey,
-      model: routedModel,
-      baseUrl: config.baseUrl,
-      messages: effectiveMessages,
-      memories,
-      writePolicy: effectiveWritePolicy,
-      writeMode: effectiveWriteMode,
-      ...(autonomous ? { autonomous: true } : {}),
-    });
+    const res = await api.post<{ data: MobileAgentTurnResult }>(
+      '/ai/agent',
+      {
+        provider: config.provider,
+        apiKey: config.apiKey,
+        model: routedModel,
+        baseUrl: config.baseUrl,
+        messages: effectiveMessages,
+        memories,
+        writePolicy: effectiveWritePolicy,
+        writeMode: effectiveWriteMode,
+        ...(autonomous ? { autonomous: true } : {}),
+      },
+      { timeout: 90_000 },
+    );
     result = res.data.data;
   } else {
     // Offline SQLite + Cloud BYOK, or Multimodal image chat routed direct to Cloud BYOK
