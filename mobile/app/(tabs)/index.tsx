@@ -66,6 +66,10 @@ import {
   type OverviewRange,
 } from '../../src/lib/overviewLayout';
 import { isOverviewCardAllowedByModules } from '../../src/lib/modulesLayout';
+import {
+  NET_WORTH_RANGE_MONTHS,
+  selectNetWorthChartPoints,
+} from '../../src/lib/netWorthChart';
 
 const RANGES = [
   { value: '1M', label: '1M' },
@@ -75,8 +79,6 @@ const RANGES = [
 ] as const;
 
 type Range = OverviewRange;
-const RANGE_DAYS: Record<Range, number> = { '1M': 31, '3M': 92, '6M': 183, '1Y': 366 };
-const RANGE_MONTHS: Record<Range, number> = { '1M': 1, '3M': 3, '6M': 6, '1Y': 12 };
 
 function HomeScreenContent() {
   const router = useRouter();
@@ -106,7 +108,7 @@ function HomeScreenContent() {
   const accounts = useGetAccounts();
   const splitInvites = useSplitInvites(enabledModules.splits && !isLocalMode);
   const points = useNetWorthPoints();
-  const timeline = useGetNetWorthTimeline(RANGE_MONTHS[range]);
+  const timeline = useGetNetWorthTimeline(NET_WORTH_RANGE_MONTHS[range]);
   const transactions = useTransactionFeed({ limit: 200 });
   const budgets = useBudgets();
   const budgetPlans = useBudgetPlans();
@@ -133,23 +135,18 @@ function HomeScreenContent() {
     [txList, accountsList, month],
   );
 
-  const chartPoints = useMemo(() => {
-    const timelinePoints = timeline.data?.points ?? [];
-    if (timelinePoints.length > 0) {
-      return timelinePoints.map((point) => ({
-        label: point.label,
-        value: point.netWorth,
-      }));
-    }
-    const series = points.data ?? [];
-    const cutoff = Date.now() - RANGE_DAYS[range] * 86_400_000;
-    const filtered = series.filter((point) => new Date(point.date).getTime() >= cutoff);
-    const rows = filtered.length > 1 ? filtered : series.slice(-12);
-    return rows.map((point) => ({
-      label: new Date(point.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
-      value: point.netWorth,
-    }));
-  }, [timeline.data, points.data, range]);
+  const chartPoints = useMemo(
+    () =>
+      selectNetWorthChartPoints({
+        range,
+        timelinePoints: timeline.data?.points,
+        dailyPoints: points.data,
+        liveNetWorthPaise: Number(totals.netWorth),
+        hasAccounts: accountsList.length > 0,
+        locale,
+      }),
+    [range, timeline.data, points.data, totals.netWorth, accountsList.length, locale],
+  );
 
   const recent = useMemo(() => txList.slice(0, 5), [txList]);
   const unread = notifications.data?.unread ?? 0;
@@ -255,7 +252,7 @@ function HomeScreenContent() {
           height={138}
           color={colors.primary}
           formatValue={(value) => formatPaise(minor(Math.round(value)), { currency, locale, compact: true })}
-          emptyLabel="Net worth history appears after your first snapshot"
+          emptyLabel={hasAccounts ? 'Live net worth is up to date' : 'Add an account to start tracking net worth'}
         />
         {chartPoints.length > 1 ? (
           <ChartAxis
@@ -265,6 +262,8 @@ function HomeScreenContent() {
               chartPoints[chartPoints.length - 1].label,
             ]}
           />
+        ) : chartPoints.length === 1 ? (
+          <ChartAxis labels={[chartPoints[0].label, 'Live']} />
         ) : null}
         <SegmentedControl options={RANGES} value={range} onChange={setRange} dense />
       </View>

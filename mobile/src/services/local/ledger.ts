@@ -687,12 +687,19 @@ export async function netWorthHistory() {
 
     let assets = 0;
     let liabilities = 0;
+    const accountBalances = new Map<number, number>();
     for (const split of sorted) {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
-        if (!transaction || !account || transaction.status === 'VOIDED') continue;
-        if (account.type === 'ASSET') assets += split.amount;
-        else if (account.type === 'LIABILITY') liabilities += -split.amount;
+        if (!transaction || !account || transaction.status !== 'COMPLETED') continue;
+        accountBalances.set(account.id, (accountBalances.get(account.id) ?? 0) + split.amount);
+        const nextVal = accountBalances.get(account.id) ?? 0;
+        const prevVal = nextVal - split.amount;
+        if (account.type === 'ASSET') {
+            assets += split.amount;
+        } else if (account.type === 'LIABILITY') {
+            liabilities += Math.abs(nextVal) - Math.abs(prevVal);
+        }
         const key = dayKey(transaction.date);
         points.set(key, { assets, liabilities });
     }
@@ -711,12 +718,19 @@ export async function netWorthHistory() {
         }
     }
 
+    const today = dayKey(new Date().toISOString());
     if (history.length === 0) {
-        const today = dayKey(new Date().toISOString());
         return [{ date: today, netWorth: marketAdjustment, assets: marketAdjustment, liabilities: 0 }];
     }
-    if (marketAdjustment !== 0) {
-        const last = history[history.length - 1];
+    const last = history[history.length - 1];
+    if (last.date < today) {
+        history.push({
+            date: today,
+            netWorth: last.netWorth + marketAdjustment,
+            assets: last.assets + marketAdjustment,
+            liabilities: last.liabilities,
+        });
+    } else if (marketAdjustment !== 0) {
         last.assets += marketAdjustment;
         last.netWorth += marketAdjustment;
     }

@@ -579,6 +579,46 @@ describe('net worth history', () => {
         const latest = history.body[history.body.length - 1];
         assert.equal(latest.netWorth, headline.body.netWorth, 'trend must not disagree with the headline');
     });
+
+    it('rebuilds daily points from completed transactions even when no prior snapshots exist', async () => {
+        const fresh = await createTestUser('nw-daily-ledger');
+        const opening = await prisma.transaction.create({
+            data: {
+                userId: fresh.id,
+                description: 'Opening deposit',
+                date: new Date('2026-06-02T10:00:00Z'),
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: fresh.accounts.bank, amount: 100000n },
+                        { accountId: fresh.accounts.salary, amount: -100000n },
+                    ],
+                },
+            },
+        });
+        assert.ok(opening.id);
+        await prisma.transaction.create({
+            data: {
+                userId: fresh.id,
+                description: 'Groceries',
+                date: new Date('2026-06-05T10:00:00Z'),
+                status: 'COMPLETED',
+                splits: {
+                    create: [
+                        { accountId: fresh.accounts.bank, amount: -25000n },
+                        { accountId: fresh.accounts.food, amount: 25000n },
+                    ],
+                },
+            },
+        });
+
+        const history = await api<{ date: string; netWorth: number }[]>('/api/analytics/net-worth-history', { token: fresh.token });
+        assert.equal(history.status, 200, JSON.stringify(history.body));
+        const day1 = history.body.find((point) => point.date === '2026-06-02');
+        const day2 = history.body.find((point) => point.date === '2026-06-05');
+        assert.equal(day1?.netWorth, 100000);
+        assert.equal(day2?.netWorth, 75000);
+    });
 });
 
 describe('capital gains from investment sales', () => {

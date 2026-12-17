@@ -27,19 +27,72 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
     try {
         const userId = req.user!.id;
 
-        // Read historical snapshots and live today totals concurrently with zero write-on-GET.
-        const [history, userRow, liveTotals] = await Promise.all([
+        // Read historical snapshots, daily ledger splits, and live today totals concurrently with zero write-on-GET.
+        const [history, userRow, liveTotals, netWorthAccounts, splitRows] = await Promise.all([
             prisma.netWorthSnapshot.findMany({
                 where: { userId },
                 orderBy: { date: 'asc' },
             }),
             prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
             computeNetWorth(userId),
+            prisma.account.findMany({
+                where: { userId, type: { in: ['ASSET', 'LIABILITY'] } },
+                select: { id: true, type: true },
+            }),
+            prisma.transactionSplit.findMany({
+                where: {
+                    account: { userId, type: { in: ['ASSET', 'LIABILITY'] } },
+                    transaction: { userId, status: 'COMPLETED', deletedAt: null },
+                },
+                select: { accountId: true, amount: true, transaction: { select: { date: true } } },
+                orderBy: { transaction: { date: 'asc' } },
+            }),
         ]);
 
         const zone = safeTimeZone(userRow?.timezone);
+        const todayParts = zonedDateParts(new Date(), zone);
+        const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(todayParts.day).padStart(2, '0')}`;
+
+        // Rebuild daily net worth from completed splits so short ranges / new users have day-by-day history
+        // even before nightly snapshots accumulate.
+        const splitsByDay = new Map<string, Map<number, number>>();
+        for (const split of splitRows) {
+            const { year, month, day } = zonedDateParts(split.transaction.date, zone);
+            const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            if (key > todayKey) continue;
+            let bucket = splitsByDay.get(key);
+            if (!bucket) {
+                bucket = new Map();
+                splitsByDay.set(key, bucket);
+            }
+            bucket.set(split.accountId, (bucket.get(split.accountId) ?? 0) + Number(split.amount));
+        }
 
         const byDay = new Map<string, { date: string; netWorth: number; assets: number; liabilities: number; at: number }>();
+        const runningBalances = new Map<number, number>();
+        for (const key of [...splitsByDay.keys()].sort()) {
+            const bucket = splitsByDay.get(key)!;
+            for (const [accountId, amount] of bucket) {
+                runningBalances.set(accountId, (runningBalances.get(accountId) ?? 0) + amount);
+            }
+            let assets = 0;
+            let liabilities = 0;
+            for (const account of netWorthAccounts) {
+                const value = runningBalances.get(account.id) ?? 0;
+                if (account.type === 'ASSET') assets += value;
+                else if (account.type === 'LIABILITY') liabilities += Math.abs(value);
+            }
+            assets = Math.round(assets);
+            liabilities = Math.round(liabilities);
+            byDay.set(key, {
+                date: key,
+                netWorth: Math.round(assets - liabilities),
+                assets,
+                liabilities,
+                at: -1,
+            });
+        }
+
         for (const record of history) {
             const { year, month, day } = zonedDateParts(record.date, zone);
             const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -54,8 +107,6 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
             });
         }
 
-        const todayParts = zonedDateParts(new Date(), zone);
-        const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(todayParts.day).padStart(2, '0')}`;
         byDay.set(todayKey, {
             date: todayKey,
             netWorth: liveTotals.netWorth,

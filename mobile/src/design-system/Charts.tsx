@@ -97,15 +97,24 @@ export function ChartLine({
     const values = data.map((point) => point.value);
     const min = Math.min(...values);
     const max = Math.max(...values);
+    const isFlat = max === min;
     const span = max - min || 1;
     const innerWidth = Math.max(1, width - padding.left - padding.right);
     const innerHeight = Math.max(1, height - padding.top - padding.bottom);
-    const points = data.map((point, index) => ({
-      x: padding.left + (data.length === 1 ? innerWidth / 2 : (index / (data.length - 1)) * innerWidth),
-      y: padding.top + innerHeight - ((point.value - min) / span) * innerHeight,
-    }));
+    const points =
+      data.length === 1
+        ? [
+            { x: padding.left, y: padding.top + innerHeight * 0.5 },
+            { x: padding.left + innerWidth, y: padding.top + innerHeight * 0.5 },
+          ]
+        : data.map((point, index) => ({
+            x: padding.left + (index / (data.length - 1)) * innerWidth,
+            y: isFlat
+              ? padding.top + innerHeight * 0.5
+              : padding.top + innerHeight - ((point.value - min) / span) * innerHeight,
+          }));
 
-    const useNodes = variant === 'nodes';
+    const useNodes = variant === 'nodes' && data.length > 1;
     const line = useNodes ? buildLinearPath(points) : buildSmoothPath(points);
     const area = `${line} L ${points[points.length - 1].x.toFixed(1)} ${(height - padding.bottom).toFixed(1)} L ${points[0].x.toFixed(1)} ${(height - padding.bottom).toFixed(1)} Z`;
 
@@ -124,7 +133,7 @@ export function ChartLine({
       return total + Math.hypot(point.x - previous.x, point.y - previous.y);
     }, 0);
 
-    const nodeIndices = useNodes || showDots ? downsampleIndices(points.length, 10) : [];
+    const nodeIndices = useNodes || (showDots && data.length > 1) ? downsampleIndices(points.length, 10) : [];
     const guideYs = [0.22, 0.56, 0.9].map((ratio) => padding.top + innerHeight * ratio);
 
     return { points, line, echoLine, area, min, max, length: Math.max(1, length), nodeIndices, guideYs };
@@ -137,7 +146,7 @@ export function ChartLine({
   const updateActiveFromX = (x: number) => {
     if (!geometry || width <= padding.left + padding.right) return;
     const ratio = Math.max(0, Math.min(1, (x - padding.left) / (width - padding.left - padding.right)));
-    const next = Math.round(ratio * (data.length - 1));
+    const next = data.length <= 1 ? 0 : Math.round(ratio * (data.length - 1));
     if (next !== lastActiveRef.current) {
       lastActiveRef.current = next;
       setActive(next);
@@ -145,7 +154,7 @@ export function ChartLine({
     }
   };
 
-  if (data.length < 2) {
+  if (data.length === 0) {
     return (
       <View style={[{ height: Math.min(height, 88), alignItems: 'center', justifyContent: 'center' }, style as ViewStyle]}>
         <Text variant="caption" tone="muted">
@@ -155,7 +164,12 @@ export function ChartLine({
     );
   }
 
-  const activePoint = active !== null && geometry ? geometry.points[active] : null;
+  const activePoint =
+    active !== null && geometry
+      ? data.length === 1
+        ? geometry.points[geometry.points.length - 1]
+        : geometry.points[active]
+      : null;
   const activeDatum = active !== null ? data[active] : null;
   const lastPoint = geometry ? geometry.points[geometry.points.length - 1] : null;
   const alignTooltipLeft = activePoint && width > 0 && activePoint.x > width * 0.56;
@@ -177,7 +191,11 @@ export function ChartLine({
         setActive(null);
       }}
       accessibilityRole="image"
-      accessibilityLabel={`Line chart with ${data.length} points, from ${formatValue?.(data[0].value) ?? data[0].value} to ${formatValue?.(data[data.length - 1].value) ?? data[data.length - 1].value}`}
+      accessibilityLabel={
+        data.length === 1
+          ? `Line chart showing ${data[0].label}: ${formatValue?.(data[0].value) ?? data[0].value}`
+          : `Line chart with ${data.length} points, from ${formatValue?.(data[0].value) ?? data[0].value} to ${formatValue?.(data[data.length - 1].value) ?? data[data.length - 1].value}`
+      }
     >
       {geometry ? (
         <Svg width={width} height={height}>
