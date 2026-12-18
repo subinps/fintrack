@@ -365,7 +365,7 @@ export function LoginPage() {
 
                         {/* Compact mobile-web top gradient strip */}
                         <div className="mb-6 flex items-center justify-between lg:hidden">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary-strong">
                                 <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                                 {isLogin ? 'Returning session' : 'New ledger'}
                             </span>

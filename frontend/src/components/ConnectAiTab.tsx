@@ -826,7 +826,7 @@ export function ConnectAiTab() {
                 ['Ask in plain words', '“Move ₹2,000 from savings to rent” arrives as a draft.'],
               ].map(([title, body], index) => (
                 <li key={title} className="flex gap-3">
-                  <span className="mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[10px] text-primary">
+                  <span className="mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[10px] text-primary-strong">
                     {index + 1}
                   </span>
                   <div>

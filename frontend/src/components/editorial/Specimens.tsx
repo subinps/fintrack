@@ -228,7 +228,7 @@ export function BudgetSpecimen() {
   return (
     <div className="space-y-3.5 px-4 py-4">
       {BUDGETS.map((budget) => {
-        const pct = Math.min(100, Math.round((budget.spent / budget.limit) * 100));
+        const pct = Math.round((budget.spent / budget.limit) * 100);
         const tone =
           budget.tone === 'over'
             ? 'hsl(var(--expense))'
@@ -244,7 +244,7 @@ export function BudgetSpecimen() {
               </p>
             </div>
             <div className="relative mt-1.5 h-[9px] overflow-hidden rounded-[2px] bg-[hsl(var(--ed-ink)/0.07)]">
-              <div className="h-full rounded-[2px]" style={{ width: `${pct}%`, background: tone }} />
+              <div className="h-full rounded-[2px]" style={{ width: `${Math.min(100, pct)}%`, background: tone }} />
               <span className="absolute inset-y-0 left-[62%] w-px bg-[hsl(var(--ed-ink)/0.35)]" aria-hidden="true" />
             </div>
             <div className="mt-1 flex items-center justify-between">

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatPct } from '@/lib/finance';
+import { formatPctCapped } from '@/lib/money';
 
 export const CHART_COLORS = [
   'hsl(var(--chart-1))',
@@ -92,10 +92,10 @@ export function DeltaChip({
             : 'border-destructive/25 bg-destructive/10 text-destructive',
         className
       )}
-      title={suffix ? `${formatPct(value)} ${suffix}` : formatPct(value)}
+      title={suffix ? `${formatPctCapped(value).exact} ${suffix}` : formatPctCapped(value).exact}
     >
       <Icon className="h-3 w-3" aria-hidden="true" />
-      {formatPct(value, Math.abs(value) >= 100 ? 0 : 1)}
+      {formatPctCapped(value, Math.abs(value) >= 100 ? 0 : 1).text}
       {suffix ? <span className="font-sans text-[10px] font-normal opacity-80">{suffix}</span> : null}
     </span>
   );

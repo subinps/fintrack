@@ -166,7 +166,7 @@ export function RoleBadge({ role }: { role: 'USER' | 'ADMIN' }) {
         <span
             className={cn(
                 'inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider',
-                role === 'ADMIN' ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-muted/40 text-muted-foreground'
+                role === 'ADMIN' ? 'border-primary/40 bg-primary/10 text-primary-strong' : 'border-border bg-muted/40 text-muted-foreground'
             )}
         >
             {role}

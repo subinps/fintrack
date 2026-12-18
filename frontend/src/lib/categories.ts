@@ -127,7 +127,11 @@ export const computeMonthlyEmi = (
 
 export const categoryKey = (value: string | null | undefined): string => (value ? slugify(value) : '');
 
-/** Label for a stored key; unknown keys read as "Peer To Peer" rather than "peer-to-peer". */
+/**
+ * Label for a stored key. System categories use their catalog name; custom
+ * categories display as entered — never silently title-cased, so
+ * "QA-20261218-cat" stays "QA-20261218-cat".
+ */
 export const categoryLabel = (value: string | null | undefined): string => {
     if (!value) return 'Uncategorised';
     const key = slugify(value);
@@ -136,7 +140,7 @@ export const categoryLabel = (value: string | null | undefined): string => {
         const def = byKey.get(`${type}:${key}`);
         if (def) return def.name;
     }
-    return key.replace(/-+/g, ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+    return value === key ? key : value.trim();
 };
 
 export const featureFor = (type: string, value: string | null | undefined): string | null =>

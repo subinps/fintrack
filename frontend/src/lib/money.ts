@@ -219,6 +219,28 @@ export function formatPctCapped(value: number, decimals = 1): { text: string; ex
 }
 
 /** Ratio as a percent string, or "—" when the denominator is not positive. */
+/**
+ * Simple annualised return (%) from invested/current rupee amounts and the
+ * first-buy date. Used only when the server XIRR is null but the holding
+ * plainly has a computable return; null when it truly is not computable
+ * (no cost, no elapsed time, unparseable dates).
+ */
+export function annualisedReturnPct(
+  investedRupees: number,
+  marketValueRupees: number,
+  firstBuyIso: string | null | undefined,
+  asOf: Date = new Date(),
+): number | null {
+  if (!firstBuyIso || !Number.isFinite(investedRupees) || investedRupees <= 0) return null;
+  if (!Number.isFinite(marketValueRupees) || marketValueRupees < 0) return null;
+  const start = new Date(`${firstBuyIso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return null;
+  const days = (asOf.getTime() - start.getTime()) / 86_400_000;
+  if (days < 1) return null;
+  if (marketValueRupees === 0) return -100;
+  return (Math.pow(marketValueRupees / investedRupees, 365.25 / days) - 1) * 100;
+}
+
 export function formatRatioPct(numerator: number, denominator: number, decimals = 1): string {
   if (!denominator || denominator <= 0 || !Number.isFinite(numerator)) return '—';
   return formatPctValue((numerator / denominator) * 100, decimals);

@@ -15,6 +15,11 @@ import {
 } from '@/lib/finance';
 import { FlowDetailDialog } from './income-expense/FlowDetailDialog';
 
+const topCountLabel = (categoryCount: number): string => {
+  const n = Math.min(3, categoryCount);
+  return n <= 1 ? 'The top category is' : n === 2 ? 'The top two categories are' : 'The top three categories are';
+};
+
 const RANGE_OPTIONS = [
   { months: 1, label: '1M' },
   { months: 3, label: '3M' },
@@ -241,7 +246,7 @@ export function IncomeExpenseTab() {
                 ))}
               </ul>
               <p className="mt-4 border-t border-border/70 pt-3 text-[11.5px] leading-relaxed text-muted-foreground">
-                Top three categories are {Math.round(expenseStats.topThreeShare)}% of spend over{' '}
+                {topCountLabel(expenseStats.categories.length)} {Math.round(expenseStats.topThreeShare)}% of spend over{' '}
                 {months === 0 ? 'all time' : months === 1 ? 'this month' : `the last ${months} months`}.
                 {expenseStats.largest ? ` The biggest single spend was ${expenseStats.largest.description} at ${formatINR(expenseStats.largest.amount)}.` : ''}
               </p>

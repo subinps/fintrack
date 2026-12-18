@@ -688,7 +688,7 @@ function TabScriptStudio({
     <div className="panel overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
             <Code2 className="h-4 w-4" />
           </span>
           <div>
@@ -971,7 +971,7 @@ function AutomationFilters({
               className={cn(
                 'inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11.5px] transition-colors',
                 selected
-                  ? 'border-primary/40 bg-primary/10 font-medium text-primary'
+                  ? 'border-primary/40 bg-primary/10 font-medium text-primary-strong'
                   : 'border-border bg-background/40 text-muted-foreground hover:text-foreground',
                 value === 'attention' && counts.attention > 0 && !selected && 'text-destructive'
               )}
@@ -1013,7 +1013,7 @@ function EmptyAutomations({
     <div className="panel space-y-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-xl space-y-1.5">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-panel border border-primary/25 bg-primary/10 text-primary">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-panel border border-primary/25 bg-primary/10 text-primary-strong">
             <Zap className="h-5 w-5" />
           </span>
           <h3 className="pt-1 text-[16px] font-semibold tracking-[-0.02em] text-foreground">Create your first automation</h3>
@@ -1100,7 +1100,7 @@ function AutomationCard({
               className={cn(
                 'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em]',
                 automation.isActive
-                  ? 'border-primary/30 bg-primary/10 text-primary'
+                  ? 'border-primary/30 bg-primary/10 text-primary-strong'
                   : 'border-border bg-muted/40 text-muted-foreground'
               )}
             >
@@ -1563,7 +1563,7 @@ function AutomationEditor({
                       className={cn(
                         'rounded-full border px-2 py-0.5 text-[10.5px] transition-colors',
                         cron === preset.value
-                          ? 'border-primary/40 bg-primary/10 text-primary'
+                          ? 'border-primary/40 bg-primary/10 text-primary-strong'
                           : 'border-border text-muted-foreground hover:text-foreground'
                       )}
                     >
@@ -1586,7 +1586,7 @@ function AutomationEditor({
                         className={cn(
                           'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] transition-colors',
                           selected
-                            ? 'border-primary/40 bg-primary/10 text-primary'
+                            ? 'border-primary/40 bg-primary/10 text-primary-strong'
                             : 'border-border text-muted-foreground hover:text-foreground'
                         )}
                       >
@@ -1891,7 +1891,7 @@ function EvalOutputPanel({
             'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em]',
             result.error
               ? 'border-destructive/30 bg-destructive/10 text-destructive'
-              : 'border-primary/30 bg-primary/10 text-primary'
+              : 'border-primary/30 bg-primary/10 text-primary-strong'
           )}
         >
           {result.error ? 'Failed' : 'Dry run'}

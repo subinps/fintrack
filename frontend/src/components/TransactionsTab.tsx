@@ -537,6 +537,10 @@ export function TransactionsTab({
                 let typeColor = 'text-primary';
                 if (hasIncome) typeColor = 'text-success';
                 if (hasExpense) typeColor = 'text-destructive';
+                // Signed amounts with a spoken type (M58): colour alone must
+                // not be the only signal of money in vs money out.
+                const kindLabel = hasExpense && hasIncome ? 'mixed entry' : hasExpense ? 'expense' : hasIncome ? 'income' : 'transfer';
+                const amountSign = kindLabel === 'expense' ? '−' : kindLabel === 'income' ? '+' : '';
 
                 return (
                   <div key={t.id} className="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface">
@@ -561,7 +565,7 @@ export function TransactionsTab({
                             </span>
                           ))}
                           {((t as any).tags ?? []).slice(0, 3).map((tag: string) => (
-                            <span key={tag} className="shrink-0 whitespace-nowrap rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] lowercase tracking-[0.02em] text-primary">
+                            <span key={tag} className="shrink-0 whitespace-nowrap rounded-sm bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] lowercase tracking-[0.02em] text-primary-strong">
                               #{tag}
                             </span>
                           ))}
@@ -579,7 +583,9 @@ export function TransactionsTab({
                       </div>
                     </button>
                     <div className="flex shrink-0 items-center gap-2">
-                      <div className={`tabular text-[14px] font-semibold ${typeColor}`}>
+                      <div className={`tabular text-[14px] font-semibold ${typeColor}`} data-money>
+                        <span className="sr-only">{kindLabel} </span>
+                        {amountSign}
                         {formatCurrency(totalAmount)}
                       </div>
                       <div className="hidden gap-1 md:flex md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100">
@@ -650,7 +656,7 @@ export function TransactionsTab({
               variant="outline"
               onClick={() => fetchNextPage()}
               disabled={isFetchingNextPage}
-              className="rounded-full px-8 border-primary/20 hover:bg-primary/10 hover:text-primary"
+              className="rounded-full px-8 border-primary/20 hover:bg-primary/10 hover:text-primary-strong"
             >
               {isFetchingNextPage ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               {isFetchingNextPage ? 'Loading...' : 'Load More'}

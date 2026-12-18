@@ -463,7 +463,7 @@ export function DebtsTab() {
           </CardHeader>
           <CardContent>
             <div className="text-4xl font-bold text-destructive">{formatCurrency(totalDebt)}</div>
-            <p className="text-sm text-muted-foreground mt-2">{liabilities.length} debt accounts</p>
+            <p className="text-sm text-muted-foreground mt-2">{liabilities.length} debt account{liabilities.length === 1 ? '' : 's'}</p>
           </CardContent>
         </Card>
 

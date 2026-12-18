@@ -205,7 +205,7 @@ function NavButton({
           className="absolute inset-0 rounded-full bg-primary-soft shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.24)]"
         />
       ) : null}
-      <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground/85 group-hover:text-foreground')} />
+      <Icon className={cn('relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105', active ? 'text-primary-strong' : 'text-muted-foreground group-hover:text-foreground')} />
       {collapsed && badge > 0 ? (
         <span className="absolute right-2 top-2 z-10 h-2 w-2 rounded-full bg-primary ring-2 ring-card" aria-hidden="true" />
       ) : null}

@@ -149,7 +149,7 @@ function Avatar({ name, me }: { name: string; me?: boolean }) {
     <span
       className={cn(
         'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] font-medium',
-        me ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-surface text-muted-foreground'
+        me ? 'border-primary/40 bg-primary/10 text-primary-strong' : 'border-border bg-surface text-muted-foreground'
       )}
       aria-hidden="true"
     >
@@ -2118,7 +2118,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 {group.isOwner ? '' : ' · shared with you'}
               </p>
               {group.crossNetEnabled ? (
-                <p className="mono inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary">
+                <p className="mono inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary-strong">
                   <ArrowRightLeft className="h-3 w-3" />
                   Cross-net on
                 </p>

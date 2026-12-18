@@ -38,7 +38,7 @@ export function TagEditor({ id, tags, onChange, suggestions }: TagEditorProps) {
                     {tags.map((tag) => (
                         <span
                             key={tag}
-                            className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                            className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-strong"
                         >
                             #{tag}
                             <button

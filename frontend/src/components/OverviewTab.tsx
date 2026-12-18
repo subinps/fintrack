@@ -18,6 +18,7 @@ import {
   type Range,
 } from '../lib/finance';
 import { cn } from '@/lib/utils';
+import { changePctOrNull, formatPctCapped } from '@/lib/money';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
 import { BudgetPulseCard } from './overview/BudgetPulseCard';
 import { HealthCompass, NetWorthHero, PageHeader, PulseGrid, type PulseTone } from './overview/HeroAndPulse';
@@ -252,9 +253,10 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
 
   const current = fullCashflow[fullCashflow.length - 1];
   const previous = fullCashflow[fullCashflow.length - 2];
-  const savingsRate = current?.income ? ((current.income - current.expense) / current.income) * 100 : 0;
+  const savingsRate = current?.income ? ((current.income - current.expense) / current.income) * 100 : null;
   const previousRate = previous?.income ? ((previous.income - previous.expense) / previous.income) * 100 : null;
-  const savingsChange = previousRate === null ? null : changePct(savingsRate, previousRate);
+  const savingsChange =
+    previousRate === null || savingsRate === null ? null : changePctOrNull(savingsRate, previousRate);
 
   const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
 
@@ -777,7 +779,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         title="How much of your income you keep"
         headlineLabel="Savings rate"
         subtitle="Share of income left after spending, month by month. Thirty percent is the target used by the compass."
-        headline={`${savingsRate.toFixed(0)}%`}
+        headline={savingsRate === null ? '—' : formatPctCapped(savingsRate, 0).text}
         headlineNote={current ? `saved ${formatINR(current.income - current.expense, { signed: true })} of ${formatINR(current.income)}` : undefined}
         points={ratePoints}
         pointsTitle="Rate by month"
@@ -797,7 +799,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         headlineLabel="Compass · savings rate"
         subtitle={health.parts[0].detail}
         headline={`${Math.round(health.parts[0].value)} / 40`}
-        headlineNote={`current rate ${savingsRate.toFixed(0)}% · target 30%`}
+        headlineNote={savingsRate === null ? 'no income this month · target 30%' : `current rate ${formatPctCapped(savingsRate, 0).text} · target 30%`}
         points={ratePoints}
         pointsTitle="Rate by month"
         rows={savingsMonths}

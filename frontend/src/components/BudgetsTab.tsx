@@ -129,7 +129,7 @@ function LineRow({
   onEdit: (line: PlanLineStatus) => void;
 }) {
   const level = warningCopy[line.warningLevel];
-  const percentUsed = Math.min(999, Math.round(line.percentUsed));
+  const percentUsed = Math.round(line.percentUsed);
   const title = line.label ?? (line.accountNames.join(', ') || 'Line');
   const grouped = line.label ? line.accountNames : [];
   return (
@@ -175,7 +175,7 @@ function LineRow({
             style={{ width: `${Math.min(100, percentUsed)}%` }}
           />
         </div>
-        <span className="mono w-10 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{percentUsed}%</span>
+        <span className="mono shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{percentUsed.toLocaleString('en-IN')}%</span>
         <Button
           variant="ghost"
           size="sm"

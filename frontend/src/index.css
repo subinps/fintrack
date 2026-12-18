@@ -1277,3 +1277,13 @@
     color: #0f172a !important;
   }
 }
+
+/* M58: meaningful text never renders below 11px. The arbitrary 9-10.5px
+   utility classes stay in markup for layout rhythm, but the floor below
+   keeps labels, hints and figures legible and screen-reader friendly. */
+[class*="text-[9px]"],
+[class*="text-[9.5px]"],
+[class*="text-[10px]"],
+[class*="text-[10.5px]"] {
+  font-size: 11px;
+}

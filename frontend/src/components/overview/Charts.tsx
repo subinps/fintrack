@@ -39,8 +39,10 @@ export function CashflowChartCard({
   const [view, setView] = useState<'both' | 'net'>('both');
   const barScope = useBarScope('cashflow');
   const best = useMemo(() => {
-    if (!series.length) return null;
-    return series.reduce((max, point) => (point.net > max.net ? point : max), series[0]);
+    // Empty months (no income, no spend) are not "best" anything.
+    const active = series.filter((point) => point.income !== 0 || point.expense !== 0);
+    if (!active.length) return null;
+    return active.reduce((max, point) => (point.net > max.net ? point : max), active[0]);
   }, [series]);
   const current = series[series.length - 1];
   const previous = series[series.length - 2];
@@ -82,7 +84,7 @@ export function CashflowChartCard({
         {best ? (
           <span className="mono ml-auto hidden items-center gap-1.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:inline-flex">
             <Info className="h-3 w-3" aria-hidden="true" />
-            Best month: {best.label} {formatINR(best.net, { compact: true, signed: true })}
+            {best.net > 0 ? 'Best month' : 'Closest to break-even'}: {best.label} {formatINR(best.net, { compact: true, signed: true })}
           </span>
         ) : null}
       </div>

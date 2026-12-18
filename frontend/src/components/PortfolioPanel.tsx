@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatRupeeAmount } from '@/lib/money';
+import { formatRupeeAmount , annualisedReturnPct } from '@/lib/money';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,19 @@ const money = (value: string | number | null | undefined) => formatRupeeAmount(v
 const signedMoney = (value: string | number | null | undefined) => formatRupeeAmount(value, { signed: true });
 
 const pct = (value: number | null | undefined) => (value === null || value === undefined ? '-' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`);
+
+/** Server XIRR when it computes one; else a plain annualised return so '-' means truly uncomputable. */
+const xirrDisplay = (
+  xirrPercent: number | null | undefined,
+  invested: string,
+  marketValue: string,
+  firstBuy: string | null | undefined,
+): { text: string; title?: string } => {
+  if (xirrPercent !== null && xirrPercent !== undefined) return { text: pct(xirrPercent) };
+  const annualised = annualisedReturnPct(Number(invested), Number(marketValue), firstBuy);
+  if (annualised === null) return { text: '-', title: 'Not enough history to compute a return yet' };
+  return { text: pct(annualised), title: 'Annualised return from first buy (XIRR needs more cash-flow history)' };
+};
 
 const LEVEL_COPY = {
   low: { label: 'Spread out', className: 'border-income/30 bg-income/10 text-income' },
@@ -58,6 +71,8 @@ export function PortfolioPanel() {
     ? data.classes.map((slice) => ({ name: slice.label, weight: slice.weightPercent, detail: `${slice.holdings} holding${slice.holdings === 1 ? '' : 's'}` }))
     : data.allocation.map((slice) => ({ name: slice.name, weight: slice.weightPercent, detail: money(slice.value) }));
 
+  const earliestFirstBuy = data.holdings.map((h) => h.firstBuy).filter(Boolean).sort()[0] ?? null;
+
   return (
     <section aria-labelledby="portfolio-heading" className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -83,7 +98,7 @@ export function PortfolioPanel() {
         />
         <Metric
           label="XIRR"
-          value={pct(data.totals.xirrPercent)}
+          value={xirrDisplay(data.totals.xirrPercent, data.totals.invested, data.totals.marketValue, earliestFirstBuy).text}
           hint="money-weighted return"
           tone={(data.totals.xirrPercent ?? 0) >= 0 ? 'positive' : 'warning'}
         />
@@ -237,8 +252,11 @@ export function PortfolioPanel() {
                       )}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-muted-foreground">{holding.weightPercent.toFixed(1)}%</td>
-                    <td className={cn('px-3 py-2 text-right font-mono tabular-nums', (holding.xirrPercent ?? 0) >= 0 ? 'text-success' : 'text-warning')}>
-                      {pct(holding.xirrPercent)}
+                    <td
+                      className={cn('px-3 py-2 text-right font-mono tabular-nums', (holding.xirrPercent ?? 0) >= 0 ? 'text-success' : 'text-warning')}
+                      title={xirrDisplay(holding.xirrPercent, holding.invested, holding.marketValue, holding.firstBuy).title}
+                    >
+                      {xirrDisplay(holding.xirrPercent, holding.invested, holding.marketValue, holding.firstBuy).text}
                     </td>
                   </tr>
                 ))}

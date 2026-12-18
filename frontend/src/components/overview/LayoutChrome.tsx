@@ -367,7 +367,7 @@ export function CustomiseBar({
     <section className="panel space-y-3 p-4" aria-label="Customise the overview">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary">
+          <span className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
             <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
           <div>

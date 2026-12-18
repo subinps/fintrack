@@ -1864,7 +1864,7 @@ export function AiAgentWorkspace({
                         setQuickPickTarget('text');
                         setModelPickerTarget((prev) => (prev === 'text' ? null : 'text'));
                       }}
-                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary-strong transition-colors hover:bg-primary/15"
                     >
                       {modelPickerTarget === 'text' ? 'Done' : 'Browse'}
                     </button>
@@ -1895,7 +1895,7 @@ export function AiAgentWorkspace({
                         setQuickPickTarget('vision');
                         setModelPickerTarget((prev) => (prev === 'vision' ? null : 'vision'));
                       }}
-                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary-strong transition-colors hover:bg-primary/15"
                     >
                       {modelPickerTarget === 'vision' ? 'Done' : 'Browse'}
                     </button>
@@ -2184,7 +2184,7 @@ export function AiAgentWorkspace({
                         disabled={runAgent.isPending}
                         className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-card/85 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:bg-surface disabled:opacity-50"
                       >
-                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15">
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong transition-colors group-hover:bg-primary/15">
                           <Icon className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0">

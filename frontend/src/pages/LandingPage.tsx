@@ -527,7 +527,7 @@ function Showcase() {
                   <span
                     className={cn(
                       'mt-1.5 block pl-[1.55rem] text-[13px] leading-relaxed transition-colors',
-                      active ? 'text-[hsl(var(--ed-ink-soft))]' : 'text-muted-foreground/85'
+                      active ? 'text-[hsl(var(--ed-ink-soft))]' : 'text-muted-foreground'
                     )}
                   >
                     {item.line}

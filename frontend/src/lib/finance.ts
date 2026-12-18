@@ -243,7 +243,8 @@ export interface FlowStats {
   averageTicket: number;
   largest: FlowEntry | null;
   topThreeShare: number;
-  monthOverMonthPct: number;
+  /** Null when last month was zero: the change is "new", not a percent. */
+  monthOverMonthPct: number | null;
   categories: FlowCategory[];
 }
 
@@ -265,7 +266,7 @@ export function flowStats(entries: FlowEntry[], months: number, now = new Date()
     averageTicket: positive.length ? total / positive.length : 0,
     largest: positive.reduce<FlowEntry | null>((best, entry) => (!best || entry.amount > best.amount ? entry : best), null),
     topThreeShare: categories.slice(0, 3).reduce((sum, category) => sum + category.share, 0),
-    monthOverMonthPct: changePct(current, previous),
+    monthOverMonthPct: changePctOrNull(current, previous),
     categories,
   };
 }

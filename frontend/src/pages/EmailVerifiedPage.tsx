@@ -61,7 +61,7 @@ export function EmailVerifiedPage() {
             ? 'border-destructive/30 bg-destructive/10 text-destructive'
             : view.tone === 'warning'
                 ? 'border-warning/35 bg-warning/10 text-warning'
-                : 'border-primary/30 bg-primary/10 text-primary';
+                : 'border-primary/30 bg-primary/10 text-primary-strong';
 
     return (
         <div className="relative flex min-h-screen items-center justify-center bg-background px-5 py-10">

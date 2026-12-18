@@ -733,7 +733,7 @@ export function InvestmentsTab() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 flex-shrink-0 hover:bg-primary/10 hover:text-primary"
+                              className="h-7 w-7 flex-shrink-0 hover:bg-primary/10 hover:text-primary-strong"
                               onClick={() => handleEdit(investment)}
                             >
                               <Edit className="h-3 w-3" />

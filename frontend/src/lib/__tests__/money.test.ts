@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  annualisedReturnPct,
   changePctOrNull,
   formatChangePct,
   formatPaiseINR,
@@ -120,5 +121,24 @@ describe('large amount threshold (H1)', () => {
     expect(isLargeAmountPaise(100_000_000)).toBe(true);
     expect(isLargeAmountPaise(99_999_999)).toBe(false);
     expect(isLargeAmountPaise(-100_000_000)).toBe(true);
+  });
+});
+
+describe('annualisedReturnPct (P3 XIRR fallback)', () => {
+  const asOf = new Date('2026-12-18T00:00:00Z');
+
+  it('annualises a doubling over two years', () => {
+    const value = annualisedReturnPct(10000, 20000, '2024-12-18', asOf);
+    expect(value).not.toBeNull();
+    expect(value!).toBeGreaterThan(40);
+    expect(value!).toBeLessThan(43);
+  });
+
+  it('returns -100 for a total loss and null when uncomputable', () => {
+    expect(annualisedReturnPct(10000, 0, '2024-12-18', asOf)).toBe(-100);
+    expect(annualisedReturnPct(0, 100, '2024-12-18', asOf)).toBeNull();
+    expect(annualisedReturnPct(10000, 11000, null, asOf)).toBeNull();
+    expect(annualisedReturnPct(10000, 11000, '2026-12-18', asOf)).toBeNull();
+    expect(annualisedReturnPct(10000, 11000, 'not-a-date', asOf)).toBeNull();
   });
 });

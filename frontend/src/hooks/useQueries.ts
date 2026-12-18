@@ -68,6 +68,9 @@ export interface AccountInputPayload extends Partial<Omit<Account, 'interestRate
   units?: number | null;
   lastMarketPrice?: number | null;
   loanPrincipal?: string | number | null;
+  loanPrincipalRupees?: string | number | null;
+  emiRupees?: string | number | null;
+  creditLimitRupees?: string | number | null;
   tenureMonths?: number | null;
   emi?: string | number | null;
   creditLimit?: string | number | null;

@@ -288,7 +288,7 @@ function CreateAccountDialog({
                           setSubType(subType.trim());
                           setCategoryOpen(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary-strong"
                       >
                         <Plus className="size-3 shrink-0" />
                         <span>Use “{subType.trim()}”</span>
