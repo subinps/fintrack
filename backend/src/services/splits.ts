@@ -3323,7 +3323,9 @@ export async function addSettlement(
     }
 
     const detail = await groupDetail(userId, groupId);
-    return { ...detail, autoPostFailures };
+    // Settlement posting is atomic with the settlement row, so there are no
+    // partial auto-post failures to surface here.
+    return { ...detail, autoPostFailures: [] as { memberId: string; error: string }[] };
 }
 
 /** Posts the caller's side of an existing settlement into their chosen account. */

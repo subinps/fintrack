@@ -797,7 +797,7 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                         },
                     });
                     newRuleId = created.id;
-                    ruleByKey.set(key, newRuleId);
+                    ruleByKey.set(key, created.id);
                     counts.recurringRules += 1;
                 }
                 const resolvedRuleId = newRuleId as string;
@@ -826,7 +826,7 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                             },
                         });
                         newOccId = created.id;
-                        occByDue.set(dueDate.toISOString(), newOccId);
+                        occByDue.set(dueDate.toISOString(), created.id);
                     }
                     const resolvedOccId = newOccId as string;
                     if (occ.id) occurrenceIdMap.set(occ.id, resolvedOccId);

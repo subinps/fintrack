@@ -52,7 +52,7 @@ export const RESET_RETAINED_ITEMS = [
  * this user's transactions are nulled instead of left dangling.
  */
 export async function resetUserFinancialData(userId: string, db: DbLike = prisma): Promise<ResetResult> {
-    const attachmentRows = await db.attachment.findMany({
+    const attachmentRows: { storageKey: string | null; storageBackend: string | null }[] = await db.attachment.findMany({
         where: { userId, storageKey: { not: null } },
         select: { storageKey: true, storageBackend: true },
     });

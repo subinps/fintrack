@@ -502,6 +502,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
             allocation: allocationSchema,
             remindDaysBefore: z.coerce.number().int().min(0).max(60).optional(),
             applyTo: z.enum(['FUTURE', 'ALL']).default('FUTURE'),
+            confirmLargeAmount: z.boolean().optional(),
         }),
         req.body
     );
