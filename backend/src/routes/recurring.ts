@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
 import { RRule } from 'rrule';
 import { Prisma, RecurringRule } from '@prisma/client';
@@ -414,7 +415,7 @@ router.post('/from-transaction/:transactionId', writeLimiter, async (req: AuthRe
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     const transaction = await prisma.transaction.findFirst({
-        where: { id: Number(req.params.transactionId), userId: req.user!.id, status: { not: 'VOIDED' }, deletedAt: null },
+        where: { id: parsePositiveIntId(req.params.transactionId) ?? -1, userId: req.user!.id, status: { not: 'VOIDED' }, deletedAt: null },
         include: { splits: true },
     });
     if (!transaction) return res.status(404).json({ error: 'Transaction not found', code: 'TRANSACTION_NOT_FOUND' });

@@ -20,7 +20,8 @@ import {
 } from '../services/ledger';
 import { serializeTransaction, serializeTransactions } from '../lib/serialize';
 import { transactionSourceLabel } from '../lib/transaction-sources';
-import { sanitizeTags, writeLimiter } from '../lib/validation';
+import { bulkItemLimiter, sanitizeTags, writeLimiter } from '../lib/validation';
+import { parseBulkIds, parsePositiveIntId } from '../lib/id';
 
 // File upload config with size limit (5MB max)
 const upload = multer({
@@ -36,6 +37,16 @@ router.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
     return writeLimiter(req, res, next);
 });
+
+/** Strict :id parsing (L3): malformed ids are a 400, never a Prisma 500. */
+function txId(req: AuthRequest, res: express.Response): number | null {
+    const id = parsePositiveIntId(req.params.id);
+    if (id === null) {
+        res.status(400).json({ error: 'Invalid transaction id', code: 'VALIDATION_ERROR' });
+        return null;
+    }
+    return id;
+}
 
 const sendLedgerError = (res: express.Response, error: unknown, fallbackMessage: string) => {
     if (error instanceof LedgerError) {
@@ -396,8 +407,10 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
 // Get the full edit/void history of one transaction
 router.get('/:id/history', authenticateToken, async (req: AuthRequest, res) => {
     try {
+        const id = txId(req, res);
+        if (id === null) return;
         const transaction = await prisma.transaction.findFirst({
-            where: { id: parseInt(req.params.id), userId: req.user!.id },
+            where: { id, userId: req.user!.id },
             select: { id: true },
         });
         if (!transaction) {
@@ -443,9 +456,11 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const { description, date, splits, status, tags } = req.body;
         const lines = Array.isArray(splits) ? linesFromBody(splits) : undefined;
 
+        const id = txId(req, res);
+        if (id === null) return;
         const updated = await updateTransaction({
             userId: req.user!.id,
-            id: parseInt(req.params.id),
+            id,
             description,
             date,
             lines,
@@ -468,7 +483,9 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const reason = typeof req.body?.reason === 'string' ? req.body.reason : null;
-        const transaction = await voidTransaction(parseInt(req.params.id), req.user!.id, reason);
+        const id = txId(req, res);
+        if (id === null) return;
+        const transaction = await voidTransaction(id, req.user!.id, reason);
         res.json({
             message: 'Transaction deleted',
             transaction: serializeTransaction(transaction),
@@ -481,7 +498,9 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
 // Restore a voided transaction
 router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const transaction = await restoreTransaction(parseInt(req.params.id), req.user!.id);
+        const id = txId(req, res);
+        if (id === null) return;
+        const transaction = await restoreTransaction(id, req.user!.id);
         res.json(serializeTransaction(transaction));
     } catch (error) {
         sendLedgerError(res, error, 'Server error');
@@ -490,7 +509,7 @@ router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => 
 
 // Bulk void / approve / restore. Each item is validated on its own so one bad id
 // does not discard the rest of the batch.
-router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/bulk', authenticateToken, bulkItemLimiter(), async (req: AuthRequest, res) => {
     try {
         const { ids, action } = req.body ?? {};
         if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100) {
@@ -500,12 +519,14 @@ router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
             return res.status(400).json({ error: "action must be 'void', 'approve' or 'restore'" });
         }
 
-        const results: { id: number; status: string; error?: string }[] = [];
-        for (const rawId of [...new Set(ids.map((value: unknown) => parseInt(String(value), 10)))]) {
-            if (!Number.isFinite(rawId)) {
-                results.push({ id: rawId, status: 'error', error: 'Invalid id' });
-                continue;
-            }
+        // Strict id parsing (L7): "12abc" is rejected per-item, never read as 12.
+        const { valid, invalid } = parseBulkIds(ids);
+        const results: { id: number | string; status: string; error?: string }[] = invalid.map((value) => ({
+            id: String(value),
+            status: 'error',
+            error: 'Invalid id',
+        }));
+        for (const rawId of valid) {
             try {
                 if (action === 'void') {
                     const transaction = await voidTransaction(rawId, req.user!.id, typeof req.body.reason === 'string' ? req.body.reason : null);
@@ -531,7 +552,9 @@ router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
 // Approve Draft Transaction
 router.put('/:id/approve', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const approved = await approveTransaction(parseInt(req.params.id), req.user!.id);
+        const id = txId(req, res);
+        if (id === null) return;
+        const approved = await approveTransaction(id, req.user!.id);
         const transaction = await prisma.transaction.findUniqueOrThrow({
             where: { id: approved.id },
             include: { splits: { include: { account: true } } },

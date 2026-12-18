@@ -281,8 +281,13 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
             throw new Error('Injected fetch implementations are not permitted in production.');
         }
         // Even on the test seam, resolve-and-validate so private targets are
-        // rejected before the injected fetch ever sees the URL.
-        await resolveAndPinExternalHost(parsed.hostname, { allowLoopback, lookupFn });
+        // rejected before the injected fetch ever sees the URL. When no
+        // lookupFn is injected the fake fetch never touches the network, so
+        // ambient DNS must not gate the call (literal-IP targets are already
+        // rejected by validateSafeExternalUrl above).
+        if (lookupFn) {
+            await resolveAndPinExternalHost(parsed.hostname, { allowLoopback, lookupFn });
+        }
         const res = await activeFetch(rawUrl, {
             ...init,
             redirect: 'error',

@@ -36,9 +36,9 @@ const upload = multer({
 
 const send = (res: express.Response, error: unknown, fallback: string) => {
     if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
-    const message = error instanceof Error ? error.message : fallback;
+    // Generic client message (L3): Prisma/parse internals stay in the log.
     console.error('[import]', error);
-    return res.status(400).json({ error: message });
+    return res.status(400).json({ error: fallback });
 };
 
 const OWNED_ACCOUNT = async (userId: string, accountId: number) => {
