@@ -77,7 +77,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         res.json(category);
     } catch (error: any) {
         if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'That category already exists' });
+            return res.status(409).json({ error: 'That category already exists', code: 'DUPLICATE_CATEGORY' });
         }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
