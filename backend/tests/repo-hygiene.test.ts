@@ -1,25 +1,57 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
+/**
+ * Hygiene assertions run against git's own view of the tree (tracked files,
+ * ignore decisions) rather than matching .gitignore text, so a harmless
+ * reformat cannot fail them and a rule that stops working cannot pass.
+ * The one content scan kept is the PII sweep, where the file contents are
+ * themselves the behaviour under test.
+ */
+const git = (args: string[]): string =>
+    execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' });
+
+const isIgnored = (relativePath: string): boolean => {
+    try {
+        execFileSync('git', ['check-ignore', '-q', relativePath], { cwd: REPO_ROOT });
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 describe('repository OSS hygiene (SEC-18)', () => {
     it('does not keep tracked scratch tests or bundled agent skills', () => {
-        assert.equal(fs.existsSync(path.join(REPO_ROOT, 'backend/tests/tmp-settle.test.ts')), false);
+        const tracked = git(['ls-files']).split('\n');
+        assert.equal(tracked.includes('backend/tests/tmp-settle.test.ts'), false);
+        assert.equal(tracked.some((file) => file.startsWith('mobile/.agents/')), false);
         assert.equal(fs.existsSync(path.join(REPO_ROOT, 'mobile/.agents')), false);
     });
 
-    it('protects all .env variants except .env.example in .gitignore', () => {
-        const rootIgnore = fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8');
-        assert.match(rootIgnore, /^\.env\.\*$/m);
-        assert.match(rootIgnore, /^!\.env\.example$/m);
+    it('tracks no .env files other than .env.example templates', () => {
+        const trackedEnvFiles = git(['ls-files'])
+            .split('\n')
+            .filter((file) => /(^|\/)\.env(\..+)?$/.test(file));
+        assert.ok(trackedEnvFiles.length > 0, 'the .env.example templates are tracked');
+        assert.deepEqual(
+            trackedEnvFiles.filter((file) => !file.endsWith('.env.example')),
+            [],
+            'only .env.example templates may be tracked',
+        );
+    });
 
-        const mobileIgnore = fs.readFileSync(path.join(REPO_ROOT, 'mobile/.gitignore'), 'utf8');
-        assert.match(mobileIgnore, /^\.env$/m);
-        assert.match(mobileIgnore, /^\.env\.\*$/m);
-        assert.match(mobileIgnore, /^\.agents\/$/m);
+    it('ignores .env variants and agent scratch dirs, but not .env.example', () => {
+        for (const ignored of ['backend/.env', 'backend/.env.local', 'frontend/.env.production', 'mobile/.env', 'mobile/.agents/notes.md']) {
+            assert.equal(isIgnored(ignored), true, `${ignored} must be git-ignored`);
+        }
+        for (const tracked of ['backend/.env.example', 'frontend/.env.example', 'mobile/.env.example']) {
+            assert.equal(isIgnored(tracked), false, `${tracked} must stay trackable`);
+        }
     });
 
     it('contains no personal email/author test PII in backend test files', () => {
