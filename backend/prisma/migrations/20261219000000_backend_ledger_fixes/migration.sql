@@ -31,3 +31,7 @@ ALTER TABLE "SplitShare" ADD CONSTRAINT "SplitShare_transactionId_fkey" FOREIGN 
 ALTER TABLE "SplitSettlement" ADD CONSTRAINT "SplitSettlement_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "Transaction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "SplitSettlement" ADD CONSTRAINT "SplitSettlement_counterTransactionId_fkey" FOREIGN KEY ("counterTransactionId") REFERENCES "Transaction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "SplitAdjustmentEntry" ADD CONSTRAINT "SplitAdjustmentEntry_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "Transaction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+ALTER TABLE "SplitExpense" ADD COLUMN "clientRequestId" TEXT;
+CREATE UNIQUE INDEX "SplitExpense_groupId_clientRequestId_key" ON "SplitExpense"("groupId", "clientRequestId");
+ALTER TABLE "SplitExpense" ADD COLUMN "confirmLargeAmount" BOOLEAN NOT NULL DEFAULT false;

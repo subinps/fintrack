@@ -5,7 +5,7 @@ import { renderAuthEmail } from '../lib/email';
 import { resolveApiOrigin, resolveWebOrigin } from '../lib/request-origin';
 import { signSplitInviteToken, verifySplitInviteToken } from '../lib/split-invite-token';
 import { queueEmail } from './email-queue';
-import { emitTransactionPosted, LedgerError, postTransaction } from './ledger';
+import { allocateByWeights, emitTransactionPosted, LedgerError, postTransaction } from './ledger';
 import { createNotification } from './notifications';
 import { logger } from '../lib/logger';
 
@@ -169,6 +169,43 @@ export function computeCrossNetPlan(
             }
             const mMap = ledger.get(leg.memberId)!;
             mMap.set(leg.counterMemberId, (mMap.get(leg.counterMemberId) ?? 0n) + leg.deltaPaise);
+        }
+    }
+
+    // M40: fold absent-member (declined/removed) mediated amounts into the
+    // present-present bilateral ledger so cross-net nets match balancesFor.
+    {
+        const folded = balancesFor(
+            members.map((m) => ({ id: m.id, name: m.name, email: null, isMe: false })),
+            expenses,
+            settlements,
+        );
+        const targetNet = new Map(folded.map((b) => [b.id, BigInt(b.netPaise)]));
+        for (const adj of adjustments) {
+            for (const leg of adj.legs) {
+                if (idSet.has(leg.memberId) && idSet.has(leg.counterMemberId)) {
+                    targetNet.set(leg.memberId, (targetNet.get(leg.memberId) ?? 0n) + leg.deltaPaise);
+                }
+            }
+        }
+        const creditors: { id: string; remaining: bigint }[] = [];
+        const debtors: { id: string; remaining: bigint }[] = [];
+        for (const id of ids) {
+            let current = 0n;
+            for (const value of ledger.get(id)!.values()) current += value;
+            const delta = (targetNet.get(id) ?? 0n) - current;
+            if (delta > 0n) creditors.push({ id, remaining: delta });
+            else if (delta < 0n) debtors.push({ id, remaining: -delta });
+        }
+        let ci = 0;
+        let di = 0;
+        while (ci < creditors.length && di < debtors.length) {
+            const amount = creditors[ci].remaining < debtors[di].remaining ? creditors[ci].remaining : debtors[di].remaining;
+            addSigned(creditors[ci].id, debtors[di].id, amount);
+            creditors[ci].remaining -= amount;
+            debtors[di].remaining -= amount;
+            if (creditors[ci].remaining === 0n) ci += 1;
+            if (debtors[di].remaining === 0n) di += 1;
         }
     }
 
@@ -379,9 +416,17 @@ const toBig = (value: bigint | string | number): bigint => BigInt(value as bigin
 
 export function splitEqually(amountPaise: bigint, count: number): bigint[] {
     if (count <= 0) return [];
-    const base = amountPaise / BigInt(count);
-    const remainder = amountPaise - base * BigInt(count);
-    return Array.from({ length: count }, (_, index) => base + (BigInt(index) < remainder ? 1n : 0n));
+    // Sign-aware largest-remainder via the ledger allocator (L22): negative
+    // totals distribute their remainder too, so shares always sum exactly.
+    return allocateByWeights(amountPaise, Array.from({ length: count }, () => 1));
+}
+
+/** M41: scale existing (possibly custom) shares proportionally to a new total. */
+export function scaleSharesProportionally(existing: bigint[], newTotal: bigint): bigint[] {
+    if (existing.length === 0) return [];
+    const weights = existing.map((v) => Number(v < 0n ? -v : v));
+    if (weights.every((w) => w === 0)) return splitEqually(newTotal, existing.length);
+    return allocateByWeights(newTotal, weights);
 }
 
 /** Greedy creditor/debtor matching: at most n-1 transfers, always exact. */
@@ -442,21 +487,57 @@ export function balancesFor(
         members.map((member) => [member.id, { ...member, paid: 0n, owed: 0n, sent: 0n, received: 0n }])
     );
 
+    // M40: members absent from `members` (declined/removed) still appear in
+    // expenses and settlements. Track them as phantom rows, then fold each
+    // phantom's net into the present members they interacted with (the
+    // payer-absorbs leg), so Σ present nets is always exactly zero.
+    type Phantom = { paid: bigint; owed: bigint; sent: bigint; received: bigint; weights: Map<string, bigint> };
+    const phantoms = new Map<string, Phantom>();
+    const phantomFor = (id: string): Phantom => {
+        let phantom = phantoms.get(id);
+        if (!phantom) {
+            phantom = { paid: 0n, owed: 0n, sent: 0n, received: 0n, weights: new Map() };
+            phantoms.set(id, phantom);
+        }
+        return phantom;
+    };
+    const addWeight = (phantom: Phantom, presentId: string, amount: bigint) => {
+        if (amount === 0n || !rows.has(presentId)) return;
+        const magnitude = amount < 0n ? -amount : amount;
+        phantom.weights.set(presentId, (phantom.weights.get(presentId) ?? 0n) + magnitude);
+    };
+
     for (const expense of expenses) {
         const isIncome = expense.entryType === 'INCOME';
         const payer = rows.get(expense.paidById);
+        const payerPhantom = payer ? null : phantomFor(expense.paidById);
         if (isIncome) {
-            // Income received by `paidById`: collector holds/owes the total pot while each member earned their share.
             if (payer) payer.owed += expense.amountPaise;
+            else if (payerPhantom) payerPhantom.owed += expense.amountPaise;
             for (const share of expense.shares) {
                 const row = rows.get(share.memberId);
-                if (row) row.paid += share.amountPaise;
+                if (row) {
+                    row.paid += share.amountPaise;
+                    if (payerPhantom) addWeight(payerPhantom, share.memberId, share.amountPaise);
+                } else {
+                    const phantom = phantomFor(share.memberId);
+                    phantom.paid += share.amountPaise;
+                    addWeight(phantom, expense.paidById, share.amountPaise);
+                }
             }
         } else {
             if (payer) payer.paid += expense.amountPaise;
+            else if (payerPhantom) payerPhantom.paid += expense.amountPaise;
             for (const share of expense.shares) {
                 const row = rows.get(share.memberId);
-                if (row) row.owed += share.amountPaise;
+                if (row) {
+                    row.owed += share.amountPaise;
+                    if (payerPhantom) addWeight(payerPhantom, share.memberId, share.amountPaise);
+                } else {
+                    const phantom = phantomFor(share.memberId);
+                    phantom.owed += share.amountPaise;
+                    addWeight(phantom, expense.paidById, share.amountPaise);
+                }
             }
         }
     }
@@ -464,7 +545,29 @@ export function balancesFor(
         const from = rows.get(settlement.fromId);
         const to = rows.get(settlement.toId);
         if (from) from.sent += settlement.amountPaise;
+        else {
+            const phantom = phantomFor(settlement.fromId);
+            phantom.sent += settlement.amountPaise;
+            addWeight(phantom, settlement.toId, settlement.amountPaise);
+        }
         if (to) to.received += settlement.amountPaise;
+        else {
+            const phantom = phantomFor(settlement.toId);
+            phantom.received += settlement.amountPaise;
+            addWeight(phantom, settlement.fromId, settlement.amountPaise);
+        }
+    }
+
+    for (const phantom of phantoms.values()) {
+        const phantomNet = phantom.paid - phantom.owed + phantom.sent - phantom.received;
+        if (phantomNet === 0n || members.length === 0) continue;
+        const weightEntries = [...phantom.weights.entries()].filter(([id]) => rows.has(id));
+        const targets = weightEntries.length > 0 ? weightEntries.map(([id]) => id) : members.map((m) => m.id);
+        const weights = weightEntries.length > 0 ? weightEntries.map(([, w]) => Number(w)) : targets.map(() => 1);
+        const deltas = allocateByWeights(phantomNet, weights);
+        targets.forEach((id, index) => {
+            rows.get(id)!.owed -= deltas[index];
+        });
     }
 
     return members.map((member) => {
@@ -491,7 +594,7 @@ export function balancesFor(
 
 /** The owner only: renames, members, posting mode, deletion. */
 async function ownedGroup(userId: string, groupId: string) {
-    const group = await prisma.splitGroup.findFirst({ where: { id: groupId, userId } });
+    const group = await prisma.splitGroup.findFirst({ where: { id: groupId, userId, deletedAt: null } });
     if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
     return group;
 }
@@ -499,7 +602,7 @@ async function ownedGroup(userId: string, groupId: string) {
 /** Anything an accepted member may read or add to. */
 async function accessibleGroup(userId: string, groupId: string) {
     const group = await prisma.splitGroup.findFirst({
-        where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+        where: { id: groupId, deletedAt: null, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
     });
     if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
     return group;
@@ -517,7 +620,7 @@ async function myMember(groupId: string, userId: string) {
 
 export async function listGroups(userId: string) {
     const groups = await prisma.splitGroup.findMany({
-        where: { OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+        where: { deletedAt: null, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
         orderBy: { updatedAt: 'desc' },
         select: {
             id: true,
@@ -564,7 +667,7 @@ export async function listGroups(userId: string) {
 
 export async function groupDetail(userId: string, groupId: string) {
     const group = await prisma.splitGroup.findFirst({
-        where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+        where: { id: groupId, deletedAt: null, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
         include: {
             user: { select: { name: true } },
             members: { where: { status: { not: 'DECLINED' } }, orderBy: { createdAt: 'asc' } },
@@ -1033,7 +1136,7 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
     if (entry.accountId == null && !entry.createAccount) return null;
     if (entry.accountId != null) {
         const account = await prisma.account.findFirst({
-            where: { id: entry.accountId, userId: ownerId, type: { in: ['ASSET', 'LIABILITY'] } },
+            where: { id: entry.accountId, userId: ownerId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
             select: { id: true },
         });
         if (!account) {
@@ -1051,7 +1154,11 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
         select: { id: true, name: true, accountId: true },
     });
     if (!member) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'That member is not in one of your groups');
-    if (member.accountId) return member.accountId;
+    if (member.accountId) {
+        const linked = await prisma.account.findFirst({ where: { id: member.accountId, userId: ownerId, deletedAt: null }, select: { id: true } });
+        if (linked) return linked.id;
+        await prisma.splitMember.updateMany({ where: { id: memberId, accountId: member.accountId }, data: { accountId: null } });
+    }
 
     let account: { id: number };
     try {
@@ -1064,7 +1171,7 @@ export async function linkMemberAccount(ownerId: string, memberId: string, entry
         // track the person with it rather than failing the payment.
         if ((error as { code?: string }).code !== 'P2002') throw error;
         const existing = await prisma.account.findFirst({
-            where: { userId: ownerId, type: 'ASSET', name: { equals: member.name, mode: 'insensitive' } },
+            where: { userId: ownerId, deletedAt: null, type: 'ASSET', name: { equals: member.name, mode: 'insensitive' } },
             select: { id: true },
         });
         if (!existing) throw error;
@@ -1384,31 +1491,9 @@ export async function updateGroup(
 export async function deleteGroup(userId: string, groupId: string) {
     const group = await accessibleGroup(userId, groupId);
     if (group.userId === userId) {
-        // Groups are only a medium to record shared transactions: deleting the group keeps
-        // every posted Transaction and its receipts in members' ledgers while cleaning up
-        // unposted group-only attachments.
-        const unpostedAttachments = await prisma.attachment
-            .findMany({
-                where: { splitExpense: { groupId }, transactionId: null },
-                select: { id: true, storageKey: true },
-            })
-            .catch(() => [] as { id: string; storageKey: string | null }[]);
-
-        await prisma.splitGroup.delete({ where: { id: groupId } });
-
-        if (unpostedAttachments.length > 0) {
-            const unpostedIds = unpostedAttachments.map((a) => a.id);
-            await prisma.attachment.deleteMany({ where: { id: { in: unpostedIds } } }).catch(() => undefined);
-            const candidateKeys = [
-                ...new Set(unpostedAttachments.map((a) => a.storageKey).filter((k): k is string => Boolean(k))),
-            ];
-            for (const key of candidateKeys) {
-                const refs = await prisma.attachment.count({ where: { storageKey: key } }).catch(() => 1);
-                if (refs === 0) {
-                    await removeAttachmentFile(key).catch(() => undefined);
-                }
-            }
-        }
+        // M60: soft-delete — the group, its shares and receipts stay restorable;
+        // posted Transactions in members' ledgers are untouched either way.
+        await prisma.splitGroup.update({ where: { id: groupId }, data: { deletedAt: new Date() } });
         return;
     }
 
@@ -1421,6 +1506,14 @@ export async function deleteGroup(userId: string, groupId: string) {
             data: { userId: null, status: 'DECLINED', respondedAt: new Date() },
         });
     });
+}
+
+export async function restoreGroup(userId: string, groupId: string) {
+    const group = await prisma.splitGroup.findFirst({ where: { id: groupId, userId } });
+    if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
+    if (!group.deletedAt) throw new LedgerError(409, 'GROUP_NOT_DELETED', 'This group is not deleted');
+    await prisma.splitGroup.update({ where: { id: groupId }, data: { deletedAt: null } });
+    return groupDetail(userId, groupId);
 }
 
 export async function addMember(userId: string, groupId: string, input: MemberEntry, origins?: InviteOriginOptions) {
@@ -1492,6 +1585,12 @@ export async function updateMember(
         );
     }
     const userChanged = existing.userId !== nextUserId;
+    if (userChanged) {
+        const postedShare = await prisma.splitShare.findFirst({ where: { memberId, transactionId: { not: null } }, select: { id: true } });
+        if (postedShare) {
+            throw new LedgerError(409, 'MEMBER_HAS_POSTED_SHARES', 'This member already has shares posted to a ledger; their linked user cannot be changed. Remove those postings first.');
+        }
+    }
     const nextName = input.name?.trim() || existing.name;
     const shouldInvite =
         Boolean(matchedUser) &&
@@ -1544,29 +1643,28 @@ export async function updateMember(
                     if (wantShare && !mineShare.shareForBooks) newlyEnabled += 1;
                     await tx.splitShare.update({
                         where: { id: mineShare.id },
-                        data: {
-                            shareForBooks: wantShare,
-                            ...(userChanged ? { transactionId: null } : {}),
-                        },
+                        data: { shareForBooks: wantShare },
                     });
                 } else if (wantShare) {
                     // Only rebalance shares for expenses that have not yet been posted to any ledger.
                     const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
                     if (!anyPosted) {
+                        // M41: preserve custom shares — the new member takes an equal
+                        // slice and existing shares scale proportionally to fit.
                         const existingMemberIds = exp.shares.map((s) => s.memberId);
-                        const participants = [...existingMemberIds, memberId];
-                        const amounts = splitEqually(exp.amountPaise, participants.length);
+                        const equalShare = splitEqually(exp.amountPaise, existingMemberIds.length + 1)[existingMemberIds.length];
+                        const scaled = scaleSharesProportionally(exp.shares.map((s) => s.amountPaise), exp.amountPaise - equalShare);
                         for (let idx = 0; idx < existingMemberIds.length; idx += 1) {
                             await tx.splitShare.update({
                                 where: { expenseId_memberId: { expenseId: exp.id, memberId: existingMemberIds[idx] } },
-                                data: { amountPaise: amounts[idx] },
+                                data: { amountPaise: scaled[idx] },
                             });
                         }
                         await tx.splitShare.create({
                             data: {
                                 expenseId: exp.id,
                                 memberId,
-                                amountPaise: amounts[participants.length - 1],
+                                amountPaise: equalShare,
                                 shareForBooks: true,
                             },
                         });
@@ -1627,7 +1725,7 @@ export async function setMemberAccount(userId: string, groupId: string, memberId
     let resolvedAccountId: number | null = null;
     if (entry.accountId != null) {
         const account = await prisma.account.findFirst({
-            where: { id: entry.accountId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+            where: { id: entry.accountId, userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
             select: { id: true },
         });
         if (!account) {
@@ -1662,12 +1760,19 @@ export async function removeMember(userId: string, groupId: string, memberId: st
     if (member.isMe || member.userId === userId) {
         throw new LedgerError(400, 'CANNOT_REMOVE_OWNER', 'The group owner cannot be removed');
     }
-    const shareCount = await prisma.splitShare.count({ where: { memberId } });
-    if (shareCount > 0) {
+    // M18: any financial footprint blocks removal — Cascade would otherwise
+    // erase expenses they paid for and settlements they are party to.
+    const [shareCount, paidCount, settlementCount, approvalCount] = await Promise.all([
+        prisma.splitShare.count({ where: { memberId } }),
+        prisma.splitExpense.count({ where: { paidById: memberId } }),
+        prisma.splitSettlement.count({ where: { OR: [{ fromId: memberId }, { toId: memberId }] } }),
+        prisma.splitApproval.count({ where: { memberId, status: { in: ['APPROVED', 'REJECTED'] } } }),
+    ]);
+    if (shareCount > 0 || paidCount > 0 || settlementCount > 0 || approvalCount > 0) {
         throw new LedgerError(
             409,
-            'MEMBER_HAS_SHARES',
-            'This member is on existing expenses - remove those expenses first'
+            'MEMBER_HAS_FOOTPRINT',
+            'This member has financial history in the group (shares, payments, settlements or approvals) and cannot be removed. Mark them declined/left instead so balances stay intact.',
         );
     }
     await prisma.splitMember.delete({ where: { id: memberId } });
@@ -1704,7 +1809,7 @@ async function finalizePendingApprovalsAfterMemberDeparture(groupId: string, rem
 export async function setPostAccount(userId: string, groupId: string, accountId: number) {
     await accessibleGroup(userId, groupId);
     const member = await myMember(groupId, userId);
-    const account = await prisma.account.findFirst({ where: { id: accountId, userId }, select: { id: true } });
+    const account = await prisma.account.findFirst({ where: { id: accountId, userId, deletedAt: null }, select: { id: true } });
     if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'That account does not exist');
     await prisma.splitMember.update({ where: { id: member.id }, data: { postAccountId: accountId } });
     return groupDetail(userId, groupId);
@@ -1724,6 +1829,8 @@ export interface PostEntryOptions {
     description?: string | null;
     date?: Date | null;
     requireExplicitCategory?: boolean;
+    confirmLargeAmount?: boolean;
+    confirmOverdraft?: boolean;
 }
 
 type AttachmentDbClient = Pick<typeof prisma, 'attachment'>;
@@ -1821,6 +1928,21 @@ async function postEntryForMember(
     const isIncome = entryType === 'INCOME';
     const myShare = expense.shares.find((share) => share.memberId === member.id);
 
+    // M18: a stored transactionId whose transaction is gone/voided is dangling —
+    // clear it and allow reposting instead of wedging on ALREADY_POSTED forever.
+    const liveTx = async (txId: number | null | undefined): Promise<boolean> => {
+        if (!txId) return false;
+        const row = await prisma.transaction.findFirst({ where: { id: txId, userId, status: { not: 'VOIDED' }, deletedAt: null }, select: { id: true } });
+        return Boolean(row);
+    };
+    if (myShare?.transactionId && !(await liveTx(myShare.transactionId))) {
+        await prisma.splitShare.updateMany({ where: { expenseId: expense.id, memberId: member.id, transactionId: myShare.transactionId }, data: { transactionId: null } }).catch(() => undefined);
+        myShare.transactionId = null;
+    }
+    if (isOwner && expense.transactionId && !(await liveTx(expense.transactionId))) {
+        await prisma.splitExpense.updateMany({ where: { id: expense.id, transactionId: expense.transactionId }, data: { transactionId: null } }).catch(() => undefined);
+        expense.transactionId = null;
+    }
     if (myShare?.transactionId || (isOwner && expense.transactionId)) {
         throw new LedgerError(409, 'ALREADY_POSTED', 'This share is already in the ledger');
     }
@@ -1835,6 +1957,7 @@ async function postEntryForMember(
                   where: {
                       id: requestedCategoryId,
                       userId,
+                      deletedAt: null,
                       type: { in: ['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME'] },
                   },
                   select: { id: true },
@@ -1857,7 +1980,7 @@ async function postEntryForMember(
         const candidateId = accountId ?? member.postAccountId ?? expense.accountId ?? null;
         const source = candidateId
             ? await prisma.account.findFirst({
-                  where: { id: candidateId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+                  where: { id: candidateId, userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
                   select: { id: true },
               })
             : null;
@@ -1922,7 +2045,7 @@ async function postEntryForMember(
         let counterAccountId: number;
         if (options?.counterAccountId) {
             const verified = await prisma.account.findFirst({
-                where: { id: options.counterAccountId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+                where: { id: options.counterAccountId, userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
                 select: { id: true },
             });
             if (!verified) {
@@ -1969,6 +2092,8 @@ async function postEntryForMember(
             lines,
             tags: ['split'],
             client: tx,
+            confirmLargeAmount: options?.confirmLargeAmount,
+            confirmOverdraft: options?.confirmOverdraft,
         });
 
         if (myShare) {
@@ -2009,8 +2134,8 @@ async function postEntryForMember(
 /**
  * Owner wrapper kept for callers that explicitly post the group owner's entry.
  */
-export async function postOwnerEntry(ownerId: string, groupId: string, expenseId: string, accountId?: number) {
-    const group = await prisma.splitGroup.findFirst({ where: { id: groupId, userId: ownerId } });
+export async function postOwnerEntry(ownerId: string, groupId: string, expenseId: string, accountId?: number, options?: PostEntryOptions) {
+    const group = await prisma.splitGroup.findFirst({ where: { id: groupId, userId: ownerId, deletedAt: null } });
     if (!group) throw new LedgerError(404, 'GROUP_NOT_FOUND', 'That split group does not exist');
     const me = await myMember(groupId, ownerId);
     const expense = await prisma.splitExpense.findFirst({
@@ -2019,7 +2144,7 @@ export async function postOwnerEntry(ownerId: string, groupId: string, expenseId
     });
     if (!expense) throw new LedgerError(404, 'EXPENSE_NOT_FOUND', 'That expense is not in this group');
     if (expense.status !== 'APPROVED') throw new LedgerError(409, 'NOT_APPROVED', 'This expense is waiting for approval');
-    return postEntryForMember(ownerId, group.userId, me, expense, accountId ?? null);
+    return postEntryForMember(ownerId, group.userId, me, expense, accountId ?? null, options);
 }
 
 /**
@@ -2035,7 +2160,7 @@ async function targetAccountFor(
     const allowedTypes = ['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME'] as const;
     if (chosenId) {
         const chosen = await prisma.account.findFirst({
-            where: { id: chosenId, userId, type: { in: [...allowedTypes] } },
+            where: { id: chosenId, userId, deletedAt: null, type: { in: [...allowedTypes] } },
             select: { id: true },
         });
         if (chosen) return chosen.id;
@@ -2043,25 +2168,25 @@ async function targetAccountFor(
     const preferredType = allowedTypes.includes(entryType) ? entryType : 'EXPENSE';
     if (category) {
         const namedPreferred = await prisma.account.findFirst({
-            where: { userId, type: preferredType, name: { equals: category, mode: 'insensitive' } },
+            where: { userId, deletedAt: null, type: preferredType, name: { equals: category, mode: 'insensitive' } },
             select: { id: true },
         });
         if (namedPreferred) return namedPreferred.id;
 
         const namedAny = await prisma.account.findFirst({
-            where: { userId, type: { in: [...allowedTypes] }, name: { equals: category, mode: 'insensitive' } },
+            where: { userId, deletedAt: null, type: { in: [...allowedTypes] }, name: { equals: category, mode: 'insensitive' } },
             select: { id: true },
         });
         if (namedAny) return namedAny.id;
     }
     const fallbackPreferred = await prisma.account.findFirst({
-        where: { userId, type: preferredType },
+        where: { userId, deletedAt: null, type: preferredType },
         orderBy: { id: 'asc' },
     });
     if (fallbackPreferred) return fallbackPreferred.id;
 
     const fallbackAny = await prisma.account.findFirst({
-        where: { userId, type: { in: [...allowedTypes] } },
+        where: { userId, deletedAt: null, type: { in: [...allowedTypes] } },
         orderBy: { id: 'asc' },
     });
     if (!fallbackAny) {
@@ -2079,19 +2204,19 @@ async function targetAccountFor(
 export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const [counterRows, ownedMembers, joinedMembers] = await Promise.all([
         prisma.splitCounterAccount.findMany({
-            where: { userId },
+            where: { userId, group: { deletedAt: null } },
             include: {
                 group: { select: { id: true, name: true } },
                 member: { select: { id: true, name: true, email: true, status: true } },
             },
         }),
         prisma.splitMember.findMany({
-            where: { group: { userId }, accountId: { not: null }, status: { not: 'DECLINED' } },
+            where: { group: { userId, deletedAt: null }, accountId: { not: null }, status: { not: 'DECLINED' } },
             include: { group: { select: { id: true, name: true } } },
         }),
         prisma.splitMember.findMany({
             where: {
-                group: { userId: { not: userId }, members: { some: { userId, status: 'ACTIVE' } } },
+                group: { deletedAt: null, userId: { not: userId }, members: { some: { userId, status: 'ACTIVE' } } },
                 OR: [{ userId: null }, { userId: { not: userId } }],
                 status: 'ACTIVE',
             },
@@ -2257,18 +2382,22 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
 }
 
 /** AUTO / post-APPROVE: posts every active linked member's side (payer and participants). */
-async function autoPost(groupId: string, expenseId: string) {
+export interface AutoPostFailure { memberId: string; code: string; message: string }
+
+async function autoPost(groupId: string, expenseId: string, confirmLargeAmount = false): Promise<{ posted: { memberId: string; transactionId: number }[]; failures: AutoPostFailure[] }> {
     const group = await prisma.splitGroup.findUnique({ where: { id: groupId }, select: { userId: true } });
     const expense = await prisma.splitExpense.findFirst({
         where: { id: expenseId, groupId },
         include: { shares: true },
     });
-    if (!group || !expense || expense.status !== 'APPROVED') return [];
+    if (!group || !expense || expense.status !== 'APPROVED') return { posted: [], failures: [] };
+    const effectiveConfirmLargeAmount = confirmLargeAmount || (expense as { confirmLargeAmount?: boolean }).confirmLargeAmount === true;
     const members = await prisma.splitMember.findMany({
         where: { groupId, status: 'ACTIVE', userId: { not: null } },
     });
 
     const posted: { memberId: string; transactionId: number }[] = [];
+    const failures: AutoPostFailure[] = [];
     for (const member of members) {
         if (!member.userId) continue;
         try {
@@ -2280,20 +2409,34 @@ async function autoPost(groupId: string, expenseId: string) {
             const explicitOrDefault = isPayer
                 ? member.postAccountId ?? expense.accountId ?? null
                 : null;
+            // H6: AUTO resolves each member's OWN default category (their books,
+            // category-name match then first matching account) instead of
+            // requiring the creator's category account for everyone.
             const result = await postEntryForMember(
                 member.userId,
                 group.userId,
                 member,
                 expense,
                 explicitOrDefault,
-                { requireExplicitCategory: true },
+                { categoryAccountId: null, confirmLargeAmount: effectiveConfirmLargeAmount, confirmOverdraft: true },
             );
             posted.push({ memberId: member.id, transactionId: result.transactionId });
         } catch (error) {
-            logger.warn({ err: error, expenseId, memberId: member.id }, 'auto-post skipped for member');
+            const code = error instanceof LedgerError ? error.code : 'AUTO_POST_FAILED';
+            const message = error instanceof Error ? error.message : 'Auto-post failed';
+            failures.push({ memberId: member.id, code, message });
+            logger.warn({ err: error, expenseId, memberId: member.id }, 'auto-post failed for member');
+            // H6: failures are surfaced to the member, not just warn-logged.
+            await createNotification({
+                userId: member.userId,
+                type: 'split_post_failed',
+                title: 'A shared expense could not be added to your books',
+                body: `"${expense.description}" was not posted automatically: ${message}. Open Shared Splits to add it manually.`,
+                href: '/splits',
+            }).catch(() => undefined);
         }
     }
-    return posted;
+    return { posted, failures };
 }
 
 export async function addExpense(
@@ -2316,6 +2459,10 @@ export async function addExpense(
         postMine?: boolean;
         /// Uploaded receipt Attachment IDs owned by the creator to link to this shared expense.
         attachmentIds?: string[];
+        /// M41: client idempotency key — a retry with the same key returns the same expense.
+        clientRequestId?: string | null;
+        confirmLargeAmount?: boolean;
+        confirmOverdraft?: boolean;
     }
 ) {
     const group = await accessibleGroup(userId, groupId);
@@ -2374,6 +2521,7 @@ export async function addExpense(
             where: {
                 id: input.categoryAccountId,
                 userId,
+                deletedAt: null,
                 type: { in: ['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME'] },
             },
             select: { id: true, type: true },
@@ -2400,6 +2548,13 @@ export async function addExpense(
     }
 
     const mode = group.postingMode as PostingMode;
+    if (input.clientRequestId) {
+        const existing = await prisma.splitExpense.findFirst({
+            where: { groupId, clientRequestId: input.clientRequestId },
+            include: { shares: true },
+        });
+        if (existing) return { ...existing, autoPostFailures: [] as AutoPostFailure[] };
+    }
     const expense = await prisma.splitExpense.create({
         data: {
             groupId,
@@ -2411,6 +2566,8 @@ export async function addExpense(
             accountId: input.accountId ?? null,
             categoryAccountId: verifiedCategoryAccountId,
             paidById: input.paidById,
+            clientRequestId: input.clientRequestId ?? null,
+            confirmLargeAmount: input.confirmLargeAmount === true,
             status: mode === 'APPROVE' ? 'PENDING' : 'APPROVED',
             shares: { create: shares },
             approvals:
@@ -2432,17 +2589,30 @@ export async function addExpense(
     }
     await prisma.splitGroup.update({ where: { id: groupId }, data: { updatedAt: new Date() } });
 
+    let autoPostFailures: AutoPostFailure[] = [];
     if (mode === 'AUTO') {
-        await autoPost(groupId, expense.id);
+        autoPostFailures = (await autoPost(groupId, expense.id, input.confirmLargeAmount === true)).failures;
     } else if (mode === 'DRAFT' && input.postMine) {
         const iAmPayer = expense.paidById === me.id;
         const creatorHasShare = expense.shares.some((share) => share.memberId === me.id && share.amountPaise > 0n);
         if (iAmPayer || creatorHasShare) {
             const explicitOrDefault = iAmPayer ? input.accountId ?? me.postAccountId ?? null : null;
             if (!iAmPayer || explicitOrDefault) {
-                await postEntryForMember(userId, group.userId, me, expense, explicitOrDefault, {
-                    categoryAccountId: input.categoryAccountId ?? null,
-                });
+                try {
+                    await postEntryForMember(userId, group.userId, me, expense, explicitOrDefault, {
+                        categoryAccountId: input.categoryAccountId ?? null,
+                        confirmLargeAmount: input.confirmLargeAmount,
+                        confirmOverdraft: input.confirmOverdraft,
+                    });
+                } catch (error) {
+                    // M41: create+post is atomic from the caller's view — a failed
+                    // post removes the just-created expense so a retry cannot duplicate it.
+                    await prisma.$transaction(async (tx) => {
+                        await tx.attachment.updateMany({ where: { splitExpenseId: expense.id }, data: { splitExpenseId: null } });
+                        await tx.splitExpense.delete({ where: { id: expense.id } });
+                    }).catch(() => undefined);
+                    throw error;
+                }
             }
         }
     }
@@ -2480,7 +2650,7 @@ export async function addExpense(
         }
     }
 
-    return expense;
+    return { ...expense, autoPostFailures };
 }
 
 export async function deleteExpense(userId: string, groupId: string, expenseId: string) {
@@ -2495,13 +2665,30 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
         if (group.userId !== userId && expense.paidById !== me.id) {
             throw new LedgerError(403, 'NOT_ALLOWED', 'Only the owner or whoever paid can delete this expense');
         }
-        const postedShare = await tx.splitShare.findFirst({ where: { expenseId, transactionId: { not: null } } });
-        if (expense.transactionId != null || postedShare) {
+        // M18: dangling transactionIds (transaction hard-deleted) do not block deletion.
+        const livePosted = async (txId: number | null): Promise<boolean> => {
+            if (!txId) return false;
+            const row = await tx.transaction.findFirst({ where: { id: txId, status: { not: 'VOIDED' }, deletedAt: null }, select: { id: true } });
+            return Boolean(row);
+        };
+        const postedShares = await tx.splitShare.findMany({ where: { expenseId, transactionId: { not: null } }, select: { id: true, transactionId: true } });
+        let hasLivePosted = await livePosted(expense.transactionId);
+        for (const share of postedShares) {
+            if (await livePosted(share.transactionId)) hasLivePosted = true;
+            else await tx.splitShare.update({ where: { id: share.id }, data: { transactionId: null } });
+        }
+        if (hasLivePosted) {
             throw new LedgerError(
                 409,
                 'EXPENSE_POSTED',
                 'A share of this is already in a ledger - delete that transaction first'
             );
+        }
+        // M41: cross-net adjustments were computed from this expense; deleting it
+        // would leave stale adjustment legs.
+        const adjustmentCount = await tx.splitAdjustment.count({ where: { groupId } });
+        if (adjustmentCount > 0) {
+            throw new LedgerError(409, 'EXPENSE_IN_ADJUSTMENT', 'This group has cross-net adjustments computed from its expenses. Reverse the adjustment before deleting expenses.');
         }
         await tx.splitExpense.delete({ where: { id: expenseId } });
     });
@@ -2613,7 +2800,10 @@ async function settlementCounterAccount(
         where: { userId_groupId_memberId: { userId, groupId, memberId: member.id } },
         select: { accountId: true },
     });
-    if (mapped) return mapped.accountId;
+    if (mapped) {
+        const mappedAccount = await prisma.account.findFirst({ where: { id: mapped.accountId, userId, deletedAt: null }, select: { id: true } });
+        if (mappedAccount) return mappedAccount.id;
+    }
 
     if (ownerId === userId) {
         const ownerAccId = await ensurePersonAccount(userId, member.id);
@@ -2630,11 +2820,11 @@ async function settlementCounterAccount(
     const name = member.name.trim() || 'Shared person';
     const existing =
         (await prisma.account.findFirst({
-            where: { userId, type: 'ASSET', subType: { equals: 'receivable', mode: 'insensitive' }, name: { equals: name, mode: 'insensitive' } },
+            where: { userId, deletedAt: null, type: 'ASSET', subType: { equals: 'receivable', mode: 'insensitive' }, name: { equals: name, mode: 'insensitive' } },
             select: { id: true },
         })) ??
         (await prisma.account.findFirst({
-            where: { userId, type: { in: ['ASSET', 'LIABILITY'] }, name: { equals: name, mode: 'insensitive' } },
+            where: { userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] }, name: { equals: name, mode: 'insensitive' } },
             select: { id: true },
         }));
     let accountId = existing?.id;
@@ -2649,7 +2839,7 @@ async function settlementCounterAccount(
         } catch (error) {
             if ((error as { code?: string }).code !== 'P2002') throw error;
             const raced = await prisma.account.findFirst({
-                where: { userId, name: { equals: name, mode: 'insensitive' } },
+                where: { userId, deletedAt: null, name: { equals: name, mode: 'insensitive' } },
                 select: { id: true },
             });
             if (!raced) throw error;
@@ -2674,8 +2864,22 @@ async function postMemberAdjustmentEntry(
     memberId: string,
     adjustment: { id: string; date: Date; note: string },
     legs: { counterMemberId: string; deltaPaise: bigint }[],
-    memberMap: Map<string, { id: string; name: string }>
+    memberMap: Map<string, { id: string; name: string }>,
+    opts?: { confirmLargeAmount?: boolean; confirmOverdraft?: boolean }
 ): Promise<number | null> {
+    // M18: an entry already linked to a live transaction must not post twice;
+    // a dangling link (transaction gone/voided) is reposted.
+    const existingEntry = await prisma.splitAdjustmentEntry.findUnique({
+        where: { adjustmentId_memberId: { adjustmentId: adjustment.id, memberId } },
+        select: { transactionId: true },
+    }).catch(() => null);
+    if (existingEntry?.transactionId) {
+        const live = await prisma.transaction.findFirst({
+            where: { id: existingEntry.transactionId, userId, status: { not: 'VOIDED' }, deletedAt: null },
+            select: { id: true },
+        });
+        if (live) return live.id;
+    }
     const nonZero = legs.filter((l) => l.deltaPaise !== 0n);
     if (nonZero.length === 0) return null;
 
@@ -2707,6 +2911,8 @@ async function postMemberAdjustmentEntry(
             tags: ['split', 'adjustment', 'cross-net'],
             lines,
             client: tx,
+            confirmLargeAmount: opts?.confirmLargeAmount,
+            confirmOverdraft: opts?.confirmOverdraft,
         });
 
         await tx.splitAdjustmentEntry.upsert({
@@ -2723,7 +2929,7 @@ async function postMemberAdjustmentEntry(
 async function applyCrossNetInternal(
     userId: string,
     groupId: string,
-    opts: { postCaller?: boolean } = {}
+    opts: { postCaller?: boolean; confirmLargeAmount?: boolean; confirmOverdraft?: boolean } = {}
 ): Promise<string | null> {
     const createdState = await prisma.$transaction(async (tx) => {
         const db =
@@ -2734,7 +2940,7 @@ async function applyCrossNetInternal(
             await tx.$queryRaw`SELECT id FROM "SplitGroup" WHERE id = ${groupId} FOR UPDATE`;
         }
         const group = await db.splitGroup.findFirst({
-            where: { id: groupId, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
+            where: { id: groupId, deletedAt: null, OR: [{ userId }, { members: { some: { userId, status: 'ACTIVE' } } }] },
             include: {
                 user: { select: { name: true } },
                 members: { where: { status: { not: 'DECLINED' } }, orderBy: { createdAt: 'asc' } },
@@ -2749,7 +2955,7 @@ async function applyCrossNetInternal(
         const memberInfo = group.members.map((m) => ({ id: m.id, name: displayName(m) }));
         const memberMap = new Map(memberInfo.map((m) => [m.id, m]));
         const plan = computeCrossNetPlan(memberInfo, group.expenses, group.settlements, group.adjustments);
-        if (!plan.needsAdjustment || plan.legs.length === 0) return null;
+        if (!plan.needsAdjustment || plan.legs.length === 0) return { group, plan, memberMap, createdAdj: null };
 
         const callerMember =
             group.members.find((m) => m.userId === userId) ??
@@ -2790,34 +2996,77 @@ async function applyCrossNetInternal(
     if (!createdState) return null;
     const { group, plan, memberMap, createdAdj } = createdState;
 
-    for (const member of group.members) {
-        if (member.status !== 'ACTIVE') continue;
+    const postForMember = async (
+        member: (typeof group.members)[number],
+        adjustment: { id: string; date: Date; note: string },
+        memberLegs: { counterMemberId: string; deltaPaise: bigint }[],
+    ) => {
         const mUserId = member.userId ?? (member.isMe ? group.userId : null);
-        if (!mUserId) continue;
-        const memberLegs = plan.legs.filter((l) => l.memberId === member.id);
-        if (memberLegs.length === 0) continue;
-
+        if (!mUserId || memberLegs.length === 0) return;
+        const isCaller = mUserId === userId;
         const shouldPost =
-            (mUserId === userId && opts.postCaller !== false) ||
-            (mUserId !== userId && group.postingMode === 'AUTO');
-        if (!shouldPost) continue;
-
+            (isCaller && opts.postCaller !== false) ||
+            (!isCaller && group.postingMode === 'AUTO');
+        if (!shouldPost) return;
         try {
             await postMemberAdjustmentEntry(
                 mUserId,
                 groupId,
                 group.userId,
                 member.id,
-                { id: createdAdj.id, date: createdAdj.date, note: createdAdj.note },
+                adjustment,
                 memberLegs,
-                memberMap
+                memberMap,
+                isCaller
+                    ? { confirmLargeAmount: opts.confirmLargeAmount, confirmOverdraft: opts.confirmOverdraft }
+                    : { confirmLargeAmount: opts.confirmLargeAmount, confirmOverdraft: true },
             );
         } catch (error) {
-            logger.warn({ err: error, adjustmentId: createdAdj.id, memberId: member.id }, 'adjustment post skipped for member');
+            // The caller's own failure (e.g. H1 confirmation) surfaces so they can
+            // confirm and retry; other members are notified, never silently skipped.
+            if (isCaller) throw error;
+            logger.warn({ err: error, adjustmentId: adjustment.id, memberId: member.id }, 'adjustment post failed for member');
+            await createNotification({
+                userId: mUserId,
+                type: 'split_post_failed',
+                title: 'A cross-net offset could not be added to your books',
+                body: `The offset "${adjustment.note}" was not posted automatically. Open Shared Splits to add it manually.`,
+                href: '/splits',
+            }).catch(() => undefined);
         }
+    };
+
+    if (createdAdj) {
+        for (const member of group.members) {
+            if (member.status !== 'ACTIVE') continue;
+            await postForMember(
+                member,
+                { id: createdAdj.id, date: createdAdj.date, note: createdAdj.note },
+                plan.legs.filter((l) => l.memberId === member.id),
+            );
+        }
+        return createdAdj.id;
     }
 
-    return createdAdj.id;
+    // No new adjustment needed, but earlier adjustment entries may still be
+    // unposted (e.g. an H1 confirmation was outstanding) — retry those now.
+    const adjustments = await prisma.splitAdjustment.findMany({
+        where: { groupId },
+        include: { legs: true, entries: true },
+        orderBy: { date: 'asc' },
+    });
+    for (const adj of adjustments) {
+        for (const entry of adj.entries) {
+            const member = group.members.find((m) => m.id === entry.memberId);
+            if (!member || member.status !== 'ACTIVE') continue;
+            await postForMember(
+                member,
+                { id: adj.id, date: adj.date, note: adj.note },
+                adj.legs.filter((l) => l.memberId === member.id),
+            );
+        }
+    }
+    return null;
 }
 
 /**
@@ -2827,13 +3076,17 @@ async function applyCrossNetInternal(
 export async function applyCrossNetSettlement(
     userId: string,
     groupId: string,
-    opts?: { postToBooks?: boolean }
+    opts?: { postToBooks?: boolean; confirmLargeAmount?: boolean; confirmOverdraft?: boolean }
 ) {
     const group = await accessibleGroup(userId, groupId);
     if (!group.crossNetEnabled) {
         throw new LedgerError(400, 'CROSS_NET_DISABLED', 'Enable cross-net settlement in group settings first');
     }
-    await applyCrossNetInternal(userId, groupId, { postCaller: opts?.postToBooks !== false });
+    await applyCrossNetInternal(userId, groupId, {
+        postCaller: opts?.postToBooks !== false,
+        confirmLargeAmount: opts?.confirmLargeAmount,
+        confirmOverdraft: opts?.confirmOverdraft,
+    });
     await prisma.splitGroup.update({ where: { id: groupId }, data: { updatedAt: new Date() } });
     return groupDetail(userId, groupId);
 }
@@ -2842,7 +3095,8 @@ export async function applyCrossNetSettlement(
 export async function postAdjustmentToBooks(
     userId: string,
     groupId: string,
-    adjustmentId: string
+    adjustmentId: string,
+    opts?: { confirmLargeAmount?: boolean; confirmOverdraft?: boolean }
 ) {
     const group = await accessibleGroup(userId, groupId);
     const mine = await myMember(groupId, userId);
@@ -2881,7 +3135,8 @@ export async function postAdjustmentToBooks(
         mine.id,
         { id: adjustment.id, date: adjustment.date, note: adjustment.note },
         myLegs.map((l) => ({ counterMemberId: l.counterMemberId, deltaPaise: l.deltaPaise })),
-        memberMap
+        memberMap,
+        opts
     );
 
     return groupDetail(userId, groupId);
@@ -2900,11 +3155,17 @@ export async function addSettlement(
         accountId?: number | null;
         /** When settling a cross-net edge while offsets are pending, crystallize the adjustment first so counterparty ledgers zero out cleanly. */
         applyCrossNet?: boolean;
+        confirmLargeAmount?: boolean;
+        confirmOverdraft?: boolean;
     }
 ) {
     const group = await accessibleGroup(userId, groupId);
     if (group.crossNetEnabled && input.applyCrossNet !== false) {
-        await applyCrossNetInternal(userId, groupId, { postCaller: Boolean(input.post) });
+        await applyCrossNetInternal(userId, groupId, {
+            postCaller: Boolean(input.post),
+            confirmLargeAmount: input.confirmLargeAmount,
+            confirmOverdraft: input.confirmOverdraft,
+        });
     }
     if (input.amountPaise <= 0n) {
         throw new LedgerError(400, 'INVALID_AMOUNT', 'Amount must be greater than zero');
@@ -2914,9 +3175,13 @@ export async function addSettlement(
     }
     const settlementMembers = await prisma.splitMember.findMany({
         where: { groupId, id: { in: [input.fromId, input.toId] } },
-        select: { id: true, name: true, userId: true, isMe: true, postAccountId: true },
+        select: { id: true, name: true, userId: true, isMe: true, postAccountId: true, status: true },
     });
     if (settlementMembers.length !== 2) throw new LedgerError(400, 'UNKNOWN_MEMBER', 'Both people must be in this group');
+    // M12: settlement parties must be ACTIVE members.
+    if (settlementMembers.some((m) => m.status !== 'ACTIVE')) {
+        throw new LedgerError(400, 'MEMBER_NOT_ACTIVE', 'Settlements can only involve active members of this group');
+    }
 
     const fromMember = settlementMembers.find((m) => m.id === input.fromId)!;
     const toMember = settlementMembers.find((m) => m.id === input.toId)!;
@@ -2927,6 +3192,12 @@ export async function addSettlement(
     const callerMember = iAmReceiver ? toMember : fromMember;
     const other = iAmReceiver ? fromMember : toMember;
 
+    // M12: only a settlement party (or the group owner) may record a
+    // balance-affecting settlement between two other members.
+    if (!iAmPayer && !iAmReceiver && group.userId !== userId) {
+        throw new LedgerError(403, 'SETTLEMENT_NOT_PARTY', 'Only the people settling (or the group owner) can record this settlement');
+    }
+
     // Only the money's own parties can put it in their books, and it needs an account to land in.
     let accountId: number | null = null;
     let counterAccountId: number | null = null;
@@ -2935,7 +3206,7 @@ export async function addSettlement(
             throw new LedgerError(400, 'NOT_INVOLVED', 'Only the person paying or receiving can add this to their books');
         }
         const account = await prisma.account.findFirst({
-            where: { id: input.accountId ?? -1, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+            where: { id: input.accountId ?? -1, userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
             select: { id: true },
         });
         if (!account) throw new LedgerError(400, 'ACCOUNT_REQUIRED', 'Pick the account the payment went through');
@@ -2995,6 +3266,8 @@ export async function addSettlement(
                 { accountId: paidFrom, amount: -input.amountPaise },
             ],
             client: tx,
+            confirmLargeAmount: input.confirmLargeAmount,
+            confirmOverdraft: input.confirmOverdraft,
         });
 
         let syncedCounterTx = null;
@@ -3014,6 +3287,8 @@ export async function addSettlement(
                     { accountId: otherPaidFrom, amount: -input.amountPaise },
                 ],
                 client: tx,
+                confirmLargeAmount: input.confirmLargeAmount,
+                confirmOverdraft: true,
             });
         }
 
@@ -3047,7 +3322,8 @@ export async function addSettlement(
         }).catch(() => undefined);
     }
 
-    return groupDetail(userId, groupId);
+    const detail = await groupDetail(userId, groupId);
+    return { ...detail, autoPostFailures };
 }
 
 /** Posts the caller's side of an existing settlement into their chosen account. */
@@ -3055,7 +3331,8 @@ export async function postSettlementToBooks(
     userId: string,
     groupId: string,
     settlementId: string,
-    accountId?: number
+    accountId?: number,
+    options?: { confirmLargeAmount?: boolean; confirmOverdraft?: boolean }
 ) {
     const group = await accessibleGroup(userId, groupId);
     const settlement = await prisma.splitSettlement.findFirst({
@@ -3088,12 +3365,27 @@ export async function postSettlementToBooks(
         }
     }
 
+    // M18: clear dangling transaction links so the claim below uses the right slot.
+    const liveSettlementTx = async (txId: number | null): Promise<boolean> => {
+        if (!txId) return false;
+        const row = await prisma.transaction.findFirst({ where: { id: txId, status: { not: 'VOIDED' }, deletedAt: null }, select: { id: true } });
+        return Boolean(row);
+    };
+    let primaryTxId = settlement.transactionId;
+    if (primaryTxId != null && !(await liveSettlementTx(primaryTxId))) {
+        await prisma.splitSettlement.updateMany({ where: { id: settlement.id, transactionId: primaryTxId }, data: { transactionId: null, accountId: null } });
+        primaryTxId = null;
+    }
+    if (settlement.counterTransactionId != null && !(await liveSettlementTx(settlement.counterTransactionId))) {
+        await prisma.splitSettlement.updateMany({ where: { id: settlement.id, counterTransactionId: settlement.counterTransactionId }, data: { counterTransactionId: null, counterAccountId: null } });
+    }
+
     const mine = iAmReceiver ? settlement.to : settlement.from;
     const other = iAmReceiver ? settlement.from : settlement.to;
     const targetAccountId = accountId ?? mine.postAccountId ?? null;
     const account = targetAccountId
         ? await prisma.account.findFirst({
-              where: { id: targetAccountId, userId, type: { in: ['ASSET', 'LIABILITY'] } },
+              where: { id: targetAccountId, userId, deletedAt: null, type: { in: ['ASSET', 'LIABILITY'] } },
               select: { id: true },
           })
         : null;
@@ -3116,9 +3408,11 @@ export async function postSettlementToBooks(
                 { accountId: paidFrom, amount: -settlement.amountPaise },
             ],
             client: tx,
+            confirmLargeAmount: options?.confirmLargeAmount,
+            confirmOverdraft: options?.confirmOverdraft,
         });
 
-        if (settlement.transactionId == null) {
+        if (primaryTxId == null) {
             const claimed = await tx.splitSettlement.updateMany({
                 where: { id: settlement.id, transactionId: null },
                 data: { transactionId: created.id, accountId: account.id },
@@ -3149,6 +3443,8 @@ export async function postMyShare(
         counterAccountId?: number;
         description?: string;
         date?: Date;
+        confirmLargeAmount?: boolean;
+        confirmOverdraft?: boolean;
     }
 ) {
     const opts = typeof input === 'number' ? { accountId: input } : input ?? {};
@@ -3175,6 +3471,8 @@ export async function postMyShare(
         counterAccountId: opts.counterAccountId ?? null,
         description: opts.description ?? null,
         date: opts.date ?? null,
+        confirmLargeAmount: opts.confirmLargeAmount,
+        confirmOverdraft: opts.confirmOverdraft,
     });
 }
 
@@ -3183,7 +3481,8 @@ export async function respondToExpense(
     userId: string,
     groupId: string,
     expenseId: string,
-    decision: 'APPROVE' | 'REJECT'
+    decision: 'APPROVE' | 'REJECT',
+    options?: { confirmLargeAmount?: boolean }
 ) {
     await accessibleGroup(userId, groupId);
     const member = await myMember(groupId, userId);
@@ -3220,8 +3519,9 @@ export async function respondToExpense(
         return { description: expense.description, rejected, approved };
     });
 
+    let autoPostFailures: AutoPostFailure[] = [];
     if (decisionOutcome.approved) {
-        await autoPost(groupId, expenseId);
+        autoPostFailures = (await autoPost(groupId, expenseId, options?.confirmLargeAmount === true)).failures;
     }
 
     const group = await prisma.splitGroup.findUnique({

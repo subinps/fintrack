@@ -866,6 +866,10 @@ model SplitExpense {
   categoryAccount   Account?    @relation("SplitExpenseCategory", fields: [categoryAccountId], references: [id], onDelete: SetNull)
   /// APPROVE mode: PENDING until every linked member signs off, then APPROVED.
   status            String      @default("APPROVED")
+  /// Client idempotency key for create retries (M41)
+  clientRequestId   String?
+  /// H1: large-amount confirmation captured when the expense was created
+  confirmLargeAmount Boolean @default(false)
   createdAt         DateTime    @default(now())
 
   shares      SplitShare[]
@@ -877,6 +881,7 @@ model SplitExpense {
   @@index([transactionId])
   @@index([accountId])
   @@index([categoryAccountId])
+  @@unique([groupId, clientRequestId])
 }
 
 /// One member's sign-off on an expense in APPROVE mode.
