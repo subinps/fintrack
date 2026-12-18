@@ -41,7 +41,7 @@ export interface RetentionPolicy {
 
 export const RETENTION_LIMITS = {
     metricsDays: { min: 1, max: 365 },
-    auditDays: { min: 30, max: 3650 },
+    auditDays: { min: 365, max: 3650 },
 } as const;
 
 const emptyVersion = (): PlatformVersion => ({ min: '1.0.0', latest: '1.0.0', notes: '' });
@@ -124,7 +124,12 @@ export async function getAppVersions(): Promise<AppVersions> {
 
 export async function getRetention(): Promise<RetentionPolicy> {
     const value = await readSetting<Partial<RetentionPolicy>>(RETENTION_KEY);
-    return { ...DEFAULT_RETENTION, ...(value ?? {}) };
+    const merged = { ...DEFAULT_RETENTION, ...(value ?? {}) };
+    // Floors apply even to values stored before the floor existed (M5, L14).
+    return {
+        metricsDays: Math.min(RETENTION_LIMITS.metricsDays.max, Math.max(RETENTION_LIMITS.metricsDays.min, merged.metricsDays)),
+        auditDays: Math.min(RETENTION_LIMITS.auditDays.max, Math.max(RETENTION_LIMITS.auditDays.min, merged.auditDays)),
+    };
 }
 
 /**

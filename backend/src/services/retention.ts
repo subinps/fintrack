@@ -15,9 +15,12 @@ const days = (name: string, fallback: number): number => {
     return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
 };
 
+/** Audit/history evidence floors (M5, L14): env values below the floor are clamped up. */
+export const RETENTION_FLOORS = { transactionHistoryDays: 365, mcpAuditDays: 365 } as const;
+
 export const retentionPolicy = () => ({
-    transactionHistoryDays: days('RETENTION_TRANSACTION_HISTORY_DAYS', 60),
-    mcpAuditDays: days('RETENTION_MCP_AUDIT_DAYS', 30),
+    transactionHistoryDays: Math.max(RETENTION_FLOORS.transactionHistoryDays, days('RETENTION_TRANSACTION_HISTORY_DAYS', 365)),
+    mcpAuditDays: Math.max(RETENTION_FLOORS.mcpAuditDays, days('RETENTION_MCP_AUDIT_DAYS', 365)),
     automationRunDays: days('RETENTION_AUTOMATION_RUN_DAYS', 30),
     notificationDays: days('RETENTION_NOTIFICATION_DAYS', 30),
     unreadNotificationDays: days('RETENTION_UNREAD_NOTIFICATION_DAYS', 90),
