@@ -13,7 +13,7 @@ const NAV = [
   { label: 'finScript', to: '/finscript' },
 ];
 
-const REPO = 'https://fynd.money';
+const REPO = 'https://github.com/subinps/fintrack';
 
 /* The same mark the signed-in app puts in its header */
 function Mark() {
