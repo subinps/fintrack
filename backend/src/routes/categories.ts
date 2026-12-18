@@ -74,7 +74,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         res.json(category);
     } catch (error: any) {
         if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'That category already exists' });
+            return res.status(409).json({ error: 'That category already exists', code: 'DUPLICATE_CATEGORY' });
         }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
@@ -138,7 +138,7 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
         res.json(updated);
     } catch (error: any) {
         if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'A category with that name already exists for this type' });
+            return res.status(409).json({ error: 'A category with that name already exists for this type', code: 'DUPLICATE_CATEGORY' });
         }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
