@@ -155,4 +155,68 @@ describe('C4: statement import header mapping', () => {
             .filter((value): value is string => Boolean(value));
         assert.equal(new Set(claimed).size, claimed.length);
     });
+
+    // CodeRabbit review on PR #7 (18 Dec 2026): regressions from the
+    // word-boundary matcher, fixed without reopening the C4 hole.
+    it('recognises concatenated DebitAmount/CreditAmount headers', () => {
+        const headers = ['Date', 'Narration', 'DebitAmount', 'CreditAmount'];
+        const mapping = suggestMapping(headers);
+        assert.equal(mapping.debit, 'DebitAmount');
+        assert.equal(mapping.credit, 'CreditAmount');
+        assert.equal(mapping.amount, undefined);
+
+        const rows = normaliseRows(
+            {
+                source: 'CSV',
+                headers,
+                rows: [
+                    ['2026-12-18', 'Salary', '', '50000'],
+                    ['2026-12-18', 'Rent', '15000', ''],
+                ],
+            },
+            mapping,
+        );
+        assert.equal(rows[0].amount, '50000.00');
+        assert.equal(rows[1].amount, '-15000.00');
+    });
+
+    it('reserves "Reference Number" as the external ID, not the description', () => {
+        const mapping = suggestMapping(['Date', 'Reference Number', 'Debit', 'Credit']);
+        assert.equal(mapping.externalId, 'Reference Number');
+        assert.equal(mapping.description, '');
+    });
+
+    it('preserves compact TxnID headers as the external ID', () => {
+        const mapping = suggestMapping(['TxnID', 'Date', 'Description', 'Amount']);
+        assert.equal(mapping.externalId, 'TxnID');
+        assert.equal(mapping.amount, 'Amount');
+    });
+
+    it('treats a combined "Amount (Dr/Cr)" column as a signed amount, never debit alone', () => {
+        const headers = ['Date', 'Memo', 'Amount (Dr/Cr)'];
+        const mapping = suggestMapping(headers);
+        assert.equal(mapping.amount, 'Amount (Dr/Cr)');
+        assert.equal(mapping.debit, undefined);
+        assert.equal(mapping.credit, undefined);
+
+        const rows = normaliseRows(
+            {
+                source: 'CSV',
+                headers,
+                rows: [
+                    ['2026-12-18', 'Refund', '10.00 Cr'],
+                    ['2026-12-18', 'Fee', '4.00 Dr'],
+                ],
+            },
+            mapping,
+        );
+        assert.equal(rows[0].amount, '10.00');
+        assert.equal(rows[1].amount, '-4.00');
+    });
+
+    it('keeps "Closing Balance Amount" as the balance, not the amount', () => {
+        const mapping = suggestMapping(['Date', 'Description', 'Amount', 'Closing Balance Amount']);
+        assert.equal(mapping.amount, 'Amount');
+        assert.equal(mapping.balance, 'Closing Balance Amount');
+    });
 });

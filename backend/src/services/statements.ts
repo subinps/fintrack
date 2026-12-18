@@ -64,14 +64,18 @@ const HEADER_SYNONYMS: Record<keyof ColumnMapping, string[]> = {
     date: ['date', 'transaction date', 'posting date', 'posted', 'value date', 'txn date', 'trans date', 'book date'],
     description: ['description', 'narration', 'details', 'particulars', 'memo', 'payee', 'name', 'transaction details', 'remarks', 'reference'],
     amount: ['amount', 'transaction amount', 'value', 'amt', 'net amount'],
-    debit: ['debit', 'withdrawal', 'withdrawals', 'debit amount', 'paid out', 'outflow', 'dr'],
-    credit: ['credit', 'deposit', 'deposits', 'credit amount', 'paid in', 'inflow', 'cr'],
+    debit: ['debit', 'withdrawal', 'withdrawals', 'debit amount', 'debitamount', 'paid out', 'outflow', 'dr'],
+    credit: ['credit', 'deposit', 'deposits', 'credit amount', 'creditamount', 'paid in', 'inflow', 'cr'],
     balance: ['balance', 'closing balance', 'running balance', 'bal'],
-    externalId: ['id', 'transaction id', 'reference number', 'ref no', 'cheque no', 'fitid', 'utr'],
+    externalId: ['id', 'transaction id', 'txnid', 'reference number', 'ref no', 'cheque no', 'fitid', 'utr'],
 };
 
 const normaliseHeader = (value: string): string =>
     value
+        // Split camelCase/acronym boundaries so compact headers like
+        // "DebitAmount" and "TxnID" match their spaced synonyms.
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
         .toLowerCase()
         .replace(/[^a-z0-9 ]+/g, ' ')
         .replace(/\s+/g, ' ')
@@ -120,16 +124,41 @@ export function suggestMapping(headers: string[]): ColumnMapping {
     };
 
     const date = pick(HEADER_SYNONYMS.date);
+    // Reserve exact identifier headers before fuzzy description matching:
+    // "Reference Number" must stay the external ID (ext: import key), not be
+    // claimed by description's 'reference' synonym.
+    const externalId = pick(HEADER_SYNONYMS.externalId);
     const description = pick(HEADER_SYNONYMS.description);
+    // A combined debit/credit column ("Amount (Dr/Cr)") is a signed amount:
+    // claim it as amount before either side can take it, so a credit value is
+    // never silently negated by the debit-minus-credit normalisation.
+    // parseStatementAmount reads the Dr/Cr suffix sign per row.
+    let amount: string | undefined;
+    const combined = normalised.findIndex((header, index) => {
+        if (claimed.has(index)) return false;
+        const words = header.split(' ');
+        const debitSide = words.includes('dr') || words.includes('debit');
+        const creditSide = words.includes('cr') || words.includes('credit');
+        return debitSide && creditSide;
+    });
+    if (combined >= 0) {
+        claimed.add(combined);
+        amount = headers[combined];
+    }
     const debit = pick(HEADER_SYNONYMS.debit);
     const credit = pick(HEADER_SYNONYMS.credit);
-    const amount = pick(HEADER_SYNONYMS.amount);
+    // Balance before amount: "Closing Balance Amount" is a balance, not the
+    // signed amount column.
     const balance = pick(HEADER_SYNONYMS.balance);
-    const externalId = pick(HEADER_SYNONYMS.externalId);
+    amount ??= pick(HEADER_SYNONYMS.amount);
 
+    const firstUnclaimed = headers.find((_, index) => !claimed.has(index));
     const mapping: ColumnMapping = {
-        date: date ?? headers[0] ?? '',
-        description: description ?? headers[1] ?? '',
+        date: date ?? firstUnclaimed ?? headers[0] ?? '',
+        // Never reuse a reserved column as the description: an empty mapping
+        // lets the preview ask the user instead of silently importing IDs
+        // or amounts as descriptions.
+        description: description ?? (date ? firstUnclaimed : undefined) ?? '',
         amount,
         debit,
         credit,
