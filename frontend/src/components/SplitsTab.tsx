@@ -127,7 +127,7 @@ const emptyMember = (): MemberDraft => ({ name: '', email: '', accountMode: 'new
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { formatINR } from '@/lib/finance';
-import { parseRupeesToPaiseString } from '@/lib/money';
+import { parseRupeesToPaiseString, parseRupeesToPaiseDetailed, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 
 const money = (paise: string | number | null | undefined) => formatINR(paise ?? 0);
 
@@ -663,10 +663,16 @@ function GroupExpenseDialog({
   const selected = (included ?? members.map((member) => member.id)).filter((id) => members.some((m) => m.id === id));
   const total = Number(toPaise(amount) ?? 0);
 
-  const sourceAccounts = useMemo(
-    () => (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY'),
-    [accounts]
-  );
+  const sourceAccounts = useMemo(() => {
+    const personIds = new Set(
+      members.flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    return (accounts ?? []).filter(
+      (account: any) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
+  }, [accounts, members]);
   const targetAccounts = useMemo(
     () => (accounts ?? []).filter((account: any) => account.type === entryType),
     [accounts, entryType]
@@ -717,9 +723,22 @@ function GroupExpenseDialog({
       toast.error('What was this for?');
       return;
     }
-    if (total <= 0) {
-      toast.error('Enter an amount above zero');
+    const parsedAmount = parseRupeesToPaiseDetailed(amount);
+    if (!parsedAmount.ok) {
+      toast.error(PARSE_RUPEES_MESSAGES[parsedAmount.reason]);
+      document.getElementById('split-expense-amount')?.focus();
       return;
+    }
+    if (splitMode === 'CUSTOM') {
+      const badShare = members.find((member) => {
+        const raw = custom[member.id] ?? '';
+        return raw.trim() !== '' && !parseRupeesToPaiseDetailed(raw, { allowZero: true }).ok;
+      });
+      if (badShare) {
+        const parsed = parseRupeesToPaiseDetailed(custom[badShare.id] ?? '', { allowZero: true });
+        toast.error(`${badShare.name}'s share: ${parsed.ok ? 'enter a valid amount' : PARSE_RUPEES_MESSAGES[parsed.reason]}`);
+        return;
+      }
     }
     const willPostMine = group.postingMode === 'DRAFT' && iAmPayer && postToMyBooks;
     if (iAmPayer && (group.postingMode === 'AUTO' || willPostMine) && !accountId) {
@@ -1262,7 +1281,24 @@ function PostShareDialog({
     () => accounts.filter((account) => account.type === targetType),
     [accounts, targetType]
   );
+  // Accounts that track a person (receivable/payable) are not money accounts:
+  // "Paid from" / "Received in" must list bank/cash/card accounts only.
+  const personAccountIds = useMemo(
+    () =>
+      new Set(
+        group.members.flatMap((member) =>
+          [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+        ),
+      ),
+    [group.members],
+  );
   const paymentAccounts = useMemo(() => {
+    const usable = accounts.filter(
+      (account) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personAccountIds.has(account.id),
+    );
+    return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
+  }, [accounts, personAccountIds]);
+  const counterpartyAccounts = useMemo(() => {
     const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
   }, [accounts]);
@@ -1305,7 +1341,7 @@ function PostShareDialog({
   const chosenCounterName =
     counterAccountId === 'auto'
       ? payer?.name ?? 'Counterparty'
-      : paymentAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Counterparty';
+      : counterpartyAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Counterparty';
 
   const submit = async () => {
     if (!categoryAccountId) {
@@ -1463,7 +1499,7 @@ function PostShareDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="auto">Auto-use / create “{payer?.name ?? 'Counterparty'}” account</SelectItem>
-                  {paymentAccounts.map((account) => (
+                  {counterpartyAccounts.map((account) => (
                     <SelectItem key={account.id} value={String(account.id)}>
                       {account.name}
                     </SelectItem>
@@ -1628,16 +1664,24 @@ export function SettleUpDialog({
   onSaved: () => void;
 }) {
   const addSettlement = useAddSplitSettlement();
+  const { data: group } = useSplitGroup(groupId);
   const iAmReceiver = target.toId === myMemberId;
   const iAmPayer = target.fromId === myMemberId;
   const involved = iAmReceiver || iAmPayer;
   const owed = Number(target.amountPaise);
 
   const paymentAccounts = useMemo(() => {
-    const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    const personIds = new Set(
+      (group?.members ?? []).flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    const usable = accounts.filter(
+      (account) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
     // Money lands in a bank or cash account far more often than on a card.
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
-  }, [accounts]);
+  }, [accounts, group?.members]);
   const [amount, setAmount] = useState(() => String(owed / 100));
   // Settlements operate at the group level by default; posting to your personal ledger is optional.
   const [mode, setMode] = useState<'ledger' | 'mark'>('mark');
@@ -1903,9 +1947,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [postSettlementAccountId, setPostSettlementAccountId] = useState<number | null>(null);
 
   const paymentAccounts = useMemo(() => {
-    const usable = (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    const personIds = new Set(
+      (group?.members ?? []).flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    const usable = (accounts ?? []).filter(
+      (account: any) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
     return [...usable.filter((account: any) => account.type === 'ASSET'), ...usable.filter((account: any) => account.type === 'LIABILITY')];
-  }, [accounts]);
+  }, [accounts, group?.members]);
 
   const members = useMemo(() => group?.members ?? [], [group?.members]);
   // "You" follows the viewer: a shared group belongs to several people.
