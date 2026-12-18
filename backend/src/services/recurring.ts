@@ -284,7 +284,9 @@ export function monthEndClampDay(rruleText: string): number | null {
     try {
         const options = RRule.parseString(rruleText.trim().replace(/^RRULE:/i, ''));
         if (options.freq !== RRule.MONTHLY) return null;
-        const days = (options.bymonthday ?? []).filter((d): d is number => typeof d === 'number');
+        // RRule.parseString yields a bare number for a single BYMONTHDAY.
+        const rawDays = options.bymonthday ?? [];
+        const days = (Array.isArray(rawDays) ? rawDays : [rawDays]).filter((d): d is number => typeof d === 'number');
         if (days.length === 1 && days[0] >= 29 && days[0] <= 31) return days[0];
         return null;
     } catch {
