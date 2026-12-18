@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tansta
 import api from '../lib/api';
 import { CARD_KEYS, INVESTMENT_KEYS, RECEIVABLE_KEYS, isOneOf } from '../lib/categories';
 import { compressReceiptFile } from '../lib/image-compress';
+import { invalidateLedgerCaches, qk } from '../lib/query-keys';
 
 // New Types
 export interface Account {
@@ -67,6 +68,9 @@ export interface AccountInputPayload extends Partial<Omit<Account, 'interestRate
   units?: number | null;
   lastMarketPrice?: number | null;
   loanPrincipal?: string | number | null;
+  loanPrincipalRupees?: string | number | null;
+  emiRupees?: string | number | null;
+  creditLimitRupees?: string | number | null;
   tenureMonths?: number | null;
   emi?: string | number | null;
   creditLimit?: string | number | null;
@@ -380,7 +384,7 @@ export function useGetTransactionsInfinite(
 export function useAddTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
+    mutationFn: async (data: { description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[]; idempotencyKey?: string; confirmLargeAmount?: boolean; confirmOverdraft?: boolean }) => {
       const payload = {
         description: data.description,
         date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
@@ -390,22 +394,22 @@ export function useAddTransaction() {
           units: s.units,
         })),
         tags: data.tags ?? [],
+        ...(data.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
+        ...(data.confirmOverdraft ? { confirmOverdraft: true } : {}),
       };
-      const res = await api.post('/transactions', payload);
+      const res = await api.post('/transactions', payload, {
+        headers: data.idempotencyKey ? { 'Idempotency-Key': data.idempotencyKey } : undefined,
+      });
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
 export function useEditTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: { id: number; description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[] }) => {
+    mutationFn: async (data: { id: number; description: string; date: Date | string; splits: { accountId: number; amount: number; units?: number }[]; tags?: string[]; confirmLargeAmount?: boolean; confirmOverdraft?: boolean }) => {
       const payload = {
         description: data.description,
         date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
@@ -415,15 +419,13 @@ export function useEditTransaction() {
           units: s.units,
         })),
         tags: data.tags ?? [],
+        ...(data.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
+        ...(data.confirmOverdraft ? { confirmOverdraft: true } : {}),
       };
       const res = await api.put(`/transactions/${data.id}`, payload);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
@@ -434,11 +436,7 @@ export function useDeleteTransaction() {
       const res = await api.delete(`/transactions/${id}`);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
@@ -449,12 +447,7 @@ export function useRestoreTransaction() {
       const res = await api.post(`/transactions/${id}/restore`);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['trash'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
@@ -465,14 +458,7 @@ export function useApproveTransaction() {
       const res = await api.put(`/transactions/${id}/approve`);
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
-      queryClient.invalidateQueries({ queryKey: ['goals'] });
-      queryClient.invalidateQueries({ queryKey: ['networth'] });
-      queryClient.invalidateQueries({ queryKey: ['analytics'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
@@ -511,8 +497,22 @@ export function useMarkNotificationsRead() {
       const res = await api.post('/notifications/read');
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: qk.notifications() });
+      const previous = queryClient.getQueryData<{ items: AppNotification[]; unread: number }>(qk.notifications());
+      if (previous) {
+        queryClient.setQueryData(qk.notifications(), {
+          unread: 0,
+          items: previous.items.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })),
+        });
+      }
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      if (context?.previous) queryClient.setQueryData(qk.notifications(), context.previous);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: qk.notifications() });
     },
   });
 }
@@ -545,10 +545,7 @@ export function useImportTransactions() {
       });
       return res.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-    },
+    onSuccess: () => invalidateLedgerCaches(queryClient),
   });
 }
 
@@ -634,9 +631,7 @@ export function useEditCategory() {
       return res.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateLedgerCaches(queryClient);
     },
   });
 }
@@ -668,7 +663,7 @@ export interface NetWorthSnapshot {
 
 export function useGetNetWorthHistory() {
   return useQuery<NetWorthSnapshot[]>({
-    queryKey: ['netWorthHistory'],
+    queryKey: qk.netWorthHistory(),
     queryFn: async () => {
       const res = await api.get('/analytics/net-worth-history');
       return res.data;
@@ -772,7 +767,7 @@ export interface NetWorthTimeline {
 
 export function useGetNetWorthTimeline(months: number) {
   return useQuery<NetWorthTimeline>({
-    queryKey: ['netWorthTimeline', months],
+    queryKey: qk.netWorthTimeline(months),
     queryFn: async () => {
       const res = await api.get('/networth/timeline', { params: { months } });
       return res.data;
@@ -799,7 +794,7 @@ export interface NetWorthBreakdown {
 
 export function useGetNetWorthBreakdown(date: string) {
   return useQuery<NetWorthBreakdown>({
-    queryKey: ['netWorthBreakdown', date],
+    queryKey: qk.netWorthBreakdown(date),
     queryFn: async () => {
       const res = await api.get('/networth/breakdown', { params: date ? { date } : undefined });
       return res.data;

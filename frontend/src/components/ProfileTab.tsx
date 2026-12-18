@@ -1292,7 +1292,7 @@ export function ProfileTab({
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
               <div className="mb-4 flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary-strong">
                   <Type className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
@@ -1367,7 +1367,7 @@ export function ProfileTab({
             <div className="flex flex-col justify-between rounded-panel border border-border bg-card p-5 shadow-panel">
               <div>
                 <div className="mb-4 flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary-strong">
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div>
@@ -1472,7 +1472,7 @@ export function ProfileTab({
                 disabled={exporting}
                 className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
                   {exporting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
                 </span>
                 <div>
@@ -1491,7 +1491,7 @@ export function ProfileTab({
                 disabled={importing}
                 className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
                   {importing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
                 </span>
                 <div>

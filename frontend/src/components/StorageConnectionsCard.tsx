@@ -1,3 +1,4 @@
+import { isAllowedOAuthRedirect } from '@/lib/oauth-url';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Cloud, FolderOpen, HardDrive, Loader2, Plug, Send, Trash2, TriangleAlert } from 'lucide-react';
@@ -113,6 +114,10 @@ export function StorageConnectionsCard() {
   const startGoogle = useMutation({
     mutationFn: async () => (await api.get('/storage/google/start')).data as { url: string },
     onSuccess: (data) => {
+      if (!isAllowedOAuthRedirect(data.url, ['accounts.google.com'])) {
+        setOauthError('The Google sign-in link could not be verified. Please try again.');
+        return;
+      }
       window.location.href = data.url;
     },
     onError: (error) => {

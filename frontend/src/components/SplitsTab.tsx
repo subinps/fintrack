@@ -126,18 +126,12 @@ interface MemberDraft {
 const emptyMember = (): MemberDraft => ({ name: '', email: '', accountMode: 'new', accountId: null });
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { formatINR } from '@/lib/finance';
+import { parseRupeesToPaiseString, parseRupeesToPaiseDetailed, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 
-const money = (paise: string | number | null | undefined) => {
-  const n = typeof paise === 'string' ? Number(paise) : paise ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.round(Math.abs(n) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (paise: string | number | null | undefined) => formatINR(paise ?? 0);
 
-const toPaise = (rupees: string) => {
-  const value = Number(rupees.replace(/[^0-9.]/g, ''));
-  if (!Number.isFinite(value) || value <= 0) return '0';
-  return String(Math.round(value * 100));
-};
+const toPaise = (rupees: string) => parseRupeesToPaiseString(rupees);
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -155,7 +149,7 @@ function Avatar({ name, me }: { name: string; me?: boolean }) {
     <span
       className={cn(
         'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] font-medium',
-        me ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border bg-surface text-muted-foreground'
+        me ? 'border-primary/40 bg-primary/10 text-primary-strong' : 'border-border bg-surface text-muted-foreground'
       )}
       aria-hidden="true"
     >
@@ -667,12 +661,18 @@ function GroupExpenseDialog({
   const isIncome = entryType === 'INCOME';
   const payerId = paidById || me?.id || '';
   const selected = (included ?? members.map((member) => member.id)).filter((id) => members.some((m) => m.id === id));
-  const total = Number(toPaise(amount));
+  const total = Number(toPaise(amount) ?? 0);
 
-  const sourceAccounts = useMemo(
-    () => (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY'),
-    [accounts]
-  );
+  const sourceAccounts = useMemo(() => {
+    const personIds = new Set(
+      members.flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    return (accounts ?? []).filter(
+      (account: any) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
+  }, [accounts, members]);
   const targetAccounts = useMemo(
     () => (accounts ?? []).filter((account: any) => account.type === entryType),
     [accounts, entryType]
@@ -692,7 +692,7 @@ function GroupExpenseDialog({
   const customShares = useMemo(() => {
     const shares = new Map<string, number>();
     for (const member of members) {
-      const value = Number(toPaise(custom[member.id] ?? ''));
+      const value = Number(toPaise(custom[member.id] ?? '') ?? 0);
       if (value > 0) shares.set(member.id, value);
     }
     return shares;
@@ -723,9 +723,22 @@ function GroupExpenseDialog({
       toast.error('What was this for?');
       return;
     }
-    if (total <= 0) {
-      toast.error('Enter an amount above zero');
+    const parsedAmount = parseRupeesToPaiseDetailed(amount);
+    if (!parsedAmount.ok) {
+      toast.error(PARSE_RUPEES_MESSAGES[parsedAmount.reason]);
+      document.getElementById('split-expense-amount')?.focus();
       return;
+    }
+    if (splitMode === 'CUSTOM') {
+      const badShare = members.find((member) => {
+        const raw = custom[member.id] ?? '';
+        return raw.trim() !== '' && !parseRupeesToPaiseDetailed(raw, { allowZero: true }).ok;
+      });
+      if (badShare) {
+        const parsed = parseRupeesToPaiseDetailed(custom[badShare.id] ?? '', { allowZero: true });
+        toast.error(`${badShare.name}'s share: ${parsed.ok ? 'enter a valid amount' : PARSE_RUPEES_MESSAGES[parsed.reason]}`);
+        return;
+      }
     }
     const willPostMine = group.postingMode === 'DRAFT' && iAmPayer && postToMyBooks;
     if (iAmPayer && (group.postingMode === 'AUTO' || willPostMine) && !accountId) {
@@ -1268,7 +1281,24 @@ function PostShareDialog({
     () => accounts.filter((account) => account.type === targetType),
     [accounts, targetType]
   );
+  // Accounts that track a person (receivable/payable) are not money accounts:
+  // "Paid from" / "Received in" must list bank/cash/card accounts only.
+  const personAccountIds = useMemo(
+    () =>
+      new Set(
+        group.members.flatMap((member) =>
+          [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+        ),
+      ),
+    [group.members],
+  );
   const paymentAccounts = useMemo(() => {
+    const usable = accounts.filter(
+      (account) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personAccountIds.has(account.id),
+    );
+    return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
+  }, [accounts, personAccountIds]);
+  const counterpartyAccounts = useMemo(() => {
     const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
   }, [accounts]);
@@ -1311,7 +1341,7 @@ function PostShareDialog({
   const chosenCounterName =
     counterAccountId === 'auto'
       ? payer?.name ?? 'Counterparty'
-      : paymentAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Counterparty';
+      : counterpartyAccounts.find((a) => String(a.id) === counterAccountId)?.name ?? payer?.name ?? 'Counterparty';
 
   const submit = async () => {
     if (!categoryAccountId) {
@@ -1469,7 +1499,7 @@ function PostShareDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="auto">Auto-use / create “{payer?.name ?? 'Counterparty'}” account</SelectItem>
-                  {paymentAccounts.map((account) => (
+                  {counterpartyAccounts.map((account) => (
                     <SelectItem key={account.id} value={String(account.id)}>
                       {account.name}
                     </SelectItem>
@@ -1634,16 +1664,24 @@ export function SettleUpDialog({
   onSaved: () => void;
 }) {
   const addSettlement = useAddSplitSettlement();
+  const { data: group } = useSplitGroup(groupId);
   const iAmReceiver = target.toId === myMemberId;
   const iAmPayer = target.fromId === myMemberId;
   const involved = iAmReceiver || iAmPayer;
   const owed = Number(target.amountPaise);
 
   const paymentAccounts = useMemo(() => {
-    const usable = accounts.filter((account) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    const personIds = new Set(
+      (group?.members ?? []).flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    const usable = accounts.filter(
+      (account) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
     // Money lands in a bank or cash account far more often than on a card.
     return [...usable.filter((account) => account.type === 'ASSET'), ...usable.filter((account) => account.type === 'LIABILITY')];
-  }, [accounts]);
+  }, [accounts, group?.members]);
   const [amount, setAmount] = useState(() => String(owed / 100));
   // Settlements operate at the group level by default; posting to your personal ledger is optional.
   const [mode, setMode] = useState<'ledger' | 'mark'>('mark');
@@ -1653,7 +1691,7 @@ export function SettleUpDialog({
   }, [paymentAccounts, myPostAccountId]);
   const [accountId, setAccountId] = useState<number | null>(defaultAccountId);
 
-  const amountPaise = toPaise(amount);
+  const amountPaise = toPaise(amount) ?? '0';
   const received = Number(amountPaise);
   const chosen = paymentAccounts.find((account) => account.id === accountId) ?? null;
   const short = received <= 0;
@@ -1909,9 +1947,16 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
   const [postSettlementAccountId, setPostSettlementAccountId] = useState<number | null>(null);
 
   const paymentAccounts = useMemo(() => {
-    const usable = (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY');
+    const personIds = new Set(
+      (group?.members ?? []).flatMap((member) =>
+        [member.accountId, member.myCounterAccountId].filter((id): id is number => typeof id === 'number'),
+      ),
+    );
+    const usable = (accounts ?? []).filter(
+      (account: any) => (account.type === 'ASSET' || account.type === 'LIABILITY') && !personIds.has(account.id),
+    );
     return [...usable.filter((account: any) => account.type === 'ASSET'), ...usable.filter((account: any) => account.type === 'LIABILITY')];
-  }, [accounts]);
+  }, [accounts, group?.members]);
 
   const members = useMemo(() => group?.members ?? [], [group?.members]);
   // "You" follows the viewer: a shared group belongs to several people.
@@ -2073,7 +2118,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 {group.isOwner ? '' : ' · shared with you'}
               </p>
               {group.crossNetEnabled ? (
-                <p className="mono inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary">
+                <p className="mono inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 text-[9.5px] uppercase tracking-[0.08em] text-primary-strong">
                   <ArrowRightLeft className="h-3 w-3" />
                   Cross-net on
                 </p>
@@ -2119,7 +2164,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
               myNet > 0 ? 'text-success' : myNet < 0 ? 'text-destructive' : 'text-foreground'
             )}
           >
-            {myNet === 0 ? '₹0' : `${myNet > 0 ? '+' : '−'}${money(String(Math.abs(myNet)))}`}
+            {money(String(myNet))}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {myNet > 0 ? 'Owed to you overall' : myNet < 0 ? 'You owe overall' : 'All settled in this group'}
@@ -2836,7 +2881,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                           net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
                         )}
                       >
-                        {net === 0 ? 'Even' : `${net > 0 ? '+' : '−'}${money(String(Math.abs(net)))}`}
+                        {net === 0 ? 'Even' : formatINR(String(net), { signed: true })}
                       </span>
                       <p className="text-[10px] text-muted-foreground">
                         {net > 0 ? 'gets back' : net < 0 ? 'owes' : 'settled'}

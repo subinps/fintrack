@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 /**
@@ -123,7 +124,7 @@ export type TaxSummary = {
   profile: {
     regime: string;
     fiscalYearStartMonth: number;
-    deductions: { label: string; tag: string; limitPaise: string }[];
+    deductions: { label: string; tag: string; limitPaise: string; limitRupees?: string }[];
     notes: string | null;
   };
   income: { name: string; amount: string }[];
@@ -132,6 +133,9 @@ export type TaxSummary = {
   deductions: { label: string; tag: string; limit: string; used: string; remaining: string; over: boolean }[];
   capitalGains: { proceeds: string; estimatedCost: string; estimatedGain: string; shortTerm: string; longTerm: string; note: string };
   standardDeduction: string;
+  /** Regime-correct standard deduction ceiling (rupee string), when the API provides it. */
+  standardDeductionLimit?: string;
+  taxTable?: { fiscalYear?: string; lastReviewed?: string };
   estimatedTaxableIncome: string;
   estimatedTax: string;
   effectiveRatePercent: number | null;
@@ -288,10 +292,7 @@ export const useImportAccounts = () => {
       ).data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateLedgerCaches(queryClient);
     },
   });
 };
@@ -315,12 +316,10 @@ export const useImportCommit = () => {
       mode: 'ledger' | 'statement';
       skipDuplicates: boolean;
       rows: { date: string; description: string; amount: string; categoryAccountId?: number | null; matchSplitId?: number | null; externalId?: string | null }[];
+      confirmLargeAmount?: boolean;
     }) => (await api.post('/import/commit', input)).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['recon-lines'] });
-      queryClient.invalidateQueries({ queryKey: ['recon-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      invalidateLedgerCaches(queryClient);
     },
   });
 };
@@ -403,7 +402,7 @@ export const useCapitalGains = () =>
 export const useUpdateTaxProfile = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { regime?: string; fiscalYearStartMonth?: number; deductions?: { label: string; tag: string; limitPaise: string }[]; notes?: string | null }) =>
+    mutationFn: async (input: { regime?: string; fiscalYearStartMonth?: number; deductions?: { label: string; tag: string; limitRupees: string }[]; notes?: string | null }) =>
       (await api.put('/tax/profile', input)).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tax-summary'] }),
   });

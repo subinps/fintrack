@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Activity, ArrowLeft, Database, Gauge, ScrollText, Server, Settings2, Users2 } from 'lucide-react';
-import { FyndFullLogo } from '@/components/system/FyndLogo';
+import { Wordmark } from '@/components/system/Wordmark';
 import { RadialThemeToggle } from '@/components/system/SurfacePrimitives';
 import { cn } from '@/lib/utils';
 import type { AdminIdentity } from '@/lib/adminApi';
@@ -48,7 +48,7 @@ export function AdminShell({ identity }: { identity: AdminIdentity }) {
                     <div className="flex flex-col gap-3.5 px-4 py-3.5 lg:gap-4 lg:px-5 lg:py-5">
                         <div className="flex w-full items-center justify-between gap-2">
                             <div className="flex items-center gap-2.5">
-                                <FyndFullLogo className="h-5 w-auto" />
+                                <Wordmark tagline={null} />
                                 <span className="eyebrow rounded-full border border-primary/35 bg-primary-soft px-2 py-0.5 text-primary">
                                     admin
                                 </span>

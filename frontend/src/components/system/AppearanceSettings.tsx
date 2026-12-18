@@ -49,7 +49,7 @@ export function AppearanceSettings() {
     <div className="rounded-panel border border-border bg-card p-5 shadow-panel">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary-strong">
             <Palette className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>

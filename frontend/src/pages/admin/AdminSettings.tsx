@@ -42,7 +42,7 @@ export function AdminSettings() {
     const save = async (label: string, body: unknown, sensitive: boolean) => {
         setSaving(label);
         try {
-            if (sensitive) await runWithStepUp((token) => adminApi.updateSettings(body, token));
+            if (sensitive) await runWithStepUp({ action: 'settings.update' }, (token) => adminApi.updateSettings(body, token));
             else await adminApi.updateSettings(body);
             await settings.refetch();
             void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
@@ -57,7 +57,7 @@ export function AdminSettings() {
     const runRetention = async () => {
         setSaving('Retention');
         try {
-            const result = (await runWithStepUp((token) => adminApi.runRetention(token))) as { metricsRemoved: number };
+            const result = (await runWithStepUp({ action: 'retention.run' }, (token) => adminApi.runRetention(token))) as { metricsRemoved: number };
             toast.success(`Pruned ${formatNumber(result.metricsRemoved)} metric rollups`);
             await settings.refetch();
         } catch (error) {
@@ -179,7 +179,7 @@ export function AdminSettings() {
                             min={data.retentionLimits.metricsDays.min}
                             max={data.retentionLimits.metricsDays.max}
                             value={data.retention.metricsDays}
-                            onChange={(event) => save('Retention', { retention: { metricsDays: Number(event.target.value) } }, false)}
+                            onChange={(event) => save('Retention', { retention: { metricsDays: Number(event.target.value) } }, Number(event.target.value) < data.retention.metricsDays)}
                             className="h-11 font-mono"
                         />
                     </div>
@@ -191,7 +191,7 @@ export function AdminSettings() {
                             min={data.retentionLimits.auditDays.min}
                             max={data.retentionLimits.auditDays.max}
                             value={data.retention.auditDays}
-                            onChange={(event) => save('Retention', { retention: { auditDays: Number(event.target.value) } }, false)}
+                            onChange={(event) => save('Retention', { retention: { auditDays: Number(event.target.value) } }, Number(event.target.value) < data.retention.auditDays)}
                             className="h-11 font-mono"
                         />
                     </div>

@@ -57,6 +57,7 @@ type AccountPickerProps = {
   label: string;
   recentKey?: string;
   invalid?: boolean;
+  describedBy?: string;
   excludeIds?: string[];
   onCreateAccount?: (seedName: string) => void;
 };
@@ -74,6 +75,7 @@ export function AccountPicker({
   label,
   recentKey,
   invalid,
+  describedBy,
   excludeIds = [],
   onCreateAccount,
 }: AccountPickerProps) {
@@ -276,6 +278,7 @@ export function AccountPicker({
           aria-autocomplete="list"
           aria-activedescendant={open && activeAccount ? `${listId}-${activeAccount.id}` : undefined}
           aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           placeholder={selected?.name ?? placeholder}
           value={open ? query : selected?.name ?? ''}
           onChange={(event) => {
@@ -297,7 +300,7 @@ export function AccountPicker({
         />
         {selected && !open && (
           <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
-            {formatINR(Math.abs(Number(selected.balance ?? 0)))}
+            {formatINR(selected.balance ?? 0)}
           </span>
         )}
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" strokeWidth={2} aria-hidden />
@@ -454,7 +457,7 @@ function Group({
               <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground sm:inline">{account.subType}</span>
             )}
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-              {formatINR(Math.abs(Number(account.balance ?? 0)))}
+              {formatINR(account.balance ?? 0)}
             </span>
             {selected && <Check className="size-4 shrink-0 text-primary" strokeWidth={2} aria-hidden />}
           </div>

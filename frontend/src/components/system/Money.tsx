@@ -26,7 +26,7 @@ export function Money({
   animate = false,
   className,
 }: {
-  paise: number;
+  paise: number | bigint | string;
   compact?: boolean;
   signed?: boolean;
   decimals?: number;
@@ -34,13 +34,20 @@ export function Money({
   animate?: boolean;
   className?: string;
 }) {
-  const shown = useCountUp(paise, animate);
+  const numeric = typeof paise === 'number' ? paise : Number(paise);
+  const shown = useCountUp(Number.isFinite(numeric) ? numeric : 0, animate);
+  const displayValue = animate ? shown : paise;
   const resolvedTone: MoneyTone =
-    tone === 'auto' ? (paise < 0 ? 'expense' : 'income') : tone;
+    tone === 'auto' ? (numeric < 0 ? 'expense' : 'income') : tone;
+  const exact = formatINR(paise, { signed, decimals });
 
   return (
-    <span className={cn('tabular', toneClass[resolvedTone], className)}>
-      {formatINR(shown, { compact, signed, decimals })}
+    <span
+      data-money=""
+      title={compact ? exact : undefined}
+      className={cn('tabular tabular-nums', toneClass[resolvedTone], className)}
+    >
+      {formatINR(displayValue, { compact, signed, decimals })}
     </span>
   );
 }

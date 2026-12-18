@@ -93,13 +93,16 @@ export function termsToAccountPayload(
       interestRate: numOrNull(terms.interestRate),
       tenureMonths: intOrNull(terms.tenureMonths),
       loanPrincipal: principalStr === '' ? null : principalStr,
+      loanPrincipalRupees: principalStr === '' ? null : principalStr,
       emi: strOrNull(terms.emi),
+      emiRupees: strOrNull(terms.emi),
       dueDay: intOrNull(terms.dueDay),
     };
   }
   if (kind === 'credit-card') {
     return {
       creditLimit: strOrNull(terms.creditLimit),
+      creditLimitRupees: strOrNull(terms.creditLimit),
       interestRate: numOrNull(terms.interestRate),
       statementDay: intOrNull(terms.statementDay),
       dueDay: intOrNull(terms.dueDay),

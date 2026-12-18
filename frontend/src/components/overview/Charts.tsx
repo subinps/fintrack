@@ -1,3 +1,4 @@
+import { ChartA11y } from '@/components/system/ChartA11y';
 import { useMemo, useState } from 'react';
 import {
   Area,
@@ -39,8 +40,10 @@ export function CashflowChartCard({
   const [view, setView] = useState<'both' | 'net'>('both');
   const barScope = useBarScope('cashflow');
   const best = useMemo(() => {
-    if (!series.length) return null;
-    return series.reduce((max, point) => (point.net > max.net ? point : max), series[0]);
+    // Empty months (no income, no spend) are not "best" anything.
+    const active = series.filter((point) => point.income !== 0 || point.expense !== 0);
+    if (!active.length) return null;
+    return active.reduce((max, point) => (point.net > max.net ? point : max), active[0]);
   }, [series]);
   const current = series[series.length - 1];
   const previous = series[series.length - 2];
@@ -82,12 +85,19 @@ export function CashflowChartCard({
         {best ? (
           <span className="mono ml-auto hidden items-center gap-1.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:inline-flex">
             <Info className="h-3 w-3" aria-hidden="true" />
-            Best month: {best.label} {formatINR(best.net, { compact: true, signed: true })}
+            {best.net > 0 ? 'Best month' : 'Closest to break-even'}: {best.label} {formatINR(best.net, { compact: true, signed: true })}
           </span>
         ) : null}
       </div>
 
-      <div className="mt-4 h-[248px] w-full">
+      <ChartA11y
+        className="mt-4"
+        summary={`Bar chart of monthly income and spend across ${series.length} months. Total income ${formatINR(totalIn)}, total spend ${formatINR(totalOut)}, net ${formatINR(totalIn - totalOut, { signed: true })}.${best ? ` ${best.net > 0 ? 'Best month' : 'Closest to break-even'}: ${best.label} at ${formatINR(best.net, { signed: true })}.` : ''}`}
+        caption="Monthly income, spend and net"
+        columns={['Month', 'Income', 'Spend', 'Net']}
+        rows={series.map((point) => [point.label, formatINR(point.income), formatINR(point.expense), formatINR(point.net, { signed: true })])}
+      >
+      <div className="h-[248px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={series} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barGap={2} barCategoryGap="26%">
             <defs>
@@ -148,6 +158,7 @@ export function CashflowChartCard({
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      </ChartA11y>
 
       <div className="mt-3 flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <p className="min-w-0 text-[11px] leading-snug text-muted-foreground">
@@ -261,7 +272,14 @@ export function NetWorthTrendCard({ months }: { months: number }) {
             </div>
           </div>
 
-          <div className="mt-3 h-[248px] w-full">
+          <ChartA11y
+            className="mt-3"
+            summary={`Line chart of net worth from ${first.label} to ${last.label}. Net worth moved from ${formatINR(first.netWorth)} to ${formatINR(last.netWorth)} (${formatINR(last.netWorth - first.netWorth, { signed: true })}). Latest assets ${formatINR(last.assets)}, liabilities ${formatINR(last.liabilities)}.`}
+            caption="Month-end net worth, assets and liabilities"
+            columns={['Month', 'Net worth', 'Assets', 'Liabilities']}
+            rows={points.map((point) => [point.label, formatINR(point.netWorth), formatINR(point.assets), formatINR(point.liabilities)])}
+          >
+          <div className="h-[248px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={points} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <defs>
@@ -343,6 +361,7 @@ export function NetWorthTrendCard({ months }: { months: number }) {
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+          </ChartA11y>
 
           <p className="mt-3 border-t border-border/70 pt-3 text-[11px] leading-snug text-muted-foreground">
             {points.length === 1
@@ -402,6 +421,10 @@ export function SpendingDonutCard({
           </button>
         }
       />
+      <p className="sr-only">
+        Donut chart of {monthLabel} spending totalling {formatINR(total)}. Largest category: {data[0]?.name} at{' '}
+        {data[0] ? formatINR(data[0].total) : ''}. The list beside the chart carries every category amount.
+      </p>
       <div className="mt-2 flex flex-col items-center gap-4 sm:flex-row sm:items-center">
         <div className="relative h-[168px] w-[168px] shrink-0">
           <div

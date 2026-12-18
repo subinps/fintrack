@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RefreshingIndicator } from '@/components/system/RefreshingIndicator';
 import { Coins, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHelpButton } from '@/components/system/PageGuide';
@@ -10,16 +11,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useGetAccounts } from '../hooks/useQueries';
 import { useAutoContribute, useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal, type Goal } from '../hooks/useBudgets';
 import { formatINR } from '../lib/finance';
+import { parseRupeesToPaiseDetailed, PARSE_RUPEES_MESSAGES } from '@/lib/money';
+import { extractServerError } from '@/lib/server-error';
 import { cn } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 import { GoalDetailDialog } from './goals/GoalDetailDialog';
 import { SectionHeading, SkeletonBlock } from './overview/primitives';
 
 const rupees = (paise: string | number | null | undefined) => formatINR(Number(paise ?? 0));
-const toPaise = (value: string) => {
-  const parsed = Number.parseFloat(value.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
-};
 
 function GoalCard({ goal, onOpen, onContribute, onEdit, onDelete }: { goal: Goal; onOpen: (goal: Goal) => void; onContribute: (goal: Goal) => void; onEdit: (goal: Goal) => void; onDelete: (goal: Goal) => void }) {
   const percent = Math.max(0, Math.min(100, goal.percentComplete));
@@ -93,15 +92,22 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   const [targetDate, setTargetDate] = useState(goal?.targetDate ? goal.targetDate.slice(0, 10) : '');
   const [accountId, setAccountId] = useState(goal?.linkedAccountId ? String(goal.linkedAccountId) : 'none');
   const pending = createGoal.isPending || updateGoal.isPending;
+  const [errors, setErrors] = useState<{ name?: string; target?: string; form?: string }>({});
 
-  const save = async () => {
-    if (!name.trim() || !target) {
-      toast.error('Name the goal and set a target');
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const next: typeof errors = {};
+    if (!name.trim()) next.name = 'Name the goal.';
+    const parsedTarget = parseRupeesToPaiseDetailed(target);
+    if (!parsedTarget.ok) next.target = PARSE_RUPEES_MESSAGES[parsedTarget.reason];
+    setErrors(next);
+    if (next.name || next.target) {
+      document.getElementById(next.name ? 'goal-name' : 'goal-target')?.focus();
       return;
     }
     const payload = {
       name: name.trim(),
-      targetAmountPaise: toPaise(target),
+      targetAmountPaise: parsedTarget.ok ? parsedTarget.paiseString : '0',
       targetDate: targetDate || null,
       linkedAccountId: accountId === 'none' ? null : Number(accountId),
     };
@@ -114,8 +120,8 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
         toast.success('Goal created');
       }
       onClose();
-    } catch {
-      toast.error(editing ? 'Could not update the goal' : 'Could not create the goal');
+    } catch (error) {
+      setErrors({ form: extractServerError(error, editing ? 'Could not update the goal' : 'Could not create the goal').message });
     }
   };
 
@@ -130,15 +136,18 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
           {editing ? 'Change the target, deadline or the account progress is read from.' : 'Link a savings account and progress comes from its real balance.'}
         </DialogDescription>
       </DialogHeader>
+      <form onSubmit={(event) => void save(event)} noValidate>
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="goal-name">What are you saving for?</Label>
-          <Input id="goal-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Emergency fund" />
+          <Input id="goal-name" value={name} onChange={(event) => { setName(event.target.value); setErrors((current) => ({ ...current, name: undefined })); }} placeholder="Emergency fund" required aria-invalid={Boolean(errors.name) || undefined} aria-describedby={errors.name ? 'goal-name-error' : undefined} />
+          {errors.name && <p id="goal-name-error" role="alert" className="text-xs text-destructive">{errors.name}</p>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="goal-target">Target (₹)</Label>
-            <Input id="goal-target" inputMode="decimal" value={target} onChange={(event) => setTarget(event.target.value)} placeholder="500000" />
+            <Input id="goal-target" inputMode="decimal" value={target} onChange={(event) => { setTarget(event.target.value); setErrors((current) => ({ ...current, target: undefined })); }} placeholder="500000" required aria-invalid={Boolean(errors.target) || undefined} aria-describedby={errors.target ? 'goal-target-error' : undefined} />
+            {errors.target && <p id="goal-target-error" role="alert" className="text-xs text-destructive">{errors.target}</p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="goal-date">Target date</Label>
@@ -163,15 +172,17 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
             </SelectContent>
           </Select>
         </div>
+        {errors.form && <p role="alert" className="text-xs text-destructive">{errors.form}</p>}
       </div>
       <DialogFooter>
-        <Button variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button onClick={save} disabled={pending}>
+        <Button type="submit" disabled={pending}>
           {pending ? (editing ? 'Saving…' : 'Creating…') : editing ? 'Save changes' : 'Create goal'}
         </Button>
       </DialogFooter>
+      </form>
     </DialogContent>
   );
 }
@@ -185,16 +196,20 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
   const [mode, setMode] = useState<'once' | 'auto'>('once');
   const [day, setDay] = useState('5');
 
-  const submit = async () => {
-    const amountPaise = toPaise(amount);
-    if (amountPaise === '0') {
-      toast.error('Enter an amount');
+  const [errors, setErrors] = useState<{ amount?: string; from?: string; form?: string }>({});
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsed = parseRupeesToPaiseDetailed(amount);
+    const next: typeof errors = {};
+    if (!parsed.ok) next.amount = PARSE_RUPEES_MESSAGES[parsed.reason];
+    if (goal.linkedAccountId && fromAccountId === 'none') next.from = 'Choose the account the money comes from.';
+    setErrors(next);
+    if (next.amount || next.from) {
+      document.getElementById(next.amount ? 'contribute-amount' : 'contribute-from')?.focus();
       return;
     }
-    if (goal.linkedAccountId && fromAccountId === 'none') {
-      toast.error('Choose the account the money comes from');
-      return;
-    }
+    const amountPaise = parsed.ok ? parsed.paiseString : '0';
     try {
       if (mode === 'auto') {
         await auto.mutateAsync({
@@ -213,8 +228,8 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
         toast.success('Contribution recorded');
       }
       onClose();
-    } catch {
-      toast.error('Could not record the contribution');
+    } catch (error) {
+      setErrors({ form: extractServerError(error, 'Could not record the contribution').message });
     }
   };
 
@@ -231,17 +246,19 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
           {goal.linkedAccountId ? 'This posts a real transfer into the linked account.' : 'No account is linked, so this adds to the goal balance directly.'}
         </DialogDescription>
       </DialogHeader>
+      <form onSubmit={(event) => void submit(event)} noValidate>
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="contribute-amount">Amount (₹)</Label>
-          <Input id="contribute-amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="5000" autoFocus />
+          <Input id="contribute-amount" inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value); setErrors((current) => ({ ...current, amount: undefined })); }} placeholder="5000" autoFocus required aria-invalid={Boolean(errors.amount) || undefined} aria-describedby={errors.amount ? 'contribute-amount-error' : undefined} />
+          {errors.amount && <p id="contribute-amount-error" role="alert" className="text-xs text-destructive">{errors.amount}</p>}
         </div>
         {goal.linkedAccountId ? (
           <>
             <div className="space-y-2">
               <Label htmlFor="contribute-from">From account</Label>
-              <Select value={fromAccountId} onValueChange={setFromAccountId}>
-                <SelectTrigger id="contribute-from">
+              <Select value={fromAccountId} onValueChange={(value) => { setFromAccountId(value); setErrors((current) => ({ ...current, from: undefined })); }}>
+                <SelectTrigger id="contribute-from" aria-invalid={Boolean(errors.from) || undefined} aria-describedby={errors.from ? 'contribute-from-error' : undefined}>
                   <SelectValue placeholder="Choose an account" />
                 </SelectTrigger>
                 <SelectContent>
@@ -288,15 +305,18 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
             ) : null}
           </>
         ) : null}
+        {errors.from && <p id="contribute-from-error" role="alert" className="text-xs text-destructive">{errors.from}</p>}
+        {errors.form && <p role="alert" className="text-xs text-destructive">{errors.form}</p>}
       </div>
       <DialogFooter>
-        <Button variant="ghost" onClick={onClose} disabled={busy}>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={busy}>
+        <Button type="submit" disabled={busy}>
           {busy ? 'Saving…' : mode === 'auto' ? 'Schedule' : 'Contribute'}
         </Button>
       </DialogFooter>
+      </form>
     </DialogContent>
   );
 }
@@ -311,6 +331,24 @@ export function GoalsTab() {
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
 
   const goals = goalsQuery.data ?? [];
+
+  // A failed list fetch must never render as "No goals yet" (P1-1).
+  if (goalsQuery.isError) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading eyebrow="Save" title="Goals" description="Savings targets that fill from real account balances." />
+        <section role="alert" className="panel px-6 py-10 text-center">
+          <h2 className="text-[15px] font-semibold text-foreground">Couldn’t load your goals</h2>
+          <p className="mx-auto mt-1 max-w-[420px] text-[12.5px] text-muted-foreground">
+            The goals list failed to load, so nothing here is missing — the request didn’t complete. Try again.
+          </p>
+          <Button size="sm" className="mt-4 pill-glow" onClick={() => void goalsQuery.refetch()} disabled={goalsQuery.isFetching}>
+            {goalsQuery.isFetching ? 'Retrying…' : 'Try again'}
+          </Button>
+        </section>
+      </div>
+    );
+  }
 
   if (goalsQuery.isLoading) {
     return (
@@ -332,6 +370,7 @@ export function GoalsTab() {
         description="Every goal tracks a target and a date; link a savings account and progress follows its real balance."
         action={
           <div className="flex items-center gap-2">
+            <RefreshingIndicator isFetching={goalsQuery.isFetching} isLoading={goalsQuery.isLoading} />
             <PageHelpButton pageKey="goals" label="Goals" />
             <Button size="sm" onClick={() => setGoalOpen(true)} className="pill-glow">
               <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

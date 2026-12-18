@@ -151,11 +151,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
   };
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(value / 100);
+    return formatINR(value);
   };
 
   if (isLoading) {
@@ -485,10 +481,10 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                         {account.subType?.replace('-', ' ') || 'Bank Account'}
                       </p>
                       <div className="flex gap-2 mt-4" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-                        <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary border-primary/20" onClick={() => handleEdit(account)}>
+                        <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary-strong border-primary/20" onClick={() => handleEdit(account)}>
                           <Edit className="mr-2 h-4 w-4" /> Edit
                         </Button>
-                        <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary border-primary/20" onClick={() => handleHistory(account)}>
+                        <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary-strong border-primary/20" onClick={() => handleHistory(account)}>
                           <History className="mr-2 h-4 w-4" /> History
                         </Button>
                         <AlertDialog>

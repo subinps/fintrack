@@ -287,10 +287,10 @@ const withStepUp = (stepUpToken?: string | null) =>
 
 export const adminApi = {
     me: async (): Promise<AdminIdentity> => (await api.get('/admin/me')).data,
-    stepUp: async (body: { password?: string; otp?: string; challengeId?: string }) =>
+    stepUp: async (body: { password?: string; otp?: string; challengeId?: string; action: string; targetId?: string }) =>
         (await api.post<{ stepUpToken: string; expiresAt: string }>('/admin/step-up', body)).data,
-    requestOtp: async () =>
-        (await api.post<{ challengeId: string; maskedEmail: string; expiresInSeconds: number }>('/admin/step-up/otp')).data,
+    requestOtp: async (binding?: { action: string; targetId?: string }) =>
+        (await api.post<{ challengeId: string; maskedEmail: string; expiresInSeconds: number }>('/admin/step-up/otp', binding ?? {})).data,
     dashboard: async (days = 30): Promise<DashboardStats> => (await api.get('/admin/dashboard/stats', { params: { days } })).data,
     users: async (params: {
         page?: number;
@@ -304,10 +304,14 @@ export const adminApi = {
         order?: string;
     }): Promise<AdminUserPage> => (await api.get('/admin/users', { params })).data,
     user: async (id: string): Promise<AdminUserDetail> => (await api.get(`/admin/users/${id}`)).data,
-    suspendUser: async (id: string, reason: string) => (await api.post(`/admin/users/${id}/suspend`, { reason })).data,
-    reactivateUser: async (id: string) => (await api.post(`/admin/users/${id}/reactivate`)).data,
-    verifyUser: async (id: string) => (await api.post(`/admin/users/${id}/verify`)).data,
-    toggleUserAutomations: async (id: string, paused: boolean) => (await api.post(`/admin/users/${id}/automations`, { paused })).data,
+    suspendUser: async (id: string, reason: string, stepUpToken: string) =>
+        (await api.post(`/admin/users/${id}/suspend`, { reason }, withStepUp(stepUpToken))).data,
+    reactivateUser: async (id: string, stepUpToken: string) =>
+        (await api.post(`/admin/users/${id}/reactivate`, {}, withStepUp(stepUpToken))).data,
+    verifyUser: async (id: string, stepUpToken: string) =>
+        (await api.post(`/admin/users/${id}/verify`, {}, withStepUp(stepUpToken))).data,
+    toggleUserAutomations: async (id: string, paused: boolean, stepUpToken: string) =>
+        (await api.post(`/admin/users/${id}/automations`, { paused }, withStepUp(stepUpToken))).data,
     changeRole: async (id: string, role: 'USER' | 'ADMIN', stepUpToken: string) =>
         (await api.post(`/admin/users/${id}/role`, { role }, withStepUp(stepUpToken))).data,
     revokeSessions: async (id: string, stepUpToken: string) =>
@@ -336,6 +340,19 @@ export const adminApi = {
 export function isStepUpRequired(error: unknown): boolean {
     const axiosError = error as { response?: { status?: number; data?: { code?: string } } };
     return axiosError.response?.status === 403 && axiosError.response?.data?.code === 'STEP_UP_REQUIRED';
+}
+
+export interface StepUpBinding {
+    action: string;
+    targetId?: string;
+}
+
+/** The binding a 403 STEP_UP_REQUIRED response asks for, when it names one. */
+export function stepUpBindingHint(error: unknown): StepUpBinding | null {
+    const data = (error as { response?: { data?: { action?: string; targetId?: string; binding?: { action?: string; targetId?: string } } } })
+        ?.response?.data;
+    const hint = data?.binding ?? data;
+    return hint?.action ? { action: hint.action, targetId: hint.targetId } : null;
 }
 
 export function errorMessage(error: unknown, fallback: string): string {

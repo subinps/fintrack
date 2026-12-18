@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 export type PlanPeriod = 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
@@ -100,11 +101,7 @@ export interface PlanCreatePayload {
 }
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
-  queryClient.invalidateQueries({ queryKey: ['budget-plans'] });
-  queryClient.invalidateQueries({ queryKey: ['goals'] });
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  invalidateLedgerCaches(queryClient);
 };
 
 export function useBudgetPlans(month?: string) {

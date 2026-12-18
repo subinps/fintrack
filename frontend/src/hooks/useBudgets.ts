@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 export type Pace = 'ON_TRACK' | 'WATCH' | 'OVER';
@@ -132,11 +133,7 @@ export type BudgetPayload = {
 };
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
-  queryClient.invalidateQueries({ queryKey: ['budgets'] });
-  queryClient.invalidateQueries({ queryKey: ['goals'] });
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  invalidateLedgerCaches(queryClient);
 };
 
 export function useBudgets() {

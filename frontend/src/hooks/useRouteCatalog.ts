@@ -20,6 +20,8 @@ export function useRouteCatalog() {
   return useQuery<RouteCatalog>({
     queryKey: ['catalog', 'routes'],
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => (await api.get('/catalog/routes')).data.data as RouteCatalog,
+    retry: false,
+    queryFn: async () =>
+      (await api.get('/catalog/routes', { signal: AbortSignal.timeout(8000) })).data.data as RouteCatalog,
   });
 }

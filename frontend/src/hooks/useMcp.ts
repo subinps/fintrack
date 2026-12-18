@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches, qk } from '../lib/query-keys';
 import api from '../lib/api';
+import { stepUpHeaders, type StepUpGrant } from '../lib/step-up';
 import type { Transaction } from './useQueries';
 
 export type McpScope = 'read' | 'write:transactions';
@@ -68,8 +70,10 @@ export interface CreateTokenPayload {
   name: string;
   scopes: McpScope[];
   writeMode: McpWriteMode;
-  expiresInDays?: number | null;
+  /** Tokens always expire: default 90 days, capped at 365 (M6). */
+  expiresInDays?: number;
   accountAllowList?: number[];
+  stepUp?: StepUpGrant;
 }
 
 export interface UpdateTokenPayload {
@@ -77,8 +81,9 @@ export interface UpdateTokenPayload {
   name?: string;
   scopes?: McpScope[];
   writeMode?: McpWriteMode;
-  expiresInDays?: number | null;
+  expiresInDays?: number;
   accountAllowList?: number[];
+  stepUp?: StepUpGrant;
 }
 
 export interface McpSettings {
@@ -114,7 +119,9 @@ export function useMcpToolCatalog() {
   return useQuery<McpToolCatalog>({
     queryKey: ['mcp', 'catalog'],
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => (await api.get('/catalog/mcp-tools')).data.data as McpToolCatalog,
+    retry: false,
+    queryFn: async () =>
+      (await api.get('/catalog/mcp-tools', { signal: AbortSignal.timeout(8000) })).data.data as McpToolCatalog,
   });
 }
 
@@ -156,8 +163,8 @@ export function useClearMcpAudit() {
 export function useCreateMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateTokenPayload) =>
-      (await api.post('/mcp/tokens', payload)).data.data as McpTokenCreated,
+    mutationFn: async ({ stepUp, ...payload }: CreateTokenPayload) =>
+      (await api.post('/mcp/tokens', payload, { headers: stepUpHeaders(stepUp) })).data.data as McpTokenCreated,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
   });
 }
@@ -165,8 +172,8 @@ export function useCreateMcpToken() {
 export function useUpdateMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateTokenPayload) =>
-      (await api.patch(`/mcp/tokens/${id}`, payload)).data.data as McpToken,
+    mutationFn: async ({ id, stepUp, ...payload }: UpdateTokenPayload) =>
+      (await api.patch(`/mcp/tokens/${id}`, payload, { headers: stepUpHeaders(stepUp) })).data.data as McpToken,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
   });
 }
@@ -182,8 +189,10 @@ export function useRevokeMcpToken() {
 export function useDeleteMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.delete(`/mcp/tokens/${id}`, { params: { permanent: true } })).data,
+    mutationFn: async (input: string | { id: string; stepUp?: StepUpGrant }) => {
+      const { id, stepUp } = typeof input === 'string' ? { id: input, stepUp: undefined } : input;
+      return (await api.delete(`/mcp/tokens/${id}`, { params: { permanent: true }, headers: stepUpHeaders(stepUp) })).data;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] });
       queryClient.invalidateQueries({ queryKey: ['mcp', 'audit'] });
@@ -216,10 +225,8 @@ export function useBulkTransactionAction() {
     mutationFn: async ({ ids, action }: { ids: number[]; action: 'approve' | 'void' }) =>
       (await api.post('/transactions/bulk', { ids, action })).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['mcp', 'drafts'] });
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      queryClient.invalidateQueries({ queryKey: qk.mcpDrafts() });
+      invalidateLedgerCaches(queryClient);
     },
   });
 }

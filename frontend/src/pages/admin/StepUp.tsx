@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { adminApi, errorMessage, isStepUpRequired } from '@/lib/adminApi';
+import { adminApi, errorMessage, isStepUpRequired, stepUpBindingHint, type StepUpBinding } from '@/lib/adminApi';
 
 /**
  * Step-up ritual for destructive admin actions.
@@ -15,7 +15,7 @@ import { adminApi, errorMessage, isStepUpRequired } from '@/lib/adminApi';
  */
 
 type StepUpContextValue = {
-    runWithStepUp: <T>(action: (stepUpToken: string) => Promise<T>) => Promise<T>;
+    runWithStepUp: <T>(binding: StepUpBinding, action: (stepUpToken: string) => Promise<T>) => Promise<T>;
 };
 
 const StepUpContext = createContext<StepUpContextValue | null>(null);
@@ -35,9 +35,15 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
     const pending = useRef<PendingRequest | null>(null);
-    const cached = useRef<{ token: string; expiresAt: number } | null>(null);
+    const pendingBinding = useRef<StepUpBinding>({ action: 'admin.step_up' });
+    // Grants are bound to one action (+ target), so cache per binding.
+    const cached = useRef(new Map<string, { token: string; expiresAt: number }>());
+    const bindingKey = (binding: StepUpBinding) => `${binding.action}:${binding.targetId ?? ''}`;
 
-    const validToken = () => (cached.current && cached.current.expiresAt > Date.now() ? cached.current.token : null);
+    const validToken = (binding: StepUpBinding) => {
+        const entry = cached.current.get(bindingKey(binding));
+        return entry && entry.expiresAt > Date.now() ? entry.token : null;
+    };
 
     const close = (error?: Error) => {
         setOpen(false);
@@ -50,26 +56,32 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
         if (request) request.reject(error ?? new Error('cancelled'));
     };
 
-    const prompt = useCallback(() => {
-        return new Promise<string>((resolve, reject) => {
-            pending.current = { resolve, reject };
-            setOpen(true);
-            setMessage(null);
-            if (!canUsePassword) setMode('otp');
-        });
-    }, [canUsePassword]);
+    const prompt = useCallback(
+        (binding: StepUpBinding) => {
+            return new Promise<string>((resolve, reject) => {
+                pending.current = { resolve, reject };
+                pendingBinding.current = binding;
+                setOpen(true);
+                setMessage(null);
+                if (!canUsePassword) setMode('otp');
+            });
+        },
+        [canUsePassword]
+    );
 
     const runWithStepUp = useCallback(
-        async <T,>(action: (stepUpToken: string) => Promise<T>): Promise<T> => {
-            let token = validToken();
-            if (!token) token = await prompt();
+        async <T,>(binding: StepUpBinding, action: (stepUpToken: string) => Promise<T>): Promise<T> => {
+            let token = validToken(binding);
+            if (!token) token = await prompt(binding);
             try {
                 const result = await action(token);
                 return result;
             } catch (error) {
                 if (!isStepUpRequired(error)) throw error;
-                cached.current = null;
-                const fresh = await prompt();
+                cached.current.delete(bindingKey(binding));
+                // The 403 names the binding it wants; re-issue for exactly that.
+                const hinted = stepUpBindingHint(error) ?? binding;
+                const fresh = await prompt(hinted);
                 return action(fresh);
             }
         },
@@ -81,10 +93,11 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
         setBusy(true);
         setMessage(null);
         try {
+            const binding = pendingBinding.current;
             const result = mode === 'password'
-                ? await adminApi.stepUp({ password })
-                : await adminApi.stepUp({ otp, challengeId: challengeId ?? undefined });
-            cached.current = { token: result.stepUpToken, expiresAt: new Date(result.expiresAt).getTime() };
+                ? await adminApi.stepUp({ password, action: binding.action, targetId: binding.targetId })
+                : await adminApi.stepUp({ otp, challengeId: challengeId ?? undefined, action: binding.action, targetId: binding.targetId });
+            cached.current.set(bindingKey(binding), { token: result.stepUpToken, expiresAt: new Date(result.expiresAt).getTime() });
             const request = pending.current;
             pending.current = null;
             setOpen(false);
@@ -102,7 +115,7 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
         setBusy(true);
         setMessage(null);
         try {
-            const result = await adminApi.requestOtp();
+            const result = await adminApi.requestOtp(pendingBinding.current);
             setChallengeId(result.challengeId);
             setMaskedEmail(result.maskedEmail);
             setMode('otp');
@@ -125,7 +138,9 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
                             Confirm it&apos;s you
                         </DialogTitle>
                         <DialogDescription>
-                            This action changes access for a real person. Re-enter your credentials to continue.
+                            This confirmation is bound to {pendingBinding.current.action}
+                            {pendingBinding.current.targetId ? ` on ${pendingBinding.current.targetId}` : ''}. Re-enter your
+                            credentials to continue.
                         </DialogDescription>
                     </DialogHeader>
 

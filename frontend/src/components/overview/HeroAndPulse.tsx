@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight, Landmark, PiggyBank, Plus, TrendingDown, Tren
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { formatINR } from '@/lib/finance';
+import { formatPctCapped } from '@/lib/money';
 import type { CashflowPoint, HealthScore } from '@/lib/finance';
 import { CompassGauge, DeltaChip, MeterRow, SectionHeading, Sparkline } from './primitives';
 import { Money } from '@/components/system/Money';
@@ -335,7 +336,7 @@ export function PulseGrid({
   onOpen,
 }: {
   cashflow: CashflowPoint[];
-  savingsRate: number;
+  savingsRate: number | null;
   savingsChange: number | null;
   onOpen?: (tone: PulseTone) => void;
 }) {
@@ -371,10 +372,10 @@ export function PulseGrid({
       />
       <PulseCard
         tone="save"
-        value={`${savingsRate.toFixed(0)}%`}
+        value={savingsRate === null ? '—' : formatPctCapped(savingsRate, 0).text}
         change={savingsChange}
         series={rates}
-        hint="target 30%"
+        hint={savingsRate === null ? 'no income yet' : 'target 30%'}
         onOpen={() => onOpen?.('save')}
       />
     </div>

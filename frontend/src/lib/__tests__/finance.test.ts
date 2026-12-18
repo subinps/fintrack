@@ -388,7 +388,8 @@ describe('category catalog', () => {
   it('labels a stored key the way people read it', () => {
     expect(categoryLabel('mutual-fund')).toBe('Mutual Fund');
     expect(categoryLabel('credit-card')).toBe('Credit Card');
-    expect(categoryLabel('peer-to-peer')).toBe('Peer To Peer');
+    // Custom categories display as entered (P3): no silent title-casing.
+    expect(categoryLabel('peer-to-peer')).toBe('peer-to-peer');
     expect(categoryLabel(null)).toBe('Uncategorised');
   });
 

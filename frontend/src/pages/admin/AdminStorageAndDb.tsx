@@ -64,7 +64,7 @@ export function AdminStorageAndDb() {
         }
         setCleaning(true);
         try {
-            const res = await runWithStepUp((token) => adminApi.runRetention(token, selectedScopes));
+            const res = await runWithStepUp({ action: 'retention.run' }, (token) => adminApi.runRetention(token, selectedScopes));
             toast.success(
                 `Cleaned ${formatNumber(res.metricsRemoved)} metrics, ${formatNumber(res.otpRemoved)} OTPs, ${formatNumber(res.sessionsRemoved)} sessions, ${formatNumber(res.oauthRemoved)} OAuth rows`
             );

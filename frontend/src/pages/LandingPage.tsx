@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { REPO_URL } from '@/lib/page-meta';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Github, Phone, Shield, Smartphone, Terminal } from 'lucide-react';
@@ -450,12 +451,16 @@ function Showcase() {
     const target = hash.replace('#', '');
     if (!SHOWCASE.some((item) => item.id === target)) return;
     setSelected(target as ShowcaseId);
-    document.getElementById('modules')?.scrollIntoView({ block: 'start' });
+    // Non-showcase hashes are handled by useHashScroll in EditorialShell;
+    // showcase ids select the tab first, then scroll to the module index.
+    requestAnimationFrame(() => {
+      document.getElementById('modules')?.scrollIntoView({ block: 'start' });
+    });
   }, [hash]);
 
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+      if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const last = SHOWCASE.length - 1;
       const next =
@@ -463,7 +468,7 @@ function Showcase() {
           ? 0
           : event.key === 'End'
             ? last
-            : event.key === 'ArrowDown'
+            : event.key === 'ArrowDown' || event.key === 'ArrowRight'
               ? (currentIndex + 1) % SHOWCASE.length
               : (currentIndex - 1 + SHOWCASE.length) % SHOWCASE.length;
       setSelected(SHOWCASE[next].id);
@@ -522,7 +527,7 @@ function Showcase() {
                   <span
                     className={cn(
                       'mt-1.5 block pl-[1.55rem] text-[13px] leading-relaxed transition-colors',
-                      active ? 'text-[hsl(var(--ed-ink-soft))]' : 'text-muted-foreground/85'
+                      active ? 'text-[hsl(var(--ed-ink-soft))]' : 'text-muted-foreground'
                     )}
                   >
                     {item.line}
@@ -892,7 +897,7 @@ function Trust() {
             <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your money stays on hardware you chose.</h2>
           </div>
           <a
-            href="https://fynd.money"
+            href={REPO_URL}
             target="_blank"
             rel="noreferrer"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatRupeeAmount , formatPctCapped } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,17 +14,9 @@ import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { calendarDay } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const signed = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n) || n === 0) return money(0);
-  return `${n < 0 ? '−' : ''}${money(n)}`;
-};
+const signed = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -198,7 +191,7 @@ function LineTable({ title, lines, groups, total, totalLabel, tone }: { title: s
                 <div key={group.key} className="border-b border-border last:border-b-0">
                   <div className="flex items-center justify-between gap-3 bg-muted/40 px-3 py-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{group.label}</span>
-                    <span className={cn('shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground', tone === 'income' && 'text-success/80')}>{signed(group.total)}</span>
+                    <span className={cn('shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground', tone === 'income' && 'text-success')}>{signed(group.total)}</span>
                   </div>
                   <ul className="divide-y divide-border">
                     {group.lines.map((line) => (
@@ -266,7 +259,7 @@ function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; t
       <div className="grid gap-3 sm:grid-cols-3">
         <SummaryTile label="Income" value={money(data.totalIncome)} tone="positive" delta={data.prior ? Number(data.totalIncome) - Number(data.prior.totalIncome) : null} />
         <SummaryTile label="Expenses" value={money(data.totalExpenses)} delta={data.prior ? Number(data.totalExpenses) - Number(data.prior.totalExpenses) : null} invert />
-        <SummaryTile label="Net profit" value={signed(data.netProfit)} tone={net >= 0 ? 'positive' : 'warning'} hint={data.marginPercent === null ? undefined : `${data.marginPercent}% margin`} />
+        <SummaryTile label="Net profit" value={signed(data.netProfit)} tone={net >= 0 ? 'positive' : 'warning'} hint={data.marginPercent === null ? undefined : `${formatPctCapped(Number(data.marginPercent)).text} margin`} />
       </div>
 
       <Card>

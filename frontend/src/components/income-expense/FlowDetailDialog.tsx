@@ -6,7 +6,13 @@ import { Input } from '@/components/ui/input';
 import { barProps, barGradientDefs, barAxisTick, barCursor, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { useGetTransactionsInfinite, type AnalyticsFlowStats } from '@/hooks/useQueries';
-import { flowEntries, formatINR, formatPct, flowMonthSeries, flowStats, flowWindow, type CashflowPoint, type FlowEntry, type FlowKind, type FlowStats } from '@/lib/finance';
+import { flowEntries, formatINR, flowMonthSeries, flowStats, flowWindow, type CashflowPoint, type FlowEntry, type FlowKind, type FlowStats } from '@/lib/finance';
+import { formatPctCapped } from '@/lib/money';
+
+const topCountLabel = (categoryCount: number): string => {
+  const n = Math.min(3, categoryCount);
+  return n <= 1 ? 'The top category is' : n === 2 ? 'The top two categories are' : 'The top three categories are';
+};
 import { cn } from '@/lib/utils';
 import { calendarDay } from '@/lib/utils';
 
@@ -410,12 +416,14 @@ export function FlowDetailDialog({
         {stats.largest ? (
           <p className="border-t border-border/70 pt-3 text-[11.5px] leading-relaxed text-muted-foreground">
             Largest single {isIncome ? 'receipt' : 'spend'} in this period: <span className="text-foreground">{stats.largest.description}</span> at{' '}
-            {formatINR(stats.largest.amount)} on {calendarDay(stats.largest.day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Top three
-            categories are {Math.round(stats.topThreeShare)}% of the total
+            {formatINR(stats.largest.amount)} on {calendarDay(stats.largest.day).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.{' '}
+            {topCountLabel(stats.categories.length)} {Math.round(stats.topThreeShare)}% of the total
             {stats.topThreeShare >= 70
               ? ' - concentrated, so trimming one big line moves the needle.'
               : ' - spread out, so small cuts add up faster than one big one.'}{' '}
-            This month is {formatPct(stats.monthOverMonthPct)} against last month.
+            {stats.monthOverMonthPct === null
+              ? 'Last month had none of this, so there is no month-on-month percent to compare.'
+              : `This month is ${formatPctCapped(stats.monthOverMonthPct).text} against last month.`}
           </p>
         ) : null}
       </DialogContent>

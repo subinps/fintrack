@@ -853,6 +853,22 @@ export function AiAgentWorkspace({
   const [fetchedModels, setFetchedModels] = useState<WebProviderModelInfo[]>([]);
   const [modelSource, setModelSource] = useState<'live' | 'preset'>('preset');
   const [quickPickTarget, setQuickPickTarget] = useState<'text' | 'vision'>('text');
+  // One provider-health source for Setup and Chat (P1-2): the last Test
+  // probe result, falling back to the last chat failure. A saved key alone
+  // is "Configured", never "Ready".
+  const [lastTest, setLastTest] = useState<
+    | { ok: true; provider: string; model: string; at: number }
+    | { ok: false; message: string; at: number }
+    | null
+  >(null);
+  const [lastChatError, setLastChatError] = useState<string | null>(null);
+  // The server's probe verdict from the last settings save/load (P1-2):
+  // READY only when the provider actually answered.
+  const [serverHealth, setServerHealth] = useState<{
+    status: 'READY' | 'SAVED_UNVERIFIED';
+    message?: string;
+    model?: string;
+  } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -885,6 +901,43 @@ export function AiAgentWorkspace({
   const isConfigured = activePreset?.requiresApiKey
     ? Boolean(activeEntry.apiKey.trim() || activeEntry.hasApiKey)
     : Boolean(activeEntry.baseUrl.trim());
+
+  // Changing provider, key, model or base URL invalidates the last probe.
+  useEffect(() => {
+    setLastTest(null);
+    setLastChatError(null);
+    setServerHealth(null);
+  }, [config.provider, activeEntry.apiKey, activeEntry.model, activeEntry.baseUrl]);
+
+  // Adopt the server's probe verdict whenever settings load or save.
+  useEffect(() => {
+    const remote = syncedSettingsQuery.data;
+    if (remote?.status) {
+      setServerHealth({
+        status: remote.status,
+        message: remote.providerHealth?.message,
+        model: remote.providerHealth?.model,
+      });
+    }
+  }, [syncedSettingsQuery.data]);
+
+  const providerStatus: { label: string; tone: 'ready' | 'configured' | 'error' | 'setup'; detail: string } = !isConfigured
+    ? { label: 'Not set up', tone: 'setup', detail: 'Connect an API key to start chatting' }
+    : lastTest?.ok === false
+      ? { label: 'Connection issue', tone: 'error', detail: lastTest.message }
+      : lastChatError
+        ? { label: 'Connection issue', tone: 'error', detail: lastChatError }
+        : lastTest?.ok
+          ? { label: 'Ready', tone: 'ready', detail: `${lastTest.model} · verified ${new Date(lastTest.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` }
+          : serverHealth?.status === 'READY'
+            ? { label: 'Ready', tone: 'ready', detail: `${serverHealth.model ?? activeEntry.model} · verified by the server probe` }
+            : serverHealth?.status === 'SAVED_UNVERIFIED'
+              ? {
+                  label: 'Configured',
+                  tone: 'configured',
+                  detail: serverHealth.message ?? 'Saved, but the provider did not answer the server probe — run Test in Setup',
+                }
+              : { label: 'Configured', tone: 'configured', detail: 'Key saved — run Test in Setup to verify the connection' };
 
   const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
@@ -1088,6 +1141,23 @@ export function AiAgentWorkspace({
               ...redacted.entries,
             },
           }));
+          if (redacted.status) {
+            setServerHealth({
+              status: redacted.status,
+              message: redacted.providerHealth?.message,
+              model: redacted.providerHealth?.model,
+            });
+          }
+        },
+        onError: (error) => {
+          const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+          if (code === 'MODEL_NOT_CHAT_CAPABLE') {
+            setServerHealth({
+              status: 'SAVED_UNVERIFIED',
+              message: 'That model cannot chat (it looks like an embedding model). Pick a chat model.',
+            });
+            toast.error('That model cannot chat — pick a chat model instead of an embedding model.');
+          }
         },
       },
     );
@@ -1122,11 +1192,14 @@ export function AiAgentWorkspace({
         model: activeEntry.model,
         baseUrl: activeEntry.baseUrl,
       });
+      setLastTest({ ok: true, provider: res.provider, model: res.model, at: Date.now() });
+      setLastChatError(null);
       toast.success(`Connected to ${res.provider} (${res.model})`);
     } catch (error) {
       const msg =
         (error as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error ??
         (error instanceof Error ? error.message : 'Connection failed');
+      setLastTest({ ok: false, message: msg, at: Date.now() });
       toast.error(msg);
     }
   };
@@ -1262,6 +1335,7 @@ export function AiAgentWorkspace({
       const msg =
         (error as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error ??
         (error instanceof Error ? error.message : 'AI request failed');
+      setLastChatError(msg);
       toast.error(msg);
       setMessages((prev) => [
         ...prev,
@@ -1404,17 +1478,26 @@ export function AiAgentWorkspace({
               <span className="truncate text-[14px] font-bold tracking-tight text-foreground">
                 {isConfigured ? activePreset?.label : 'fynd.money AI'}
               </span>
-              {isConfigured && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em] text-success">
-                  <span className="ft-live-dot h-1.5 w-1.5" aria-hidden="true" />
-                  Ready
-                </span>
-              )}
+              <span
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.08em]',
+                  providerStatus.tone === 'ready' && 'bg-success/12 text-success',
+                  providerStatus.tone === 'configured' && 'bg-warning/15 text-warning',
+                  providerStatus.tone === 'error' && 'bg-destructive/12 text-destructive',
+                  providerStatus.tone === 'setup' && 'bg-muted text-muted-foreground',
+                )}
+                role="status"
+              >
+                {providerStatus.tone === 'ready' && <span className="ft-live-dot h-1.5 w-1.5" aria-hidden="true" />}
+                {providerStatus.label}
+              </span>
             </div>
-            <div className="truncate text-[11px] text-muted-foreground">
-              {isConfigured
-                ? `${activeEntry.model || activePreset?.defaultModel} · ${memories.length} ${memories.length === 1 ? 'memory' : 'memories'}`
-                : 'Connect an API key to start chatting'}
+            <div className={cn('truncate text-[11px]', providerStatus.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')} title={providerStatus.detail}>
+              {providerStatus.tone === 'error'
+                ? providerStatus.detail
+                : isConfigured
+                  ? `${activeEntry.model || activePreset?.defaultModel} · ${memories.length} ${memories.length === 1 ? 'memory' : 'memories'}`
+                  : providerStatus.detail}
             </div>
           </div>
         </div>
@@ -1645,7 +1728,7 @@ export function AiAgentWorkspace({
                             <span>{preset.label}</span>
                             {ready ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-1.5 py-0.5 text-[10px] font-medium text-success">
-                                Connected
+                                Key saved
                               </span>
                             ) : null}
                           </span>
@@ -1781,7 +1864,7 @@ export function AiAgentWorkspace({
                         setQuickPickTarget('text');
                         setModelPickerTarget((prev) => (prev === 'text' ? null : 'text'));
                       }}
-                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary-strong transition-colors hover:bg-primary/15"
                     >
                       {modelPickerTarget === 'text' ? 'Done' : 'Browse'}
                     </button>
@@ -1812,7 +1895,7 @@ export function AiAgentWorkspace({
                         setQuickPickTarget('vision');
                         setModelPickerTarget((prev) => (prev === 'vision' ? null : 'vision'));
                       }}
-                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary transition-colors hover:bg-primary/15"
+                      className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10.5px] font-semibold text-primary-strong transition-colors hover:bg-primary/15"
                     >
                       {modelPickerTarget === 'vision' ? 'Done' : 'Browse'}
                     </button>
@@ -2050,6 +2133,13 @@ export function AiAgentWorkspace({
                 Save &amp; chat
               </Button>
             </div>
+            {lastTest && (
+              <p role="status" className={cn('text-[11.5px] leading-relaxed', lastTest.ok ? 'text-success' : 'text-destructive')}>
+                {lastTest.ok
+                  ? `Connected to ${lastTest.provider} (${lastTest.model}) — verified ${new Date(lastTest.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.`
+                  : `Connection failed: ${lastTest.message}`}
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -2094,7 +2184,7 @@ export function AiAgentWorkspace({
                         disabled={runAgent.isPending}
                         className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-card/85 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:bg-surface disabled:opacity-50"
                       >
-                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15">
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong transition-colors group-hover:bg-primary/15">
                           <Icon className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0">
@@ -2452,9 +2542,17 @@ export function AiAgentTab() {
             Record entries, save account defaults as memories, and query your books with any AI key.
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] text-muted-foreground">
+        <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-[12px] text-muted-foreground" role="status">
           <Wrench className="h-3.5 w-3.5 text-primary" />
-          <span>{toolsQuery.data?.length ?? 0} tools ready</span>
+          {toolsQuery.isLoading ? (
+            <span>Loading tools…</span>
+          ) : toolsQuery.isError ? (
+            <button type="button" className="font-medium text-destructive hover:underline" onClick={() => void toolsQuery.refetch()}>
+              Tools unavailable — retry
+            </button>
+          ) : (
+            <span>{toolsQuery.data?.length ?? 0} tools ready</span>
+          )}
         </div>
       </div>
 

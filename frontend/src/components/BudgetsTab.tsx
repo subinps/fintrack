@@ -37,17 +37,16 @@ import {
   type PlanWarning,
   type WarningLevel,
 } from '../hooks/useBudgetPlans';
-import { rootPercentTotal, toPlanLinesPayload } from '../lib/budget-lines';
+import { planLineIssues, rootPercentTotal, toPlanLinesPayload } from '../lib/budget-lines';
+import { parseRupeesToPaiseDetailed, parseRupeesToPaiseString, PARSE_RUPEES_MESSAGES } from '@/lib/money';
+import { extractServerError } from '@/lib/server-error';
 import { formatINR } from '../lib/finance';
 import { cn } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
 
 const rupees = (paise: string | number | null | undefined) => formatINR(Number(paise ?? 0));
-const toPaise = (value: string) => {
-  const parsed = Number.parseFloat(value.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
-};
+const toPaise = (value: string) => parseRupeesToPaiseString(value) ?? '0';
 const percentInput = (value: number | null) => (value == null ? '' : String(Math.round(value * 100) / 100));
 
 const warningCopy: Record<WarningLevel, { label: string; cls: string }> = {
@@ -130,7 +129,7 @@ function LineRow({
   onEdit: (line: PlanLineStatus) => void;
 }) {
   const level = warningCopy[line.warningLevel];
-  const percentUsed = Math.min(999, Math.round(line.percentUsed));
+  const percentUsed = Math.round(line.percentUsed);
   const title = line.label ?? (line.accountNames.join(', ') || 'Line');
   const grouped = line.label ? line.accountNames : [];
   return (
@@ -176,7 +175,7 @@ function LineRow({
             style={{ width: `${Math.min(100, percentUsed)}%` }}
           />
         </div>
-        <span className="mono w-10 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{percentUsed}%</span>
+        <span className="mono shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{percentUsed.toLocaleString('en-IN')}%</span>
         <Button
           variant="ghost"
           size="sm"
@@ -208,7 +207,16 @@ function WeeklySpine({ planId, monthKey }: { planId: string; monthKey: string })
     setDirty(true);
   };
 
+  const [weekError, setWeekError] = useState<string | null>(null);
+
   const save = async () => {
+    const bad = rows.find((row) => row.amount && !parseRupeesToPaiseDetailed(row.amount, { allowZero: true }).ok);
+    if (bad) {
+      const parsed = parseRupeesToPaiseDetailed(bad.amount, { allowZero: true });
+      setWeekError(`Week ${bad.weekIndex}: ${parsed.ok ? 'enter a valid amount' : PARSE_RUPEES_MESSAGES[parsed.reason]}`);
+      return;
+    }
+    setWeekError(null);
     try {
       await saveWeeks.mutateAsync(
         rows
@@ -221,8 +229,8 @@ function WeeklySpine({ planId, monthKey }: { planId: string; monthKey: string })
       );
       toast.success('Weekly income saved');
       setDirty(false);
-    } catch {
-      toast.error('Could not save the weekly income');
+    } catch (error) {
+      setWeekError(extractServerError(error, 'Could not save the weekly income').message);
     }
   };
 
@@ -246,6 +254,7 @@ function WeeklySpine({ planId, monthKey }: { planId: string; monthKey: string })
           </Button>
         )}
       </div>
+      {weekError && <p role="alert" className="mt-2 text-xs text-destructive">{weekError}</p>}
       {rows.length === 0 ? (
         <p className="mt-2 text-[12px] text-muted-foreground">
           Paid weekly? Add each week's take-home here and the plan spreads it across the spine.
@@ -605,20 +614,32 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
   const update = (key: string, patch: Partial<LineDraft>) =>
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
 
-  const submit = async () => {
+  const [formError, setFormError] = useState<string | null>(null);
+  const issues = planLineIssues(drafts);
+  const issueFor = (index: number, field: 'percent' | 'target' | 'cap') =>
+    issues.find((issue) => issue.index === index && issue.field === field);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (overHundred) {
-      toast.error('Percentages add up to more than 100%');
+      setFormError('Percentages add up to more than 100%.');
       return;
     }
+    if (issues.length > 0) {
+      const first = issues[0];
+      setFormError(`Line ${first.index + 1}: ${first.message}`);
+      document.getElementById(`plan-line-${first.index}-${first.field}`)?.focus();
+      return;
+    }
+    setFormError(null);
     const payload: PlanLinePayload[] = toPlanLinesPayload(drafts, plan.mode);
     try {
       await save.mutateAsync({ version: plan.version, lines: payload });
       toast.success('Plan saved');
       onClose();
     } catch (error) {
-      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
-      if (code === 'VERSION_CONFLICT') toast.error('This plan changed elsewhere. Reopen it and try again.');
-      else toast.error('Could not save the plan');
+      const info = extractServerError(error, 'Could not save the plan');
+      setFormError(info.code === 'VERSION_CONFLICT' ? 'This plan changed elsewhere. Reopen it and try again.' : info.message);
     }
   };
 
@@ -641,15 +662,16 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={submit} disabled={save.isPending || overHundred}>
+            <Button type="submit" form="budget-plan-form" disabled={save.isPending || overHundred}>
               {save.isPending ? 'Saving…' : 'Save plan'}
             </Button>
           </div>
         </div>
       }
     >
-      <div className="space-y-2">
-        {drafts.map((draft) => {
+      <form id="budget-plan-form" onSubmit={(event) => void submit(event)} noValidate className="space-y-2">
+        {formError && <p role="alert" className="text-xs text-destructive">{formError}</p>}
+        {drafts.map((draft, draftIndex) => {
           const parent = draft.parentId ? draftById.get(draft.parentId) : undefined;
           return (
           <div key={draft.key} className={cn('space-y-2 rounded-sm border border-border p-2.5', parent && 'ml-4 border-dashed')}>
@@ -692,21 +714,27 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
             <div className="flex flex-wrap items-center gap-2">
               {plan.mode !== 'FIXED' ? (
                 <Input
+                  id={`plan-line-${draftIndex}-percent`}
                   inputMode="decimal"
                   placeholder="%"
                   value={draft.percent}
                   onChange={(event) => update(draft.key, { percent: event.target.value })}
                   className="h-9 w-20 text-right text-[12.5px] tabular-nums"
                   aria-label="Percent of income"
+                  aria-invalid={Boolean(issueFor(draftIndex, 'percent')) || undefined}
+                  aria-describedby={issueFor(draftIndex, 'percent') ? `plan-line-${draftIndex}-percent-error` : undefined}
                 />
               ) : null}
               <Input
+                id={`plan-line-${draftIndex}-target`}
                 inputMode="decimal"
                 placeholder="₹ fixed"
                 value={draft.target}
                 onChange={(event) => update(draft.key, { target: event.target.value })}
                 className="h-9 w-28 text-right text-[12.5px] tabular-nums"
                 aria-label="Fixed amount in rupees"
+                aria-invalid={Boolean(issueFor(draftIndex, 'target')) || undefined}
+                aria-describedby={issueFor(draftIndex, 'target') ? `plan-line-${draftIndex}-target-error` : undefined}
               />
               <label className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
                 <input
@@ -728,6 +756,7 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
           );
         })}
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={() => setDrafts((current) => [...current, draftFromLine()])}
@@ -736,7 +765,7 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
           <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Add line
         </Button>
-      </div>
+      </form>
     </ResizableDialog>
   );
 }
@@ -747,13 +776,22 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
   const [mode, setMode] = useState<'PERCENT' | 'FIXED' | 'HYBRID'>('PERCENT');
   const [rollover, setRollover] = useState(false);
 
-  const submit = async () => {
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      setFormError('Name the plan.');
+      document.getElementById('plan-name')?.focus();
+      return;
+    }
+    setFormError(null);
     try {
-      await create.mutateAsync({ name: name.trim() || 'Monthly plan', period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
+      await create.mutateAsync({ name: name.trim(), period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
       toast.success('Plan created');
       onClose();
-    } catch {
-      toast.error('Could not create the plan');
+    } catch (error) {
+      setFormError(extractServerError(error, 'Could not create the plan').message);
     }
   };
 
@@ -767,10 +805,12 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
           </DialogTitle>
           <DialogDescription>One plan per month; lines split your income across categories.</DialogDescription>
         </DialogHeader>
+        <form onSubmit={(event) => void submit(event)} noValidate>
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="plan-name">Name</Label>
-            <Input id="plan-name" value={name} onChange={(event) => setName(event.target.value)} />
+            <Input id="plan-name" value={name} onChange={(event) => { setName(event.target.value); setFormError(null); }} required aria-invalid={Boolean(formError) || undefined} aria-describedby={formError ? 'plan-name-error' : undefined} />
+            {formError && <p id="plan-name-error" role="alert" className="text-xs text-destructive">{formError}</p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="plan-mode">Line style</Label>
@@ -796,13 +836,14 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
           </label>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={create.isPending}>
+          <Button type="submit" disabled={create.isPending}>
             {create.isPending ? 'Creating…' : 'Create plan'}
           </Button>
         </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
