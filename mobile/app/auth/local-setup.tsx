@@ -44,6 +44,13 @@ export default function LocalSetup() {
           Starts ready with Cash, Bank Account, Food & Salary so you can log expenses right away - nothing leaves your phone.
         </Text>
       </View>
+      <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
+        <Ionicons name="information-circle-outline" size={18} color={colors.warning} />
+        <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+          This ledger lives only on this phone and does not sync anywhere. If you sign into a server account later,
+          we'll offer to import it — and you can export a backup any time from Settings → Backups.
+        </Text>
+      </View>
 
       <TextField
         label="Your name"

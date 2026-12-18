@@ -69,7 +69,7 @@ export function Dialog({
   }));
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <Animated.View
         entering={reduceMotion ? undefined : FadeIn.duration(160).easing(EASE_OUT_FN)}
         style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.58)' }]}

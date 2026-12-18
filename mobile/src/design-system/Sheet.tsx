@@ -196,6 +196,10 @@ export function Sheet({
             translateY.value = withTiming(380, { duration: 170, easing: easeOut }, () => {
               runOnJS(triggerClose)();
             });
+          } else if (reduceMotion) {
+            // L30: snap back instantly instead of springing.
+            translateY.value = 0;
+            scrimOpacity.value = 0.58;
           } else {
             translateY.value = withSpring(0, motion.sheetSpring);
             scrimOpacity.value = withTiming(0.58, { duration: 160 });
@@ -204,8 +208,13 @@ export function Sheet({
         .onFinalize((_event, success) => {
           'worklet';
           if (!success && translateY.value !== 0) {
-            translateY.value = withSpring(0, motion.sheetSpring);
-            scrimOpacity.value = withTiming(0.58, { duration: 160 });
+            if (reduceMotion) {
+              translateY.value = 0;
+              scrimOpacity.value = 0.58;
+            } else {
+              translateY.value = withSpring(0, motion.sheetSpring);
+              scrimOpacity.value = withTiming(0.58, { duration: 160 });
+            }
           }
         }),
     [visible, reduceMotion, translateY, scrimOpacity, dismissDetentHit, triggerDetentHaptic, triggerClose],
