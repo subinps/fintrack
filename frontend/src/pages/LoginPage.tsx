@@ -65,7 +65,7 @@ export function LoginPage() {
     const [setupLinkSending, setSetupLinkSending] = useState(false);
     const [setupLinkSent, setSetupLinkSent] = useState(false);
     const [shake, setShake] = useState(false);
-    const [googleEnabled, setGoogleEnabled] = useState(false);
+    const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
     const [waveActive, setWaveActive] = useState(false);
     const [waveDirection, setWaveDirection] = useState<WaveDirection>('toRegister');
     const pendingModeRef = useRef<boolean | null>(null);
@@ -75,6 +75,7 @@ export function LoginPage() {
 
     const switchAuthMode = (nextIsLogin: boolean) => {
         if (waveActive || nextIsLogin === isLogin) return;
+        setShowPassword(false);
         setPasswordSetupEmail(null);
         setSetupLinkSent(false);
         setShowResendVerification(false);
@@ -209,17 +210,23 @@ export function LoginPage() {
             if (isLogin) {
                 login(res.data.accessToken, res.data.refreshToken, res.data.user);
             } else {
+                // Register answers 201 {message} only — guidance is emailed
+                // to the account owner; there is no user object to read.
+                toast.success(res.data?.message || 'Check your email to verify your account.');
                 navigate('/verify-email', { state: { email: email.trim() } });
             }
         } catch (error: any) {
-            const code = error.response?.data?.code;
+            // Login failures are a uniform 401 by design (M10): the server
+            // does not say whether the email exists, the password was
+            // wrong, or the account is unverified, so the UI must not
+            // branch on codes either. Show the server's message and offer
+            // the same neutral next steps for every failure.
             const errorMessage = error.response?.data?.error || 'Something went wrong. Try again.';
             triggerShake();
 
-            if (code === 'PASSWORD_NOT_SET') {
-                setPasswordSetupEmail(email.trim());
-            } else if (code !== 'SIGNUP_DISABLED' && (errorMessage.toLowerCase().includes('verify') || (isLogin && error.response?.status === 403))) {
+            if (isLogin && error.response?.status === 401) {
                 setShowResendVerification(true);
+                setPasswordSetupEmail(email.trim());
             }
 
             toast.error(errorMessage);
@@ -404,7 +411,7 @@ export function LoginPage() {
                                                 id="name"
                                                 name="name"
                                                 autoComplete="name"
-                                                placeholder="Subin"
+                                                placeholder="Your name"
                                                 value={name}
                                                 onChange={(e) => setName(e.target.value)}
                                                 required={!isLogin}
@@ -482,12 +489,12 @@ export function LoginPage() {
                                     <div className="space-y-2.5 rounded-control border border-primary/35 bg-primary/10 p-3.5">
                                         <div className="space-y-1">
                                             <p className="text-xs font-semibold text-foreground">
-                                                Create a password for {passwordSetupEmail}
+                                                Signed up with Google?
                                             </p>
                                             <p className="text-[12px] leading-relaxed text-muted-foreground">
                                                 {setupLinkSent
-                                                    ? 'We sent a one-time setup link to your inbox. Open it to create a password, then sign in with email.'
-                                                    : 'This email uses Google Sign-In and has no password yet. Send a setup link to create a password, or continue with Google.'}
+                                                    ? 'If that email has an account, a one-time setup link is on its way. Open it to create a password, then sign in with email.'
+                                                    : 'Accounts created with Google have no password until you set one. Send a setup link, or continue with Google.'}
                                             </p>
                                         </div>
                                         <div className="flex flex-col gap-2 sm:flex-row">
@@ -519,7 +526,7 @@ export function LoginPage() {
                                 {showResendVerification && (
                                     <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
                                         <p className="text-[12px] leading-relaxed text-warning">
-                                            This email has not been verified. Send the verification link again.
+                                            Still waiting on a verification email? Send the link again — it only reaches the inbox if the account needs it.
                                         </p>
                                         <Button
                                             type="button"
@@ -534,7 +541,7 @@ export function LoginPage() {
                                     </div>
                                 )}
 
-                                <Button type="submit" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.99]" disabled={loading}>
+                                <Button type="submit" variant="cta" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.99]" disabled={loading}>
                                     {loading ? (
                                         <>
                                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -549,7 +556,16 @@ export function LoginPage() {
                                 </Button>
                             </form>
 
-                            {googleEnabled && (
+                            {googleEnabled === null ? (
+                                <div aria-hidden="true">
+                                    <div className="mt-3.5 h-11 w-full animate-pulse rounded-full bg-muted/60" />
+                                    <div className="mt-5 flex items-center gap-3">
+                                        <span className="h-px flex-1 bg-border" />
+                                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">or</span>
+                                        <span className="h-px flex-1 bg-border" />
+                                    </div>
+                                </div>
+                            ) : googleEnabled ? (
                                 <>
                                     <Button
                                         type="button"
@@ -568,7 +584,7 @@ export function LoginPage() {
                                         <span className="h-px flex-1 bg-border" />
                                     </div>
                                 </>
-                            )}
+                            ) : null}
 
                             <div className={`${googleEnabled ? 'mt-4' : 'mt-6'} text-center text-[13px] text-muted-foreground`}>
                                 <button

@@ -35,7 +35,7 @@ export function AdminServer() {
     const triggerQueueNow = async (queueName: string) => {
         setTriggeringQueue(queueName);
         try {
-            const res = await runWithStepUp((token) => adminApi.triggerQueue(queueName, token));
+            const res = await runWithStepUp({ action: 'queue.trigger', targetId: queueName }, (token) => adminApi.triggerQueue(queueName, token));
             toast.success(`Enqueued ${queueName} (job ${res.jobId.slice(0, 8)})`);
             void health.refetch();
             void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-log'] });

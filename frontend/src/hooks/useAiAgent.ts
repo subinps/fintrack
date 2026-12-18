@@ -117,6 +117,15 @@ export interface StoredAiAgentConfig {
 export interface SyncedAiSettings extends StoredAiAgentConfig {
   memories: string[];
   updatedAt?: string;
+  /** Server probe verdict on save: READY only when the provider answered. */
+  status?: 'READY' | 'SAVED_UNVERIFIED';
+  providerHealth?: {
+    ok?: boolean;
+    message?: string;
+    provider?: string;
+    model?: string;
+    checkedAt?: string;
+  };
 }
 
 const STORAGE_KEY = 'fynd_ai_agent_config';

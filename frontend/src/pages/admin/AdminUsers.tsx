@@ -341,7 +341,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                     variant="outline"
                                     className="h-10 w-full rounded-xl"
                                     disabled={busy !== null}
-                                    onClick={() => act('Verify email', () => adminApi.verifyUser(user!.id))}
+                                    onClick={() => act('Verify email', () => runWithStepUp({ action: 'user.verify', targetId: user!.id }, (token) => adminApi.verifyUser(user!.id, token)))}
                                 >
                                     <MailCheck className="mr-2 h-4 w-4 text-primary" aria-hidden /> Mark email verified
                                 </Button>
@@ -353,7 +353,9 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                 disabled={busy !== null}
                                 onClick={() =>
                                     act(user!.automationPaused ? 'Resume automations' : 'Pause automations', () =>
-                                        adminApi.toggleUserAutomations(user!.id, !user!.automationPaused)
+                                        runWithStepUp({ action: 'user.automations_toggle', targetId: user!.id }, (token) =>
+                                            adminApi.toggleUserAutomations(user!.id, !user!.automationPaused, token)
+                                        )
                                     )
                                 }
                             >
@@ -373,7 +375,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                     variant="outline"
                                     className="h-11 w-full"
                                     disabled={busy !== null}
-                                    onClick={() => act('Reactivate account', () => adminApi.reactivateUser(user!.id))}
+                                    onClick={() => act('Reactivate account', () => runWithStepUp({ action: 'user.reactivate', targetId: user!.id }, (token) => adminApi.reactivateUser(user!.id, token)))}
                                 >
                                     <ShieldCheck className="mr-2 h-4 w-4" aria-hidden /> Reactivate account
                                 </Button>
@@ -393,7 +395,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                             variant="outline"
                                             className="h-11 shrink-0"
                                             disabled={busy !== null}
-                                            onClick={() => act('Suspend account', () => adminApi.suspendUser(user!.id, reason))}
+                                            onClick={() => act('Suspend account', () => runWithStepUp({ action: 'user.suspend', targetId: user!.id }, (token) => adminApi.suspendUser(user!.id, reason, token)))}
                                         >
                                             <ShieldOff className="mr-2 h-4 w-4" aria-hidden /> Suspend
                                         </Button>
@@ -407,7 +409,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                 disabled={busy !== null}
                                 onClick={() =>
                                     act(user!.role === 'ADMIN' ? 'Remove admin' : 'Make admin', () =>
-                                        runWithStepUp((token) => adminApi.changeRole(user!.id, user!.role === 'ADMIN' ? 'USER' : 'ADMIN', token))
+                                        runWithStepUp({ action: 'user.role_change', targetId: user!.id }, (token) => adminApi.changeRole(user!.id, user!.role === 'ADMIN' ? 'USER' : 'ADMIN', token))
                                     )
                                 }
                             >
@@ -419,7 +421,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                                 variant="outline"
                                 className="h-11 w-full"
                                 disabled={busy !== null}
-                                onClick={() => act('Revoke sessions', () => runWithStepUp((token) => adminApi.revokeSessions(user!.id, token)))}
+                                onClick={() => act('Revoke sessions', () => runWithStepUp({ action: 'user.sessions_revoked', targetId: user!.id }, (token) => adminApi.revokeSessions(user!.id, token)))}
                             >
                                 <KeyRound className="mr-2 h-4 w-4" aria-hidden /> Sign out everywhere
                             </Button>
@@ -451,7 +453,7 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
                         <AlertDialogAction
                             className={cn('h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90')}
                             onClick={() =>
-                                act('Delete account', () => runWithStepUp((token) => adminApi.deleteUser(user!.id, token)))
+                                act('Delete account', () => runWithStepUp({ action: 'user.deleted', targetId: user!.id }, (token) => adminApi.deleteUser(user!.id, token)))
                             }
                         >
                             Delete permanently

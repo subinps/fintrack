@@ -862,6 +862,13 @@ export function AiAgentWorkspace({
     | null
   >(null);
   const [lastChatError, setLastChatError] = useState<string | null>(null);
+  // The server's probe verdict from the last settings save/load (P1-2):
+  // READY only when the provider actually answered.
+  const [serverHealth, setServerHealth] = useState<{
+    status: 'READY' | 'SAVED_UNVERIFIED';
+    message?: string;
+    model?: string;
+  } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -899,7 +906,20 @@ export function AiAgentWorkspace({
   useEffect(() => {
     setLastTest(null);
     setLastChatError(null);
+    setServerHealth(null);
   }, [config.provider, activeEntry.apiKey, activeEntry.model, activeEntry.baseUrl]);
+
+  // Adopt the server's probe verdict whenever settings load or save.
+  useEffect(() => {
+    const remote = syncedSettingsQuery.data;
+    if (remote?.status) {
+      setServerHealth({
+        status: remote.status,
+        message: remote.providerHealth?.message,
+        model: remote.providerHealth?.model,
+      });
+    }
+  }, [syncedSettingsQuery.data]);
 
   const providerStatus: { label: string; tone: 'ready' | 'configured' | 'error' | 'setup'; detail: string } = !isConfigured
     ? { label: 'Not set up', tone: 'setup', detail: 'Connect an API key to start chatting' }
@@ -909,7 +929,15 @@ export function AiAgentWorkspace({
         ? { label: 'Connection issue', tone: 'error', detail: lastChatError }
         : lastTest?.ok
           ? { label: 'Ready', tone: 'ready', detail: `${lastTest.model} · verified ${new Date(lastTest.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` }
-          : { label: 'Configured', tone: 'configured', detail: 'Key saved — run Test in Setup to verify the connection' };
+          : serverHealth?.status === 'READY'
+            ? { label: 'Ready', tone: 'ready', detail: `${serverHealth.model ?? activeEntry.model} · verified by the server probe` }
+            : serverHealth?.status === 'SAVED_UNVERIFIED'
+              ? {
+                  label: 'Configured',
+                  tone: 'configured',
+                  detail: serverHealth.message ?? 'Saved, but the provider did not answer the server probe — run Test in Setup',
+                }
+              : { label: 'Configured', tone: 'configured', detail: 'Key saved — run Test in Setup to verify the connection' };
 
   const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
@@ -1113,6 +1141,23 @@ export function AiAgentWorkspace({
               ...redacted.entries,
             },
           }));
+          if (redacted.status) {
+            setServerHealth({
+              status: redacted.status,
+              message: redacted.providerHealth?.message,
+              model: redacted.providerHealth?.model,
+            });
+          }
+        },
+        onError: (error) => {
+          const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+          if (code === 'MODEL_NOT_CHAT_CAPABLE') {
+            setServerHealth({
+              status: 'SAVED_UNVERIFIED',
+              message: 'That model cannot chat (it looks like an embedding model). Pick a chat model.',
+            });
+            toast.error('That model cannot chat — pick a chat model instead of an embedding model.');
+          }
         },
       },
     );

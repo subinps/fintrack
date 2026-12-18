@@ -7,9 +7,18 @@ import { Button } from '@/components/ui/button';
 export function EmailVerifiedPage() {
     const navigate = useNavigate();
     const [params] = useSearchParams();
-    const status = params.get('status') || 'verified';
+    // Only a status the server put on the redirect may claim verification;
+    // a bare visit to this page proves nothing (P3).
+    const status = params.get('status') || 'pending';
 
     const view = {
+        pending: {
+            badge: 'Check your email',
+            title: 'Verification pending',
+            description: 'Open the verification link we emailed you to activate your account. This page on its own does not verify anything.',
+            tone: 'warning' as const,
+            Icon: Clock,
+        },
         verified: {
             badge: 'Email verified',
             title: 'Your email is verified',
@@ -39,11 +48,11 @@ export function EmailVerifiedPage() {
             Icon: AlertTriangle,
         },
     }[status] ?? {
-        badge: 'Email verified',
-        title: 'Your email is verified',
-        description: 'Your fynd.money account is active and ready. Sign in to start tracking across web and mobile.',
-        tone: 'primary' as const,
-        Icon: CheckCircle2,
+        badge: 'Invalid link',
+        title: 'Verification link invalid',
+        description: 'This verification link could not be matched. Try signing in or request a new email.',
+        tone: 'destructive' as const,
+        Icon: AlertTriangle,
     };
 
     const Icon = view.Icon;
@@ -92,7 +101,7 @@ export function EmailVerifiedPage() {
                         Continue to sign in
                         <ArrowRight className="h-4 w-4" />
                     </Button>
-                    {(status === 'expired' || status === 'invalid') && (
+                    {(status === 'expired' || status === 'invalid' || status === 'pending' || !(status in { verified: 1, already_verified: 1 })) && (
                         <Button asChild variant="outline" className="h-10 w-full">
                             <Link to="/verify-email">Request a new verification link</Link>
                         </Button>
