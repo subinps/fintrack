@@ -196,11 +196,27 @@ export function useDeleteRecurringRule() {
   });
 }
 
+export interface RecurringRunResult {
+  ruleId: string;
+  posted: number;
+  pending: number;
+  skipped: number;
+  failed: number;
+  locked?: boolean;
+  nextRunAt: string | null;
+}
+
+export interface RecurringActionResponse {
+  data?: RecurringRunResult;
+  message?: string;
+  nextRunAt?: string | null;
+}
+
 export function useRecurringAction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'skip-next' | 'run-now' }) =>
-      (await api.post(`/recurring/${id}/${action}`)).data,
+      (await api.post(`/recurring/${id}/${action}`)).data as RecurringActionResponse,
     onSuccess: () => invalidate(queryClient),
   });
 }

@@ -1,3 +1,4 @@
+import { secureMcpEndpoint } from '@/lib/oauth-url';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -792,9 +793,9 @@ export function ConnectAiTab() {
               <>
                 <div className="flex items-center gap-2">
                   <code className="mono min-w-0 flex-1 truncate rounded-lg border border-border bg-muted/40 px-2.5 py-2 text-[11px]">
-                    {setup.data?.url}
+                    {secureMcpEndpoint(setup.data?.url)}
                   </code>
-                  <CopyButton value={setup.data?.url ?? ''} label="Copy" />
+                  <CopyButton value={secureMcpEndpoint(setup.data?.url)} label="Copy" />
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="rounded-lg border border-border bg-muted/30 px-2 py-2.5">

@@ -115,7 +115,9 @@ export function useMcpToolCatalog() {
   return useQuery<McpToolCatalog>({
     queryKey: ['mcp', 'catalog'],
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => (await api.get('/catalog/mcp-tools')).data.data as McpToolCatalog,
+    retry: false,
+    queryFn: async () =>
+      (await api.get('/catalog/mcp-tools', { signal: AbortSignal.timeout(8000) })).data.data as McpToolCatalog,
   });
 }
 

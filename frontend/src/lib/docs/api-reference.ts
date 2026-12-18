@@ -41,7 +41,7 @@ export const API_SECTIONS: ApiSection[] = [
         ['Base path', '/api - for example GET /api/accounts'],
         ['Money', 'Integer paise, passed as a string: "248000" is ₹2,480.00. Never a float.'],
         ['Dates', 'Calendar dates are YYYY-MM-DD; timestamps are ISO 8601 in UTC.'],
-        ['Lists', 'Cursor based: ?limit=50&cursor=<id>. Responses carry pagination.'],
+        ['Lists', 'Page based: ?page=1&limit=50. Responses carry pagination with total, page, limit and totalPages.'],
         ['Errors', '{ "error": "message", "code": "MACHINE_CODE" } with a 4xx or 5xx status.'],
         ['Rate limits', '900 reads and 300 writes per 15 minutes per user; 60 uploads per hour.'],
         ['Idempotency', 'Writes are safe to retry by idempotency key on imports and recurring runs.'],
@@ -56,7 +56,6 @@ export const API_SECTIONS: ApiSection[] = [
     "page": 1,
     "limit": 50,
     "totalPages": 17,
-    "nextCursor": null,
     "truncated": false
   }
 }`,
@@ -192,7 +191,7 @@ export const API_SECTIONS: ApiSection[] = [
       {
         method: 'GET',
         path: '/api/transactions',
-        note: 'Filter by q, from, to, accountId, category, status, type and tag; paginate with limit and cursor.',
+        note: 'Filter by q, from, to, accountId, category, status, type and tag; paginate with page and limit.',
       },
       {
         method: 'POST',
