@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { RefreshingIndicator } from '@/components/system/RefreshingIndicator';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -107,6 +108,7 @@ export function TransactionsTab({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetching: transactionsFetching,
     isLoading: transactionsLoading
   } = useGetTransactionsInfinite(50, serverFilters);
 
@@ -296,6 +298,7 @@ export function TransactionsTab({
           <div className="flex items-center gap-2">
             <h1 className="text-display-sm">Journal</h1>
             <PageHelpButton pageKey="transactions" label="Journal" className="mt-1" />
+            <RefreshingIndicator isFetching={transactionsFetching} isLoading={transactionsLoading} />
           </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Double-entry ledger of every posted transaction.</p>
         </div>

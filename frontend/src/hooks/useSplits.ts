@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 import { toast } from 'sonner';
 
@@ -167,11 +168,7 @@ export interface SplitPerson {
 }
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
-  queryClient.invalidateQueries({ queryKey: ['splits'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['netWorth'] });
-  queryClient.invalidateQueries({ queryKey: ['netWorthBreakdown'] });
+  invalidateLedgerCaches(queryClient);
 };
 
 export function useSplitGroups() {

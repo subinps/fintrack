@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { invalidateLedgerCaches } from '@/lib/query-keys';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -335,11 +336,7 @@ export function OnboardingWizard({
       const createdCount = pendingPayloads.length;
 
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['categories'] }),
-        queryClient.invalidateQueries({ queryKey: ['transactions'] }),
-        queryClient.invalidateQueries({ queryKey: ['networth'] }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        Promise.resolve(invalidateLedgerCaches(queryClient)),
       ]);
 
       writeWebOnboarded(true);

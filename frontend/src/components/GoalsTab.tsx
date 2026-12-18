@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RefreshingIndicator } from '@/components/system/RefreshingIndicator';
 import { Coins, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHelpButton } from '@/components/system/PageGuide';
@@ -312,6 +313,24 @@ export function GoalsTab() {
 
   const goals = goalsQuery.data ?? [];
 
+  // A failed list fetch must never render as "No goals yet" (P1-1).
+  if (goalsQuery.isError) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading eyebrow="Save" title="Goals" description="Savings targets that fill from real account balances." />
+        <section role="alert" className="panel px-6 py-10 text-center">
+          <h2 className="text-[15px] font-semibold text-foreground">Couldn’t load your goals</h2>
+          <p className="mx-auto mt-1 max-w-[420px] text-[12.5px] text-muted-foreground">
+            The goals list failed to load, so nothing here is missing — the request didn’t complete. Try again.
+          </p>
+          <Button size="sm" className="mt-4 pill-glow" onClick={() => void goalsQuery.refetch()} disabled={goalsQuery.isFetching}>
+            {goalsQuery.isFetching ? 'Retrying…' : 'Try again'}
+          </Button>
+        </section>
+      </div>
+    );
+  }
+
   if (goalsQuery.isLoading) {
     return (
       <div className="space-y-6">
@@ -332,6 +351,7 @@ export function GoalsTab() {
         description="Every goal tracks a target and a date; link a savings account and progress follows its real balance."
         action={
           <div className="flex items-center gap-2">
+            <RefreshingIndicator isFetching={goalsQuery.isFetching} isLoading={goalsQuery.isLoading} />
             <PageHelpButton pageKey="goals" label="Goals" />
             <Button size="sm" onClick={() => setGoalOpen(true)} className="pill-glow">
               <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

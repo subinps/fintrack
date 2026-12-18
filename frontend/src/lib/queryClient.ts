@@ -5,7 +5,8 @@ import { QueryClient } from '@tanstack/react-query';
  * (`staleTime: 0`, `retry: 3`, focus refetching) every tab switch refetched the
  * dashboard, and a failed request was retried three times before the error state
  * appeared. Data is treated as fresh for 30s, a failed request retries once with
- * a short backoff, and background polling hooks stay in charge of refreshes.
+ * a short backoff, and window-focus refetches pick up entries posted from
+ * another device once data is stale (L28).
  */
 export const queryClient = new QueryClient({
     defaultOptions: {
@@ -13,7 +14,7 @@ export const queryClient = new QueryClient({
             staleTime: 30_000,
             gcTime: 5 * 60_000,
             retry: 1,
-            refetchOnWindowFocus: false,
+            refetchOnWindowFocus: true,
             refetchOnReconnect: true,
         },
         mutations: {

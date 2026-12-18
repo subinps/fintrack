@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 export type TriggerType = 'MANUAL' | 'SCHEDULE' | 'EVENT' | 'WEBHOOK';
@@ -159,6 +160,8 @@ export function useRunAutomation() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['automations'] });
       void queryClient.invalidateQueries({ queryKey: detailKey(variables.id) });
+      // A live run can post ledger entries.
+      if (!variables.dryRun) invalidateLedgerCaches(queryClient);
     },
   });
 }

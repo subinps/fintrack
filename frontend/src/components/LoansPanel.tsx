@@ -30,8 +30,10 @@ export function LoansPanel() {
         body: {
           interestRate: editing.rate === '' ? null : Number(editing.rate),
           tenureMonths: editing.tenure === '' ? null : Number(editing.tenure),
-          emiPaise: editing.emi === '' ? null : editing.emi,
-          creditLimitPaise: editing.limit === '' ? null : editing.limit,
+          // M14: *Paise fields are integer paise now; the form holds rupees,
+          // so send the explicit rupee fields instead.
+          emiRupees: editing.emi.trim() === '' ? null : editing.emi.trim(),
+          creditLimitRupees: editing.limit.trim() === '' ? null : editing.limit.trim(),
           dueDay: editing.dueDay === '' ? null : Number(editing.dueDay),
         },
       });

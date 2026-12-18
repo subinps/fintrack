@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 export interface RecurringLine {
@@ -166,10 +167,7 @@ export function useRecurringOccurrences(ruleId: string | null) {
 }
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
-  queryClient.invalidateQueries({ queryKey: ['recurring'] });
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  invalidateLedgerCaches(queryClient);
 };
 
 export function useCreateRecurringRule() {

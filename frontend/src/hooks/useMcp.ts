@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches, qk } from '../lib/query-keys';
 import api from '../lib/api';
 import type { Transaction } from './useQueries';
 
@@ -216,10 +217,8 @@ export function useBulkTransactionAction() {
     mutationFn: async ({ ids, action }: { ids: number[]; action: 'approve' | 'void' }) =>
       (await api.post('/transactions/bulk', { ids, action })).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['mcp', 'drafts'] });
-      queryClient.invalidateQueries({ queryKey: ['transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      queryClient.invalidateQueries({ queryKey: qk.mcpDrafts() });
+      invalidateLedgerCaches(queryClient);
     },
   });
 }
