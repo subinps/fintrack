@@ -10,16 +10,23 @@ export interface NetWorthTotals {
     netWorth: number;
 }
 
-const totalsFor = (accounts: { id: number; type: string }[], balances: Map<number, number>): NetWorthTotals => {
+/**
+ * Signed bucketing: a liability with a debit (positive) balance is overpaid —
+ * money owed *to* the user — so it counts as an asset, and an asset with a
+ * credit (negative) balance counts as a liability. Never absolute values.
+ */
+export const netWorthTotalsFromBalances = (accounts: { id: number; type: string }[], balances: Map<number, number>): NetWorthTotals => {
     let assets = 0;
     let liabilities = 0;
 
     for (const account of accounts) {
         const value = balances.get(account.id) ?? 0;
         if (account.type === 'ASSET') {
-            assets += value;
+            if (value >= 0) assets += value;
+            else liabilities += -value;
         } else if (account.type === 'LIABILITY') {
-            liabilities += Math.abs(value);
+            if (value < 0) liabilities += -value;
+            else assets += value;
         }
     }
 
@@ -29,6 +36,8 @@ const totalsFor = (accounts: { id: number; type: string }[], balances: Map<numbe
         netWorth: Math.round(assets - liabilities),
     };
 };
+
+const totalsFor = netWorthTotalsFromBalances;
 
 /**
  * Single source of truth for net worth. Only COMPLETED, non-voided splits count.
