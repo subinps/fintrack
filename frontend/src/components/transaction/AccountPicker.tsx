@@ -57,6 +57,7 @@ type AccountPickerProps = {
   label: string;
   recentKey?: string;
   invalid?: boolean;
+  describedBy?: string;
   excludeIds?: string[];
   onCreateAccount?: (seedName: string) => void;
 };
@@ -74,6 +75,7 @@ export function AccountPicker({
   label,
   recentKey,
   invalid,
+  describedBy,
   excludeIds = [],
   onCreateAccount,
 }: AccountPickerProps) {
@@ -276,6 +278,7 @@ export function AccountPicker({
           aria-autocomplete="list"
           aria-activedescendant={open && activeAccount ? `${listId}-${activeAccount.id}` : undefined}
           aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           placeholder={selected?.name ?? placeholder}
           value={open ? query : selected?.name ?? ''}
           onChange={(event) => {

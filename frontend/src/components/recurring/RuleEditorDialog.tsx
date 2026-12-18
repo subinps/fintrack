@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, Plus, Repeat, Trash2, Wand2, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatINR } from '@/lib/finance';
+import { isLargeAmountPaise, maxAbsPaise } from '@/lib/money';
+import { extractServerError, isLargeAmountConfirmation } from '@/lib/server-error';
 import { DatePicker } from '@/components/system/DatePicker';
 import { toast } from 'sonner';
 import {
@@ -31,6 +33,7 @@ import {
   ruleAllocationBasis,
   ruleCreditAccount,
   ruleRows,
+  parseIssue,
   toPaise,
   toRupeeInput,
   type FrequencyKind,
@@ -336,8 +339,11 @@ export function RuleEditorDialog({
       }
     }
     if (!state.creditAccount) return 'Choose the account that receives the total';
+    if (parseIssue(state.minAmount) || parseIssue(state.maxAmount)) return parseIssue(state.minAmount) ?? parseIssue(state.maxAmount);
     if (state.legacyAllocation) {
       if (state.rows.some((row) => !row.accountId)) return 'Every account in the distribution needs an account';
+      const badAlloc = state.rows.find((row) => row.mode === 'AMOUNT' && parseIssue(row.amount));
+      if (badAlloc) return parseIssue(badAlloc.amount);
       return null;
     }
     if (!debitAccount) return 'Choose the account the amount is debited from';
@@ -346,6 +352,9 @@ export function RuleEditorDialog({
   };
 
   const fixedIssue = (): string | null => {
+    const badAmount = state.rows.find((row) => row.mode === 'AMOUNT' && parseIssue(row.amount));
+    if (badAmount) return parseIssue(badAmount.amount);
+    if (hasPercentRow && parseIssue(state.total)) return parseIssue(state.total);
     if (state.rows.some((row) => !row.accountId)) return 'Every account needs to be chosen';
     if (state.rows.some((row) => row.mode === 'PERCENT' && !(Number(row.percent) > 0 && Number(row.percent) <= 100))) {
       return 'Percent shares need a share between 0 and 100';
@@ -460,6 +469,9 @@ export function RuleEditorDialog({
       rows: [{ accountId: current.rows[0]?.accountId ?? '', mode: 'BALANCE', amount: '', percent: '' }],
     }));
 
+  const [largeConfirm, setLargeConfirm] = useState<number | null>(null);
+  const largeConfirmedRef = useRef(false);
+
   const save = async () => {
     if (!state.name.trim()) {
       toast.error('Give the rule a name');
@@ -475,17 +487,29 @@ export function RuleEditorDialog({
       toast.error('That rule is not complete yet');
       return;
     }
+    // ₹10 lakh+ templates confirm at creation; occurrences inherit it (H1).
+    const largest = Number(maxAbsPaise(payload.template.lines.map((line) => line.amountPaise)));
+    if (isLargeAmountPaise(largest) && !largeConfirmedRef.current) {
+      setLargeConfirm(largest);
+      return;
+    }
+    const withConfirm = largeConfirmedRef.current ? { ...payload, confirmLargeAmount: true } : payload;
     try {
       if (editing) {
-        await updateRule.mutateAsync({ id: editing.id, ...payload });
+        await updateRule.mutateAsync({ id: editing.id, ...withConfirm });
         toast.success('Rule updated');
       } else {
-        await createRule.mutateAsync(payload);
+        await createRule.mutateAsync(withConfirm);
         toast.success('Recurring rule created');
       }
       onOpenChange(false);
     } catch (error) {
-      toast.error(errorText(error, 'Could not save the rule'));
+      const info = extractServerError(error, 'Could not save the rule');
+      if (isLargeAmountConfirmation(info)) {
+        setLargeConfirm(Number(info.amountPaise ?? largest) || largest);
+        return;
+      }
+      toast.error(info.message);
     }
   };
 
@@ -1182,6 +1206,29 @@ export function RuleEditorDialog({
             </div>
           </div>
         </div>
+
+        {largeConfirm !== null && (
+          <div role="alertdialog" aria-label="Confirm large recurring amount" className="mt-3 space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+            <p>This rule will post <strong>{formatINR(largeConfirm)}</strong> every run — at or above ₹10,00,000. Save it exactly as shown?</p>
+            <span className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                autoFocus
+                onClick={() => {
+                  largeConfirmedRef.current = true;
+                  setLargeConfirm(null);
+                  void save();
+                }}
+              >
+                Yes, save {formatINR(largeConfirm)} rule
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setLargeConfirm(null)}>
+                Go back and check
+              </Button>
+            </span>
+          </div>
+        )}
 
         <DialogFooter className="mt-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

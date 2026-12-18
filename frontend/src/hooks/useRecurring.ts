@@ -134,6 +134,7 @@ export type RulePayload = {
   formula?: RecurringFormula | null;
   allocation?: RecurringAllocation | null;
   remindDaysBefore: number;
+  confirmLargeAmount?: boolean;
 };
 
 export function useRecurringRules() {

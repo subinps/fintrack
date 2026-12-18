@@ -32,11 +32,15 @@ import {
   describeDraft,
   draftSplitsToSimple,
   parseRupeesToPaise,
+  parseRupeesToPaiseDetailed,
+  PARSE_RUPEES_MESSAGES,
   simpleToDraftSplits,
   splitTotals,
   toDateInputValue,
   type DraftSplit,
 } from '@/lib/transaction-draft';
+import { isLargeAmountPaise, maxAbsPaise } from '@/lib/money';
+import { extractServerError, isLargeAmountConfirmation, isOverdraftConfirmation, mapServerErrorToField, type TxField } from '@/lib/server-error';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -61,6 +65,16 @@ interface TransactionDialogProps {
 const QUICK_AMOUNTS = [100, 500, 1000, 5000];
 const RECENT_FROM = 'fynd.tx.recentFrom';
 const RECENT_TO = 'fynd.tx.recentTo';
+const MODE_KEY = 'fynd.tx.mode';
+const LIQUID_SUBTYPES = ['bank', 'cash', 'wallet', 'savings', 'current'];
+
+const newIdempotencyKey = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `tx-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+
+type FieldErrors = Partial<Record<TxField, string>>;
+type PendingConfirm = { kind: 'large' | 'overdraft'; amountPaise: number; accountName?: string; balanceAfterPaise?: number };
 
 const readRemembered = (key: string): string => {
   try {
@@ -341,6 +355,12 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [linkedReceipts, setLinkedReceipts] = useState<TransactionAttachment[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const submittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const confirmedRef = useRef({ large: false, overdraft: false });
+  const repeatRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -381,6 +401,10 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
   // The open effect keys on the entry ids so a refetch of the same entry never
   // wipes a half-typed draft; the newest props are read from this ref.
+  const accountsRef = useRef(accounts);
+  useEffect(() => {
+    accountsRef.current = accounts;
+  }, [accounts]);
   const prefill = useRef({ transaction, duplicateOf, initialAttachment, initialDate });
   useEffect(() => {
     prefill.current = { transaction, duplicateOf, initialAttachment, initialDate };
@@ -389,10 +413,22 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const resetForms = useCallback((dateValue?: string) => {
     const date = dateValue ?? toDateInputValue(prefill.current.initialDate ?? new Date());
     touchedRef.current = false;
+    idempotencyKeyRef.current = null;
+    confirmedRef.current = { large: false, overdraft: false };
+    setPendingConfirm(null);
+    setFieldErrors({});
+    const pool = accountsRef.current ?? [];
+    const defaultFrom =
+      readRemembered(RECENT_FROM) ||
+      String(pool.find((a) => a.type === 'ASSET' && LIQUID_SUBTYPES.includes((a.subType ?? '').toLowerCase()))?.id ?? '');
+    const expensePool = pool.filter((a) => a.type === 'EXPENSE');
+    const defaultTo =
+      readRemembered(RECENT_TO) ||
+      String((expensePool.find((a) => /food/i.test(a.name)) ?? expensePool[0])?.id ?? '');
     setSimpleForm({
       amount: '',
-      fromAccountId: readRemembered(RECENT_FROM),
-      toAccountId: readRemembered(RECENT_TO),
+      fromAccountId: defaultFrom,
+      toAccountId: defaultTo,
       description: '',
       date,
       units: '',
@@ -407,7 +443,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     setLinkedReceipts([]);
     setHistoryOpen(false);
     setFormError(null);
-    setMode('simple');
+    // The dialog remembers Simple/Multi across saves (P3).
+    setMode(readRemembered(MODE_KEY) === 'advanced' ? 'advanced' : 'simple');
   }, []);
 
   useEffect(() => {
@@ -494,6 +531,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         }
       }
       setMode(next);
+      rememberChoice(MODE_KEY, next);
     },
     [mode, simpleForm, advancedForm, advancedSplits],
   );
@@ -557,9 +595,50 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     format: formatINR,
   });
 
+  const focusField = (field: TxField | null) => {
+    const id =
+      field === 'amount' ? 'tx-amount'
+      : field === 'accounts' ? 'tx-from'
+      : field === 'date' ? 'tx-date'
+      : field === 'description' ? 'tx-description'
+      : field === 'splits' ? 'split-debit-0'
+      : null;
+    if (id) window.setTimeout(() => document.getElementById(id)?.focus(), 30);
+  };
+
+  const failWith = (message: string, field: TxField | null = null) => {
+    setFormError(message);
+    setFieldErrors(field ? { [field]: message } : {});
+    focusField(field);
+  };
+
+  /** Liquid cash/wallet accounts this entry would push below zero (P2-6). */
+  const findOverdraft = (splits: { accountId: number; amount: number }[]) => {
+    const deltas = new Map<number, number>();
+    for (const split of splits) deltas.set(split.accountId, (deltas.get(split.accountId) ?? 0) + split.amount);
+    for (const [accountId, delta] of deltas) {
+      const account = accounts?.find((entry) => entry.id === accountId);
+      if (!account || account.type !== 'ASSET') continue;
+      if (!LIQUID_SUBTYPES.includes((account.subType ?? '').toLowerCase())) continue;
+      const balanceAfter = Number(account.balance ?? 0) + delta;
+      // Edits re-post the same legs; only warn when the account is already
+      // negative or this entry takes it under (server stays authoritative).
+      if (balanceAfter < 0) return { account, balanceAfter };
+    }
+    return null;
+  };
+
   const handleSubmit = async (event: { preventDefault: () => void }, repeat = false) => {
     event.preventDefault();
+    // Logical in-flight guard (M55): disabled buttons alone cannot stop a
+    // double Ctrl+Enter before React re-renders.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    repeatRef.current = repeat;
     setFormError(null);
+    setFieldErrors({});
+    setPendingConfirm(null);
+    if (!idempotencyKeyRef.current) idempotencyKeyRef.current = newIdempotencyKey();
 
     try {
       const splits: { accountId: number; amount: number; units?: number }[] = [];
@@ -568,15 +647,16 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
       if (mode === 'simple') {
         if (!simpleForm.fromAccountId || !simpleForm.toAccountId) {
-          setFormError('Pick both accounts, one money leaves and one it lands in.');
+          failWith('Pick both accounts, one money leaves and one it lands in.', 'accounts');
           return;
         }
         if (simpleForm.fromAccountId === simpleForm.toAccountId) {
-          setFormError('The two accounts must be different.');
+          failWith('The two accounts must be different.', 'accounts');
           return;
         }
         if (!simplePaise) {
-          setFormError('Enter an amount above zero.');
+          const parsed = parseRupeesToPaiseDetailed(simpleForm.amount);
+          failWith(parsed.ok ? 'Enter an amount above zero.' : PARSE_RUPEES_MESSAGES[parsed.reason], 'amount');
           return;
         }
         const amount = simplePaise;
@@ -604,8 +684,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                     type: realizedGain > 0 ? 'INCOME' : 'EXPENSE',
                     subType: 'Investment',
                   });
-                } catch {
-                  toast.error('Failed to create Realized Gain/Loss account');
+                } catch (error) {
+                  failWith(extractServerError(error, 'Failed to create Realized Gain/Loss account').message, 'accounts');
                   return;
                 }
               }
@@ -629,16 +709,22 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       } else {
         const rows = advancedSplits.filter((split) => split.accountId && (split.debit || split.credit));
         if (rows.length < 2) {
-          setFormError('A double entry needs at least two postings.');
+          failWith('A double entry needs at least two postings.', 'splits');
           setMode('advanced');
           return;
         }
-        if (rows.some((split) => !parseRupeesToPaise(split.debit) && !parseRupeesToPaise(split.credit))) {
-          setFormError('Every posting needs an amount.');
+        const invalidIndex = rows.findIndex((split) => !parseRupeesToPaise(split.debit) && !parseRupeesToPaise(split.credit));
+        if (invalidIndex !== -1) {
+          const bad = rows[invalidIndex];
+          const parsed = parseRupeesToPaiseDetailed(bad.debit || bad.credit);
+          failWith(
+            `Posting ${invalidIndex + 1}: ${parsed.ok ? 'every posting needs an amount.' : PARSE_RUPEES_MESSAGES[parsed.reason]}`,
+            'splits',
+          );
           return;
         }
         if (!totals.balanced) {
-          setFormError(`Debits and credits differ by ${formatINR(Math.abs(totals.differencePaise))}.`);
+          failWith(`Debits and credits differ by ${formatINR(Math.abs(totals.differencePaise))}.`, 'splits');
           return;
         }
 
@@ -657,7 +743,35 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         date = advancedForm.date;
       }
 
-      const payload = { description, date, splits, tags: tagList };
+      // ₹10 lakh+ confirmation (H1): checked here so the dialog appears even
+      // before the server round-trip; the server 409 is handled below too.
+      const largest = Number(maxAbsPaise(splits.map((split) => split.amount)));
+      if (isLargeAmountPaise(largest) && !confirmedRef.current.large) {
+        setPendingConfirm({ kind: 'large', amountPaise: largest });
+        return;
+      }
+      // Overdraft warning for cash/wallet accounts (P2-6).
+      if (!confirmedRef.current.overdraft) {
+        const overdraft = findOverdraft(splits);
+        if (overdraft) {
+          setPendingConfirm({
+            kind: 'overdraft',
+            amountPaise: Math.abs(overdraft.balanceAfter),
+            accountName: overdraft.account.name,
+            balanceAfterPaise: overdraft.balanceAfter,
+          });
+          return;
+        }
+      }
+
+      const payload = {
+        description,
+        date,
+        splits,
+        tags: tagList,
+        confirmLargeAmount: confirmedRef.current.large || undefined,
+        confirmOverdraft: confirmedRef.current.overdraft || undefined,
+      };
 
       if (transaction) {
         await editTransaction.mutateAsync({ id: transaction.id, ...payload });
@@ -668,7 +782,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         return;
       }
 
-      const created = await addTransaction.mutateAsync(payload);
+      const created = await addTransaction.mutateAsync({ ...payload, idempotencyKey: idempotencyKeyRef.current });
       if ((pendingFiles.length > 0 || linkedReceipts.length > 0) && created?.id) {
         let failedCount = 0;
         for (const item of linkedReceipts) {
@@ -691,6 +805,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       }
       if (mode === 'simple' && simpleForm.fromAccountId) rememberChoice(RECENT_FROM, simpleForm.fromAccountId);
       if (mode === 'simple' && simpleForm.toAccountId) rememberChoice(RECENT_TO, simpleForm.toAccountId);
+      rememberChoice(MODE_KEY, mode);
       toast.success('Transaction added');
       onSuccess?.();
 
@@ -698,7 +813,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         const date = simpleForm.date;
         const from = simpleForm.fromAccountId;
         const to = simpleForm.toAccountId;
+        const keptMode = mode;
         resetForms();
+        setMode(keptMode);
         setSimpleForm((current) => ({ ...current, date, fromAccountId: from, toAccountId: to }));
         setAdvancedForm((current) => ({ ...current, date }));
         window.setTimeout(() => amountRef.current?.focus(), 60);
@@ -707,9 +824,28 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
       onOpenChange(false);
       resetForms(toDateInputValue(initialDate ?? new Date()));
-    } catch {
-      setFormError(transaction ? 'Could not save the changes.' : 'Could not save the transaction.');
+    } catch (error) {
+      const info = extractServerError(error, transaction ? 'Could not save the changes.' : 'Could not save the transaction.');
+      if (isLargeAmountConfirmation(info)) {
+        setPendingConfirm({ kind: 'large', amountPaise: Number(info.amountPaise ?? 0) || Number(maxAbsPaise([simplePaise ?? 0])) });
+        return;
+      }
+      if (isOverdraftConfirmation(info)) {
+        setPendingConfirm({ kind: 'overdraft', amountPaise: Number(info.amountPaise ?? 0) });
+        return;
+      }
+      failWith(info.message, mapServerErrorToField(info));
+    } finally {
+      submittingRef.current = false;
     }
+  };
+
+  const confirmPending = () => {
+    if (!pendingConfirm) return;
+    if (pendingConfirm.kind === 'large') confirmedRef.current.large = true;
+    else confirmedRef.current.overdraft = true;
+    setPendingConfirm(null);
+    void handleSubmit({ preventDefault: () => undefined }, repeatRef.current);
   };
 
   const onFormKeyDown = (event: React.KeyboardEvent) => {
@@ -851,13 +987,19 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                           markTouched();
                           setSimpleForm((current) => ({ ...current, amount: event.target.value }));
                           setFormError(null);
+                          setFieldErrors((current) => ({ ...current, amount: undefined }));
+                          confirmedRef.current = { large: false, overdraft: false };
                         }}
                         aria-label="Amount"
-                        aria-invalid={Boolean(formError && !simplePaise) || undefined}
+                        aria-invalid={Boolean(fieldErrors.amount) || undefined}
+                        aria-describedby={fieldErrors.amount ? 'tx-amount-error' : undefined}
                         className="money-field h-11 flex-1"
                       />
                       <span className="hidden text-[11px] text-muted-foreground sm:block">Tab next</span>
                     </div>
+                    {fieldErrors.amount && (
+                      <p id="tx-amount-error" role="alert" className="text-xs text-destructive">{fieldErrors.amount}</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {QUICK_AMOUNTS.map((value) => (
                         <button
@@ -915,7 +1057,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         onCreateAccount={(seed) => requestCreate('from', seed)}
                         accounts={accounts ?? []}
                         recentKey="fynd.tx.recent.from"
-                        invalid={Boolean(formError && !simpleForm.fromAccountId)}
+                        invalid={Boolean(fieldErrors.accounts && !simpleForm.fromAccountId)}
+                        describedBy={fieldErrors.accounts ? 'tx-accounts-error' : undefined}
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -935,10 +1078,14 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         accounts={accounts ?? []}
                         recentKey="fynd.tx.recent.to"
                         excludeIds={[simpleForm.fromAccountId]}
-                        invalid={Boolean(formError && !simpleForm.toAccountId)}
+                        invalid={Boolean(fieldErrors.accounts && !simpleForm.toAccountId)}
+                        describedBy={fieldErrors.accounts ? 'tx-accounts-error' : undefined}
                       />
                     </div>
                   </div>
+                  {fieldErrors.accounts && (
+                    <p id="tx-accounts-error" role="alert" className="text-xs text-destructive">{fieldErrors.accounts}</p>
+                  )}
                   <div className="flex items-center gap-2 pt-0.5">
                     <button
                       type="button"
@@ -1097,6 +1244,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         ))}
                       </div>
                     </div>
+                    {fieldErrors.splits && (
+                      <p id="tx-splits-error" role="alert" className="text-xs text-destructive">{fieldErrors.splits}</p>
+                    )}
                     <div className="flex items-center gap-2">
                       <Button type="button" variant="outline" size="sm" tabIndex={-1} onClick={addSplit} className="flex-1">
                         <PlusCircle className="size-4" aria-hidden /> Add posting
@@ -1108,7 +1258,15 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         tabIndex={-1}
                         onClick={() => setAdvancedSplits(applyRemainder(advancedSplits))}
                         disabled={!remainder}
-                        title={remainder ? `Put ${formatINR(remainder.paise)} on posting ${remainder.index + 1}` : 'Already balanced'}
+                        title={
+                          !remainder
+                            ? 'Already balanced'
+                            : remainder.action === 'add'
+                              ? `Add a posting of ${formatINR(remainder.paise)} to balance`
+                              : remainder.action === 'adjust'
+                                ? `Adjust posting ${remainder.index + 1} to ${formatINR(remainder.paise)} to balance`
+                                : `Put ${formatINR(remainder.paise)} on posting ${remainder.index + 1}`
+                        }
                       >
                         <Check className="size-4" aria-hidden /> Balance it
                       </Button>
@@ -1137,6 +1295,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   <Label htmlFor="tx-description">Description</Label>
                   <Input
                     id="tx-description"
+                    aria-invalid={Boolean(fieldErrors.description) || undefined}
+                    aria-describedby={fieldErrors.description ? 'tx-description-error' : undefined}
                     placeholder="What is this for?"
                     value={mode === 'simple' ? simpleForm.description : advancedForm.description}
                     onChange={(event) => {
@@ -1146,6 +1306,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       setAdvancedForm((current) => ({ ...current, description: value }));
                     }}
                   />
+                  {fieldErrors.description && (
+                    <p id="tx-description-error" role="alert" className="text-xs text-destructive">{fieldErrors.description}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1181,7 +1344,27 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               />
             )}
 
-            {formError && (
+            {pendingConfirm && (
+              <div role="alertdialog" aria-label={pendingConfirm.kind === 'large' ? 'Confirm large amount' : 'Confirm overdraft'} className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+                <p>
+                  {pendingConfirm.kind === 'large' ? (
+                    <>This entry moves <strong>{formatINR(pendingConfirm.amountPaise)}</strong> — at or above ₹10,00,000. Large amounts are easy to mistype; record it exactly as shown?</>
+                  ) : (
+                    <>{pendingConfirm.accountName ? <><strong>{pendingConfirm.accountName}</strong> would go to <strong>{formatINR(pendingConfirm.balanceAfterPaise ?? -pendingConfirm.amountPaise)}</strong>. </> : null}This spends more than the account holds. Record it anyway?</>
+                  )}
+                </p>
+                <span className="flex gap-2">
+                  <Button type="button" size="sm" autoFocus onClick={confirmPending}>
+                    {pendingConfirm.kind === 'large' ? `Yes, record ${formatINR(pendingConfirm.amountPaise)}` : 'Yes, record anyway'}
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setPendingConfirm(null)}>
+                    Go back and check
+                  </Button>
+                </span>
+              </div>
+            )}
+
+            {formError && !pendingConfirm && (
               <p role="alert" className="flex items-start gap-1.5 rounded-control border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {formError}
               </p>
