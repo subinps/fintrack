@@ -652,6 +652,10 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
 
     const encrypted = parsed.data.secrets !== undefined ? encryptSecrets(parsed.data.secrets) : null;
 
+    // Switching to WEBHOOK mints a secret (returned once); leaving WEBHOOK clears it.
+    const becomesWebhook = triggerType === 'WEBHOOK' && existing.triggerType !== 'WEBHOOK';
+    const mintedSecret = becomesWebhook ? crypto.randomBytes(24).toString('base64url') : null;
+
     const updated = await prisma.automation.update({
         where: { id: existing.id },
         data: {
@@ -661,11 +665,26 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
             ...(contentChanged ? { triggerConfig: json(triggerConfig), script, variables: json(variables) } : {}),
             ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
             ...(encrypted ? { encryptedSecrets: encrypted.encryptedSecrets, secretsIv: encrypted.secretsIv } : {}),
+            ...(mintedSecret ? { webhookSecretHash: hashSecret(mintedSecret) } : {}),
+            ...(triggerType !== 'WEBHOOK' && existing.triggerType === 'WEBHOOK' ? { webhookSecretHash: null } : {}),
         },
     });
 
     invalidateScheduleAutomationCache();
-    res.json({ data: serialise(updated) });
+    res.json({ data: { ...serialise(updated), ...(mintedSecret ? { webhookSecret: mintedSecret } : {}) } });
+});
+
+router.post('/:id/webhook-secret/rotate', writeLimiter, async (req: AuthRequest, res) => {
+    const existing = await prisma.automation.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!existing || existing.archivedAt) {
+        return res.status(404).json({ error: 'Automation not found', code: 'AUTOMATION_NOT_FOUND' });
+    }
+    if (existing.triggerType !== 'WEBHOOK') {
+        return badRequest(res, 'Only webhook-triggered automations have a webhook secret', 'NOT_WEBHOOK_TRIGGER');
+    }
+    const secret = crypto.randomBytes(24).toString('base64url');
+    await prisma.automation.update({ where: { id: existing.id }, data: { webhookSecretHash: hashSecret(secret) } });
+    res.json({ data: { webhookSecret: secret } });
 });
 
 router.delete('/:id', writeLimiter, async (req: AuthRequest, res) => {

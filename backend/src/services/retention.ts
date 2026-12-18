@@ -15,14 +15,26 @@ const days = (name: string, fallback: number): number => {
     return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
 };
 
+/**
+ * Floors keep an operator typo from silently destroying audit history: a
+ * positive value below the floor is clamped up to it (0 still disables the
+ * sweep for that table, which keeps data forever).
+ */
+const daysWithFloor = (name: string, fallback: number, floor: number): number => {
+    const value = days(name, fallback);
+    return value > 0 && value < floor ? floor : value;
+};
+
 export const retentionPolicy = () => ({
-    transactionHistoryDays: days('RETENTION_TRANSACTION_HISTORY_DAYS', 60),
+    // Transaction history is the audit trail behind void/restore; keep a year.
+    transactionHistoryDays: daysWithFloor('RETENTION_TRANSACTION_HISTORY_DAYS', 365, 365),
     mcpAuditDays: days('RETENTION_MCP_AUDIT_DAYS', 30),
     automationRunDays: days('RETENTION_AUTOMATION_RUN_DAYS', 30),
     notificationDays: days('RETENTION_NOTIFICATION_DAYS', 30),
     unreadNotificationDays: days('RETENTION_UNREAD_NOTIFICATION_DAYS', 90),
     sessionDays: days('RETENTION_SESSION_DAYS', 30),
-    trashDays: days('RETENTION_TRASH_DAYS', 60),
+    // Trash is the restore window users see; never shorten it below a month.
+    trashDays: daysWithFloor('RETENTION_TRASH_DAYS', 60, 30),
     oauthTokenDays: days('RETENTION_OAUTH_DAYS', 7),
     dailySnapshotDays: days('RETENTION_DAILY_SNAPSHOT_DAYS', 90),
 });
@@ -85,6 +97,14 @@ async function purgeTrashedTransactions(cutoff: Date): Promise<{ deleted: number
                 where: { transactionId: { in: ids } },
                 data: { transactionId: null },
             });
+            // Split links to purged transactions must not dangle (the FKs are
+            // ON DELETE SET NULL, but clear them explicitly so behaviour does
+            // not depend on migration state).
+            await tx.splitShare.updateMany({ where: { transactionId: { in: ids } }, data: { transactionId: null } });
+            await tx.splitExpense.updateMany({ where: { transactionId: { in: ids } }, data: { transactionId: null } });
+            await tx.splitSettlement.updateMany({ where: { transactionId: { in: ids } }, data: { transactionId: null } });
+            await tx.splitSettlement.updateMany({ where: { counterTransactionId: { in: ids } }, data: { counterTransactionId: null } });
+            await tx.splitAdjustmentEntry.updateMany({ where: { transactionId: { in: ids } }, data: { transactionId: null } });
             const res = await tx.transaction.deleteMany({
                 where: { id: { in: ids } },
             });

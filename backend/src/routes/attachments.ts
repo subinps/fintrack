@@ -136,7 +136,11 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         if (!hasValidAttachmentMagicBytes(req.file.buffer, req.file.mimetype)) {
             return res.status(400).json({ error: 'Uploaded file contents do not match an allowed image or PDF format.' });
         }
-        const transactionId = req.body.transactionId ? Number.parseInt(String(req.body.transactionId), 10) : null;
+        const rawTransactionId = req.body.transactionId;
+        const transactionId = rawTransactionId ? Number.parseInt(String(rawTransactionId), 10) : null;
+        if (rawTransactionId && (!Number.isInteger(transactionId) || (transactionId as number) <= 0)) {
+            return res.status(400).json({ error: 'transactionId must be a positive integer.' });
+        }
         const { backend: userBackend } = await resolveUserBackend(req.user!.id);
 
         // Serialize per-user quota checks and 10-attachment-per-transaction caps atomically.
@@ -144,7 +148,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
             await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${req.user!.id} FOR UPDATE`;
             if (transactionId) {
                 const owned = await tx.transaction.findFirst({
-                    where: { id: transactionId, userId: req.user!.id },
+                    where: { id: transactionId, userId: req.user!.id, deletedAt: null, status: { in: ['COMPLETED', 'DRAFT'] } },
                     select: { id: true },
                 });
                 if (!owned) {
@@ -308,15 +312,27 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
         if (nextTxId === null) {
             data.transactionId = null;
         } else {
-            const owned = await prisma.transaction.findFirst({
-                where: { id: nextTxId, userId: req.user!.id },
-                select: { id: true },
+            // Same serialisation as POST: lock the user row so two PATCHes cannot
+            // both pass the 10-attachment cap check.
+            const linkCheck = await prisma.$transaction(async (tx) => {
+                await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${req.user!.id} FOR UPDATE`;
+                const owned = await tx.transaction.findFirst({
+                    where: { id: nextTxId, userId: req.user!.id, deletedAt: null, status: { in: ['COMPLETED', 'DRAFT'] } },
+                    select: { id: true },
+                });
+                if (!owned) return { ok: false as const, status: 404 as const, error: 'Transaction not found.' };
+                if (existing.transactionId !== nextTxId) {
+                    const count = await tx.attachment.count({ where: { transactionId: nextTxId } });
+                    if (count >= 10) return { ok: false as const, status: 400 as const, error: 'This transaction already has 10 attachments.' };
+                }
+                const moved = await tx.attachment.updateMany({
+                    where: { id: existing.id, userId: req.user!.id },
+                    data: { transactionId: nextTxId },
+                });
+                if (!moved.count) return { ok: false as const, status: 404 as const, error: 'Attachment not found.' };
+                return { ok: true as const };
             });
-            if (!owned) return res.status(404).json({ error: 'Transaction not found.' });
-            if (existing.transactionId !== nextTxId) {
-                const count = await prisma.attachment.count({ where: { transactionId: nextTxId } });
-                if (count >= 10) return res.status(400).json({ error: 'This transaction already has 10 attachments.' });
-            }
+            if (!linkCheck.ok) return res.status(linkCheck.status).json({ error: linkCheck.error });
             data.transactionId = nextTxId;
         }
     }

@@ -7,6 +7,7 @@ import multer from 'multer';
 import ExcelJS from 'exceljs';
 import { sheetToRows } from '../services/statements';
 import { loadSafeWorkbook } from '../lib/safe-xlsx';
+import { retentionPolicy } from '../services/retention';
 import {
     approveTransaction,
     assertOwnedAccounts,
@@ -245,6 +246,14 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 
         res.json({
             data: serializeTransactions(transactions),
+            ...(status === 'VOIDED'
+                ? {
+                      trash: {
+                          retentionDays: retentionPolicy().trashDays,
+                          note: 'Voided and deleted entries stay restorable for this many days, then are permanently purged.',
+                      },
+                  }
+                : {}),
             pagination: {
                 total,
                 page,
