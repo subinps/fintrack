@@ -25,7 +25,7 @@ import {
     LiquidWaveCurtain,
     type WaveDirection,
 } from '../components/auth/LiquidAuthStage';
-import { FyndMark } from '@/components/system/FyndLogo';
+import { Wordmark } from '@/components/system/Wordmark';
 import { detectDeviceTimeZone } from '@/lib/timezone';
 
 const guarantees = [
@@ -234,16 +234,8 @@ export function LoginPage() {
 
             {/* Top header bar */}
             <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-                <Link to="/" className="inline-flex items-center gap-3">
-                    <span className="ft-orb flex h-9 w-9 items-center justify-center text-white">
-                        <FyndMark className="h-[19px] w-[19px]" />
-                    </span>
-                    <span className="leading-none">
-                        <span className="block text-[15px] font-bold tracking-[-0.02em]">fynd.money</span>
-                        <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                            Finds where your money went
-                        </span>
-                    </span>
+                <Link to="/" className="inline-flex items-center gap-3" aria-label="fynd.money home">
+                    <Wordmark />
                 </Link>
                 <ThemeToggle />
             </header>

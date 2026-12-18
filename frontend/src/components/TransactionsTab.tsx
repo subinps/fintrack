@@ -28,6 +28,7 @@ import { FIELD_HELP } from '@/lib/page-help';
 import { calendarDay, dayKey } from '@/lib/utils';
 import { useCreateRuleFromTransaction } from '../hooks/useRecurring';
 import { format, isToday, isYesterday } from 'date-fns';
+import { formatINR } from '@/lib/finance';
 
 export function TransactionsTab({
   initialFilterAccountId,

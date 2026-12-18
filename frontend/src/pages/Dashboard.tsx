@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/system/ErrorBoundary';
 import { Button } from '@/components/ui/button';
-import { Tabs } from '@/components/ui/tabs';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -29,6 +28,8 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronLeft,
+  ChevronRight,
   PiggyBank,
   ReceiptText,
   Search,
@@ -80,7 +81,8 @@ import { AiAssistantMark, RadialThemeToggle, MOTION_EASE } from '../components/s
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
-import { FyndMark } from '@/components/system/FyndLogo';
+import { Wordmark } from '@/components/system/Wordmark';
+import { setDocumentTitle } from '@/lib/page-meta';
 
 // Lazy load tabs
 const OverviewTab = lazy(() => import('../components/OverviewTab').then(module => ({ default: module.OverviewTab })));
@@ -158,22 +160,7 @@ const navItems = navigation.flatMap((group) => group.items);
 const keyByTab = Object.fromEntries(Object.entries(JUMP_TABS).map(([key, id]) => [id, key]));
 
 function Brand({ compact = false }: { compact?: boolean }) {
-  return (
-    <div className="flex shrink-0 items-center gap-2.5">
-      <div className="ft-orb flex h-9 w-9 items-center justify-center text-white">
-        <FyndMark className="h-[20px] w-[20px]" />
-        <span className="ft-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
-      </div>
-      {!compact && (
-        <div className="flex flex-col gap-0.5 whitespace-nowrap">
-          <span className="block text-[15px] font-bold leading-[1.2] tracking-[-0.025em] text-foreground">fynd.money</span>
-          <span className="hidden font-mono text-[9px] uppercase leading-[1.3] tracking-[0.18em] text-muted-foreground sm:block">
-            Private ledger
-          </span>
-        </div>
-      )}
-    </div>
-  );
+  return <Wordmark compact={compact} tagline="Private ledger" />;
 }
 
 function NavButton({
@@ -240,13 +227,19 @@ function NavButton({
 
 export function Dashboard() {
   const { logout, user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
+    // A shared/bookmarked ?tab= wins over the stored landing tab (M51).
+    const fromUrl = new URLSearchParams(window.location.search).get('tab');
+    if (fromUrl && navItems.some((item) => item.id === fromUrl)) return fromUrl;
     try {
       return localStorage.getItem('fynd:landing') || 'overview';
     } catch {
       return 'overview';
     }
   });
+  const pendingFocusRef = useRef(false);
+  const subnavRef = useRef<HTMLDivElement | null>(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -264,9 +257,7 @@ export function Dashboard() {
   const [pendingReport, setPendingReport] = useState<{ id: string; at: number } | null>(null);
   const [pendingAccountType, setPendingAccountType] = useState<string | null>(null);
   const [profileSection, setProfileSection] = useState<{ section: ProfileSectionTab; seq: number } | null>(null);
-  const [searchParams, setSearchParams] = useSearchParams();
   const reduceMotion = useReducedMotion();
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const isTablet = useMediaQuery('(min-width: 768px)');
   const jumpRef = useRef<{ until: number } | null>(null);
 
@@ -329,10 +320,26 @@ export function Dashboard() {
     setLogoutOpen(false);
   };
 
-  const handleNavigate = (id: string) => {
+  /** Switch tabs and push ?tab= so Back walks tabs and links can be shared (M51). */
+  const navigateToTab = (id: string, options: { replace?: boolean; focus?: boolean } = {}) => {
+    pendingFocusRef.current = options.focus ?? true;
     setActiveTab(id);
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('tab', id);
+        // One-shot deep-link params are consumed on arrival, not carried along.
+        next.delete('section');
+        next.delete('storage');
+        if (id !== 'transactions') next.delete('tx');
+        return next;
+      },
+      { replace: options.replace ?? false },
+    );
     setMobileNavOpen(false);
   };
+
+  const handleNavigate = (id: string) => navigateToTab(id);
 
   const openSettingsSection = (section: ProfileSectionTab) => {
     setProfileSection((prev) => ({ section, seq: (prev?.seq ?? 0) + 1 }));
@@ -342,38 +349,37 @@ export function Dashboard() {
   const openNewTransaction = () => {
     setPendingTransaction(true);
     setEntryReturnTab(activeTab === 'transactions' ? null : activeTab);
-    setActiveTab('transactions');
-    setMobileNavOpen(false);
+    navigateToTab('transactions');
   };
 
   const handleEntryDismissed = () => {
-    if (entryReturnTab && entryReturnTab !== 'transactions') setActiveTab(entryReturnTab);
+    if (entryReturnTab && entryReturnTab !== 'transactions') navigateToTab(entryReturnTab, { replace: true, focus: false });
     setEntryReturnTab(null);
   };
 
   const openTransactionById = (id: number) => {
+    pendingFocusRef.current = true;
     setActiveTab('transactions');
     setMobileNavOpen(false);
     setSearchParams(
       (previous) => {
         const next = new URLSearchParams(previous);
+        next.set('tab', 'transactions');
         next.set('tx', String(id));
         return next;
       },
-      { replace: true }
+      { replace: false }
     );
   };
 
   const openReport = (report: string) => {
     setPendingReport({ id: report, at: Date.now() });
-    setActiveTab('reports');
-    setMobileNavOpen(false);
+    navigateToTab('reports');
   };
 
   const openAccount = (subType: string) => {
     setPendingAccountType(subType);
-    setActiveTab('accounts');
-    setMobileNavOpen(false);
+    navigateToTab('accounts');
   };
 
   const openPalette = () => {
@@ -382,12 +388,15 @@ export function Dashboard() {
   };
 
   useEffect(() => {
-    // Notification and mail deep links carry the destination tab (/?tab=shared, ?tab=budgets).
+    // The URL is the source of truth for the tab (Back/forward, deep links).
     const tab = searchParams.get('tab');
     const section = searchParams.get('section');
     const storageParam = searchParams.get('storage');
     if (tab && navItems.some((item) => item.id === tab)) {
-      setActiveTab(tab);
+      if (tab !== activeTabRef.current) {
+        pendingFocusRef.current = true;
+        setActiveTab(tab);
+      }
       if (tab === 'profile' && (section === 'data' || section === 'account' || section === 'appearance' || section === 'workspace')) {
         setProfileSection((prev) => ({ section, seq: (prev?.seq ?? 0) + 1 }));
       }
@@ -395,8 +404,46 @@ export function Dashboard() {
       setActiveTab('profile');
       setProfileSection((prev) => ({ section: 'data', seq: (prev?.seq ?? 0) + 1 }));
     }
-    if (searchParams.get('tx')) setActiveTab('transactions');
-  }, [searchParams]);
+    if (searchParams.get('tx') && activeTabRef.current !== 'transactions') setActiveTab('transactions');
+    // Consumed one-shot params leave the URL so refresh/share stays clean.
+    if (section || storageParam) {
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.delete('section');
+          next.delete('storage');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  }, [searchParams, setSearchParams]);
+
+  // Per-tab title, scroll reset and panel-heading focus (M56).
+  useEffect(() => {
+    setDocumentTitle(`${activeItem.label} · fynd.money`);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    if (!pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    let cancelled = false;
+    let attempts = 0;
+    const focusHeading = () => {
+      if (cancelled) return;
+      attempts += 1;
+      const heading = document.querySelector<HTMLElement>('#main-content h1');
+      if (heading) {
+        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+        return;
+      }
+      if (attempts < 20) window.setTimeout(focusHeading, 50);
+    };
+    const raf = requestAnimationFrame(focusHeading);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [activeTab, activeItem.label]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -461,12 +508,11 @@ export function Dashboard() {
           const from = activeTabRef.current;
           setEntryReturnTab(from === 'transactions' ? null : from);
           setPendingTransaction(true);
-          setActiveTab('transactions');
+          navigateToTab('transactions');
           break;
         }
         case 'jump':
-          setActiveTab(action.tab);
-          setMobileNavOpen(false);
+          navigateToTab(action.tab);
           break;
         case 'arm-jump':
           jumpRef.current = { until: Date.now() + 1600 };
@@ -534,7 +580,7 @@ export function Dashboard() {
   ].filter((d) => isWebTabEnabled(d.id, workspacePrefs));
 
   return (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-[100dvh]">
+    <div className="min-h-[100dvh]">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lifted focus:outline-none focus:ring-2 focus:ring-ring"
@@ -550,8 +596,8 @@ export function Dashboard() {
         )}
       >
         {/* Floating 3-Pod Left Rail */}
-        {isDesktop && (
-          <aside className="sticky top-0 flex h-screen flex-col gap-3 py-3 pl-3 sm:pl-4">
+        {(
+          <aside className="sticky top-0 hidden h-screen flex-col gap-3 py-3 pl-3 sm:pl-4 lg:flex">
             {/* Pod 1: Brand + Sliding Radial Theme Toggle */}
             <div className={cn('ft-pod flex flex-col gap-3 p-2.5', railCollapsed && 'items-center px-2')}>
               <div className={cn('flex items-center', railCollapsed ? 'justify-center' : 'justify-between px-1')}>
@@ -697,8 +743,22 @@ export function Dashboard() {
                   {activeGroup?.group ?? 'Workspace'}
                 </span>
                 {activeGroup && activeGroup.items.length > 1 ? (
+                  <>
+                  <button
+                    type="button"
+                    aria-label="Scroll sections left"
+                    onClick={() => subnavRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}
+                    className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border/75 bg-surface/90 text-muted-foreground transition-colors hover:text-foreground xl:flex"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                   <LayoutGroup id="ft-top-subnav">
-                    <div className="scrollbar-hide hidden max-w-[420px] items-center gap-0.5 overflow-x-auto rounded-full border border-border/75 bg-surface/90 p-1 xl:flex">
+                    <div
+                      ref={subnavRef}
+                      role="group"
+                      aria-label={`${activeGroup.group} sections`}
+                      className="scrollbar-hide hidden max-w-[420px] items-center gap-0.5 overflow-x-auto rounded-full border border-border/75 bg-surface/90 p-1 [mask-image:linear-gradient(to_right,transparent,black_12px,black_calc(100%-12px),transparent)] xl:flex"
+                    >
                       {activeGroup.items.map((sub) => {
                         const subActive = sub.id === activeTab;
                         return (
@@ -724,6 +784,15 @@ export function Dashboard() {
                       })}
                     </div>
                   </LayoutGroup>
+                  <button
+                    type="button"
+                    aria-label="Scroll sections right"
+                    onClick={() => subnavRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
+                    className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border/75 bg-surface/90 text-muted-foreground transition-colors hover:text-foreground xl:flex"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  </>
                 ) : (
                   <span className="truncate text-[13px] font-semibold text-foreground">{activeItem.label}</span>
                 )}
@@ -919,6 +988,8 @@ export function Dashboard() {
               </div>
               <motion.div
                 key={activeTab}
+                role="region"
+                aria-label={activeItem.label}
                 initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.994 }}
                 animate={reduceMotion ? undefined : { opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.24, ease: MOTION_EASE }}
@@ -926,7 +997,7 @@ export function Dashboard() {
                 <Suspense fallback={<TabLoading />}>
                   <ErrorBoundary key={activeTab}>
                   {activeTab === 'overview' && (
-                    <OverviewTab onNavigate={setActiveTab} onNewTransaction={openNewTransaction} />
+                    <OverviewTab onNavigate={(tab) => navigateToTab(tab)} onNewTransaction={openNewTransaction} />
                   )}
                   {activeTab === 'investments' && <InvestmentsTab />}
                   {activeTab === 'accounts' && <BankAccountsTab initialType={pendingAccountType} />}
@@ -940,7 +1011,7 @@ export function Dashboard() {
                   {activeTab === 'reconcile' && <ReconcileTab />}
                   {activeTab === 'reports' && <ReportsTab initialReport={pendingReport} />}
                   {activeTab === 'tax' && <TaxTab />}
-                  {activeTab === 'insights' && <InsightsTab onNavigate={(tab) => setActiveTab(tab)} />}
+                  {activeTab === 'insights' && <InsightsTab onNavigate={(tab) => navigateToTab(tab)} />}
                   {activeTab === 'budgets' && <BudgetsTab />}
                   {activeTab === 'goals' && <GoalsTab />}
                   {activeTab === 'ai-agent' && <AiAgentTab />}
@@ -951,7 +1022,7 @@ export function Dashboard() {
                       initialSection={profileSection?.section}
                       sectionTrigger={profileSection?.seq}
                       onOpenOverview={() => {
-                        setActiveTab('overview');
+                        navigateToTab('overview');
                         requestOverviewCustomise();
                       }}
                     />
@@ -1063,7 +1134,7 @@ export function Dashboard() {
               compact
               onExpandToTab={() => {
                 setAiDrawerOpen(false);
-                setActiveTab('ai-agent');
+                navigateToTab('ai-agent');
               }}
             />
           </Suspense>
@@ -1085,6 +1156,6 @@ export function Dashboard() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Tabs>
+    </div>
   );
 }

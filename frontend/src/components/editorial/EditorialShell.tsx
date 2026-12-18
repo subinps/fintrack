@@ -3,9 +3,11 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowUpRight, Menu, Smartphone, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { FyndMark } from '@/components/system/FyndLogo';
 import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { cn } from '@/lib/utils';
+import { REPO_URL } from '@/lib/page-meta';
+import { Wordmark as SharedWordmark } from '@/components/system/Wordmark';
+import { useHashScroll } from '@/hooks/useHashScroll';
 
 const NAV = [
   { label: 'Product', to: '/landing' },
@@ -13,39 +15,16 @@ const NAV = [
   { label: 'finScript', to: '/finscript' },
 ];
 
-const REPO = 'https://fynd.money';
-
-/* The same mark the signed-in app puts in its header */
-function Mark() {
-  return (
-    <span className="relative flex h-8 w-8 items-center justify-center rounded-[8px] border border-primary/25 bg-primary-soft">
-      <FyndMark className="h-[19px] w-[19px] text-primary" />
-      <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
-    </span>
-  );
-}
+const REPO = REPO_URL;
 
 export function Wordmark({ small = false }: { small?: boolean }) {
   return (
     <Link
       to="/landing"
-      className="group flex items-center gap-2.5 rounded-[8px] py-1 pr-1 focus-visible:outline-none"
+      className="group rounded-[8px] py-1 pr-1 focus-visible:outline-none"
       aria-label="fynd.money home"
     >
-      <Mark />
-      <span className="flex flex-col gap-0.5">
-        <span
-          className={cn(
-            'ed-serif font-semibold tracking-[-0.02em] text-foreground transition-colors group-hover:text-primary',
-            small ? 'text-[15px]' : 'text-[16px]'
-          )}
-        >
-          fynd.money
-        </span>
-        <span className="hidden font-mono text-[9px] uppercase leading-[1.2] tracking-[0.16em] text-muted-foreground sm:block">
-          Finds where your money went
-        </span>
-      </span>
+      <SharedWordmark serif compact={small} />
     </Link>
   );
 }
@@ -59,6 +38,7 @@ export function EditorialShell({
 }) {
   const { user } = useAuth();
   const { pathname } = useLocation();
+  useHashScroll();
   const [open, setOpen] = useState(false);
   const pwaInstall = usePwaInstall();
 

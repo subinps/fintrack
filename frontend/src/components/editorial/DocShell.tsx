@@ -86,7 +86,7 @@ export function DocShell({
       </section>
 
       {/* Mobile horizontal section jump strip */}
-      <div className="sticky top-16 z-30 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] backdrop-blur-md lg:hidden">
+      <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] backdrop-blur-md lg:hidden">
         <div className="ed-shell flex items-center gap-2 overflow-x-auto py-2.5">
           <ListFilter className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           {sections.map((section) => (
