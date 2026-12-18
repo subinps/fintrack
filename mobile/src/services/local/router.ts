@@ -26,6 +26,8 @@ interface Context {
     body: Record<string, unknown>;
     rawBody: unknown;
     params: string[];
+    /** Lower-cased request headers (Idempotency-Key arrives here in local mode). */
+    headers: Record<string, string>;
 }
 
 type Handler = (context: Context) => unknown | Promise<unknown>;
@@ -168,7 +170,12 @@ get('/transactions', ({ query }) =>
         endDate: query.get('endDate') ?? undefined,
     }),
 );
-post('/transactions', ({ body: input }) => ledger.createTransaction(input));
+post('/transactions', ({ body: input, headers }) =>
+    ledger.createTransaction({
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? headers['idempotency-key'],
+    }),
+);
 get('/transactions/tags', () => ledger.listTransactionTags());
 get('/transactions/dates', () => ledger.transactionDates());
 get('/transactions/sources', () => ledger.listTransactionSources());
@@ -451,9 +458,21 @@ patch('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
 del('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
 post('/automations/[^/]+/run', () => extra.serverOnly('FinScript automations'));
 
-export async function handleRequest(method: string, url: string, payload: unknown): Promise<LocalResponse> {    const [path, search] = url.split('?');
+export async function handleRequest(
+    method: string,
+    url: string,
+    payload: unknown,
+    headers: Record<string, string> = {},
+): Promise<LocalResponse> {
+    const [path, search] = url.split('?');
     const clean = `/${path.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '/');
-    const context: Context = { query: new URLSearchParams(search ?? ''), body: body(payload), rawBody: payload, params: [] };
+    const context: Context = {
+        query: new URLSearchParams(search ?? ''),
+        body: body(payload),
+        rawBody: payload,
+        params: [],
+        headers,
+    };
     const verb = method.toLowerCase();
     for (const route of routes) {
         if (route.method !== verb) continue;
@@ -465,7 +484,16 @@ export async function handleRequest(method: string, url: string, payload: unknow
             return { status: 200, data: result };
         } catch (error) {
             if (error instanceof ApiError) {
-                return { status: error.status, data: { error: error.message } };
+                // Mirror the server's { error, code } shape (M48) so client code
+                // branching on `code` behaves identically in both modes.
+                return {
+                    status: error.status,
+                    data: {
+                        error: error.message,
+                        ...(error.code ? { code: error.code } : {}),
+                        ...(error.details ?? {}),
+                    },
+                };
             }
             return { status: 500, data: { error: error instanceof Error ? error.message : 'Something went wrong' } };
         }

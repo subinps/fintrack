@@ -43,7 +43,14 @@ export const mockApi = {
     async handleRequest(config: InternalAxiosRequestConfig): Promise<{ data: unknown; status: number }> {
         const method = (config.method ?? 'get').toLowerCase();
         const url = localPath(String(config.url ?? ''), config.params);
-        const response = await handleRequest(method, url, config.data);
+        const headers: Record<string, string> = {};
+        const rawHeaders = config.headers as unknown as Record<string, unknown> | undefined;
+        if (rawHeaders) {
+            for (const [key, value] of Object.entries(rawHeaders)) {
+                if (typeof value === 'string') headers[key.toLowerCase()] = value;
+            }
+        }
+        const response = await handleRequest(method, url, config.data, headers);
         if (response.status >= 400) {
             const message = (response.data as { error?: string } | null)?.error ?? `Request failed (${response.status})`;
             const axiosResponse = {

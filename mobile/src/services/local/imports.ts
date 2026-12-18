@@ -1,5 +1,5 @@
 import { Db, ImportRuleDoc, ImportViewDoc, money, mutate, nextId, nextKey, paise, load } from './store';
-import { ApiError, createAccount, postLines } from './ledger';
+import { ApiError, LARGE_AMOUNT_THRESHOLD_PAISE, createAccount, postLines } from './ledger';
 import { canonicalSubType } from '../../lib/categories';
 import { compileSafeRegex, MAX_RULE_PATTERN_LENGTH, testSafeRegex } from '../../lib/safeRegex';
 
@@ -217,6 +217,9 @@ export async function previewImport(accountId: number, upload: unknown) {
             balance: row.balancePaise === null ? null : (row.balancePaise / 100).toFixed(2),
             externalId: row.externalId,
             error: row.error,
+            // H1: the preview is the human review point for imports, so rows
+            // at/above ₹10 lakh are flagged for the UI to highlight.
+            largeAmount: Math.abs(row.amountPaise) >= LARGE_AMOUNT_THRESHOLD_PAISE,
             duplicate: duplicateId ? { transactionId: duplicateId, description: row.description } : null,
             match: null,
             rule: rule && account ? { ruleId: rule.id, name: rule.name, accountId: account.id, accountName: account.name } : null,
@@ -235,6 +238,7 @@ export async function previewImport(accountId: number, upload: unknown) {
             duplicates: rows.filter((row) => row.duplicate).length,
             matched: rows.filter((row) => row.rule).length,
             invalid: rows.filter((row) => row.error).length,
+            large: rows.filter((row) => row.largeAmount).length,
         },
     };
 }
@@ -277,6 +281,7 @@ export async function commitImport(accountId: number, rows: { date: string; desc
                         { accountId, amount },
                         { accountId: offset.id, amount: -amount },
                     ],
+                    { confirmLargeAmount: true },
                 );
             } else {
                 const category = ensureAccount(amount > 0 ? 'Uncategorised income' : 'Uncategorised', amount > 0 ? 'INCOME' : 'EXPENSE');
@@ -287,6 +292,7 @@ export async function commitImport(accountId: number, rows: { date: string; desc
                         { accountId, amount },
                         { accountId: category.id, amount: -amount },
                     ],
+                    { confirmLargeAmount: true },
                 );
             }
             duplicates.set(key, 0);

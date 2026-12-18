@@ -114,7 +114,9 @@ describe('local API: accounts and transactions', () => {
             ],
         });
         expect(unbalanced.status).toBe(400);
-        expect((unbalanced.data as { error: string }).error).toMatch(/not balanced/i);
+        // M48: the local engine mirrors the server's machine-readable code.
+        expect((unbalanced.data as { code?: string }).code).toBe('UNBALANCED_TRANSACTION');
+        expect((unbalanced.data as { error: string }).error).toMatch(/sum to zero/i);
 
         const draft = ok<{ id: number; status: string }>(
             await call('post', '/transactions', {
@@ -270,6 +272,8 @@ describe('local API: reports and tax', () => {
             await call('post', '/transactions', {
                 description: 'Salary',
                 date: `${year}-06-01`,
+                // ₹15 lakh: above the H1 confirmation threshold.
+                confirmLargeAmount: true,
                 splits: [
                     { accountId: bank.id, amount: '150000000' },
                     { accountId: salary.id, amount: '-150000000' },

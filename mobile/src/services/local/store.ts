@@ -60,6 +60,8 @@ export interface TransactionDoc {
     tags: string[];
     source: string;
     sourceId?: string | null;
+    /** Client-generated key (M44): a retry with the same key returns this row instead of duplicating it. */
+    idempotencyKey?: string | null;
     createdAt: string;
     updatedAt: string;
     voidedAt?: string | null;
@@ -350,9 +352,72 @@ export interface Db {
 
 export const SCHEMA_VERSION = 1;
 const ROOT_KEY = 'fynd.local.v1';
+/** Rolling copy of the last payload that persisted successfully (M49). */
+const BAK_KEY = 'fynd.local.v1.bak';
+/** Corrupt payloads are moved here instead of being overwritten (M49). */
+const QUARANTINE_PREFIX = 'fynd.local.v1.quarantine.';
 const DB_NAME = 'fynd_money.db';
 const SQLCIPHER_KEY_STORE_NAME = 'fynd_sqlcipher_key_v1';
 const HEX_KEY_RE = /^[0-9a-f]{64}$/i;
+
+/**
+ * API-shaped error mirroring the server's `{ error, code }` contract (M48).
+ * Defined here (not in ledger.ts) so the store's strict money parsing can
+ * throw it without a circular import; ledger.ts re-exports it.
+ */
+export class ApiError extends Error {
+    status: number;
+    code?: string;
+    details?: Record<string, unknown>;
+    constructor(status: number, message: string, code?: string, details?: Record<string, unknown>) {
+        super(message);
+        this.status = status;
+        this.code = code;
+        this.details = details;
+    }
+}
+
+/** Why the on-device ledger needs the user's attention before it can be trusted (M49). */
+export type StoreRecoveryKind = 'corrupt' | 'key-mismatch' | 'persist-failed';
+
+export interface StoreRecoveryState {
+    kind: StoreRecoveryKind;
+    detail: string;
+    at: string;
+    /** Kv key holding the quarantined raw payload, or the quarantined DB file path. */
+    quarantineKey?: string;
+    /** A rolling backup payload exists and can be restored. */
+    hasBackup: boolean;
+}
+
+let recoveryState: StoreRecoveryState | null = null;
+const recoveryListeners = new Set<() => void>();
+
+export function getStoreRecoveryState(): StoreRecoveryState | null {
+    return recoveryState;
+}
+
+export function subscribeStoreRecovery(listener: () => void): () => void {
+    recoveryListeners.add(listener);
+    return () => {
+        recoveryListeners.delete(listener);
+    };
+}
+
+function setRecoveryState(next: StoreRecoveryState | null): void {
+    recoveryState = next;
+    recoveryListeners.forEach((listener) => {
+        try {
+            listener();
+        } catch {
+            // A broken listener must not break store recovery bookkeeping.
+        }
+    });
+}
+
+export function clearStoreRecoveryState(): void {
+    setRecoveryState(null);
+}
 
 /** Old local ledgers stored category names and kept a copy per screen; fold them
  *  onto the canonical key so a feature has exactly one row to match. */
@@ -416,6 +481,10 @@ const emptyDb = (): Db => ({
 let memory: Db | null = null;
 let loading: Promise<Db> | null = null;
 let writeChain: Promise<void> = Promise.resolve();
+/** Serialises mutate() so two writers cannot interleave snapshot/rollback (H12). */
+let mutateChain: Promise<unknown> = Promise.resolve();
+/** Last payload known to be durably stored; rotated into the .bak slot on the next persist (M49). */
+let lastGoodPayload: string | null = null;
 
 type Kb = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 
@@ -468,10 +537,27 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
             return database;
         } catch {
             // DB exists on disk without matching SecureStore key (e.g. key store cleared):
-            // reset cleanly instead of crash-looping or falling back to plaintext storage.
-            console.warn('[fynd] Encrypted local database key is missing or mismatched; resetting local encrypted store.');
+            // quarantine the unreadable file instead of deleting it (M49) — if the
+            // key ever comes back (restore, keychain sync) the ledger is recoverable,
+            // and the user is told via the recovery surface rather than finding an
+            // empty ledger. Never fall back to plaintext storage.
+            console.warn('[fynd] Encrypted local database key is missing or mismatched; quarantining local encrypted store and starting fresh.');
             await database.closeAsync().catch(() => undefined);
-            await sqlite.deleteDatabaseAsync(DB_NAME);
+            const quarantinedPath = await quarantineNativeDbFile();
+            if (!quarantinedPath) {
+                // No file access (web/test harness): deletion is the only way to
+                // avoid a crash loop, but the recovery state still surfaces it.
+                await sqlite.deleteDatabaseAsync(DB_NAME);
+            }
+            setRecoveryState({
+                kind: 'key-mismatch',
+                detail: quarantinedPath
+                    ? 'The encrypted on-device ledger could not be opened with the key stored on this device. The unreadable database file was kept aside instead of deleted.'
+                    : 'The encrypted on-device ledger could not be opened with the key stored on this device and had to be reset.',
+                at: new Date().toISOString(),
+                quarantineKey: quarantinedPath ?? undefined,
+                hasBackup: false,
+            });
             const fresh = await sqlite.openDatabaseAsync(DB_NAME);
             await applySqlCipherKey(fresh, hexKey);
             await fresh.getFirstAsync('SELECT count(*) AS cnt FROM sqlite_master;');
@@ -483,6 +569,23 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
         nativeDbPromise = null;
     });
     return nativeDbPromise;
+}
+
+/** Move the unreadable SQLite file aside (M49). Returns the new path, or null when file access is unavailable. */
+async function quarantineNativeDbFile(): Promise<string | null> {
+    try {
+        const FileSystem = require('expo-file-system') as {
+            documentDirectory?: string | null;
+            moveAsync?: (options: { from: string; to: string }) => Promise<void>;
+        };
+        if (!FileSystem.documentDirectory || !FileSystem.moveAsync) return null;
+        const from = `${FileSystem.documentDirectory}SQLite/${DB_NAME}`;
+        const to = `${FileSystem.documentDirectory}SQLite/${DB_NAME}.quarantine-${Date.now()}`;
+        await FileSystem.moveAsync({ from, to });
+        return to;
+    } catch {
+        return null;
+    }
 }
 
 function nativeKb(): Kb {
@@ -511,11 +614,10 @@ function webKb(): Kb {
             }
         },
         async setItem(key: string, value: string) {
-            try {
-                storage?.setItem(key, value);
-            } catch {
-                // Quota: the in-memory copy stays authoritative for this session.
-            }
+            // Quota failures must surface (M49): silently keeping the in-memory
+            // copy authoritative loses hours of entries on reload with no warning.
+            // persist() turns this throw into a rollback + recovery banner.
+            storage?.setItem(key, value);
         },
     };
 }
@@ -529,6 +631,8 @@ export function storeBackend(): Kb {
 export function useTestBackend(initial?: Partial<Db>): void {
     memory = { ...emptyDb(), ...(initial ?? {}) };
     loading = Promise.resolve(memory);
+    lastGoodPayload = null;
+    setRecoveryState(null);
     kb = { getItem: async () => null, setItem: async () => undefined };
 }
 
@@ -537,16 +641,31 @@ export function replaceBackend(next: Kb | null): void {
     nativeDbPromise = null;
     memory = null;
     loading = null;
+    lastGoodPayload = null;
+    setRecoveryState(null);
 }
 
 /** Wipe all cached local-mode data (memory, encrypted SQLite/localStorage, key, pending writes). */
 export async function wipeLocalStore(): Promise<void> {
     memory = null;
     loading = null;
+    lastGoodPayload = null;
+    setRecoveryState(null);
     await writeChain.catch(() => undefined);
     if (Platform.OS === 'web') {
         try {
-            (globalThis as { localStorage?: Storage }).localStorage?.removeItem(ROOT_KEY);
+            const storage = (globalThis as { localStorage?: Storage }).localStorage;
+            storage?.removeItem(ROOT_KEY);
+            storage?.removeItem(BAK_KEY);
+            // Quarantined payloads are still the user's ledger data; a wipe removes them too.
+            if (storage) {
+                const doomed: string[] = [];
+                for (let i = 0; i < storage.length; i += 1) {
+                    const key = storage.key(i);
+                    if (key && key.startsWith(QUARANTINE_PREFIX)) doomed.push(key);
+                }
+                doomed.forEach((key) => storage.removeItem(key));
+            }
         } catch {
             // Ignore storage access errors
         }
@@ -573,9 +692,20 @@ export async function wipeLocalStore(): Promise<void> {
             const FileSystem = require('expo-file-system') as {
                 documentDirectory?: string | null;
                 deleteAsync?: (uri: string, opts?: { idempotent?: boolean }) => Promise<void>;
+                readDirectoryAsync?: (uri: string) => Promise<string[]>;
             };
             if (FileSystem.documentDirectory && FileSystem.deleteAsync) {
                 await FileSystem.deleteAsync(`${FileSystem.documentDirectory}local_attachments`, { idempotent: true }).catch(() => undefined);
+                // Quarantined DB files hold ledger data too; a wipe must not leave them behind.
+                if (FileSystem.readDirectoryAsync) {
+                    const sqliteDir = `${FileSystem.documentDirectory}SQLite`;
+                    const names = await FileSystem.readDirectoryAsync(sqliteDir).catch(() => [] as string[]);
+                    for (const name of names) {
+                        if (name.startsWith(`${DB_NAME}.quarantine-`)) {
+                            await FileSystem.deleteAsync(`${sqliteDir}/${name}`, { idempotent: true }).catch(() => undefined);
+                        }
+                    }
+                }
             }
         } catch {
             // Ignore attachment folder wipe failures
@@ -583,22 +713,67 @@ export async function wipeLocalStore(): Promise<void> {
     }
 }
 
+/** Parse + shape-check a stored payload. Throws on anything that is not a recognisable ledger. */
+function parseStoredDb(raw: string): Db {
+    const parsed = JSON.parse(raw) as Partial<Db> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Stored ledger payload is not an object');
+    }
+    for (const key of ['accounts', 'categories', 'transactions', 'splits'] as const) {
+        if (parsed[key] !== undefined && !Array.isArray(parsed[key])) {
+            throw new Error(`Stored ledger payload has a malformed ${key} section`);
+        }
+    }
+    if (!Array.isArray(parsed.accounts)) {
+        throw new Error('Stored ledger payload is missing its accounts section');
+    }
+    const data = { ...emptyDb(), ...parsed } as Db;
+    data.sequences = parsed.sequences ?? {};
+    data.meta = parsed.meta ?? {};
+    return normaliseCategoryKeys(data);
+}
+
 export async function load(): Promise<Db> {
     if (memory) return memory;
     if (loading) return loading;
     loading = (async () => {
         try {
-            const raw = await storeBackend().getItem(ROOT_KEY);
+            const backend = storeBackend();
+            const raw = await backend.getItem(ROOT_KEY);
             let data = emptyDb();
             if (raw) {
                 try {
-                    const parsed = JSON.parse(raw) as Partial<Db>;
-                    data = { ...data, ...parsed } as Db;
-                    data.sequences = parsed.sequences ?? {};
-                    data.meta = parsed.meta ?? {};
-                    data = normaliseCategoryKeys(data);
+                    data = parseStoredDb(raw);
+                    lastGoodPayload = raw;
                 } catch {
-                    data.meta = { corrupt: '1' };
+                    // M49: never silently start empty over a corrupt-but-maybe-
+                    // recoverable payload. Quarantine the raw bytes, fall back to
+                    // the rolling backup when one parses, and block on the
+                    // recovery surface until the user chooses what happens next.
+                    const quarantineKey = `${QUARANTINE_PREFIX}${Date.now()}`;
+                    await backend.setItem(quarantineKey, raw).catch(() => undefined);
+                    let restoredFromBackup = false;
+                    const bak = await backend.getItem(BAK_KEY).catch(() => null);
+                    if (bak) {
+                        try {
+                            data = parseStoredDb(bak);
+                            lastGoodPayload = bak;
+                            restoredFromBackup = true;
+                        } catch {
+                            // Backup is unreadable too; keep the empty shell and
+                            // let the recovery surface offer raw export.
+                        }
+                    }
+                    data.meta = { ...data.meta, corrupt: '1' };
+                    setRecoveryState({
+                        kind: 'corrupt',
+                        detail: restoredFromBackup
+                            ? 'The on-device ledger could not be read, so the last good backup was loaded. The unreadable data was kept aside — export it before continuing if you need it.'
+                            : 'The on-device ledger could not be read. The unreadable data was kept aside instead of being overwritten — export it, restore a backup, or start fresh.',
+                        at: new Date().toISOString(),
+                        quarantineKey,
+                        hasBackup: restoredFromBackup,
+                    });
                 }
             }
             memory = data;
@@ -610,21 +785,117 @@ export async function load(): Promise<Db> {
     return loading;
 }
 
-/** Persist after a write. Serialised so two writes cannot interleave, while surfacing disk errors. */
+/**
+ * Persist after a write. Serialised so two writes cannot interleave, while
+ * surfacing disk errors. The previous good payload is rotated into the .bak
+ * slot first (M49); a failure writing the main payload rejects and raises
+ * the recovery state so the UI can warn instead of losing data silently.
+ */
 export function persist(): Promise<void> {
     const snapshot = memory;
     if (!snapshot) return Promise.resolve();
     const payload = JSON.stringify(snapshot);
-    const next = writeChain.catch(() => undefined).then(() => storeBackend().setItem(ROOT_KEY, payload));
+    const next = writeChain.catch(() => undefined).then(async () => {
+        const backend = storeBackend();
+        if (lastGoodPayload && lastGoodPayload !== payload) {
+            // Best effort: a failed backup rotation must not block the real write.
+            await backend.setItem(BAK_KEY, lastGoodPayload).catch(() => undefined);
+        }
+        try {
+            await backend.setItem(ROOT_KEY, payload);
+        } catch (error) {
+            setRecoveryState({
+                kind: 'persist-failed',
+                detail:
+                    'Changes could not be saved on this device (storage may be full). Export a backup now — unsaved changes will be lost when the app closes.',
+                at: new Date().toISOString(),
+                hasBackup: Boolean(lastGoodPayload),
+            });
+            throw error;
+        }
+        lastGoodPayload = payload;
+        if (recoveryState?.kind === 'persist-failed') setRecoveryState(null);
+    });
     writeChain = next;
     return next;
 }
 
-export async function mutate<T>(fn: (data: Db) => T | Promise<T>): Promise<T> {
-    const data = await load();
-    const result = await fn(data);
+function cloneDb(data: Db): Db {
+    // Db is plain JSON by construction, so a JSON round-trip is a faithful,
+    // Hermes-safe structured clone.
+    return JSON.parse(JSON.stringify(data)) as Db;
+}
+
+/**
+ * Transactional write (H12): snapshot before `fn`, restore the snapshot when
+ * `fn` throws OR when persisting its result rejects. Without this, a rejected
+ * edit stayed in the shared in-memory object and the next successful write
+ * persisted the corruption. Mutations are serialised so snapshots cannot
+ * interleave.
+ */
+export function mutate<T>(fn: (data: Db) => T | Promise<T>): Promise<T> {
+    const run = async (): Promise<T> => {
+        const data = await load();
+        const snapshot = cloneDb(data);
+        let result: T;
+        try {
+            result = await fn(data);
+        } catch (error) {
+            memory = snapshot;
+            throw error;
+        }
+        try {
+            await persist();
+        } catch (error) {
+            memory = snapshot;
+            throw error;
+        }
+        return result;
+    };
+    const next = mutateChain.catch(() => undefined).then(run);
+    mutateChain = next;
+    return next;
+}
+
+/** Raw quarantined payload for export from the recovery surface (M49), or the live ledger when saving failed. */
+export async function exportRecoveryRaw(): Promise<string | null> {
+    const state = recoveryState;
+    if (state?.quarantineKey && state.quarantineKey.startsWith(QUARANTINE_PREFIX)) {
+        return storeBackend().getItem(state.quarantineKey).catch(() => null);
+    }
+    if (state?.kind === 'persist-failed' && memory) {
+        return JSON.stringify(memory);
+    }
+    return null;
+}
+
+/** Restore the rolling backup over the live ledger (M49 recovery action). */
+export async function restoreFromBackup(): Promise<boolean> {
+    const bak = await storeBackend().getItem(BAK_KEY).catch(() => null);
+    if (!bak) return false;
+    let data: Db;
+    try {
+        data = parseStoredDb(bak);
+    } catch {
+        return false;
+    }
+    memory = data;
+    lastGoodPayload = bak;
     await persist();
-    return result;
+    setRecoveryState(null);
+    return true;
+}
+
+/**
+ * Accept the current in-memory ledger (backup-restored or empty) as the new
+ * starting point (M49 recovery action). The quarantined copy is kept — it is
+ * still the user's data and can be exported later.
+ */
+export async function acknowledgeRecoveryStartFresh(): Promise<void> {
+    if (!memory) memory = emptyDb();
+    if (memory.meta) delete memory.meta.corrupt;
+    await persist();
+    setRecoveryState(null);
 }
 
 export function nextId(data: Db, sequence: string): number {
@@ -639,15 +910,70 @@ export function nextKey(prefix: string): string {
     return `${prefix}_${Date.now().toString(36)}${stringCounter.toString(36)}`;
 }
 
+const INTEGER_PAISE_RE = /^-?\d+$/;
+const MAX_SAFE_PAISE = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_PAISE = BigInt(Number.MIN_SAFE_INTEGER);
+
+/**
+ * Strict integer-paise parsing mirroring the server contract (M48): amounts
+ * are integer paise (`/^-?\d+$/` strings, safe-integer numbers, or bigints).
+ * `"12.50"` and `"abc"` are errors here, never silently rounded or zeroed.
+ * Amounts beyond the safe-integer range are rejected because the local store
+ * keeps paise in JS numbers — accepting them would corrupt balances.
+ */
+export function parseIntegerPaise(value: unknown): number {
+    const reject = (): never => {
+        throw new ApiError(
+            400,
+            'Split amounts are integer paise as a string, e.g. "1250" for ₹12.50',
+            'INVALID_SPLIT',
+        );
+    };
+    if (typeof value === 'bigint') {
+        if (value > MAX_SAFE_PAISE || value < MIN_SAFE_PAISE) reject();
+        return Number(value);
+    }
+    if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value)) reject();
+        return value;
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (!INTEGER_PAISE_RE.test(trimmed)) reject();
+        const parsed = BigInt(trimmed);
+        if (parsed > MAX_SAFE_PAISE || parsed < MIN_SAFE_PAISE) reject();
+        return Number(parsed);
+    }
+    return reject();
+}
+
+/**
+ * Lenient numeric coercion for internal, already-validated values (stored
+ * rows, computed sums). API-shaped input must go through parseIntegerPaise.
+ * Unsafe magnitudes still throw rather than silently losing paise.
+ */
 export function money(value: number | string | bigint | null | undefined): number {
     if (value === null || value === undefined) return 0;
     const numeric = typeof value === 'bigint' ? Number(value) : Number(value);
-    return Number.isFinite(numeric) ? Math.round(numeric) : 0;
+    if (!Number.isFinite(numeric)) return 0;
+    const rounded = Math.round(numeric);
+    if (!Number.isSafeInteger(rounded)) {
+        throw new ApiError(400, 'Amount is too large to record exactly', 'INVALID_SPLIT');
+    }
+    return rounded;
 }
 
-/** Paise as the API represents them: an integer string. */
+/** Paise as the API represents them: an integer string. Malformed strings throw (M48). */
 export function paise(value: number | string | bigint | null | undefined): string {
-    if (value === null || value === undefined) return '0';
-    const numeric = typeof value === 'bigint' ? value : BigInt(Math.round(Number(value) || 0));
-    return numeric.toString();
+    if (value === null || value === undefined || value === '') return '0';
+    if (typeof value === 'bigint') return value.toString();
+    if (typeof value === 'string') return parseIntegerPaise(value).toString();
+    if (!Number.isFinite(value)) {
+        throw new ApiError(400, 'Split amounts are integer paise as a string, e.g. "1250" for ₹12.50', 'INVALID_SPLIT');
+    }
+    const rounded = Math.round(value);
+    if (!Number.isSafeInteger(rounded)) {
+        throw new ApiError(400, 'Amount is too large to record exactly', 'INVALID_SPLIT');
+    }
+    return rounded.toString();
 }

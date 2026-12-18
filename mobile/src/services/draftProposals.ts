@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system';
+import { majorToMinor } from '../lib/money';
 import type { MobilePendingAction, MobileSuggestedAccountSpec } from './aiAgent';
 
 const PROPOSALS_FILE = (FileSystem.documentDirectory ?? '') + 'account_proposals.json';
@@ -300,8 +301,12 @@ export function buildDraftTxFromProposal(params: {
     }
   }
 
-  const amtStr = Number(tx.amount).toFixed(2);
-  const negStr = (-Number(tx.amount)).toFixed(2);
+  // Split amounts are integer-paise strings in both modes (M48). The old
+  // rupee-decimal strings ("640.00") were silently rounded to 640 paise by
+  // the lenient local parser and rejected outright by the server.
+  const amountPaise = majorToMinor(tx.amount);
+  const amtStr = amountPaise.toString();
+  const negStr = (-amountPaise).toString();
   const resolvedDate =
     tx.date && !Number.isNaN(new Date(tx.date).getTime())
       ? new Date(tx.date).toISOString()

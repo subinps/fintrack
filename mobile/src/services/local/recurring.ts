@@ -8,7 +8,7 @@ import {
     paise,
     load,
 } from './store';
-import { ApiError, accountBalance, postLines } from './ledger';
+import { ApiError, accountBalance, assertLargeAmountConfirmed, postLines } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -125,7 +125,7 @@ function amountFor(data: Db, rule: RecurringRuleDoc): number {
     return Math.abs(rule.template.lines.reduce((sum, line) => sum + Math.abs(money(line.amountPaise)), 0) / 2);
 }
 
-function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number) {
+function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number, confirmLargeAmount = true) {
     const lines = rule.template.lines.map((line) => ({ accountId: line.accountId, amount: money(line.amountPaise) }));
     if (overrideAmount && overrideAmount > 0 && lines.length >= 2) {
         const baseAbs = Math.max(1, Math.abs(lines[0].amount));
@@ -141,7 +141,15 @@ function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number) {
         const restTotal = rest.reduce((sum, line) => sum + line.amount, 0);
         if (first) first.amount = -restTotal;
     }
-    return postLines(data, { description: rule.template.description || rule.name, date: rule.nextRunAt, source: 'RECURRING', sourceId: rule.id }, lines);
+    // Scheduled occurrences inherit the confirmation captured when the
+    // template was created (H1); a manual run with a typed override amount
+    // is a fresh human decision and must confirm large amounts itself.
+    return postLines(
+        data,
+        { description: rule.template.description || rule.name, date: rule.nextRunAt, source: 'RECURRING', sourceId: rule.id },
+        lines,
+        { confirmLargeAmount },
+    );
 }
 
 /** Materialise every run that is due, oldest first, honouring catch-up policy. */
@@ -232,6 +240,12 @@ export async function createRecurringRule(body: Record<string, unknown>) {
         for (const line of template.lines) {
             if (!data.accounts.some((account) => account.id === Number(line.accountId))) throw new ApiError(400, 'Unknown account in rule');
         }
+        // A mistyped template repeats monthly (H1 matrix): confirm large
+        // amounts at creation, the human decision point for every occurrence.
+        assertLargeAmountConfirmed(
+            template.lines.map((line) => ({ amount: money(line.amountPaise) })),
+            body.confirmLargeAmount === true,
+        );
         const rule: RecurringRuleDoc = {
             id: nextKey('rule'),
             name,
@@ -282,7 +296,14 @@ export async function updateRecurringOccurrence(occurrenceId: string, body: Reco
         const rule = data.recurringRules.find((r) => r.id === occ.ruleId);
         if (!rule) throw new ApiError(404, 'Rule not found');
         if (occ.status === 'PENDING' && (action === 'post' || action === 'confirm' || body.status === 'POSTED')) {
-            const tx = postRule(data, rule, body.amountPaise ? money(body.amountPaise as string) : undefined);
+            const tx = postRule(
+                data,
+                rule,
+                body.amountPaise ? money(body.amountPaise as string) : undefined,
+                // No override: the template's creation-time confirmation stands.
+                // With a typed override, this tap is the decision point.
+                body.amountPaise ? body.confirmLargeAmount === true : true,
+            );
             occ.status = 'POSTED';
             occ.transactionId = tx.id;
             occ.postedAt = new Date().toISOString();
