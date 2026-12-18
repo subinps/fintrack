@@ -5,7 +5,7 @@ import { prisma } from './prisma';
 const CHALLENGE_TTL_SECONDS = 10 * 60;
 const MAX_OTP_ATTEMPTS = 5;
 
-export type OtpChallengePurpose = 'delete_account' | 'reset_data';
+export type OtpChallengePurpose = 'delete_account' | 'reset_data' | 'hard_delete_account';
 
 export interface OtpChallengeRecord {
     id: string;
@@ -60,7 +60,7 @@ export const prismaOtpChallengeStore: OtpChallengeStore = {
 };
 
 function getPurposeTokenType(purpose: OtpChallengePurpose): string {
-    return purpose === 'delete_account' ? 'delete_account_otp' : 'reset_data_otp';
+    return purpose === 'delete_account' ? 'delete_account_otp' : purpose === 'reset_data' ? 'reset_data_otp' : 'hard_delete_account_otp';
 }
 
 function hashDeleteOtp(
@@ -69,7 +69,7 @@ function hashDeleteOtp(
     secret: string,
     purpose: OtpChallengePurpose = 'delete_account',
 ): string {
-    const tag = purpose === 'delete_account' ? 'delete-otp' : 'reset-otp';
+    const tag = purpose === 'delete_account' ? 'delete-otp' : purpose === 'reset_data' ? 'reset-otp' : 'hard-delete-otp';
     return crypto.createHash('sha256').update(`${secret}:${tag}:${userId}:${code}`).digest('hex');
 }
 

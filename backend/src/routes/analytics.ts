@@ -80,7 +80,7 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
             for (const account of netWorthAccounts) {
                 const value = runningBalances.get(account.id) ?? 0;
                 if (account.type === 'ASSET') assets += value;
-                else if (account.type === 'LIABILITY') liabilities += Math.abs(value);
+                else if (account.type === 'LIABILITY') liabilities += -value;
             }
             assets = Math.round(assets);
             liabilities = Math.round(liabilities);
@@ -162,7 +162,7 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
             SELECT period_key AS "bucket",
                    SUM(delta) OVER (ORDER BY period_key ASC)::bigint AS "balance"
             FROM (
-                SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, ${formatPattern}) AS period_key,
+                SELECT to_char(t."date", ${formatPattern}) AS period_key,
                        COALESCE(SUM(s."amount"), 0)::bigint AS delta
                 FROM "TransactionSplit" s
                 JOIN "Transaction" t ON t."id" = s."transactionId"
@@ -175,7 +175,7 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
             ORDER BY period_key ASC
         `;
 
-        res.json(buckets.map((row) => ({ date: row.bucket, balance: Number(row.balance) })));
+        res.json(buckets.map((row: { bucket: string; balance: bigint }) => ({ date: row.bucket, balance: row.balance.toString(), balancePaise: row.balance.toString() })));
     } catch (error) {
         console.error('Error fetching balance history:', error);
         res.status(500).json({ error: 'Failed to fetch balance history' });

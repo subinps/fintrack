@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { canonicalSubType, CATEGORY_TYPES, isSystemCategory, subTypeLabel, systemFeature } from '../../lib/categories';
-import { investmentAnalytics } from '../../services/investments';
+import { investmentAnalytics, unitsFromLegs } from '../../services/investments';
+import { decimalProductToPaise } from '../../lib/money';
 import { postTransaction, LedgerError } from '../../services/ledger';
 import { ACCOUNT_TYPES, accountBalance, createAccount, transferBetweenAccounts, updateAccount, type AccountType } from '../../services/accounts';
 import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
@@ -200,6 +201,8 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
             side: z.enum(['BUY', 'SELL']).describe('BUY moves money into the holding; SELL takes it out'),
             cash_account: accountRef.optional().describe('Bank or cash account; the first one is used when omitted'),
             date: isoDay.optional().describe('Trade date, defaults to today'),
+            confirmLargeAmount: z.boolean().optional().describe('Set true to confirm a trade of ₹10 lakh or more'),
+            confirmOverdraft: z.boolean().optional().describe('Set true to confirm posting into a negative cash balance'),
         },
         async (input: any) => {
             const holding = await accountFromRef(userId, input.account, 'ASSET');
@@ -213,17 +216,27 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
                 cash = other;
             }
 
-            const amount = BigInt(Math.round(input.units * input.price * 100));
+            const amount = decimalProductToPaise(String(input.units), String(input.price));
             if (amount <= 0n) throw new Error('Trade value must be more than zero');
             const buy = input.side === 'BUY';
             const unitsDelta = buy ? input.units : -input.units;
 
+            if (!buy) {
+                const heldLegs = await prisma.transactionSplit.findMany({
+                    where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
+                    select: { units: true },
+                });
+                const held = unitsFromLegs(heldLegs.map((l: { units: unknown }) => ({ units: l.units })), holding.units);
+                if (input.units > held + 1e-9) throw new Error(`Cannot sell ${input.units} units; only ${held} held`);
+            }
             const transaction = await postTransaction({
                 userId,
                 description: `${buy ? 'Buy' : 'Sell'} ${holding.name}`,
                 date: input.date ?? undefined,
                 timeZone: await getUserTimeZone(userId),
-                source: 'MANUAL',
+                source: 'INVESTMENT',
+                confirmLargeAmount: input.confirmLargeAmount === true,
+                confirmOverdraft: input.confirmOverdraft === true,
                 lines: [
                     { accountId: holding.id, amount: buy ? amount : -amount, units: unitsDelta },
                     { accountId: cash.id, amount: buy ? -amount : amount },
@@ -233,8 +246,8 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
                 where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
                 select: { units: true },
             });
-            // The account row holds the opening units; each trade records its delta on a split.
-            const unitsAfter = Number(holding.units ?? 0) + legs.reduce((sum, leg) => sum + Number(leg.units ?? 0), 0);
+            // H8: leg-derived units via the shared helper (opening leg carries opening units).
+            const unitsAfter = unitsFromLegs(legs.map((leg: { units: unknown }) => ({ units: leg.units })), holding.units);
             return {
                 id: transaction.id,
                 date: transaction.date.toISOString().slice(0, 10),

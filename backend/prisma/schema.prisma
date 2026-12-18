@@ -391,6 +391,9 @@ model Goal {
   linkedAccountId Int?
   linkedAccount   Account?  @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
   recurringRuleId String?
+  /// Linked-account balance at link time; progress = balance - baseline (M25)
+  baselineBalancePaise BigInt?
+  baselineAt      DateTime?
   /// Manual progress when no account is linked
   savedPaise      BigInt    @default(0)
   notes           String?
@@ -456,8 +459,13 @@ model Account {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Archive/soft-delete (C3/M60); hard delete is step-up gated and voids history first
+  deletedAt DateTime?
+  /// Hard-deleted tombstone: history voided + files removed, row kept for FK integrity, not restorable
+  hardDeletedAt DateTime?
 
   @@index([userId, type])
+  @@index([userId, deletedAt])
 }
 
 model Transaction {
@@ -472,6 +480,11 @@ model Transaction {
   history              TransactionHistory[]
   recurringOccurrences RecurringOccurrence[]
   attachments          Attachment[]
+  splitExpenses        SplitExpense[]        @relation("SplitExpenseTransaction")
+  splitShares          SplitShare[]          @relation("SplitShareTransaction")
+  splitSettlements     SplitSettlement[]     @relation("SplitSettlementTransaction")
+  splitCounterSettlements SplitSettlement[]  @relation("SplitSettlementCounterTransaction")
+  splitAdjustmentEntries SplitAdjustmentEntry[] @relation("SplitAdjustmentEntryTransaction")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -483,6 +496,10 @@ model Transaction {
   tags           String[]          @default([])
   deletedAt      DateTime?
   voidReason     String?
+  /// Status before voiding, so restore returns DRAFTs to DRAFT (M11)
+  preVoidStatus  TransactionStatus?
+  /// Split references unlinked at void time, re-linked on restore (M11)
+  voidedSplitLinks Json?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
@@ -628,6 +645,8 @@ model RecurringRule {
   /// e.g. { mode: "PERCENT", entries: [{ accountId, percent: 10 }, { accountId, rest: true }] }
   allocation       Json?
   nextRunAt        DateTime
+  /// H1: large-amount confirmation captured at template creation; occurrences inherit it
+  confirmLargeAmount Boolean @default(false)
   isActive         Boolean   @default(true)
   remindDaysBefore Int       @default(0)
   runCount         Int       @default(0)
@@ -653,6 +672,10 @@ model RecurringOccurrence {
   transactionId Int?
   transaction   Transaction?  @relation(fields: [transactionId], references: [id])
   amountPaise   BigInt?
+  /// Edited template lines for an unposted occurrence (M27); null = use rule template
+  lines         Json?
+  retryCount    Int       @default(0)
+  lastAttemptAt DateTime?
   note          String?
   error         String?
   createdAt     DateTime      @default(now())
@@ -774,6 +797,7 @@ model SplitGroup {
   emoji           String?
   postingMode     SplitPostingMode @default(DRAFT)
   crossNetEnabled Boolean          @default(false)
+  deletedAt       DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -833,6 +857,7 @@ model SplitExpense {
   paidBy            SplitMember @relation("SplitPaidBy", fields: [paidById], references: [id], onDelete: Cascade)
   /// Set once the owner's share has been posted to their ledger
   transactionId     Int?
+  transaction       Transaction? @relation("SplitExpenseTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// The account the bill was paid from (bank, card, cash) in the owner's books.
   accountId         Int?
   account           Account?    @relation("SplitExpenseSource", fields: [accountId], references: [id], onDelete: SetNull)
@@ -877,6 +902,7 @@ model SplitShare {
   amountPaise   BigInt
   /// This member's own ledger entry, once their share is posted
   transactionId Int?
+  transaction   Transaction? @relation("SplitShareTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// Whether this expense should be offered as a new entry in the member's own books
   shareForBooks Boolean      @default(true)
 
@@ -899,9 +925,11 @@ model SplitSettlement {
   accountId            Int?
   /// Set once the payment is in the ledger; null means it only changed the group's balances.
   transactionId        Int?
+  transaction          Transaction? @relation("SplitSettlementTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// Counterparty's account & ledger entry when the other party also records or auto-syncs the payment.
   counterAccountId     Int?
   counterTransactionId Int?
+  counterTransaction   Transaction? @relation("SplitSettlementCounterTransaction", fields: [counterTransactionId], references: [id], onDelete: SetNull)
 
   @@index([groupId, date])
   @@index([fromId])
@@ -964,6 +992,7 @@ model SplitAdjustmentEntry {
   adjustment    SplitAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
   memberId      String
   transactionId Int?
+  transaction   Transaction? @relation("SplitAdjustmentEntryTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@unique([adjustmentId, memberId])
   @@index([transactionId])
