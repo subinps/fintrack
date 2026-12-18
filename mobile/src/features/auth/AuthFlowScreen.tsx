@@ -16,6 +16,7 @@ import {
 } from '../../design-system';
 import { radius, space } from '../../design-system/tokens';
 import api, { getApiBaseUrl, setApiBaseUrl } from '../../lib/api';
+import { errorMessage } from '../../lib/notify';
 import * as SecureStore from '../../lib/secureStore';
 import { GoogleAuthCancelledError, signInWithGoogleBrowser } from '../../services/googleAuth';
 import { detectDeviceTimeZone } from '../../lib/timezone';
@@ -171,7 +172,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       await api.post('/auth/resend-verification', { email });
       showAlert('Sent', 'Verification email sent. Check your inbox.');
     } catch (error: any) {
-      showAlert('Error', error.response?.data?.error || 'Failed to send email.');
+      showAlert('Error', errorMessage(error, 'Failed to send email.'));
     } finally {
       setResending(false);
     }
@@ -189,7 +190,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       setSetupSent(true);
       showAlert('Check your inbox', `We sent a link to ${targetEmail} to create your password.`);
     } catch (error: any) {
-      showAlert('Error', error.response?.data?.error || 'Could not send password setup link.');
+      showAlert('Error', errorMessage(error, 'Could not send password setup link.'));
     } finally {
       setSendingSetup(false);
     }
@@ -216,10 +217,8 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
     } catch (error: any) {
       const status = error.response?.status;
       const code = error.response?.data?.code;
-      const message =
-        error.response?.data?.error ||
-        error.message ||
-        'Connection failed. Check the server URL.';
+      // errorMessage surfaces the lockout wait ("Try again in Xs") on 429.
+      const message = errorMessage(error, 'Connection failed. Check the server URL.');
       if (code === 'PASSWORD_NOT_SET') {
         setPasswordSetupEmail(email.trim());
         setErrors({ general: message });
@@ -266,7 +265,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       setRegisterSuccess(true);
     } catch (error: any) {
       const code = error.response?.data?.code;
-      const message = error.response?.data?.error || 'Could not create the account';
+      const message = errorMessage(error, 'Could not create the account');
       if (code === 'PASSWORD_NOT_SET') {
         setPasswordSetupEmail(email.trim());
       }

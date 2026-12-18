@@ -24,9 +24,43 @@ export function notifySuccess(message: string) {
   notify(message, 'success');
 }
 
+/** Machine-readable error code from an API failure, when the server/local engine sent one. */
+export function errorCode(error: unknown): string | undefined {
+  return (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+}
+
+/** Seconds to wait from a 429's Retry-After header (delta-seconds or HTTP-date), when present. */
+export function retryAfterSeconds(error: unknown): number | null {
+  const headers = (error as { response?: { headers?: Record<string, unknown> } })?.response?.headers;
+  if (!headers) return null;
+  const raw = headers['retry-after'] ?? headers['Retry-After'];
+  if (raw === undefined || raw === null) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.ceil(seconds));
+  const date = Date.parse(String(raw));
+  if (!Number.isNaN(date)) return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+  return null;
+}
+
 /** Pulls the server's `error` field out of an axios failure, with a readable fallback (and raw message in dev). */
 export function errorMessage(error: unknown, fallback = 'Something went wrong. Try again.'): string {
-  const candidate = error as { response?: { data?: { error?: string; message?: string } }; message?: string };
+  const candidate = error as {
+    response?: { status?: number; data?: { error?: string; message?: string; code?: string } };
+    message?: string;
+  };
+  // Login lockout (M3): the server answers 429 + Retry-After; tell the user
+  // exactly how long to wait instead of a bare "too many attempts".
+  if (candidate?.response?.status === 429) {
+    const wait = retryAfterSeconds(error);
+    if (wait !== null && wait > 0) return `Too many attempts. Try again in ${wait}s.`;
+    return candidate.response.data?.error ?? 'Too many attempts. Try again shortly.';
+  }
+  // Budget-plan optimistic concurrency (H13 evidence): a bare 409 toast left
+  // users retrying against a stale version. Name what happened and that the
+  // plan has been refreshed (the mutation hooks invalidate on this code).
+  if (candidate?.response?.data?.code === 'VERSION_CONFLICT') {
+    return 'This plan changed somewhere else, so your edit was not saved. The latest version has been loaded — review it and save again.';
+  }
   const server = candidate?.response?.data?.error ?? candidate?.response?.data?.message;
   if (server) return server;
   if (typeof __DEV__ !== 'undefined' && __DEV__ && candidate?.message) return candidate.message;

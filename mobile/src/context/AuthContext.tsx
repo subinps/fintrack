@@ -3,7 +3,15 @@ import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
-import api, { setTokens, clearTokens, getAccessToken, getRefreshToken, setSessionExpiredHandler } from '../lib/api';
+import api, {
+  setTokens,
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  refreshAccessToken,
+  refreshIfExpiringSoon,
+  setSessionExpiredHandler,
+} from '../lib/api';
 import { clearClientSessionAndCache } from '../lib/clearCache';
 import { readLocalProfile, startLocalSession } from '../services/local/session';
 import { unregisterPushTokenAsync } from '../services/pushNotifications';
@@ -74,10 +82,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           const effectiveToken = storedAccessToken || storedRefreshToken;
           if (effectiveToken && storedUser) {
-            setToken(storedAccessToken || 'pending-refresh');
             setUser(JSON.parse(storedUser));
             if (storedAccessToken) {
+              setToken(storedAccessToken);
               api.defaults.headers.common['Authorization'] = `Bearer ${storedAccessToken}`;
+              // M50: refresh proactively when the stored token is about to
+              // expire; offline failures are swallowed inside.
+              void refreshIfExpiringSoon().then((fresh) => {
+                if (fresh && fresh !== storedAccessToken) {
+                  api.defaults.headers.common['Authorization'] = `Bearer ${fresh}`;
+                  setToken(fresh);
+                }
+              });
+            } else {
+              // Refresh-only session: try to mint an access token now. If the
+              // device is offline, keep the sentinel so persisted reads still
+              // work; the interceptor refreshes on the first 401.
+              const fresh = await refreshAccessToken().catch(() => null);
+              if (fresh) {
+                api.defaults.headers.common['Authorization'] = `Bearer ${fresh}`;
+                setToken(fresh);
+              } else {
+                setToken('pending-refresh');
+              }
             }
           }
         }
@@ -147,7 +174,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void (async () => {
         const mode = await SecureStore.getItemAsync('app_mode').catch(() => null);
         if (mode === 'local') return;
-        const freshToken = await getAccessToken().catch(() => null);
+        // M50: on foreground, decode exp and refresh when <60s remain.
+        // Offline failures are swallowed — no sign-out, no toast storm.
+        const refreshed = await refreshIfExpiringSoon().catch(() => null);
+        const freshToken = refreshed ?? (await getAccessToken().catch(() => null));
         if (freshToken) {
           api.defaults.headers.common['Authorization'] = `Bearer ${freshToken}`;
           setToken((prev) => (prev && prev !== freshToken ? freshToken : prev));

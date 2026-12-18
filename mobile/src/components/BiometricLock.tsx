@@ -18,6 +18,8 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
     const userRef = useRef(user);
     const coldCheckDone = useRef(false);
     const authInProgress = useRef(false);
+    /** When the app last left the foreground; the grace period is measured from here. */
+    const backgroundedAtRef = useRef<number | null>(null);
 
     userRef.current = user;
 
@@ -36,10 +38,14 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                 return;
             }
 
+            // M50: "biometrics only" setting removes the device-passcode path
+            // for users who expect the lock to mean biometrics, not passcode.
+            const biometricsOnly =
+                (await SecureStore.getItemAsync('biometric_only').catch(() => null)) === 'true';
             const result = await LocalAuthentication.authenticateAsync({
                 promptMessage: 'Unlock fynd.money',
-                fallbackLabel: 'Use Passcode',
-                disableDeviceFallback: false,
+                fallbackLabel: biometricsOnly ? '' : 'Use Passcode',
+                disableDeviceFallback: biometricsOnly,
             });
 
             if (result.success) {
@@ -93,6 +99,9 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
 
     useEffect(() => {
         const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+            if (nextAppState.match(/inactive|background/)) {
+                backgroundedAtRef.current = Date.now();
+            }
             if (
                 appState.current.match(/inactive|background/) &&
                 nextAppState === 'active' &&
@@ -101,8 +110,19 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
             ) {
                 const enabled = await SecureStore.getItemAsync('biometric_enabled').catch(() => null);
                 if (enabled === 'true' && userRef.current) {
-                    setIsLocked(true);
-                    void authenticate();
+                    // M50 grace period: quick app-switches (copying a UPI
+                    // reference) don't demand a fresh unlock. Default 30s;
+                    // 0 means relock immediately. Cold starts always lock.
+                    const graceRaw = await SecureStore.getItemAsync('biometric_grace_seconds').catch(() => null);
+                    const graceSeconds = graceRaw === null ? 30 : Number(graceRaw);
+                    const awayMs =
+                        backgroundedAtRef.current === null ? Number.POSITIVE_INFINITY : Date.now() - backgroundedAtRef.current;
+                    const withinGrace =
+                        Number.isFinite(graceSeconds) && graceSeconds > 0 && awayMs < graceSeconds * 1000;
+                    if (!withinGrace) {
+                        setIsLocked(true);
+                        void authenticate();
+                    }
                 }
             }
             appState.current = nextAppState;
