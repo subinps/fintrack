@@ -29,6 +29,11 @@ import { useSafeToSpend } from '../src/hooks/useBudgets';
 import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
+import StoreRecoveryGate from '../src/components/StoreRecoveryGate';
+import LocalMigrationDialog from '../src/components/LocalMigrationDialog';
+import { initConnectivity } from '../src/services/connectivity';
+import { setOutboxSuccessHandler, startOutboxAutoReplay } from '../src/services/outbox';
+import { hydrateQueryCache, startQueryCachePersistence } from '../src/services/queryCachePersistence';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
 import { LogBox, Platform, AppState, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -67,6 +72,17 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// H13: connectivity drives React Query's onlineManager; the outbox replays
+// queued writes on reconnect; the query cache persists so server-mode reads
+// survive offline launches.
+initConnectivity();
+setOutboxSuccessHandler(() => {
+  void queryClient.invalidateQueries();
+});
+startOutboxAutoReplay();
+void hydrateQueryCache(queryClient);
+startQueryCachePersistence(queryClient);
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
@@ -441,6 +457,8 @@ export default function RootLayout() {
                 <AlertProvider>
                   <BiometricLock>
                     <Shell />
+                    <StoreRecoveryGate />
+                    <LocalMigrationDialog />
                   </BiometricLock>
                 </AlertProvider>
               </AuthProvider>

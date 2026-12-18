@@ -1,6 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
 import { majorToMinor } from '../lib/money';
+import { errorCode } from '../lib/notify';
+
+/**
+ * On a budget-plan VERSION_CONFLICT the local copy is stale: refetch the
+ * plans so the next save carries the current version instead of failing
+ * identically forever. The user-facing wording lives in errorMessage().
+ */
+function refreshOnVersionConflict(queryClient: ReturnType<typeof useQueryClient>) {
+  return (error: unknown) => {
+    if (errorCode(error) === 'VERSION_CONFLICT') {
+      void queryClient.invalidateQueries({ queryKey: ['budget-plans'], refetchType: 'all' });
+    }
+  };
+}
 
 export type PlanPeriod = 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'CUSTOM';
 export type PlanMode = 'PERCENT' | 'FIXED' | 'HYBRID';
@@ -191,6 +205,7 @@ export function useUpdatePlan() {
     mutationFn: async ({ id, ...payload }: Partial<PlanCreatePayload> & { id: string; version: number }) =>
       (await api.patch(`/budget-plans/${id}`, payload)).data.plan,
     onSuccess: () => invalidate(queryClient),
+    onError: refreshOnVersionConflict(queryClient),
   });
 }
 
@@ -216,6 +231,7 @@ export function useSavePlanLines(planId: string | null) {
         })
       ).data.plan as PlanStatus,
     onSuccess: () => invalidate(queryClient),
+    onError: refreshOnVersionConflict(queryClient),
   });
 }
 
@@ -225,6 +241,7 @@ export function useSaveWeeks(planId: string | null, month?: string) {
     mutationFn: async (weeks: { weekIndex: number; weekStart: string; incomePaise: string }[]) =>
       (await api.put(`/budget-plans/${planId}/weekly/${month}`, { weeks })).data,
     onSuccess: () => invalidate(queryClient),
+    onError: refreshOnVersionConflict(queryClient),
   });
 }
 

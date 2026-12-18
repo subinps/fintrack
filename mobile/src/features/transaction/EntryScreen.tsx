@@ -71,7 +71,11 @@ import {
   sanitizeAmountInput,
   type Paise,
 } from '../../lib/money';
-import { errorMessage, notifyError, notifySuccess } from '../../lib/notify';
+import { errorCode, errorMessage, notify, notifyError, notifySuccess } from '../../lib/notify';
+import { generateIdempotencyKey } from '../../lib/idempotency';
+import { useIsOnline } from '../../services/connectivity';
+import { listOutbox, subscribeOutbox } from '../../services/outbox';
+import { persistentKv } from '../../services/persistentKv';
 import * as SecureStore from '../../lib/secureStore';
 import { selectionHaptic } from '../../lib/haptics';
 import { formatHistoryChanges, historyActionLabel, historyActorLabel } from '../../lib/transactionHistory';
@@ -117,6 +121,24 @@ const TYPE_LABEL: Record<string, string> = {
 const QUICK_AMOUNTS = [100, 500, 1000, 5000] as const;
 const RECENT_FROM_KEY = 'tx_recent_from';
 const RECENT_TO_KEY = 'tx_recent_to';
+/** On-device entry draft (H13): survives the app being killed mid-entry. */
+const ENTRY_DRAFT_KEY = 'fynd.entryDraft.v1';
+/** ₹10 lakh in paise — the H1 confirmation threshold, mirrored from the ledger. */
+const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
+
+interface EntryDraft {
+  tab: Tab;
+  intent: EntryIntent;
+  fromId: number | null;
+  toId: number | null;
+  amount: string;
+  units: string;
+  rows: Row[];
+  description: string;
+  date: string;
+  tagList: string[];
+  savedAt: string;
+}
 const EMPTY_IDS: number[] = [];
 
 let rowSeq = 0;
@@ -210,6 +232,30 @@ export function EntryScreen({
   const [attempted, setAttempted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [seeded, setSeeded] = useState(mode === 'create' && !duplicateId);
+  // H1/P2-6 confirmations + H13 offline state.
+  const [largeConfirmAmount, setLargeConfirmAmount] = useState<string | null>(null);
+  const [overdraftWarning, setOverdraftWarning] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [pendingOutbox, setPendingOutbox] = useState(0);
+  const isOnlineNow = useIsOnline();
+  const pendingSaveRef = useRef<{
+    repeat: boolean;
+    approveAfterSave: boolean;
+    idempotencyKey: string;
+    confirmLargeAmount: boolean;
+    overdraftConfirmed: boolean;
+  } | null>(null);
+  const draftRestoreDoneRef = useRef(false);
+
+  useEffect(() => {
+    const refresh = () => {
+      void listOutbox().then((entries) =>
+        setPendingOutbox(entries.filter((entry) => entry.status === 'pending').length),
+      );
+    };
+    refresh();
+    return subscribeOutbox(refresh);
+  }, []);
 
   const amountInputRef = useRef<TextInput>(null);
   const mainScrollRef = useRef<ScrollView>(null);
@@ -278,6 +324,76 @@ export function EntryScreen({
       setRows(liveRowsRef.current);
     }
   }, []);
+
+  // Restore an on-device draft left by a killed app session (create mode only;
+  // share-intent prefills win over a stale draft).
+  useEffect(() => {
+    if (draftRestoreDoneRef.current) return;
+    draftRestoreDoneRef.current = true;
+    if (mode !== 'create' || duplicateId || initialDescription || initialAttachmentId) return;
+    void (async () => {
+      try {
+        const raw = await persistentKv().getItem(ENTRY_DRAFT_KEY);
+        if (!raw) return;
+        const draft = JSON.parse(raw) as EntryDraft;
+        if (!draft.amount && !draft.description && draft.fromId === null && draft.toId === null) return;
+        setTab(draft.tab === 'advanced' ? 'advanced' : 'simple');
+        setIntent(draft.intent ?? 'EXPENSE');
+        setFromId(draft.fromId ?? null);
+        setToId(draft.toId ?? null);
+        commitAmountNow(draft.amount ?? '');
+        commitUnitsNow(draft.units ?? '');
+        if (Array.isArray(draft.rows) && draft.rows.length >= 2) commitRowsNow(draft.rows);
+        setDescription(draft.description ?? '');
+        if (draft.date) setDate(draft.date);
+        setTagList(Array.isArray(draft.tagList) ? draft.tagList : []);
+        setDraftRestored(true);
+      } catch {
+        // A malformed draft is not worth blocking entry over.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist the draft as the user types (debounced); clear it when the form
+  // is pristine so an empty draft never resurrects.
+  useEffect(() => {
+    if (mode !== 'create' || duplicateId) return;
+    const pristine =
+      !amount &&
+      !description &&
+      fromId === null &&
+      toId === null &&
+      tagList.length === 0 &&
+      rows.every((row) => row.accountId === null && !row.debit && !row.credit);
+    const timer = setTimeout(() => {
+      if (pristine) {
+        void persistentKv().removeItem(ENTRY_DRAFT_KEY);
+        return;
+      }
+      const draft: EntryDraft = {
+        tab,
+        intent,
+        fromId,
+        toId,
+        amount,
+        units,
+        rows,
+        description,
+        date,
+        tagList,
+        savedAt: new Date().toISOString(),
+      };
+      void persistentKv().setItem(ENTRY_DRAFT_KEY, JSON.stringify(draft)).catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [mode, duplicateId, tab, intent, fromId, toId, amount, units, rows, description, date, tagList]);
+
+  const clearEntryDraft = useCallback(() => {
+    setDraftRestored(false);
+    void persistentKv().removeItem(ENTRY_DRAFT_KEY).catch(() => undefined);
+  }, []);
+
 
   useEffect(() => {
     void (async () => {
@@ -670,9 +786,23 @@ export function EntryScreen({
     setTagDraft('');
   };
 
-  const save = async (repeat = false, approveAfterSave = false) => {
+  const save = async (
+    repeat = false,
+    approveAfterSave = false,
+    opts: { confirmLargeAmount?: boolean; overdraftConfirmed?: boolean; idempotencyKey?: string } = {},
+  ) => {
     flushPendingNumericEdits();
     setAttempted(true);
+    // One idempotency key per submission chain (M44): confirm-resends and
+    // outbox replays reuse it, so a retry can never double-post.
+    const idempotencyKey = opts.idempotencyKey ?? generateIdempotencyKey('tx');
+    pendingSaveRef.current = {
+      repeat,
+      approveAfterSave,
+      idempotencyKey,
+      confirmLargeAmount: Boolean(opts.confirmLargeAmount),
+      overdraftConfirmed: Boolean(opts.overdraftConfirmed),
+    };
     const validated = validateLive();
     if (typeof validated === 'string') {
       notifyError(validated);
@@ -711,10 +841,40 @@ export function EntryScreen({
               : toAccount?.name || fromAccount?.name || 'Transfer'
         : 'Transaction';
 
+    // H1 pre-check: confirm ₹10 lakh+ entries before they are sent (the
+    // ledger also enforces this with a 409, handled in the catch below).
+    const maxAbsSplit = posted.reduce((max, split) => (abs(split.amount) > max ? abs(split.amount) : max), 0n);
+    if (maxAbsSplit >= LARGE_AMOUNT_THRESHOLD_PAISE && !opts.confirmLargeAmount) {
+      setLargeConfirmAmount(maxAbsSplit.toString());
+      return;
+    }
+
+    // P2-6 overdraft warning: an ASSET account driven below zero gets an
+    // explicit confirmation naming the account and the resulting balance.
+    if (!opts.overdraftConfirmed) {
+      const netByAccount = new Map<number, bigint>();
+      for (const split of posted) {
+        netByAccount.set(split.accountId, (netByAccount.get(split.accountId) ?? 0n) + split.amount);
+      }
+      for (const [accountId, net] of netByAccount) {
+        const account = accountById.get(accountId);
+        if (!account || account.type !== 'ASSET' || net >= 0n) continue;
+        const projected = minor(account.balance) + net;
+        if (projected < 0n) {
+          setOverdraftWarning(
+            `${account.name} has ${formatPaise(minor(account.balance), { currency, locale })} and this entry takes it to ${formatPaise(projected, { currency, locale })}. Record it anyway?`,
+          );
+          return;
+        }
+      }
+    }
+
     const body = {
       description: description.trim() || fallbackDesc,
       date,
       tags: finalTags,
+      idempotencyKey,
+      ...(opts.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
       splits: posted.map((split) => ({
         accountId: split.accountId,
         amount: split.amount.toString(),
@@ -724,7 +884,14 @@ export function EntryScreen({
 
     try {
       if (mode === 'edit' && transactionId) {
-        await editTransaction.mutateAsync({ id: transactionId, ...body });
+        const edited = (await editTransaction.mutateAsync({ id: transactionId, ...body })) as
+          | { queued?: boolean }
+          | undefined;
+        if (edited?.queued) {
+          notifySuccess('Saved on this phone — it will send when you are back online');
+          router.back();
+          return;
+        }
         if (approveAfterSave) {
           await approveTransaction.mutateAsync(transactionId);
           notifySuccess('Saved and posted to ledger');
@@ -734,7 +901,31 @@ export function EntryScreen({
         router.back();
         return;
       }
-      const created = (await addTransaction.mutateAsync(body)) as { id?: number } | undefined;
+      const created = (await addTransaction.mutateAsync(body)) as
+        | { id?: number; queued?: boolean; warnings?: { code?: string; message?: string }[] }
+        | undefined;
+      if (created?.queued) {
+        // H13: offline in server mode — the entry is safely in the outbox.
+        clearEntryDraft();
+        notifySuccess('Saved on this phone — it will send when you are back online');
+        if (repeat) {
+          setAttempted(false);
+          commitAmountNow('');
+          commitUnitsNow('');
+          setDescription('');
+          setTagDraft('');
+          setPendingFiles([]);
+          setPendingLinkedIds([]);
+          if (tab === 'advanced') commitRowsNow([newRow(), newRow()]);
+          return;
+        }
+        router.back();
+        return;
+      }
+      // Server-side warnings (e.g. overdraft) ride along on a successful post.
+      for (const warning of created?.warnings ?? []) {
+        if (warning?.message) notify(warning.message, 'info');
+      }
       if (tab === 'simple') {
         if (fromId !== null) void rememberRecent(RECENT_FROM_KEY, recentFromIds, fromId);
         if (toId !== null) void rememberRecent(RECENT_TO_KEY, recentToIds, toId);
@@ -761,6 +952,7 @@ export function EntryScreen({
         }
       }
 
+      clearEntryDraft();
       notifySuccess('Transaction recorded');
       if (repeat) {
         setAttempted(false);
@@ -779,6 +971,16 @@ export function EntryScreen({
       }
       router.back();
     } catch (error) {
+      // H1: the ledger held a ₹10 lakh+ entry for confirmation. Show the
+      // confirm dialog naming the amount; resending reuses the same
+      // idempotency key so the confirmed post happens exactly once.
+      if (errorCode(error) === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+        const serverAmount = (
+          error as { response?: { data?: { amountPaise?: string } } }
+        )?.response?.data?.amountPaise;
+        setLargeConfirmAmount(serverAmount ?? maxAbsSplit.toString());
+        return;
+      }
       notifyError(errorMessage(error, 'Could not save that transaction'));
     }
   };
@@ -982,6 +1184,47 @@ export function EntryScreen({
                 <Text variant="caption" tone="muted">
                   {transactionSourceDetail(loaded.data.source)}
                 </Text>
+              </Card>
+            ) : null}
+
+            {!isOnlineNow ? (
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs, borderColor: colors.warning }}>
+                <Text variant="label" tone="warning">
+                  You're offline
+                </Text>
+                <Text variant="caption" tone="muted">
+                  Entries are saved on this phone and sent automatically when the connection returns.
+                </Text>
+              </Card>
+            ) : pendingOutbox > 0 ? (
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                <Text variant="caption" tone="muted">
+                  {pendingOutbox} {pendingOutbox === 1 ? 'entry' : 'entries'} waiting to send…
+                </Text>
+              </Card>
+            ) : null}
+
+            {draftRestored ? (
+              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+                <Text variant="label">Draft restored</Text>
+                <Text variant="caption" tone="muted">
+                  Picked up where you left off. Discard it to start over.
+                </Text>
+                <Button
+                  label="Discard draft"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => {
+                    clearEntryDraft();
+                    commitAmountNow('');
+                    commitUnitsNow('');
+                    setDescription('');
+                    setTagList([]);
+                    setFromId(null);
+                    setToId(null);
+                    commitRowsNow([newRow(), newRow()]);
+                  }}
+                />
               </Card>
             ) : null}
 
@@ -1829,6 +2072,58 @@ export function EntryScreen({
           </View>
         )}
       </Sheet>
+
+      <Dialog
+        visible={largeConfirmAmount !== null}
+        title="Confirm large amount"
+        message={
+          largeConfirmAmount
+            ? `This entry moves ${formatPaise(BigInt(largeConfirmAmount), { currency, locale })} — ₹10 lakh or more. Record it exactly as entered?`
+            : ''
+        }
+        icon="alert-circle-outline"
+        iconColor={colors.warning}
+        onClose={() => setLargeConfirmAmount(null)}
+        actions={[
+          { label: 'Check the amount', onPress: () => setLargeConfirmAmount(null), variant: 'outline' },
+          {
+            label: 'Record it',
+            onPress: () => {
+              const pending = pendingSaveRef.current;
+              setLargeConfirmAmount(null);
+              void save(pending?.repeat ?? false, pending?.approveAfterSave ?? false, {
+                confirmLargeAmount: true,
+                overdraftConfirmed: pending?.overdraftConfirmed ?? false,
+                idempotencyKey: pending?.idempotencyKey,
+              });
+            },
+          },
+        ]}
+      />
+
+      <Dialog
+        visible={overdraftWarning !== null}
+        title="Account will go below zero"
+        message={overdraftWarning ?? ''}
+        icon="alert-circle-outline"
+        iconColor={colors.warning}
+        onClose={() => setOverdraftWarning(null)}
+        actions={[
+          { label: 'Go back', onPress: () => setOverdraftWarning(null), variant: 'outline' },
+          {
+            label: 'Record anyway',
+            onPress: () => {
+              const pending = pendingSaveRef.current;
+              setOverdraftWarning(null);
+              void save(pending?.repeat ?? false, pending?.approveAfterSave ?? false, {
+                confirmLargeAmount: pending?.confirmLargeAmount ?? false,
+                overdraftConfirmed: true,
+                idempotencyKey: pending?.idempotencyKey,
+              });
+            },
+          },
+        ]}
+      />
 
       <Dialog
         visible={deleteOpen}

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
+import * as FileSystem from 'expo-file-system';
 import * as SecureStore from '../lib/secureStore';
 import { useRouter, useSegments } from 'expo-router';
 import api, {
@@ -12,6 +13,7 @@ import api, {
   refreshIfExpiringSoon,
   setSessionExpiredHandler,
 } from '../lib/api';
+import { buildServerImportPayload, hasLocalLedgerData } from '../services/localMigration';
 import { clearClientSessionAndCache } from '../lib/clearCache';
 import { readLocalProfile, startLocalSession } from '../services/local/session';
 import { unregisterPushTokenAsync } from '../services/pushNotifications';
@@ -34,6 +36,11 @@ interface AuthContextType {
   signIn: (accessToken: string, refreshToken: string, user: any) => Promise<void>;
   signOut: (options?: SignOutOptions) => Promise<void>;
   enterLocalMode: (name: string) => Promise<void>;
+  /** True when a non-empty on-device ledger was detected at server sign-in (H13/L31). */
+  localMigrationOffer: boolean;
+  /** Import the on-device ledger into the signed-in server account. Keeps the local copy. */
+  importLocalLedgerToServer: () => Promise<void>;
+  dismissLocalMigration: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -57,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLocalMode, setIsLocalMode] = useState(false);
+  const [localMigrationOffer, setLocalMigrationOffer] = useState(false);
   const router = useRouter();
   const segments = useSegments();
   const queryClient = useQueryClient();
@@ -107,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
             }
           }
+          const migrationPending = await SecureStore.getItemAsync('pending_local_migration');
+          if (migrationPending === '1') setLocalMigrationOffer(true);
         }
       } catch (error) {
         console.error('Failed to load token:', error instanceof Error ? error.message : 'unknown');
@@ -206,15 +216,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       queryClient.clear();
     }
+    // H13/L31: signing into a server account must not silently abandon a
+    // ledger that lives on this device. Detect it before the mode flip and
+    // offer the import (the local copy is kept either way).
+    let offerMigration = false;
+    try {
+      const previousMode = await SecureStore.getItemAsync('app_mode');
+      const alreadyMigrated = await SecureStore.getItemAsync('local_migration_done');
+      if (previousMode === 'local' && alreadyMigrated !== '1') {
+        offerMigration = await hasLocalLedgerData();
+      }
+    } catch {
+      offerMigration = false;
+    }
     api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
     await setTokens(accessToken, refreshToken);
     await SecureStore.setItemAsync('user', JSON.stringify(newUser));
     await SecureStore.setItemAsync('app_mode', 'server');
+    if (offerMigration) {
+      await SecureStore.setItemAsync('pending_local_migration', '1');
+      setLocalMigrationOffer(true);
+    }
     setIsLocalMode(false);
     setToken(accessToken);
     setUser(newUser);
     void syncAiSettingsFromServer().catch(() => undefined);
   }, [queryClient, token, user?.id]);
+
+  const importLocalLedgerToServer = useCallback(async () => {
+    const payload = await buildServerImportPayload();
+    const formData = new FormData();
+    const json = JSON.stringify(payload);
+    // React Native FormData file parts use { uri, name, type }; write the
+    // payload to a cache file so the multipart upload matches the server's
+    // file-based import endpoint.
+    if (FileSystem.documentDirectory) {
+      const uri = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}fynd_local_migration.json`;
+      await FileSystem.writeAsStringAsync(uri, json);
+      formData.append('file', {
+        uri,
+        name: 'fynd_local_migration.json',
+        type: 'application/json',
+      } as unknown as Blob);
+    } else if (typeof Blob !== 'undefined') {
+      formData.append('file', new Blob([json], { type: 'application/json' }), 'fynd_local_migration.json');
+    }
+    await api.post('/user/import', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120_000,
+    });
+    await SecureStore.setItemAsync('local_migration_done', '1');
+    await SecureStore.deleteItemAsync('pending_local_migration');
+    setLocalMigrationOffer(false);
+    queryClient.clear();
+  }, [queryClient]);
+
+  const dismissLocalMigration = useCallback(async () => {
+    await SecureStore.deleteItemAsync('pending_local_migration');
+    setLocalMigrationOffer(false);
+  }, []);
 
   const enterLocalMode = useCallback(async (name: string) => {
     const displayName = await startLocalSession(name);
@@ -249,6 +309,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
     setIsLocalMode(false);
+    setLocalMigrationOffer(false);
   }, [queryClient, token]);
 
   useEffect(() => {
@@ -256,7 +317,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [signOut]);
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, isLocalMode, signIn, signOut, enterLocalMode }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        isLoading,
+        isLocalMode,
+        signIn,
+        signOut,
+        enterLocalMode,
+        localMigrationOffer,
+        importLocalLedgerToServer,
+        dismissLocalMigration,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

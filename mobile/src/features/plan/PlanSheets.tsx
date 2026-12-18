@@ -45,7 +45,7 @@ import {
   useSaveWeeks,
 } from '../../hooks/useBudgetPlans';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal, sanitizeAmountInput } from '../../lib/money';
-import { errorMessage, notifyError } from '../../lib/notify';
+import { errorCode, errorMessage, notifyError } from '../../lib/notify';
 
 const cleanDecimal = (paiseStr: string, currency: string) => {
   const val = minor(paiseStr);
@@ -352,6 +352,10 @@ export function PlanLinesSheet({
       onClose();
     } catch (cause) {
       notifyError(errorMessage(cause, 'Could not save the plan lines'));
+      // VERSION_CONFLICT: the drafts in this sheet are based on a stale plan
+      // version. Close so reopening shows the refreshed plan instead of
+      // letting the user retry the same doomed save.
+      if (errorCode(cause) === 'VERSION_CONFLICT') onClose();
     }
   };
 
