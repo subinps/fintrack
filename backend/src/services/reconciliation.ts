@@ -8,7 +8,7 @@ import { LedgerError } from './ledger';
 
 const assertOwned = async (userId: string, accountId: number) => {
     const account = await prisma.account.findFirst({
-        where: { id: accountId, userId },
+        where: { id: accountId, userId, deletedAt: null },
         select: { id: true, name: true, type: true, symbol: true, units: true },
     });
     if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
@@ -28,13 +28,19 @@ export interface ReconLine {
     statementRunId: string | null;
 }
 
-export async function listLines(
+export interface ReconPage {
+    lines: ReconLine[];
+    nextCursor: number | null;
+}
+
+export async function listLinesPage(
     userId: string,
     accountId: number,
-    options: { from?: string; to?: string; status?: 'all' | 'cleared' | 'uncleared'; limit?: number }
-): Promise<ReconLine[]> {
+    options: { from?: string; to?: string; status?: 'all' | 'cleared' | 'uncleared'; limit?: number; cursor?: number }
+): Promise<ReconPage> {
     await assertOwned(userId, accountId);
     const status = options.status ?? 'all';
+    const limit = Math.min(Math.max(options.limit ?? 400, 1), 1000);
     const where: Prisma.TransactionSplitWhereInput = {
         accountId,
         transaction: {
@@ -53,14 +59,28 @@ export async function listLines(
         ...(status === 'uncleared' ? { reconciledAt: null } : {}),
     };
 
+    if (options.cursor) {
+        const cursorSplit = await prisma.transactionSplit.findFirst({
+            where: { id: options.cursor, accountId, transaction: { userId } },
+            include: { transaction: { select: { date: true } } },
+        });
+        if (cursorSplit) {
+            const cursorDate = cursorSplit.transaction.date;
+            where.OR = [
+                { transaction: { date: { lt: cursorDate } } },
+                { transaction: { date: cursorDate }, id: { lt: cursorSplit.id } },
+            ];
+        }
+    }
+
     const splits = await prisma.transactionSplit.findMany({
         where,
         include: { transaction: { select: { id: true, date: true, description: true, status: true, source: true, tags: true } } },
         orderBy: [{ transaction: { date: 'desc' } }, { id: 'desc' }],
-        take: options.limit ?? 400,
+        take: limit,
     });
 
-    return splits.map((split) => ({
+    const lines = splits.map((split: { id: number; amount: bigint; reconciledAt: Date | null; statementRunId: string | null; transaction: { id: number; date: Date; description: string; status: string; source: string; tags: string[] } }) => ({
         splitId: split.id,
         transactionId: split.transaction.id,
         date: split.transaction.date.toISOString().slice(0, 10),
@@ -72,6 +92,15 @@ export async function listLines(
         reconciledAt: split.reconciledAt ? split.reconciledAt.toISOString() : null,
         statementRunId: split.statementRunId,
     }));
+    return { lines, nextCursor: splits.length === limit ? splits[splits.length - 1].id : null };
+}
+
+export async function listLines(
+    userId: string,
+    accountId: number,
+    options: { from?: string; to?: string; status?: 'all' | 'cleared' | 'uncleared'; limit?: number }
+): Promise<ReconLine[]> {
+    return (await listLinesPage(userId, accountId, options)).lines;
 }
 
 export interface ReconSummary {
@@ -119,25 +148,57 @@ export async function summarise(userId: string, accountId: number): Promise<Reco
 
 export interface CompleteResult {
     reconciled: number;
+    /** Requested splits that were already reconciled and left untouched (M16). */
+    alreadyReconciled: number;
     runId: string;
     summary: ReconSummary;
     difference: string | null;
     balanced: boolean | null;
 }
 
+export const MAX_RECONCILE_SPLIT_IDS = 1000;
+
+export function validateSplitIds(splitIds: unknown): number[] {
+    if (!Array.isArray(splitIds) || splitIds.length === 0) {
+        throw new LedgerError(400, 'NO_LINES', 'Select at least one line to reconcile.');
+    }
+    if (splitIds.length > MAX_RECONCILE_SPLIT_IDS) {
+        throw new LedgerError(400, 'TOO_MANY_LINES', `Reconcile at most ${MAX_RECONCILE_SPLIT_IDS} lines at a time.`);
+    }
+    const ids = splitIds.map((value) => {
+        const id = typeof value === 'number' ? value : Number(value);
+        if (!Number.isInteger(id) || id <= 0) {
+            throw new LedgerError(400, 'BAD_SPLIT_ID', 'Split ids must be positive integers.');
+        }
+        return id;
+    });
+    return [...new Set(ids)];
+}
+
 export async function completeReconciliation(
     userId: string,
     accountId: number,
     splitIds: number[],
-    statementBalance?: string
+    statementBalance?: string,
+    options?: { allowReReconcile?: boolean }
 ): Promise<CompleteResult> {
     await assertOwned(userId, accountId);
-    if (!Array.isArray(splitIds) || splitIds.length === 0) {
-        throw new LedgerError(400, 'NO_LINES', 'Select at least one line to reconcile.');
-    }
+    const ids = validateSplitIds(splitIds);
+    // M16: only COMPLETED, non-deleted splits can clear; an existing
+    // statementRunId is never overwritten without explicit re-reconcile.
+    const eligible = await prisma.transactionSplit.findMany({
+        where: { id: { in: ids }, accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+        select: { id: true, reconciledAt: true },
+    });
+    const alreadyReconciled = eligible.filter((split: { reconciledAt: Date | null }) => split.reconciledAt).length;
     const runId = randomUUID();
     const updated = await prisma.transactionSplit.updateMany({
-        where: { id: { in: splitIds }, accountId, transaction: { userId } },
+        where: {
+            id: { in: ids },
+            accountId,
+            transaction: { userId, status: 'COMPLETED', deletedAt: null },
+            ...(options?.allowReReconcile ? {} : { reconciledAt: null }),
+        },
         data: { reconciledAt: new Date(), statementRunId: runId },
     });
     const summary = await summarise(userId, accountId);
@@ -149,17 +210,19 @@ export async function completeReconciliation(
         difference = formatPaise(clearedPaise - statementPaise);
         balanced = clearedPaise === statementPaise;
     }
-    return { reconciled: updated.count, runId, summary, difference, balanced };
+    return { reconciled: updated.count, alreadyReconciled, runId, summary, difference, balanced };
 }
 
 export async function undoReconciliation(userId: string, accountId: number, splitIds: number[]): Promise<CompleteResult> {
     await assertOwned(userId, accountId);
+    const ids = validateSplitIds(splitIds);
     const updated = await prisma.transactionSplit.updateMany({
-        where: { id: { in: splitIds }, accountId, transaction: { userId } },
+        where: { id: { in: ids }, accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
         data: { reconciledAt: null, statementRunId: null },
     });
     return {
         reconciled: updated.count,
+        alreadyReconciled: 0,
         runId: '',
         summary: await summarise(userId, accountId),
         difference: null,
