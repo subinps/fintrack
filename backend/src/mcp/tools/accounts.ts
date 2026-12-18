@@ -280,7 +280,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
                 select: { units: true },
             });
-            const unitsBefore = Number(holding.units ?? 0) + legsBefore.reduce((sum, leg) => sum + Number(leg.units ?? 0), 0);
+            const unitsBefore = Number(holding.units ?? 0) + legsBefore.reduce((sum: number, leg: { units: unknown }) => sum + Number(leg.units ?? 0), 0);
             if (!buy && input.units > unitsBefore + 1e-9) {
                 throw new Error(`Cannot sell ${input.units} units of ${holding.name}: only ${unitsBefore} held.`);
             }
@@ -302,7 +302,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 select: { units: true },
             });
             // The account row holds the opening units; each completed trade records its delta on a split.
-            const unitsAfter = Number(holding.units ?? 0) + legs.reduce((sum, leg) => sum + Number(leg.units ?? 0), 0);
+            const unitsAfter = Number(holding.units ?? 0) + legs.reduce((sum: number, leg: { units: unknown }) => sum + Number(leg.units ?? 0), 0);
             return {
                 id: transaction.id,
                 date: transaction.date.toISOString().slice(0, 10),

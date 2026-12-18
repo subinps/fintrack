@@ -656,7 +656,7 @@ export function buildMcpServer(token: AuthenticatedToken, ip?: string, catalog?:
                 // Completing spends the existing lines too: allowlist them (H3).
                 assertMoneyOutAllowed(
                     token,
-                    (lines ?? existing.splits.map((split) => ({ accountId: split.accountId, amount: split.amount, name: split.account.name }))),
+                    (lines ?? existing.splits.map((split: { accountId: number; amount: bigint; account: { name: string } }) => ({ accountId: split.accountId, amount: split.amount, name: split.account.name }))),
                 );
                 const approved = await approveTransaction(input.id, userId, 'mcp');
                 return { id: approved.id, status: approved.status, description: approved.description, _summary: `completed ${approved.id}` };

@@ -5,7 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
 import { decryptSecretsAny, encryptSecrets } from '../services/automation';
-import { callProviderTurn, listAvailableProviderModels, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
+import { callProviderTurn, classifyChatModel, listAvailableProviderModels, probeProviderHealth, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
 import {
     executeUserMcpTool,
     listUserMcpTools,
@@ -207,6 +207,21 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
                 };
             }
         }
+        // Chat-model capability validation (P1-2): the active provider's
+        // chat and vision models must be chat-capable (embedding/TTS/etc.
+        // models are rejected instead of failing every later agent turn).
+        const activeProvider = parsed.data.provider;
+        const activeEntry = mergedEntries[activeProvider];
+        for (const [field, modelId] of [['model', activeEntry?.model], ['visionModel', activeEntry?.visionModel]] as const) {
+            if (!modelId) continue;
+            const verdict = classifyChatModel(activeProvider, modelId);
+            if (!verdict.chatCapable && verdict.confidence === 'known') {
+                return res.status(400).json({
+                    error: `The selected ${field === 'model' ? 'chat' : 'vision'} model is not chat-capable: ${verdict.reason}.`,
+                    code: 'MODEL_NOT_CHAT_CAPABLE',
+                });
+            }
+        }
         const payload = {
             ...parsed.data,
             entries: mergedEntries,
@@ -223,7 +238,20 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
                 aiConfigIv: secretsIv,
             },
         });
-        res.json({ data: redactAiSettingsForClient(payload, payload.updatedAt) });
+        // Health probe before READY (P1-2): a save is only READY when the
+        // provider actually answered; otherwise it is SAVED_UNVERIFIED.
+        const providerHealth = await probeProviderHealth({
+            provider: activeProvider,
+            apiKey: activeEntry?.apiKey,
+            model: activeEntry?.model,
+            visionModel: activeEntry?.visionModel,
+            baseUrl: activeEntry?.baseUrl,
+        }).catch(() => null);
+        res.json({
+            data: redactAiSettingsForClient(payload, payload.updatedAt),
+            status: providerHealth?.status === 'READY' ? 'READY' : 'SAVED_UNVERIFIED',
+            providerHealth,
+        });
     } catch (error) {
         res.status(500).json({ error: error instanceof Error ? error.message : 'Could not save AI settings' });
     }
@@ -265,16 +293,24 @@ router.post('/test', writeLimiter, async (req: AuthRequest, res) => {
 
     try {
         const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
-        const result = await callProviderTurn({
-            config: { ...parsed.data, apiKey },
-            messages: [{ role: 'user', content: 'Reply with OK only.' }],
-        });
+        const verdict = classifyChatModel(parsed.data.provider, parsed.data.model);
+        if (!verdict.chatCapable && verdict.confidence === 'known') {
+            return res.status(400).json({
+                error: `The selected model is not chat-capable: ${verdict.reason}.`,
+                code: 'MODEL_NOT_CHAT_CAPABLE',
+            });
+        }
+        const providerHealth = await probeProviderHealth({ ...parsed.data, apiKey });
+        if (providerHealth.status !== 'READY') {
+            return res.status(400).json({ error: providerHealth.detail, code: 'PROVIDER_UNREACHABLE', providerHealth });
+        }
         res.json({
             data: {
                 ok: true,
-                provider: result.provider,
-                model: result.model,
-                reply: result.text || 'OK',
+                provider: providerHealth.provider,
+                model: providerHealth.model,
+                reply: 'OK',
+                providerHealth,
             },
         });
     } catch (error) {

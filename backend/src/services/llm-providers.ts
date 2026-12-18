@@ -1013,3 +1013,96 @@ export async function listAvailableProviderModels(params: {
         };
     }
 }
+
+// ---------------------------------------------------------------------------
+// Chat-model capability validation + provider health probe (Browser P1-2)
+// ---------------------------------------------------------------------------
+
+export interface ChatModelVerdict {
+    chatCapable: boolean;
+    /** 'known' = matched a definite non-chat family; 'unknown' = could not confirm. */
+    confidence: 'known' | 'unknown';
+    reason?: string;
+}
+
+const NON_CHAT_PATTERNS: { pattern: RegExp; reason: string }[] = [
+    { pattern: /embedding|embed-/i, reason: 'embedding models cannot chat' },
+    { pattern: /text-to-speech|tts|speech/i, reason: 'speech models cannot chat' },
+    { pattern: /whisper|transcribe|asr/i, reason: 'transcription models cannot chat' },
+    { pattern: /realtime/i, reason: 'realtime audio models are not text chat models' },
+    { pattern: /dall-e|imagen|stable-diffusion|flux|midjourney/i, reason: 'image-generation models cannot chat' },
+    { pattern: /veo|sora|video/i, reason: 'video models cannot chat' },
+    { pattern: /moderation/i, reason: 'moderation models cannot chat' },
+    { pattern: /rerank/i, reason: 'reranking models cannot chat' },
+    { pattern: /aqa/i, reason: 'AQA models cannot chat' },
+    { pattern: /audio/i, reason: 'audio models are not text chat models' },
+];
+
+/**
+ * Classifies whether a model id can serve as a chat model. Definite non-chat
+ * families (embedding, TTS, transcription, image/video, moderation…) are
+ * rejected; anything else is 'unknown' and left to the live health probe.
+ */
+export function classifyChatModel(provider: LlmProviderId, modelId: string | undefined | null): ChatModelVerdict {
+    const id = (modelId ?? '').trim();
+    if (!id) return { chatCapable: false, confidence: 'known', reason: 'no model selected' };
+    for (const { pattern, reason } of NON_CHAT_PATTERNS) {
+        if (pattern.test(id)) return { chatCapable: false, confidence: 'known', reason };
+    }
+    if (provider === 'openai' && !/^(gpt-|o1|o3|o4|chatgpt-)/i.test(id)) {
+        return { chatCapable: false, confidence: 'unknown', reason: 'not a recognised OpenAI chat model family' };
+    }
+    return { chatCapable: true, confidence: 'unknown' };
+}
+
+export interface ProviderHealth {
+    status: 'READY' | 'UNVERIFIED' | 'UNREACHABLE';
+    provider: LlmProviderId;
+    model: string;
+    detail: string;
+    checkedAt: string;
+}
+
+/**
+ * Live health probe: one minimal chat turn against the provider. READY only
+ * when the provider actually answered; transport/auth failures report
+ * UNREACHABLE, and a missing key reports UNVERIFIED (nothing to probe with).
+ */
+export async function probeProviderHealth(
+    config: LlmProviderConfig,
+    fetchImpl?: FetchLike,
+): Promise<ProviderHealth> {
+    const checkedAt = new Date().toISOString();
+    const preset = PROVIDER_PRESETS.find((p) => p.id === config.provider);
+    const model = (config.model ?? '').trim() || preset?.defaultModel || '';
+    if (preset?.requiresApiKey && !config.apiKey) {
+        return { status: 'UNVERIFIED', provider: config.provider, model, detail: 'No API key configured', checkedAt };
+    }
+    const verdict = classifyChatModel(config.provider, model);
+    if (!verdict.chatCapable && verdict.confidence === 'known') {
+        return {
+            status: 'UNREACHABLE',
+            provider: config.provider,
+            model,
+            detail: `Model is not chat-capable: ${verdict.reason}`,
+            checkedAt,
+        };
+    }
+    try {
+        await callProviderTurn({
+            config,
+            messages: [{ role: 'user', content: 'Reply with OK only.' }],
+            tools: [],
+            fetchImpl,
+        });
+        return { status: 'READY', provider: config.provider, model, detail: 'Provider answered the probe', checkedAt };
+    } catch (error) {
+        return {
+            status: 'UNREACHABLE',
+            provider: config.provider,
+            model,
+            detail: error instanceof Error ? error.message : 'Provider probe failed',
+            checkedAt,
+        };
+    }
+}
