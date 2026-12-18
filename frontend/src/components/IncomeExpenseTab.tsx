@@ -1,3 +1,4 @@
+import { ChartA11y } from '@/components/system/ChartA11y';
 import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -162,7 +163,14 @@ export function IncomeExpenseTab() {
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[hsl(var(--chart-1))]" aria-hidden="true" />Net</span>
           </div>
         </div>
-        <div className="mt-3 h-[260px] w-full">
+        <ChartA11y
+          className="mt-3"
+          summary={`Bar chart of income against expenses across ${cashflow.length} months, with the net line. Total income ${formatINR(cashflow.reduce((sum, point) => sum + point.income, 0))}, total expenses ${formatINR(cashflow.reduce((sum, point) => sum + point.expense, 0))}.`}
+          caption="Monthly income, expenses and net"
+          columns={['Month', 'Income', 'Expenses', 'Net']}
+          rows={cashflow.map((point) => [point.label, formatINR(point.income), formatINR(point.expense), formatINR(point.net, { signed: true })])}
+        >
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="26%">
               {barGradientDefs({
@@ -197,6 +205,7 @@ export function IncomeExpenseTab() {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+        </ChartA11y>
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
