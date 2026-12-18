@@ -89,7 +89,7 @@ describe('SEC-18 follow-up: OAuth DCR hardening & /catalog production gating', (
             const unauthRoutes = await fetch(`${url}/api/catalog/routes`);
             assert.equal(unauthRoutes.status, 401);
 
-            const tok = jwt.sign({ id: 'u1', email: 'u1@example.com' }, process.env.JWT_SECRET, { expiresIn: '5m' });
+            const tok = jwt.sign({ id: 'u1', email: 'u1@example.com' , type: 'access' }, process.env.JWT_SECRET, { expiresIn: '5m' });
             const authRoutes = await fetch(`${url}/api/catalog/routes`, {
                 headers: { Authorization: `Bearer ${tok}` },
             });

@@ -26,7 +26,7 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
 
     it('rejects foreign accountIds on PATCH /:id/lines/:lineId', async () => {
         process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long';
-        const token = jwt.sign({ id: 'user-attacker', email: 'a@example.com' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const token = jwt.sign({ id: 'user-attacker', email: 'a@example.com' , type: 'access' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
         let updatedCalled = false;
 
         (prisma.budgetPlan as any).findUnique = async () => ({

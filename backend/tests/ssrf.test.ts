@@ -48,7 +48,7 @@ describe('SSRF protection (SEC-04)', () => {
 
     it('blocks private IP ranges, metadata hosts, and IPv4-mapped IPv6 on budget-plan webhook registration', async () => {
         process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long';
-        const token = jwt.sign({ id: 'u-1', email: 'u@example.com' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const token = jwt.sign({ id: 'u-1', email: 'u@example.com' , type: 'access' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
         (prisma.webhookEndpoint as any).findUnique = async () => null;
         (prisma.webhookEndpoint as any).create = async () => ({ id: 'wh-1', url: 'x', events: [] });
 

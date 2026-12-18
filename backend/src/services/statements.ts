@@ -62,29 +62,64 @@ const normaliseHeader = (value: string): string =>
         .replace(/\s+/g, ' ')
         .trim();
 
-/** Best-effort mapping from a file's header row to the columns we need. */
+/**
+ * Best-effort mapping from a file's header row to the columns we need.
+ *
+ * Matching is word-boundary aware and each column can be claimed only once.
+ * The previous substring match let the credit synonym 'cr' claim the
+ * "Description" column (des*cr*iption), so amounts were parsed out of the
+ * description text and a generic Date/Description/Amount CSV imported
+ * crore-scale entries. Short synonyms (cr, dr, id, amt, bal) therefore only
+ * match a whole header or a whole word inside it, never part of a word.
+ * Debit/credit are claimed before amount so "Credit Amount" maps to credit,
+ * not to the signed amount column.
+ */
 export function suggestMapping(headers: string[]): ColumnMapping {
     const normalised = headers.map(normaliseHeader);
+    const claimed = new Set<number>();
+
+    const matchesKey = (header: string, key: string): boolean => {
+        if (header === key) return true;
+        const words = header.split(' ');
+        if (!key.includes(' ')) return words.includes(key);
+        // Multi-word synonym: must appear as a whole phrase, not straddling words.
+        return ` ${header} `.includes(` ${key} `);
+    };
+
     const pick = (keys: string[]): string | undefined => {
         for (const key of keys) {
-            const exact = normalised.findIndex((header) => header === key);
-            if (exact >= 0) return headers[exact];
+            const exact = normalised.findIndex((header, index) => !claimed.has(index) && header === key);
+            if (exact >= 0) {
+                claimed.add(exact);
+                return headers[exact];
+            }
         }
         for (const key of keys) {
-            const partial = normalised.findIndex((header) => header.includes(key));
-            if (partial >= 0) return headers[partial];
+            const partial = normalised.findIndex((header, index) => !claimed.has(index) && matchesKey(header, key));
+            if (partial >= 0) {
+                claimed.add(partial);
+                return headers[partial];
+            }
         }
         return undefined;
     };
 
+    const date = pick(HEADER_SYNONYMS.date);
+    const description = pick(HEADER_SYNONYMS.description);
+    const debit = pick(HEADER_SYNONYMS.debit);
+    const credit = pick(HEADER_SYNONYMS.credit);
+    const amount = pick(HEADER_SYNONYMS.amount);
+    const balance = pick(HEADER_SYNONYMS.balance);
+    const externalId = pick(HEADER_SYNONYMS.externalId);
+
     const mapping: ColumnMapping = {
-        date: pick(HEADER_SYNONYMS.date) ?? headers[0] ?? '',
-        description: pick(HEADER_SYNONYMS.description) ?? headers[1] ?? '',
-        amount: pick(HEADER_SYNONYMS.amount),
-        debit: pick(HEADER_SYNONYMS.debit),
-        credit: pick(HEADER_SYNONYMS.credit),
-        balance: pick(HEADER_SYNONYMS.balance),
-        externalId: pick(HEADER_SYNONYMS.externalId),
+        date: date ?? headers[0] ?? '',
+        description: description ?? headers[1] ?? '',
+        amount,
+        debit,
+        credit,
+        balance,
+        externalId,
     };
     if (!mapping.amount && !mapping.debit && !mapping.credit) {
         mapping.amount = headers[2] ?? '';

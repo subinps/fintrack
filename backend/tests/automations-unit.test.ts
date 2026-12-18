@@ -21,7 +21,7 @@ describe('automations sweep tenant isolation (SEC-12)', () => {
     it('POST /api/automations/sweep scopes scheduled automations to the caller userId only', async () => {
         process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long';
         const attackerId = 'user-attacker';
-        const token = jwt.sign({ id: attackerId, email: 'attacker@example.com' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const token = jwt.sign({ id: attackerId, email: 'attacker@example.com' , type: 'access' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
 
         const capturedWheres: Array<Record<string, any>> = [];
         let victimTriggered = false;
