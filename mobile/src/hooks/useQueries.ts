@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Platform } from 'react-native';
 import api, { getRefreshToken } from '../lib/api';
+import { generateIdempotencyKey } from '../lib/idempotency';
+import * as SecureStore from '../lib/secureStore';
+import { enqueueOutbox } from '../services/outbox';
 import { minor, Paise } from '../lib/money';
 import { normalizeTransactionSource } from '../lib/transactionSources';
 import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from '../services/pushPreferences';
@@ -467,6 +470,10 @@ export interface TransactionInput {
   splits: TransactionSplitInput[];
   status?: 'COMPLETED' | 'DRAFT';
   tags?: string[];
+  /** Per-submission key (M44): minted by the entry screen so confirm-resends reuse it. */
+  idempotencyKey?: string;
+  /** Set after the user confirms a ₹10 lakh+ entry (H1). */
+  confirmLargeAmount?: boolean;
 }
 
 function transactionPayload(data: TransactionInput) {
@@ -475,6 +482,7 @@ function transactionPayload(data: TransactionInput) {
     date: typeof data.date === 'string' ? data.date : data.date.toISOString(),
     status: data.status ?? 'COMPLETED',
     tags: data.tags,
+    ...(data.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
     splits: data.splits.map((split) => ({
       accountId: split.accountId,
       amount: split.amount,
@@ -483,12 +491,44 @@ function transactionPayload(data: TransactionInput) {
   };
 }
 
+/** True when the request never got a response (offline, DNS, timeout) — the outbox case. */
+function isNetworkFailure(error: unknown): boolean {
+  const candidate = error as { response?: unknown; code?: string };
+  if (candidate?.response) return false;
+  return true;
+}
+
+async function isLocalMode(): Promise<boolean> {
+  return (await SecureStore.getItemAsync('app_mode').catch(() => null)) === 'local';
+}
+
 export function useAddTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: TransactionInput) => {
-      const res = await api.post('/transactions', transactionPayload(data));
-      return res.data;
+      const idempotencyKey = data.idempotencyKey ?? generateIdempotencyKey('tx');
+      const payload = transactionPayload(data);
+      try {
+        const res = await api.post('/transactions', payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        });
+        return res.data;
+      } catch (error) {
+        // H13: in server mode a network failure queues the entry on-device
+        // instead of losing it; the idempotency key makes replay safe even
+        // when the original request committed before timing out.
+        if (isNetworkFailure(error) && !(await isLocalMode())) {
+          await enqueueOutbox({
+            kind: 'transaction-create',
+            method: 'post',
+            url: '/transactions',
+            body: payload,
+            idempotencyKey,
+          });
+          return { queued: true, idempotencyKey };
+        }
+        throw error;
+      }
     },
     onSuccess: () => invalidateLedgerViews(queryClient),
   });
@@ -498,8 +538,26 @@ export function useEditTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: TransactionInput & { id: number }) => {
-      const res = await api.put(`/transactions/${data.id}`, transactionPayload(data));
-      return res.data;
+      const idempotencyKey = data.idempotencyKey ?? generateIdempotencyKey('tx');
+      const payload = transactionPayload(data);
+      try {
+        const res = await api.put(`/transactions/${data.id}`, payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        });
+        return res.data;
+      } catch (error) {
+        if (isNetworkFailure(error) && !(await isLocalMode())) {
+          await enqueueOutbox({
+            kind: 'transaction-update',
+            method: 'put',
+            url: `/transactions/${data.id}`,
+            body: payload,
+            idempotencyKey,
+          });
+          return { queued: true, idempotencyKey };
+        }
+        throw error;
+      }
     },
     onSuccess: () => invalidateLedgerViews(queryClient),
   });

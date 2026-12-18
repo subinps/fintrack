@@ -1,6 +1,7 @@
 import {
     AccountDoc,
     AccountType,
+    ApiError,
     CategoryDoc,
     Db,
     SplitDoc,
@@ -9,16 +10,34 @@ import {
     mutate,
     nextId,
     paise,
+    parseIntegerPaise,
     load,
 } from './store';
 import { canonicalSubType, defaultCategoryRows, featureFor, findCategoryDef, OPENING_BALANCE_ACCOUNT, OPENING_BALANCE_KEY, slugify } from '../../lib/categories';
 import { normalizeTransactionSource, transactionSourceLabel } from '../../lib/transactionSources';
 
-export class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-        super(message);
-        this.status = status;
+export { ApiError };
+
+/** ₹10 lakh in paise: entries at or above this need explicit confirmation (H1). */
+export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000;
+
+/**
+ * The local mirror of the server's large-amount guard (H1): a line at or
+ * above ₹10 lakh is rejected with 409 LARGE_AMOUNT_CONFIRMATION_REQUIRED
+ * unless the caller confirmed it, so an extra-digits slip cannot post silently.
+ */
+export function assertLargeAmountConfirmed(
+    lines: { amount: number }[],
+    confirmLargeAmount?: boolean,
+): void {
+    const maxAbs = lines.reduce((max, line) => Math.max(max, Math.abs(line.amount)), 0);
+    if (maxAbs >= LARGE_AMOUNT_THRESHOLD_PAISE && confirmLargeAmount !== true) {
+        throw new ApiError(
+            409,
+            'This entry moves ₹10 lakh or more. Confirm the amount to record it.',
+            'LARGE_AMOUNT_CONFIRMATION_REQUIRED',
+            { amountPaise: String(maxAbs), thresholdPaise: String(LARGE_AMOUNT_THRESHOLD_PAISE) },
+        );
     }
 }
 
@@ -329,17 +348,36 @@ function resolveLocalTransactionDate(rawInput?: string | null, existingIso?: str
 
 function postTransaction(
     data: Db,
-    input: { description: string; date: string; status?: 'COMPLETED' | 'DRAFT'; tags?: string[]; source?: string; sourceId?: string | null },
+    input: {
+        description: string;
+        date: string;
+        status?: 'COMPLETED' | 'DRAFT';
+        tags?: string[];
+        source?: string;
+        sourceId?: string | null;
+        idempotencyKey?: string | null;
+    },
     lines: { accountId: number; amount: number; units?: number | null }[],
+    opts?: { confirmLargeAmount?: boolean },
 ) {
-    if (lines.length < 2) throw new ApiError(400, 'A transaction needs at least two lines');
-    const total = lines.reduce((sum, line) => sum + money(line.amount), 0);
-    if (total !== 0) throw new ApiError(400, 'Transaction is not balanced');
+    // Validate everything before touching `data` (H12): a rejected post must
+    // leave the ledger exactly as it was. mutate()'s snapshot is the backstop.
+    if (lines.length < 2) throw new ApiError(400, 'A transaction needs at least two lines', 'INVALID_SPLIT');
+    const amounts = lines.map((line) => parseIntegerPaise(line.amount));
+    if (amounts.every((amount) => amount === 0)) {
+        throw new ApiError(400, 'Transaction splits cannot all be zero', 'INVALID_SPLIT');
+    }
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    if (total !== 0) throw new ApiError(400, 'Transaction splits must sum to zero', 'UNBALANCED_TRANSACTION');
     for (const line of lines) {
         if (!data.accounts.some((account) => account.id === line.accountId)) {
-            throw new ApiError(400, 'Transaction line refers to an unknown account');
+            throw new ApiError(400, 'Transaction line refers to an unknown account', 'ACCOUNT_NOT_FOUND');
         }
     }
+    assertLargeAmountConfirmed(
+        amounts.map((amount) => ({ amount })),
+        opts?.confirmLargeAmount,
+    );
     const now = new Date().toISOString();
     const transaction: TransactionDoc = {
         id: nextId(data, 'transaction'),
@@ -349,6 +387,7 @@ function postTransaction(
         tags: (input.tags ?? []).map((tag) => String(tag).trim()).filter(Boolean),
         source: normalizeTransactionSource(input.source ?? 'MANUAL'),
         sourceId: input.sourceId ?? null,
+        idempotencyKey: input.idempotencyKey ?? null,
         createdAt: now,
         updatedAt: now,
     };
@@ -436,6 +475,8 @@ export async function createAccount(body: Record<string, unknown>) {
     const type = ensureType(body.type);
     return mutate((data) => {
         const opening = openingBalanceToPaise(body.openingBalance);
+        // Opening balances distort everything downstream when mistyped (H1 matrix).
+        assertLargeAmountConfirmed([{ amount: opening }], body.confirmLargeAmount === true);
         const dueDay = body.dueDay === undefined || body.dueDay === null || body.dueDay === '' ? null : Number(body.dueDay);
         const statementDay = body.statementDay === undefined || body.statementDay === null || body.statementDay === '' ? null : Number(body.statementDay);
         const loanPrincipalPaise = optionalRupeesToPaise(body.loanPrincipal);
@@ -499,6 +540,7 @@ export async function createAccount(body: Record<string, unknown>) {
                         { accountId: account.id, amount: opening, units: account.units ?? null },
                         { accountId: equity.id, amount: -opening },
                     ],
+                    { confirmLargeAmount: true },
                 );
             } else if (type === 'LIABILITY') {
                 const equity = openingBalanceAccount(data, account.id);
@@ -509,6 +551,7 @@ export async function createAccount(body: Record<string, unknown>) {
                         { accountId: account.id, amount: -Math.abs(opening) },
                         { accountId: equity.id, amount: Math.abs(opening) },
                     ],
+                    { confirmLargeAmount: true },
                 );
             }
         }
@@ -812,20 +855,48 @@ interface SplitInput {
     units?: string | number | null;
 }
 
+/**
+ * API-shaped split parsing mirroring the server contract (M48): integer-paise
+ * amounts only, positive whole-number account ids, machine-readable codes.
+ * `"12.50"` / `"abc"` are 400 INVALID_SPLIT, never rounded or zeroed.
+ */
 function parseLines(splits: SplitInput[]) {
-    if (!Array.isArray(splits) || splits.length < 2) throw new ApiError(400, 'A transaction needs at least two lines');
+    if (!Array.isArray(splits) || splits.length < 2) {
+        throw new ApiError(400, 'A transaction needs at least two lines', 'INVALID_SPLIT');
+    }
     return splits.map((split) => {
-        if (!split || split.accountId === undefined) throw new ApiError(400, 'Every line needs an account');
+        if (!split || split.accountId === undefined) {
+            throw new ApiError(400, 'Every split needs an accountId that is a positive whole number', 'INVALID_SPLIT');
+        }
+        const accountId = Number(split.accountId);
+        if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+            throw new ApiError(400, 'Every split needs an accountId that is a positive whole number', 'INVALID_SPLIT');
+        }
+        const units =
+            split.units === null || split.units === undefined || split.units === '' ? null : Number(split.units);
+        if (units !== null && !Number.isFinite(units)) {
+            throw new ApiError(400, 'Split units must be a number', 'INVALID_SPLIT');
+        }
         return {
-            accountId: Number(split.accountId),
-            amount: money(split.amount),
-            units: split.units === null || split.units === undefined || split.units === '' ? null : Number(split.units),
+            accountId,
+            amount: parseIntegerPaise(split.amount),
+            units,
         };
     });
 }
 
 export async function createTransaction(body: Record<string, unknown>) {
     return mutate((data) => {
+        // M44: a retry carrying the same idempotency key returns the original
+        // transaction instead of posting a duplicate.
+        const idempotencyKey =
+            typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+                ? body.idempotencyKey.trim().slice(0, 200)
+                : null;
+        if (idempotencyKey) {
+            const existing = data.transactions.find((row) => row.idempotencyKey === idempotencyKey);
+            if (existing) return serializeTransaction(data, existing);
+        }
         const transaction = postTransaction(
             data,
             {
@@ -834,8 +905,10 @@ export async function createTransaction(body: Record<string, unknown>) {
                 status: body.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
                 tags: Array.isArray(body.tags) ? (body.tags as string[]) : [],
                 source: normalizeTransactionSource(body.source ? String(body.source) : 'MANUAL'),
+                idempotencyKey,
             },
             parseLines((body.splits ?? []) as SplitInput[]),
+            { confirmLargeAmount: body.confirmLargeAmount === true },
         );
         return serializeTransaction(data, transaction);
     });
@@ -844,8 +917,28 @@ export async function createTransaction(body: Record<string, unknown>) {
 export async function updateTransaction(id: number, body: Record<string, unknown>) {
     return mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
-        if (!transaction) throw new ApiError(404, 'Transaction not found');
-        if (transaction.status === 'VOIDED') throw new ApiError(409, 'Restore this transaction before editing it');
+        if (!transaction) throw new ApiError(404, 'Transaction not found', 'TRANSACTION_NOT_FOUND');
+        if (transaction.status === 'VOIDED') {
+            throw new ApiError(409, 'A voided transaction cannot be edited. Restore it first.', 'TRANSACTION_VOIDED');
+        }
+        // Validate replacement lines fully BEFORE mutating anything (H12):
+        // previously description/splits were overwritten first and the
+        // zero-sum check ran last, so a rejected edit corrupted the ledger.
+        let lines: ReturnType<typeof parseLines> | null = null;
+        if (Array.isArray(body.splits)) {
+            lines = parseLines(body.splits as SplitInput[]);
+            if (lines.every((line) => line.amount === 0)) {
+                throw new ApiError(400, 'Transaction splits cannot all be zero', 'INVALID_SPLIT');
+            }
+            for (const line of lines) {
+                if (!data.accounts.some((account) => account.id === line.accountId)) {
+                    throw new ApiError(400, 'Transaction line refers to an unknown account', 'ACCOUNT_NOT_FOUND');
+                }
+            }
+            const total = lines.reduce((sum, line) => sum + line.amount, 0);
+            if (total !== 0) throw new ApiError(400, 'Transaction splits must sum to zero', 'UNBALANCED_TRANSACTION');
+            assertLargeAmountConfirmed(lines, body.confirmLargeAmount === true);
+        }
         const prevSnap = captureLocalSnapshot(data, transaction);
         if (body.description !== undefined) transaction.description = String(body.description).trim() || 'Transaction';
         if (body.date !== undefined) {
@@ -853,15 +946,11 @@ export async function updateTransaction(id: number, body: Record<string, unknown
         }
         if (body.status === 'DRAFT' || body.status === 'COMPLETED') transaction.status = body.status;
         if (Array.isArray(body.tags)) transaction.tags = (body.tags as string[]).map((tag) => String(tag).trim()).filter(Boolean);
-        if (Array.isArray(body.splits)) {
-            const lines = parseLines(body.splits as SplitInput[]);
+        if (lines) {
             data.splits = data.splits.filter((split) => split.transactionId !== id);
             for (const line of lines) {
-                if (!data.accounts.some((account) => account.id === line.accountId)) throw new ApiError(400, 'Transaction line refers to an unknown account');
                 data.splits.push({ id: nextId(data, 'split'), transactionId: id, accountId: line.accountId, amount: line.amount, units: line.units });
             }
-            const total = lines.reduce((sum, line) => sum + line.amount, 0);
-            if (total !== 0) throw new ApiError(400, 'Transaction is not balanced');
         }
         transaction.updatedAt = new Date().toISOString();
         const nextSnap = captureLocalSnapshot(data, transaction);
@@ -1099,10 +1188,11 @@ export async function postTransfer(
     description: string,
     source = 'TRANSFER',
     sourceId: string | null = null,
+    opts?: { confirmLargeAmount?: boolean },
 ) {
     return mutate((data) => {
         if (!data.accounts.some((account) => account.id === fromAccountId) || !data.accounts.some((account) => account.id === toAccountId)) {
-            throw new ApiError(400, 'Unknown account');
+            throw new ApiError(400, 'Unknown account', 'ACCOUNT_NOT_FOUND');
         }
         const transaction = postTransaction(
             data,
@@ -1111,18 +1201,25 @@ export async function postTransfer(
                 { accountId: fromAccountId, amount: -Math.abs(amount) },
                 { accountId: toAccountId, amount: Math.abs(amount) },
             ],
+            opts,
         );
         return serializeTransaction(data, transaction);
     });
 }
 
-/** Post a balanced transaction from another module (recurring, splits, automation). */
+/**
+ * Post a balanced transaction from another module (recurring, splits, imports).
+ * Callers whose amount was already confirmed at a human decision point
+ * (template creation, expense entry, import preview) pass
+ * `confirmLargeAmount: true`; the H1 guard otherwise applies here too.
+ */
 export function postLines(
     data: Db,
     input: { description: string; date: string; tags?: string[]; source?: string; sourceId?: string | null; status?: 'COMPLETED' | 'DRAFT' },
     lines: { accountId: number; amount: number }[],
+    opts?: { confirmLargeAmount?: boolean },
 ) {
-    const transaction = postTransaction(data, input, lines);
+    const transaction = postTransaction(data, input, lines, opts);
     return serializeTransaction(data, transaction);
 }
 

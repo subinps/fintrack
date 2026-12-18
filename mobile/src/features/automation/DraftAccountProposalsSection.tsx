@@ -13,6 +13,7 @@ import {
 } from '../../design-system';
 import { alpha, radius, space } from '../../design-system/tokens';
 import api from '../../lib/api';
+import { generateIdempotencyKey } from '../../lib/idempotency';
 import { accountCategoryKind } from '../../lib/categories';
 import { relativeDay } from '../../lib/format';
 import { errorMessage } from '../../lib/notify';
@@ -100,7 +101,9 @@ function ProposalCard({
           return created as Account;
         },
         createDraftTransaction: async (txPayload) => {
-          const created = await api.post('/transactions', txPayload);
+          const created = await api.post('/transactions', txPayload, {
+            headers: { 'Idempotency-Key': generateIdempotencyKey('draft') },
+          });
           return created.data;
         },
       });
@@ -277,7 +280,9 @@ export function DraftAccountProposalsSection({
         selectedAccount: account,
         existingAccounts: accounts,
         createDraftTransaction: async (txPayload) => {
-          const created = await api.post('/transactions', txPayload);
+          const created = await api.post('/transactions', txPayload, {
+            headers: { 'Idempotency-Key': generateIdempotencyKey('draft') },
+          });
           return created.data;
         },
       });

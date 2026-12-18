@@ -325,13 +325,13 @@ The panel shows the read and write tool counts and generates a copy-ready client
 The Expo app under `mobile/` is a real client, not a shim:
 
 - Sign in against the same API, with a server URL override for self-hosted instances.
-- **Two modes, chosen at first launch.** *Local mode* keeps the whole ledger in an on-device SQLite database (expo-sqlite) and never talks to a server: it works fully offline, and the data lives only on that phone until you export it (Settings → Backups) and import it into a server account. *Server mode* is online-first against your instance: reads come from the server, and writes made while offline are queued on the device and sent when the connection returns, so an entry recorded on a train still lands — but the server copy is the source of truth, and a queued write is not visible on your other devices until it syncs.
-- **Biometric unlock** on top of the stored session.
+- **Two modes, chosen at first launch**: *local mode* keeps the whole ledger in an encrypted on-device SQLite database (expo-sqlite + SQLCipher) and never talks to a server; *server mode* is a client of the API with an offline outbox — writes made without a connection are queued on the phone with idempotency keys and sent when the connection returns, and reads fall back to a persisted cache. Signing into a server account from local mode offers to import the on-device ledger; it is never uploaded silently.
+- **Biometric unlock** on top of the stored session, with an optional relock grace period and a biometrics-only (no passcode fallback) setting. Native tokens live in the device secure store (Keychain/Keystore); the Expo **web** target falls back to `sessionStorage`, which any page script can read — treat web as a convenience surface, not the secure one.
 - **Notification capture**: bank and UPI notifications are captured, parsed, and turned into draft transactions.
 - **AI parsing & assistant**: bring-your-own-key integration (Gemini, OpenAI, Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) parses bank/UPI notifications or screenshots and drafts structured entries.
 - Tabs for Overview, Accounts, Transactions, Investments, Debts, Plan and Settings.
 
-In local mode the SQLite database lives only on the device: dropping and reinstalling the app loses that ledger unless you exported it first, and there is no account to recover it from. In server mode, user-configured AI provider settings are synced per user, encrypted at rest.
+The local SQLite database lives only on the device, while user-configured AI provider settings are synced per user encrypted at rest when signed in. Dropping and reinstalling the app loses local-mode data that was never exported — export a backup from Settings → Backups to move it.
 
 ## Testing
 

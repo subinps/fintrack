@@ -118,20 +118,46 @@ async function promoteRedirectedBase(canonicalBase: string): Promise<void> {
     }
 }
 
-// Flag to prevent multiple refresh attempts
-let isRefreshing = false;
-let failedQueue: { resolve: (token: string) => void; reject: (error: Error) => void }[] = [];
+/**
+ * Dedicated HTTP client for token refresh. Exported so tests can attach a
+ * fake adapter without touching the main client's interceptors (M50).
+ */
+export const refreshHttp = axios.create({ timeout: 15_000 });
 
-const processQueue = (error: Error | null, token: string | null = null) => {
-    failedQueue.forEach((prom) => {
-        if (error) {
-            prom.reject(error);
-        } else {
-            prom.resolve(token!);
+/** Decode a JWT's `exp` (seconds since epoch) without verifying it — expiry checks only. */
+export function decodeJwtExp(token: string | null | undefined): number | null {
+    if (!token) return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    try {
+        const payload = JSON.parse(base64UrlDecode(parts[1])) as { exp?: unknown };
+        return typeof payload.exp === 'number' ? payload.exp : null;
+    } catch {
+        return null;
+    }
+}
+
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Minimal base64url decoder (Hermes has no Buffer; atob availability varies). */
+function base64UrlDecode(input: string): string {
+    const base64 = input.replace(/-/g, '+').replace(/_/g, '/');
+    let output = '';
+    let buffer = 0;
+    let bits = 0;
+    for (const char of base64) {
+        if (char === '=') break;
+        const value = BASE64_ALPHABET.indexOf(char);
+        if (value < 0) throw new Error('Invalid base64');
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            output += String.fromCharCode((buffer >> bits) & 0xff);
         }
-    });
-    failedQueue = [];
-};
+    }
+    return output;
+}
 
 // Token management functions
 export const getAccessToken = async () => SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
@@ -177,6 +203,8 @@ export function getClientDeviceName(): string | null {
 }
 
 export const setTokens = async (accessToken: string, refreshToken: string) => {
+    // A fresh session re-arms the one-shot session-expired handler.
+    sessionEndInFlight = null;
     await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
 };
@@ -194,13 +222,20 @@ export function setSessionExpiredHandler(handler: (() => void) | null): void {
     sessionExpiredHandler = handler;
 }
 
-async function endSession(): Promise<void> {
-    await clearTokens();
-    try {
-        sessionExpiredHandler?.();
-    } catch {
-        // Never let the sign-out handler hide the original 401.
-    }
+let sessionEndInFlight: Promise<void> | null = null;
+
+/** End the session exactly once per session, even when several requests fail together. */
+function endSession(): Promise<void> {
+    if (sessionEndInFlight) return sessionEndInFlight;
+    sessionEndInFlight = (async () => {
+        await clearTokens();
+        try {
+            sessionExpiredHandler?.();
+        } catch {
+            // Never let the sign-out handler hide the original 401.
+        }
+    })();
+    return sessionEndInFlight;
 }
 
 // Request interceptor to add auth token and dynamic baseURL
@@ -285,6 +320,17 @@ api.interceptors.response.use(
             }
         }
 
+        // M2: access tokens carry a token-version claim; password change/reset,
+        // suspension and logout revoke them immediately (401 TOKEN_REVOKED).
+        // Treat it like any 401 — one refresh attempt — but if the replayed
+        // request is revoked again, the session is over: end it instead of
+        // looping or leaving a zombie signed-in UI.
+        const errorCodeValue = (error.response?.data as { code?: string } | undefined)?.code;
+        if (error.response?.status === 401 && errorCodeValue === 'TOKEN_REVOKED' && originalRequest._retry) {
+            await endSession();
+            return Promise.reject(error);
+        }
+
         // If error is 401 and we haven't already retried
         if (error.response?.status === 401 && !originalRequest._retry) {
             // Never refresh or wipe an active session when an unauthenticated auth endpoint returns 401.
@@ -301,91 +347,129 @@ api.interceptors.response.use(
                 return Promise.reject(error);
             }
 
-            if (isRefreshing) {
-                // Wait for the refresh to complete
-                return new Promise((resolve, reject) => {
-                    failedQueue.push({ resolve, reject });
-                })
-                    .then((token) => {
-                        originalRequest.headers.Authorization = `Bearer ${token}`;
-                        return api(originalRequest);
-                    })
-                    .catch((err) => Promise.reject(err));
-            }
-
             originalRequest._retry = true;
-            isRefreshing = true;
-
-            const refreshToken = await getRefreshToken();
-            if (!refreshToken) {
-                await endSession();
-                isRefreshing = false;
-                return Promise.reject(error);
-            }
-
             try {
-                let baseUrl = await getApiBaseUrl();
-                const deviceName = getClientDeviceName();
-                const refreshHeaders = deviceName
-                    ? { 'X-Device-Name': deviceName, 'X-App-Platform': 'mobile' }
-                    : undefined;
-
-                let response;
-                try {
-                    response = await axios.post(
-                        `${baseUrl}/auth/refresh`,
-                        { refreshToken },
-                        {
-                            timeout: 15_000,
-                            headers: refreshHeaders,
-                        }
-                    );
-                } catch (postErr) {
-                    const postAxiosErr = postErr as AxiosError;
-                    const respUrl = (postAxiosErr.response?.request as { responseURL?: string } | undefined)?.responseURL;
-                    const canonical =
-                        postAxiosErr.response?.status === 404
-                            ? resolveRedirectedApiBaseUrl(baseUrl, '/auth/refresh', respUrl)
-                            : null;
-                    if (!canonical) throw postErr;
-                    await promoteRedirectedBase(canonical);
-                    baseUrl = canonical;
-                    response = await axios.post(
-                        `${baseUrl}/auth/refresh`,
-                        { refreshToken },
-                        {
-                            timeout: 15_000,
-                            headers: refreshHeaders,
-                        }
-                    );
-                }
-
-                const { accessToken, refreshToken: rotatedRefreshToken } = response.data;
-                await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
-                // The backend may rotate refresh tokens; persist it when it does.
-                if (rotatedRefreshToken) {
-                    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, rotatedRefreshToken);
-                }
-
-                processQueue(null, accessToken);
+                // Single-flight: concurrent 401s share one refresh, then each
+                // replays its own original request once.
+                const accessToken = await refreshAccessToken();
                 originalRequest.headers.Authorization = `Bearer ${accessToken}`;
                 return api(originalRequest);
             } catch (refreshError) {
                 const refreshStatus = (refreshError as AxiosError)?.response?.status;
-                processQueue(refreshError as Error, null);
-                // Only end the session when the server explicitly rejects the refresh token (401/403).
-                // Network drops, timeouts, or 5xx/429 during background wake/share must never wipe tokens.
                 if (refreshStatus === 401 || refreshStatus === 403) {
-                    await endSession();
+                    // The server explicitly rejected the refresh token; the
+                    // session has ended and that is the error worth surfacing.
+                    return Promise.reject(refreshError);
                 }
-                return Promise.reject(refreshError);
-            } finally {
-                isRefreshing = false;
+                // M50: refresh failed for network/5xx reasons — preserve the
+                // ORIGINAL error so the user sees "you're offline"-shaped
+                // feedback instead of a confusing refresh failure, and keep
+                // the stored tokens (refreshAccessToken only ends the session
+                // on explicit 401/403).
+                return Promise.reject(error);
             }
         }
 
         return Promise.reject(error);
     }
 );
+
+let refreshInFlight: Promise<string> | null = null;
+
+/**
+ * Refresh the access token, single-flight: concurrent callers share one
+ * /auth/refresh round trip. Rotated refresh tokens are persisted. The
+ * session ends only when the server explicitly rejects the refresh token
+ * (401/403) or none is stored; network drops, timeouts and 5xx/429 reject
+ * without touching stored tokens.
+ */
+export function refreshAccessToken(): Promise<string> {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async () => {
+        const refreshToken = await getRefreshToken();
+        if (!refreshToken) {
+            await endSession();
+            throw new Error('No refresh token stored');
+        }
+        try {
+            let baseUrl = await getApiBaseUrl();
+            const deviceName = getClientDeviceName();
+            const refreshHeaders = deviceName
+                ? { 'X-Device-Name': deviceName, 'X-App-Platform': 'mobile' }
+                : undefined;
+
+            let response;
+            try {
+                response = await refreshHttp.post(`${baseUrl}/auth/refresh`, { refreshToken }, { headers: refreshHeaders });
+            } catch (postErr) {
+                const postAxiosErr = postErr as AxiosError;
+                const respUrl = (postAxiosErr.response?.request as { responseURL?: string } | undefined)?.responseURL;
+                const canonical =
+                    postAxiosErr.response?.status === 404
+                        ? resolveRedirectedApiBaseUrl(baseUrl, '/auth/refresh', respUrl)
+                        : null;
+                if (!canonical) throw postErr;
+                await promoteRedirectedBase(canonical);
+                baseUrl = canonical;
+                response = await refreshHttp.post(`${baseUrl}/auth/refresh`, { refreshToken }, { headers: refreshHeaders });
+            }
+
+            const { accessToken, refreshToken: rotatedRefreshToken } = response.data;
+            await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
+            // M1: Bearer refresh rotates — every /auth/refresh response carries
+            // a NEW refreshToken and the presented one is single-use (30s
+            // grace for in-flight retries). Persist the rotated token before
+            // any replay so the next refresh presents the current one; the
+            // single-flight above keeps concurrent 401s from racing the
+            // rotation. Older servers omit the field — keep the stored token.
+            if (rotatedRefreshToken) {
+                await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, rotatedRefreshToken);
+            }
+            return accessToken as string;
+        } catch (refreshError) {
+            const refreshStatus = (refreshError as AxiosError)?.response?.status;
+            // 401/403 covers REFRESH_TOKEN_REUSE (rotated-out token replayed
+            // past grace — the family is revoked server-side) and
+            // TOKEN_REVOKED: the session is over either way.
+            if (refreshStatus === 401 || refreshStatus === 403) {
+                await endSession();
+            }
+            throw refreshError;
+        }
+    })();
+    refreshInFlight.catch(() => undefined).finally(() => {
+        refreshInFlight = null;
+    });
+    return refreshInFlight;
+}
+
+/**
+ * Foreground/startup refresh check (M50): if the stored access token expires
+ * within `thresholdSeconds` (or is already gone while a refresh token
+ * exists), refresh it now. Offline failures are swallowed — the caller keeps
+ * the existing session and the interceptor will retry on the next 401.
+ * Returns the usable access token, or null when no refresh happened.
+ */
+export async function refreshIfExpiringSoon(thresholdSeconds = 60): Promise<string | null> {
+    const mode = await SecureStore.getItemAsync('app_mode').catch(() => null);
+    if (mode === 'local') return null;
+    const accessToken = await getAccessToken().catch(() => null);
+    if (accessToken) {
+        const exp = decodeJwtExp(accessToken);
+        if (exp !== null && exp * 1000 - Date.now() > thresholdSeconds * 1000) {
+            return accessToken;
+        }
+        if (exp === null) return accessToken;
+    } else {
+        const refreshToken = await getRefreshToken().catch(() => null);
+        if (!refreshToken) return null;
+    }
+    try {
+        return await refreshAccessToken();
+    } catch {
+        // Offline or server hiccup: stay signed in with what we have.
+        return null;
+    }
+}
 
 export default api;

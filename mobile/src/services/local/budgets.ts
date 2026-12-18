@@ -11,7 +11,7 @@ import {
     paise,
     load,
 } from './store';
-import { ApiError, accountBalance, postTransfer } from './ledger';
+import { ApiError, accountBalance, assertLargeAmountConfirmed, postTransfer } from './ledger';
 import { createRecurringRule } from './recurring';
 
 export type Pace = 'ON_TRACK' | 'WATCH' | 'OVER';
@@ -803,8 +803,11 @@ export async function contributeToGoal(id: string, body: Record<string, unknown>
     const fromAccountId = body.fromAccountId === undefined || body.fromAccountId === null ? null : Number(body.fromAccountId);
     const goal = await load().then((data) => data.goals.find((row) => row.id === id));
     if (!goal) throw new ApiError(404, 'Goal not found');
+    assertLargeAmountConfirmed([{ amount }], body.confirmLargeAmount === true);
     if (fromAccountId !== null && goal.linkedAccountId) {
-        await postTransfer(fromAccountId, goal.linkedAccountId, amount, `Saved towards ${goal.name}`, 'GOAL', goal.id);
+        await postTransfer(fromAccountId, goal.linkedAccountId, amount, `Saved towards ${goal.name}`, 'GOAL', goal.id, {
+            confirmLargeAmount: body.confirmLargeAmount === true,
+        });
     }
     return mutate((data) => {
         const row = data.goals.find((item) => item.id === id);
@@ -825,6 +828,7 @@ export async function autoContributeToGoal(id: string, body: Record<string, unkn
     if (!data.accounts.some((account) => account.id === fromAccountId)) throw new ApiError(400, 'Unknown account');
     const target = goal.linkedAccountId ?? fromAccountId;
     const rule = await createRecurringRule({
+        confirmLargeAmount: body.confirmLargeAmount === true,
         name: `Goal: ${goal.name}`,
         rrule: `FREQ=MONTHLY;BYMONTHDAY=${dayOfMonth}`,
         startDate: new Date().toISOString().slice(0, 10),
