@@ -26,11 +26,11 @@ async function promote(user: TestUser): Promise<void> {
     await prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
 }
 
-async function stepUp(user: TestUser): Promise<string> {
+async function stepUp(user: TestUser, action: string, targetId?: string): Promise<string> {
     const response = await api<{ stepUpToken: string }>('/api/admin/step-up', {
         method: 'POST',
         token: user.token,
-        body: { password: user.password },
+        body: { password: user.password, action, targetId },
     });
     assert.equal(response.status, 200, `step-up failed: ${JSON.stringify(response.body)}`);
     return response.body.stepUpToken;
@@ -162,6 +162,7 @@ describe('admin panel: authorization, audit trail and safety rails', () => {
         const suspend = await api(`/api/admin/users/${member.id}/suspend`, {
             method: 'POST',
             token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.suspend', member.id) },
             body: { reason: 'chargeback investigation' },
         });
         assert.equal(suspend.status, 200);
@@ -184,7 +185,7 @@ describe('admin panel: authorization, audit trail and safety rails', () => {
 
         const reactivate = await api(`/api/admin/users/${member.id}/reactivate`, {
             method: 'POST',
-token: <redacted>
+token: admin.token,
             headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.reactivate', member.id) },
         });
         assert.equal(reactivate.status, 200);
@@ -204,7 +205,7 @@ token: <redacted>
     it('refuses self-suspension, self-deletion and deleting another admin', async () => {
         const self = await api(`/api/admin/users/${admin.id}/suspend`, {
             method: 'POST',
-token: <redacted>
+token: admin.token,
             headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.suspend', admin.id) },
         });
         assert.equal(self.status, 400);
@@ -229,8 +230,11 @@ token: <redacted>
     });
 
     it('never leaves the deployment without an admin', async () => {
+        // Other suites may have promoted admins in the shared test DB; make
+        // this admin the only one so the LAST_ADMIN guard is what answers.
+        await prisma.user.updateMany({ where: { role: 'ADMIN', id: { not: admin.id } }, data: { role: 'USER' } });
         const otherAdmins = await prisma.user.count({ where: { role: 'ADMIN', id: { not: admin.id } } });
-        assert.equal(otherAdmins, 0, 'assumes this file runs after the demotion above');
+        assert.equal(otherAdmins, 0);
 
         const demoteSelf = await api(`/api/admin/users/${admin.id}/role`, {
             method: 'POST',
@@ -243,7 +247,7 @@ token: <redacted>
 
         const suspendSelf = await api(`/api/admin/users/${admin.id}/suspend`, {
             method: 'POST',
-token: <redacted>
+token: admin.token,
             headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.suspend', admin.id) },
         });
         assert.equal(suspendSelf.status, 400);
@@ -409,6 +413,7 @@ token: <redacted>
         const verifyRes = await api<{ ok: boolean; isVerified: boolean }>(`/api/admin/users/${member.id}/verify`, {
             method: 'POST',
             token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.verify', member.id) },
         });
         assert.equal(verifyRes.status, 200);
         assert.equal(verifyRes.body.isVerified, true);
@@ -416,6 +421,7 @@ token: <redacted>
         const pauseAuto = await api<{ ok: boolean; automationPaused: boolean }>(`/api/admin/users/${member.id}/automations`, {
             method: 'POST',
             token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.automations_toggle', member.id) },
             body: { paused: true },
         });
         assert.equal(pauseAuto.status, 200);
@@ -424,6 +430,7 @@ token: <redacted>
         const unpauseAuto = await api<{ ok: boolean; automationPaused: boolean }>(`/api/admin/users/${member.id}/automations`, {
             method: 'POST',
             token: admin.token,
+            headers: { 'X-Admin-Step-Up': await stepUp(admin, 'user.automations_toggle', member.id) },
             body: { paused: false },
         });
         assert.equal(unpauseAuto.status, 200);

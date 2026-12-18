@@ -133,13 +133,17 @@ describe('Express async error & auth hardening (SEC-20)', () => {
             assert.ok(deletedWhere, 'expected session revocation when changing password');
             assert.equal(deletedWhere.userId, 'u-pwd');
 
+            // M2: the change bumped the token version, so the original token
+            // is revoked at the auth layer and never reaches the limiter.
+            // Re-mint at the new version to exercise the limiter itself.
+            const freshToken = jwt.sign({ id: 'u-pwd', email: 'u@example.com', type: 'access', tv: 1 }, process.env.JWT_SECRET, { algorithm: 'HS256' });
             let hitRateLimit = false;
             for (let i = 0; i < 25; i += 1) {
                 const res = await fetch(`http://127.0.0.1:${port}/api/auth/change-password`, {
                     method: 'POST',
                     headers: {
                         'content-type': 'application/json',
-                        authorization: `Bearer ${token}`,
+                        authorization: `Bearer ${freshToken}`,
                     },
                     body: JSON.stringify({ currentPassword: 'WrongPassword!', newPassword: 'NewPassword456!' }),
                 });

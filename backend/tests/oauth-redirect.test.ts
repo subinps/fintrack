@@ -43,6 +43,12 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
         process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret';
     });
 
+    const pkce = () => {
+        const verifier = crypto.randomBytes(32).toString('base64url');
+        const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+        return `&code_challenge=${challenge}&code_challenge_method=S256`;
+    };
+
     it('rejects exp://, exps://, localhost, and arbitrary fyndmoney:// paths in production unless opted in', async () => {
         process.env.NODE_ENV = 'production';
         process.env.APP_URL = 'https://app.fynd.money';
@@ -62,7 +68,7 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
         ];
 
         for (const target of blockedTargets) {
-            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}`, {
+            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}${pkce()}`, {
                 redirect: 'manual',
             });
             assert.equal(res.status, 400, `Expected 400 in production for ${target}, got ${res.status}`);
@@ -73,7 +79,7 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
             'https://app.fynd.money/auth/google',
         ];
         for (const target of allowedProdTargets) {
-            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}`, {
+            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}${pkce()}`, {
                 redirect: 'manual',
             });
             assert.equal(res.status, 302, `Expected 302 in production for ${target}, got ${res.status}`);
@@ -83,7 +89,7 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
     it('permits exp:// and localhost redirects in non-production or when ALLOW_DEV_OAUTH_REDIRECTS=true', async () => {
         process.env.NODE_ENV = 'development';
         for (const target of ['exp://127.0.0.1:8081/--/auth/google', 'http://localhost:5173/auth/google']) {
-            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}`, {
+            const res = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent(target)}${pkce()}`, {
                 redirect: 'manual',
             });
             assert.equal(res.status, 302, `Expected 302 in dev for ${target}, got ${res.status}`);
@@ -91,7 +97,7 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
 
         process.env.NODE_ENV = 'production';
         process.env.ALLOW_DEV_OAUTH_REDIRECTS = 'true';
-        const optInRes = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent('exp://127.0.0.1:8081/--/auth/google')}`, {
+        const optInRes = await fetch(`${baseUrl}/api/auth/google/start?redirect=${encodeURIComponent('exp://127.0.0.1:8081/--/auth/google')}${pkce()}`, {
             redirect: 'manual',
         });
         assert.equal(optInRes.status, 302);
@@ -119,7 +125,7 @@ describe('SEC-07 Google OAuth redirect & PKCE hardening', () => {
         assert.equal(verifyGooglePkceChallenge(challenge, 'wrong-verifier-0123456789012345678901234567890123'), false);
 
         const exchangeToken = jwt.sign(
-            { type: 'google_exchange', userId: '00000000-0000-0000-0000-000000000001', codeChallenge: challenge },
+            { type: 'google_exchange', userId: '00000000-0000-0000-0000-000000000001', codeChallenge: challenge, jti: crypto.randomUUID() },
             process.env.JWT_SECRET!,
             { algorithm: 'HS256', expiresIn: '60s' },
         );

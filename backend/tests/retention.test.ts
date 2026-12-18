@@ -116,6 +116,10 @@ describe('database retention & pg-boss queue policies', () => {
                             return { count: 1 };
                         },
                     },
+                    splitShare: { updateMany: async () => ({ count: 0 }) },
+                    splitExpense: { updateMany: async () => ({ count: 0 }) },
+                    splitSettlement: { updateMany: async () => ({ count: 0 }) },
+                    splitAdjustmentEntry: { updateMany: async () => ({ count: 0 }) },
                     transaction: {
                         deleteMany: async (args: any) => {
                             deletedTxIds = args.where.id.in;

@@ -149,7 +149,7 @@ describe('registration control (SEC-18)', () => {
         (prisma.user as any).count = async () => 1;
         (prisma.user as any).findUnique = async (args: any) =>
             args?.where?.googleId === 'existing-sub'
-                ? { id: 'owner-1', email: 'owner@example.com', name: 'Owner', isVerified: true, hasPassword: false, googleId: 'existing-sub' }
+                ? { id: 'owner-1', email: 'owner@example.com', name: 'Owner', isVerified: true, hasPassword: false, googleId: 'existing-sub', status: 'ACTIVE' }
                 : null;
         (prisma.session as any).create = async () => ({ id: 'sess-1' });
 

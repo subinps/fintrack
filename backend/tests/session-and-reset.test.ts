@@ -127,9 +127,12 @@ describe('resetUserFinancialData', () => {
                 ops.push(`${name}.deleteMany`);
                 return { count: 0 };
             },
+            findMany: async () => [],
+            updateMany: async () => ({ count: 0 }),
         });
 
         const fakeDb = {
+            attachment: { findMany: async () => [] },
             $transaction: async (fn: (tx: any) => Promise<void>) => {
                 const tx = {
                     recurringOccurrence: stub('recurringOccurrence'),
@@ -137,6 +140,10 @@ describe('resetUserFinancialData', () => {
                     attachment: stub('attachment'),
                     transactionHistory: stub('transactionHistory'),
                     splitCounterAccount: stub('splitCounterAccount'),
+                    splitExpense: stub('splitExpense'),
+                    splitShare: stub('splitShare'),
+                    splitSettlement: stub('splitSettlement'),
+                    splitAdjustmentEntry: stub('splitAdjustmentEntry'),
                     splitGroup: stub('splitGroup'),
                     budgetPlan: stub('budgetPlan'),
                     budget: stub('budget'),

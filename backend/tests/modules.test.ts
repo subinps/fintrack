@@ -387,7 +387,7 @@ describe('investments and loans', () => {
         const updated = await api(`/api/loans/${loan}`, {
             method: 'PATCH',
             token: user.token,
-            body: { interestRate: 9.5, tenureMonths: 60, loanPrincipalPaise: '500000.00' },
+            body: { interestRate: 9.5, tenureMonths: 60, loanPrincipalRupees: '500000.00' },
         });
         assert.equal(updated.status, 200);
 

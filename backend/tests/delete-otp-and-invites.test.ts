@@ -147,6 +147,7 @@ describe('updateMember email correction & selective historical sharing', () => {
     const origNotificationCreate = prisma.notification.create;
     const origPushTokenFindMany = prisma.pushToken.findMany;
     const origTransaction = prisma.$transaction;
+    const origShareFindFirst = prisma.splitShare.findFirst;
 
     afterEach(() => {
         prisma.splitGroup.findFirst = origGroupFindFirst;
@@ -157,6 +158,7 @@ describe('updateMember email correction & selective historical sharing', () => {
         prisma.notification.create = origNotificationCreate;
         prisma.pushToken.findMany = origPushTokenFindMany;
         prisma.$transaction = origTransaction;
+        prisma.splitShare.findFirst = origShareFindFirst;
     });
 
     it('re-links member to corrected fynd.money user, invites them, and toggles shareForBooks per expense', async () => {
@@ -203,6 +205,7 @@ describe('updateMember email correction & selective historical sharing', () => {
             return null;
         }) as any;
 
+        (prisma as any).splitShare.findFirst = async () => null;
         prisma.notification.create = (async (args: any) => {
             createdNotification = args.data;
             return { id: 1, ...args.data };
@@ -229,7 +232,7 @@ describe('updateMember email correction & selective historical sharing', () => {
                             transactionId: null,
                             shares: [
                                 { id: 'sh-a1', memberId: 'mem-a', transactionId: null, shareForBooks: true },
-                                { id: 'sh-b1', memberId: 'mem-b', transactionId: 500, shareForBooks: true },
+                                { id: 'sh-b1', memberId: 'mem-b', transactionId: null, shareForBooks: true },
                             ],
                         },
                         {
@@ -272,10 +275,13 @@ describe('updateMember email correction & selective historical sharing', () => {
         assert.equal(memberUpdateData.status, 'INVITED');
         assert.equal(memberUpdateData.postAccountId, null);
 
-        // exp-1 unselected -> excluded from new user's books; exp-2 selected -> enabled & reset txId
+        // exp-1 unselected -> excluded from new user's books; exp-2 selected -> enabled.
+        // Posted-share links are never nulled on re-link (that orphaned the old
+        // user's ledger entry); a member WITH posted shares cannot be re-linked
+        // at all (409 MEMBER_HAS_POSTED_SHARES, covered by the guard mock below).
         assert.deepEqual(updatedShares, [
-            { id: 'sh-b1', shareForBooks: false, transactionId: null },
-            { id: 'sh-b2', shareForBooks: true, transactionId: null },
+            { id: 'sh-b1', shareForBooks: false },
+            { id: 'sh-b2', shareForBooks: true },
         ]);
 
         assert.equal(createdNotification.userId, 'bob-user');

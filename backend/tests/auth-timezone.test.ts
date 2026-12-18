@@ -30,7 +30,11 @@ describe('User timezone detection & management API', () => {
             },
         });
         assert.equal(nyRes.status, 201);
-        assert.equal(nyRes.body.user.timezone, 'America/New_York');
+        // M4: the register response is uniform (no user object) to prevent
+        // account enumeration; assert the stored timezone in the DB instead.
+        assert.equal(nyRes.body.user, undefined);
+        const nyUser = await prisma.user.findUnique({ where: { email: nyEmail }, select: { timezone: true } });
+        assert.equal(nyUser?.timezone, 'America/New_York');
 
         const badEmail = `tz-bad-${randomBytes(6).toString('hex')}@example.test`;
         const badRes = await api('/api/auth/register', {
@@ -43,7 +47,8 @@ describe('User timezone detection & management API', () => {
             },
         });
         assert.equal(badRes.status, 201);
-        assert.equal(badRes.body.user.timezone, 'Asia/Kolkata');
+        const badUser = await prisma.user.findUnique({ where: { email: badEmail }, select: { timezone: true } });
+        assert.equal(badUser?.timezone, 'Asia/Kolkata');
 
         await prisma.user.deleteMany({
             where: { email: { in: [nyEmail, badEmail] } },

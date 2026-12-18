@@ -123,7 +123,9 @@ describe('C2/H3 MCP draft + allowlist enforcement', () => {
             assert.equal(fromBank.isError, true);
             const fromCash: any = await handle.client.callTool({
                 name: 'transfer_between_accounts',
-                arguments: { from: 'Cash', to: 'HDFC Bank', amount: 100 },
+                // Cash starts at zero in fixtures; confirm the overdraft so the
+                // assertion isolates the allowlist, not the P2-6 guard.
+                arguments: { from: 'Cash', to: 'HDFC Bank', amount: 100, confirm_overdraft: true },
             });
             assert.equal(fromCash.isError, undefined);
         } finally {
@@ -139,37 +141,60 @@ describe('H4/M2 credential revocation', () => {
         const { token } = await createMcpToken(victim, { writeMode: 'DIRECT' });
         const before = await fetch(`${BASE_URL}/mcp`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
         });
         assert.equal(before.status, 200);
 
-        await prisma.user.update({ where: { id: victim.id }, data: { status: 'SUSPENDED' } });
-        // Revoke like the admin path does.
-        const { revokeAllCredentials } = await import('../src/lib/token-version');
-        await revokeAllCredentials(victim.id);
+        // Suspend through the real admin path (in-process revocation), not a
+        // cross-process DB write the server's version cache cannot see yet.
+        const admin = await createUser('sec-admin');
+        await prisma.user.update({ where: { id: admin.id }, data: { role: 'ADMIN' } });
+        const stepUpRes = await api<{ stepUpToken: string }>('/api/admin/step-up', {
+            method: 'POST',
+            token: admin.token,
+            body: { password: admin.password, action: 'user.suspend', targetId: victim.id },
+        });
+        assert.equal(stepUpRes.status, 200, JSON.stringify(stepUpRes.body));
+        const suspended = await api(`/api/admin/users/${victim.id}/suspend`, {
+            method: 'POST',
+            token: admin.token,
+            headers: { 'X-Admin-Step-Up': stepUpRes.body.stepUpToken },
+            body: { reason: 'security test' },
+        });
+        assert.equal(suspended.status, 200, JSON.stringify(suspended.body));
 
         const afterPat = await fetch(`${BASE_URL}/mcp`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+            headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
         });
         assert.equal(afterPat.status, 401);
         const afterAccess = await api('/api/accounts', { token: victim.token });
-        assert.equal(afterAccess.status, 401);
+        // Suspension is reported as 403 ACCOUNT_SUSPENDED (admin contract);
+        // the version bump also kills the token for any non-suspension path.
+        assert.equal(afterAccess.status, 403);
     });
 
     it('password change revokes other sessions but keeps the current one (M2)', async () => {
         const me = await createUser('sec-pw');
+        const mine = await api('/api/auth/login', { method: 'POST', body: { email: me.email, password: me.password } });
         const second = await api('/api/auth/login', { method: 'POST', body: { email: me.email, password: me.password } });
         const changed = await api('/api/auth/change-password', {
             method: 'POST',
-            token: me.token,
-            body: { currentPassword: me.password, newPassword: 'NewSup3rSecret!' },
+            token: mine.body.accessToken,
+            body: { currentPassword: me.password, newPassword: 'NewSup3rSecret!', currentRefreshToken: mine.body.refreshToken },
         });
         assert.equal(changed.status, 200, JSON.stringify(changed.body));
-        assert.equal((await api('/api/accounts', { token: me.token })).status, 200);
+        // M2: the version bump kills every outstanding access token at once,
+        // including this session's; the kept session recovers by refreshing.
+        assert.equal((await api('/api/accounts', { token: mine.body.accessToken })).status, 401);
+        const refreshed = await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: mine.body.refreshToken } });
+        assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+        assert.equal((await api('/api/accounts', { token: refreshed.body.accessToken })).status, 200);
+        // The other session is fully revoked: access and refresh both dead.
         assert.equal((await api('/api/accounts', { token: second.body.accessToken })).status, 401);
+        assert.equal((await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: second.body.refreshToken } })).status, 401);
     });
 });
 
@@ -240,15 +265,16 @@ describe('L1 Google exchange single-use', () => {
         const verifier = crypto.randomBytes(32).toString('base64url');
         const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
         const jwt = (await import('jsonwebtoken')).default;
+        const { env } = await import('./harness');
         const jti = crypto.randomUUID();
         const exchangeToken = jwt.sign(
-            { sub: user.id, type: 'google_exchange', jti, codeChallenge: challenge },
-            process.env.JWT_SECRET!,
+            { userId: user.id, email: user.email, type: 'google_exchange', jti, codeChallenge: challenge },
+            env.JWT_SECRET!,
             { expiresIn: '2m' },
         );
-        const first = await api('/api/auth/google/exchange', { method: 'POST', body: { token: exchangeToken, codeVerifier: verifier } });
+        const first = await api('/api/auth/google/exchange', { method: 'POST', body: { exchange: exchangeToken, code_verifier: verifier } });
         assert.equal(first.status, 200, JSON.stringify(first.body));
-        const replay = await api('/api/auth/google/exchange', { method: 'POST', body: { token: exchangeToken, codeVerifier: verifier } });
+        const replay = await api('/api/auth/google/exchange', { method: 'POST', body: { exchange: exchangeToken, code_verifier: verifier } });
         assert.equal(replay.status, 401);
     });
 });

@@ -37,10 +37,22 @@ function textOf(result: any): Record<string, any> {
     }
 }
 
+
+async function stepUpHeaders(owner: TestUser, action: string, targetId?: string): Promise<Record<string, string>> {
+    const res = await api<{ stepUpToken: string }>('/api/auth/step-up', {
+        method: 'POST',
+        token: owner.token,
+        body: { password: owner.password, action, targetId },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return { 'x-step-up': res.body.stepUpToken };
+}
+
 async function createToken(body: Record<string, unknown> = {}): Promise<{ token: string; id: string; response: any }> {
     const response = await api('/api/mcp/tokens', {
         method: 'POST',
         token: user.token,
+        headers: await stepUpHeaders(user, 'mcp.token_create'),
         body: { name: 'Claude test', scopes: ['read', 'write:transactions'], writeMode: 'DRAFT', ...body },
     });
     assert.equal(response.status, 201, JSON.stringify(response.body));
@@ -85,7 +97,7 @@ describe('mcp tokens', () => {
         const response = await api('/api/mcp/tokens', {
             method: 'POST',
             token: user.token,
-            headers: { 'x-forwarded-host': 'ledger.example.com', 'x-forwarded-proto': 'https' },
+            headers: { 'x-forwarded-host': 'ledger.example.com', 'x-forwarded-proto': 'https', ...(await stepUpHeaders(user, 'mcp.token_create')) },
             body: { name: 'Proxied host', scopes: ['read'], writeMode: 'DRAFT' },
         });
         assert.equal(response.status, 201, JSON.stringify(response.body));
@@ -260,7 +272,7 @@ describe('mcp tools', () => {
             const created = textOf(
                 await handle.client.callTool({
                     name: 'quick_add_expense',
-                    arguments: { amount: 120, category: 'Food', description: 'Direct coffee' },
+                    arguments: { amount: 120, category: 'Food', description: 'Direct coffee', confirm_overdraft: true },
                 })
             );
             assert.equal(created.status, 'COMPLETED');
@@ -330,6 +342,7 @@ async function issueToken(owner: TestUser, name: string): Promise<string> {
     const response = await api('/api/mcp/tokens', {
         method: 'POST',
         token: owner.token,
+        headers: await stepUpHeaders(owner, 'mcp.token_create'),
         body: { name, scopes: ['read', 'write:transactions'], writeMode: 'DRAFT' },
     });
     assert.equal(response.status, 201, JSON.stringify(response.body));
@@ -550,7 +563,7 @@ describe('mcp feature tools', () => {
 
             const contributed = textOf(await handle.client.callTool({
                 name: 'contribute_to_goal',
-                arguments: { goal: 'New laptop', amount: 2500, from_account: 'Cash', date: '2026-12-05' },
+                arguments: { goal: 'New laptop', amount: 2500, from_account: 'Cash', date: '2026-12-05', confirm_overdraft: true },
             }));
             assert.equal(contributed.progressPaise, '250000');
             const bankAfter = await accountBalance(user, user.accounts.bank);
@@ -595,7 +608,7 @@ describe('mcp feature tools', () => {
         try {
             const transfer = textOf(await handle.client.callTool({
                 name: 'transfer_between_accounts',
-                arguments: { from: 'HDFC Bank', to: 'Cash', amount: 300, date: '2026-12-05' },
+                arguments: { from: 'HDFC Bank', to: 'Cash', amount: 300, date: '2026-12-05', confirm_overdraft: true },
             }));
             assert.equal(transfer.from, 'HDFC Bank');
             assert.equal(await accountBalance(user, user.accounts.bank), bankBefore - 30000n);
@@ -609,7 +622,7 @@ describe('mcp feature tools', () => {
 
             const trade = textOf(await handle.client.callTool({
                 name: 'record_investment_trade',
-                arguments: { account: 'Nifty index fund', units: 10, price: 100, side: 'BUY', cash_account: 'HDFC Bank', date: '2026-12-05' },
+                arguments: { account: 'Nifty index fund', units: 10, price: 100, side: 'BUY', cash_account: 'HDFC Bank', date: '2026-12-05', confirmOverdraft: true },
             }));
             assert.equal(trade.value, '1000.00');
             assert.equal(trade.unitsAfter, 10);
@@ -729,6 +742,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const patched = await api(`/api/mcp/tokens/${id}`, {
             method: 'PATCH',
             token: user.token,
+            headers: await stepUpHeaders(user, 'mcp.token_escalate', id),
             body: {
                 name: 'Upgraded direct key',
                 scopes: ['read', 'write:transactions'],
@@ -747,6 +761,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const foreignPatch = await api(`/api/mcp/tokens/${id}`, {
             method: 'PATCH',
             token: user.token,
+            headers: await stepUpHeaders(user, 'mcp.token_escalate', id),
             body: { accountAllowList: [other.accounts.bank] },
         });
         assert.equal(foreignPatch.status, 400);
@@ -777,6 +792,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const del = await api(`/api/mcp/tokens/${id}?permanent=true`, {
             method: 'DELETE',
             token: user.token,
+            headers: await stepUpHeaders(user, 'mcp.token_delete', id),
         });
         assert.equal(del.status, 200);
         assert.equal(del.body.data.deleted, true);
@@ -800,6 +816,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const otherTokenRes = await api('/api/mcp/tokens', {
             method: 'POST',
             token: other.token,
+            headers: await stepUpHeaders(other, 'mcp.token_create'),
             body: { name: 'Other user key', scopes: ['read'], writeMode: 'DRAFT' },
         });
         const otherHandle = await connect(otherTokenRes.body.data.token);
@@ -852,14 +869,16 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         }
     });
 
-    it('creates a key with never expiry when expiresInDays is null', async () => {
+    it('creates a key with the default expiry when expiresInDays is null (M6: keys always expire)', async () => {
         const res = await api('/api/mcp/tokens', {
             method: 'POST',
             token: user.token,
+            headers: await stepUpHeaders(user, 'mcp.token_create'),
             body: { name: 'Never expires', scopes: ['read'], writeMode: 'DRAFT', expiresInDays: null },
         });
         assert.equal(res.status, 201, JSON.stringify(res.body));
-        assert.equal(res.body.data.expiresAt, null);
+        assert.ok(res.body.data.expiresAt, 'a key never gets a null expiry');
+        assert.ok(new Date(res.body.data.expiresAt).getTime() > Date.now(), 'expiry lands in the future');
     });
 
     it('supports MCP OAuth 2.1 discovery, DCR, PKCE authorize, token exchange, refresh and revoke', async () => {
@@ -987,7 +1006,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
             '/.well-known/openid-configuration/mcp',
         ]) {
             const metaRes = await fetch(`${BASE_URL}${path}`, {
-                headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https' },
+                headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https', ...(await stepUpHeaders(user, 'mcp.oauth_client_create')) },
             });
             assert.equal(metaRes.status, 200, `${path} returned ${metaRes.status}`);
             const meta = (await metaRes.json()) as { registration_endpoint: string; authorization_endpoint: string };
@@ -1011,7 +1030,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const preReg = await api('/api/mcp/oauth-clients', {
             method: 'POST',
             token: user.token,
-            headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https' },
+            headers: { 'x-forwarded-host': 'mcp.example.com', 'x-forwarded-proto': 'https', ...(await stepUpHeaders(user, 'mcp.oauth_client_create')) },
             body: { name: 'Manual ChatGPT' },
         });
         assert.equal(preReg.status, 201, JSON.stringify(preReg.body));

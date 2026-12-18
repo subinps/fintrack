@@ -45,12 +45,14 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
     const originalCounterFindUnique = prisma.splitCounterAccount.findUnique;
     const originalCounterUpsert = prisma.splitCounterAccount.upsert;
     const originalAdjustmentCreate = prisma.splitAdjustment.create;
+    const originalAdjustmentEntryFindUnique = prisma.splitAdjustmentEntry.findUnique;
     const originalTxFindMany = prisma.transaction.findMany;
     const originalQueryRaw = prisma.$queryRaw;
     const originalTransaction = prisma.$transaction;
 
     afterEach(() => {
         prisma.splitAdjustment.create = originalAdjustmentCreate;
+        prisma.splitAdjustmentEntry.findUnique = originalAdjustmentEntryFindUnique;
         prisma.transaction.findMany = originalTxFindMany;
         prisma.splitGroup.findFirst = originalGroupFindFirst;
         prisma.splitGroup.findMany = originalGroupFindMany;
@@ -138,6 +140,8 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.account.findFirst = (async (args: any) => {
             if (args?.where?.id === 20) return { id: 20, type: 'EXPENSE' };
             if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
+            if (args?.where?.id === 31) return { id: 31, type: 'ASSET' };
+            if (args?.where?.id === 32) return { id: 32, type: 'ASSET' };
             if (args?.where?.type === 'EXPENSE') return { id: 20, type: 'EXPENSE' };
             return { id: 10, type: 'ASSET' };
         }) as any;
@@ -156,6 +160,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async (args: any) => args?.where?.id?.in?.length ?? 4,
                     findMany: async () => [
@@ -252,6 +257,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async (args: any) => args?.where?.id?.in?.length ?? 2,
                     findMany: async () => [
@@ -363,6 +369,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         prisma.splitSettlement.findMany = (async () => []) as any;
         prisma.account.findFirst = (async (args: any) => {
             if (args?.where?.id === 60) return { id: 60, type: 'ASSET' };
+            if (args?.where?.id === 31) return { id: 31, type: 'ASSET' };
             if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
             return null;
         }) as any;
@@ -376,6 +383,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async () => 3,
                     findMany: async () => [
@@ -481,6 +489,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         })) as any;
         prisma.account.findFirst = (async (args: any) => {
             if (args?.where?.id === 70) return { id: 70, type: 'INCOME' };
+            if (args?.where?.id === 31) return { id: 31, type: 'ASSET' };
             if (args?.where?.id === 10) return { id: 10, type: 'ASSET' };
             return null;
         }) as any;
@@ -494,6 +503,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async () => 3,
                     findMany: async () => [
@@ -617,6 +627,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
 
     it('AUTO mode posts creator share with explicit categoryAccountId and skips other members without dumping to random account', async () => {
         const postedTxUsers: string[] = [];
+        const postedTxArgs: any[] = [];
 
         prisma.splitGroup.findFirst = (async () => ({
             id: 'grp-auto',
@@ -673,6 +684,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             if (args?.where?.userId === 'user-a' && args?.where?.type === 'EXPENSE' && !args?.where?.id) {
                 return { id: 150, type: 'EXPENSE' };
             }
+            if (args?.where?.id === 301) return { id: 301, type: 'ASSET' };
             return null;
         }) as any;
         const completedShareUpdates: string[] = [];
@@ -682,10 +694,12 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                 transaction: {
                     create: async (args: any) => {
                         postedTxUsers.push(args.data.userId);
+                        postedTxArgs.push(args.data);
                         return { id: 950, userId: args.data.userId, splits: args.data.splits.create };
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async (args: any) => args?.where?.id?.in?.length ?? 2,
                     findMany: async () => [
@@ -700,6 +714,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                         return { count: 1 };
                     },
                 },
+                splitExpense: { updateMany: async () => ({ count: 1 }) },
                 attachment: { findMany: async () => [] },
             };
             return fn(tx);
@@ -716,12 +731,19 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             categoryAccountId: 250,
         });
 
+        // H6: Alice's share auto-posts to HER OWN default expense account
+        // (150) — never to Bob's 250 — instead of silently not posting.
         assert.deepEqual(
-            postedTxUsers,
-            ['user-b'],
-            'Only Bob (creator who chose his category account) should auto-post; Alice must not fall back to random account 150',
+            [...postedTxUsers].sort(),
+            ['user-a', 'user-b'],
+            'Bob posts with his chosen category; Alice posts to her own default category (H6)',
         );
-        assert.deepEqual(completedShareUpdates, ['mem-b']);
+        assert.deepEqual([...completedShareUpdates].sort(), ['mem-a', 'mem-b']);
+        const aliceTx = postedTxArgs.find((tx: any) => tx.userId === 'user-a');
+        assert.ok(
+            aliceTx.splits.create.every((split: any) => split.accountId !== 250),
+            "Alice's entry must never touch Bob's category account 250",
+        );
     });
 
     it('computes cross-net plan (A owes B 100, B owes C 200 => A pays C 100, B pays C 100) with hops and balanced adjustment legs', () => {
@@ -866,6 +888,10 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             { memberId: 'mem-b', accountId: 301 },
             { memberId: 'mem-c', accountId: 302 },
         ]) as any;
+        // Mapped counter accounts 301/302 must pass the C3 existence check.
+        prisma.account.findFirst = (async (args: any) =>
+            args?.where?.id === 301 || args?.where?.id === 302 ? { id: args.where.id, type: 'ASSET' } : null) as any;
+        (prisma.splitAdjustmentEntry as any).findUnique = async () => null;
         prisma.attachment.findMany = (async () => []) as any;
         prisma.$transaction = (async (fn: any) => {
             const tx = {
@@ -880,6 +906,7 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
                     },
                 },
                 transactionHistory: { create: async () => ({}) },
+                transactionSplit: { aggregate: async () => ({ _sum: { amount: 100000000n } }) },
                 account: {
                     count: async (args: any) => args?.where?.id?.in?.length ?? 2,
                     findMany: async () => [
@@ -913,25 +940,24 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
         assert.equal(detail.crossNet?.appliedAdjustments[0].myTransactionId, 990);
     });
 
-    it('deleteGroup allows deleting by owner even with posted transactions and allows non-owner member to remove group from their list', async () => {
-        let deletedGroupId: string | null = null;
-        let deletedAttachmentIds: string[] = [];
+    it('deleteGroup soft-deletes for the owner (M60) and allows non-owner member to remove group from their list', async () => {
+        let softDeleted: { id: string; deletedAt: Date } | null = null;
+        let hardDeleted = false;
 
         prisma.splitGroup.findFirst = (async () => ({ id: 'grp-posted', userId: 'user-a' })) as any;
-        prisma.attachment.findMany = (async () => [{ id: 'att-unposted', storageKey: null }]) as any;
-        prisma.splitGroup.delete = (async (args: any) => {
-            deletedGroupId = args.where.id;
-            return { id: deletedGroupId };
+        prisma.splitGroup.update = (async (args: any) => {
+            softDeleted = { id: args.where.id, deletedAt: args.data.deletedAt };
+            return { id: args.where.id };
         }) as any;
-        prisma.attachment.deleteMany = (async (args: any) => {
-            deletedAttachmentIds = args.where.id.in;
-            return { count: deletedAttachmentIds.length };
+        prisma.splitGroup.delete = (async () => {
+            hardDeleted = true;
+            return {};
         }) as any;
-        prisma.attachment.count = (async () => 0) as any;
 
         await deleteGroup('user-a', 'grp-posted');
-        assert.equal(deletedGroupId, 'grp-posted');
-        assert.deepEqual(deletedAttachmentIds, ['att-unposted']);
+        assert.equal(softDeleted?.id, 'grp-posted');
+        assert.ok(softDeleted?.deletedAt instanceof Date, 'owner delete stamps deletedAt instead of hard-deleting');
+        assert.equal(hardDeleted, false);
 
         // Joined non-owner member leaving does not fail or delete owner's group; unlinks self cleanly.
         let unlinkedWhere: any = null;
