@@ -454,7 +454,7 @@ export async function updateTransaction(input: UpdateTransactionInput) {
     }
 
     const updated = await prisma.$transaction(run);
-    emitLedgerEvent({ type: 'transaction.updated', userId: input.userId, transactionId: updated.id });
+    emitLedgerEvent({ type: 'transaction.updated', userId: input.userId, transactionId: updated.id, actor: input.actor ?? 'USER' });
     return updated;
 }
 
@@ -499,7 +499,7 @@ export async function approveTransaction(id: number, userId: string, actor = 'US
     });
 
     if (result.changed) {
-        emitLedgerEvent({ type: 'transaction.completed', userId, transactionId: result.transaction.id });
+        emitLedgerEvent({ type: 'transaction.completed', userId, transactionId: result.transaction.id, actor });
     }
     return result.transaction;
 }
@@ -580,7 +580,7 @@ export async function voidTransaction(id: number, userId: string, reason: string
     });
 
     if (result.changed) {
-        emitLedgerEvent({ type: 'transaction.voided', userId, transactionId: result.transaction.id });
+        emitLedgerEvent({ type: 'transaction.voided', userId, transactionId: result.transaction.id, actor });
     }
     return result.transaction;
 }
@@ -648,7 +648,7 @@ export async function restoreTransaction(id: number, userId: string, actor = 'US
         return restored;
     });
 
-    emitLedgerEvent({ type: 'transaction.restored', userId, transactionId: result.id });
+    emitLedgerEvent({ type: 'transaction.restored', userId, transactionId: result.id, actor });
     return result;
 }
 

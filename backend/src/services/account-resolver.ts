@@ -36,13 +36,25 @@ export class AmbiguousAccountError extends Error {
     }
 }
 
-type ResolveOptions = { type?: string | string[]; subType?: string };
+export type ResolveOptions = {
+    type?: string | string[];
+    subType?: string;
+    /**
+     * Write paths (automation posts, MCP writes) must name the account exactly:
+     * only a normalised exact/alias match resolves; anything fuzzier comes back
+     * as candidates so the caller can ask instead of posting to a guessed account.
+     */
+    write?: boolean;
+    /** Read paths may still resolve archived accounts (e.g. balance lookups). */
+    includeArchived?: boolean;
+};
 
 async function loadAccounts(userId: string, options: ResolveOptions): Promise<AccountSummary[]> {
     const types = options.type ? (Array.isArray(options.type) ? options.type : [options.type]) : undefined;
     return prisma.account.findMany({
         where: {
             userId,
+            ...(options.includeArchived ? {} : { deletedAt: null }),
             ...(types ? { type: { in: types } } : {}),
             ...(options.subType ? { subType: { in: subTypesFor(options.subType) } } : {}),
         },
@@ -60,12 +72,33 @@ export async function resolveAccount(
     query: string,
     options: ResolveOptions = {}
 ): Promise<ResolveResult> {
-    return matchAccount(await loadAccounts(userId, options), query);
+    return matchAccount(await loadAccounts(userId, options), query, options.write === true);
 }
 
-function matchAccount(accounts: AccountSummary[], query: string): ResolveResult {
+/** Alias normalisation: case, spacing and punctuation do not change identity. */
+export function normaliseAccountName(name: string): string {
+    return name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
+}
+
+export function matchAccount(accounts: AccountSummary[], query: string, write = false): ResolveResult {
     const trimmed = query.trim();
     if (!trimmed) return { kind: 'missing', query, candidates: [] };
+
+    if (write) {
+        const target = normaliseAccountName(trimmed);
+        const exact = accounts.filter((account) => normaliseAccountName(account.name) === target);
+        if (exact.length === 1) return { kind: 'found', account: summarise(exact[0]) };
+        if (exact.length > 1) return { kind: 'ambiguous', candidates: exact.map(summarise) };
+        // No exact match: surface the closest names as candidates, never a guess.
+        const relaxed = matchAccount(accounts, query, false);
+        const candidates =
+            relaxed.kind === 'found' ? [relaxed.account] : relaxed.candidates;
+        return { kind: 'missing', query: trimmed, candidates };
+    }
 
     const lower = trimmed.toLowerCase();
     const tiers = [
@@ -102,13 +135,15 @@ function matchAccount(accounts: AccountSummary[], query: string): ResolveResult 
 export async function resolveAccountOrThrow(
     userId: string,
     query: string,
-    options: { type?: string | string[]; subType?: string } = {}
+    options: ResolveOptions = {}
 ): Promise<AccountSummary> {
     const result = await resolveAccount(userId, query, options);
     if (result.kind === 'found') return result.account;
     if (result.kind === 'ambiguous') throw new AmbiguousAccountError(query, result.candidates);
     const suggestions = result.candidates.length
-        ? ` Did you mean ${result.candidates.map((candidate) => candidate.name).join(' or ')}?`
+        ? options.write
+            ? ` Closest accounts: ${result.candidates.map((candidate) => candidate.name).join(', ')}. Use the exact account name.`
+            : ` Did you mean ${result.candidates.map((candidate) => candidate.name).join(' or ')}?`
         : '';
     const error = new Error(`No account matches "${query}".${suggestions}`);
     (error as Error & { statusCode?: number; code?: string }).statusCode = 404;
@@ -129,14 +164,16 @@ export async function resolveAccountsOrThrow(
     const accounts = await loadAccounts(userId, options);
     const resolved = new Map<string, AccountSummary>();
     for (const query of queries) {
-        const result = matchAccount(accounts, query);
+        const result = matchAccount(accounts, query, options.write === true);
         if (result.kind === 'found') {
             resolved.set(query, result.account);
             continue;
         }
         if (result.kind === 'ambiguous') throw new AmbiguousAccountError(query, result.candidates);
         const suggestions = result.candidates.length
-            ? ` Did you mean ${result.candidates.map((candidate) => candidate.name).join(' or ')}?`
+            ? options.write
+                ? ` Closest accounts: ${result.candidates.map((candidate) => candidate.name).join(', ')}. Use the exact account name.`
+                : ` Did you mean ${result.candidates.map((candidate) => candidate.name).join(' or ')}?`
             : '';
         const error = new Error(`No account matches "${query}".${suggestions}`);
         (error as Error & { statusCode?: number; code?: string }).statusCode = 404;
