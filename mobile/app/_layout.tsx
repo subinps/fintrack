@@ -29,6 +29,7 @@ import { useSafeToSpend } from '../src/hooks/useBudgets';
 import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
+import { AppVersionPrompt } from '../src/components/AppVersionPrompt';
 import { AppErrorBoundary, CrashFallback } from '../src/components/AppErrorBoundary';
 import { LogBox, Platform, AppState, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -337,6 +338,7 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <PushNotificationBridge />
+      <AppVersionPrompt />
       <WidgetBridgeSync />
       <AutomationBridge />
       <ShareIntentBridge />

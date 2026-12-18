@@ -1,0 +1,27 @@
+# Gitleaks configuration for the secret-scan workflow.
+# Extends the default ruleset; the allowlist below covers only values that are
+# public by design (documented demo credentials, test-harness defaults, and
+# .env.example placeholders). Anything else that looks like a secret fails CI.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented demo seed credentials (README) and test-only fixtures"
+regexes = [
+  '''demo1234''',
+  '''sk-test-sec21''',
+  '''postgres:postgres''',
+]
+
+[[allowlists]]
+description = "Placeholder values in .env.example files"
+paths = [
+  '''\.env\.example$''',
+]
+regexes = [
+  '''replace_with_distinct_32_random_bytes''',
+  '''your_email_password''',
+  '''your_email@example\.com''',
+  '''smtp\.example\.com''',
+]

@@ -44,6 +44,12 @@ describe('PERF-12 mobile virtualization, chat image stripping, and streaming sha
     expect(activeTurn[2].images).toEqual([{ uri: 'file:///receipt2.jpg', mimeType: 'image/jpeg', base64: 'NEWIMG' }]);
   });
 
+  // The FlatList assertions below are render-structure checks: mounting the
+  // full chat/alert-apps screens needs the navigation + native-module
+  // harness, and virtualization is a property of the rendered tree shape,
+  // so they read the screen sources. The share-intent half asserts on the
+  // plugin's generated Kotlin (its output), like SEC-24. The image-stripping
+  // test above is fully behavioural.
   it('uses virtualized FlatList in chat & alert-apps and streaming file decoding in share intent', () => {
     const aiChatSrc = readFileSync(join(MOBILE_ROOT, 'app', 'ai-agent.tsx'), 'utf8');
     const alertAppsSrc = readFileSync(join(MOBILE_ROOT, 'app', 'automation', 'alert-apps.tsx'), 'utf8');

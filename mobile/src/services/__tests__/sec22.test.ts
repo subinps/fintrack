@@ -1,6 +1,15 @@
 import fs from 'fs';
 import path from 'path';
 
+/**
+ * SEC-22 asserts on build artifacts (Dockerfile, app.json, config plugins)
+ * whose "behaviour" only exists at image/APK build time — there is no
+ * runtime to exercise from jest. The assertions therefore read the artifact
+ * inputs directly (parsed JSON where the format allows, targeted matches
+ * for the Dockerfile and plugin templates). They are kept as build-contract
+ * tests; the runtime security behaviour they protect is covered elsewhere
+ * (e.g. SEC-24 asserts on generated Kotlin).
+ */
 describe('SEC-22 container & Android release build hardening', () => {
   it('runs production Dockerfile as non-root node user with HEALTHCHECK and conditional boot migrations', () => {
     const dockerfilePath = path.resolve(__dirname, '../../../../Dockerfile');
