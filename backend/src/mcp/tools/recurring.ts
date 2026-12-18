@@ -65,13 +65,17 @@ export function registerRecurringTools({ userId, read, write }: ToolContext) {
             const today = todayInZone(existing.timezone);
             const nextRunAt = scheduleChanged ? nextDueAfter({ ...existing, rrule, endDate }, today) ?? existing.nextRunAt : existing.nextRunAt;
 
+            const amountMode: string | undefined = input.amount_mode ?? undefined;
+            if (amountMode === 'ASK' && input.mode === 'AUTO_POST') {
+                throw new Error('amount_mode ASK needs mode CONFIRM: the amount is asked for before posting');
+            }
             const updated = await prisma.recurringRule.update({
                 where: { id: existing.id },
                 data: {
                     name: input.name ?? undefined,
                     rrule,
-                    mode: input.mode ?? undefined,
-                    amountMode: input.amount_mode ?? undefined,
+                    mode: amountMode === 'ASK' ? 'CONFIRM' : (input.mode ?? undefined),
+                    amountMode,
                     catchUp: input.catch_up ?? undefined,
                     weekendPolicy: input.weekend_policy ?? undefined,
                     remindDaysBefore: input.remind_days_before ?? undefined,

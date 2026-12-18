@@ -5,7 +5,7 @@ import { investmentAnalytics, unitsFromLegs } from '../../services/investments';
 import { decimalProductToPaise } from '../../lib/money';
 import { postTransaction, LedgerError } from '../../services/ledger';
 import { ACCOUNT_TYPES, accountBalance, createAccount, transferBetweenAccounts, updateAccount, type AccountType } from '../../services/accounts';
-import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
+import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, idempotencyKeyInput, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
 
 const accountType = z.enum(ACCOUNT_TYPES).describe('ASSET, LIABILITY, INCOME, EXPENSE or EQUITY');
 
@@ -163,8 +163,8 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
             description: z.string().trim().max(120).optional(),
         },
         async (input: any) => {
-            const from = await accountFromRef(userId, input.from);
-            const to = await accountFromRef(userId, input.to);
+            const from = await accountFromRef(userId, input.from, undefined, { write: true });
+            const to = await accountFromRef(userId, input.to, undefined, { write: true });
             const transaction = await transferBetweenAccounts(userId, {
                 fromAccountId: from.id,
                 toAccountId: to.id,
@@ -203,10 +203,11 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
             date: isoDay.optional().describe('Trade date, defaults to today'),
             confirmLargeAmount: z.boolean().optional().describe('Set true to confirm a trade of ₹10 lakh or more'),
             confirmOverdraft: z.boolean().optional().describe('Set true to confirm posting into a negative cash balance'),
+            idempotency_key: idempotencyKeyInput,
         },
         async (input: any) => {
-            const holding = await accountFromRef(userId, input.account, 'ASSET');
-            let cash = input.cash_account !== undefined ? await accountFromRef(userId, input.cash_account, 'ASSET') : await defaultCashAccount(userId);
+            const holding = await accountFromRef(userId, input.account, 'ASSET', { write: true });
+            let cash = input.cash_account !== undefined ? await accountFromRef(userId, input.cash_account, 'ASSET', { write: true }) : await defaultCashAccount(userId);
             if (cash.id === holding.id) {
                 const other = await prisma.account.findFirst({
                     where: { userId, type: 'ASSET', id: { not: holding.id } },
@@ -237,6 +238,7 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
                 source: 'INVESTMENT',
                 confirmLargeAmount: input.confirmLargeAmount === true,
                 confirmOverdraft: input.confirmOverdraft === true,
+                idempotencyKey: input.idempotency_key ? `mcp:${input.idempotency_key}` : null,
                 lines: [
                     { accountId: holding.id, amount: buy ? amount : -amount, units: unitsDelta },
                     { accountId: cash.id, amount: buy ? -amount : amount },
@@ -268,7 +270,7 @@ export function registerAccountTools({ userId, read, write }: ToolContext) {
         'Set the last known price of a holding so its market value and gain update.',
         { account: accountRef, price: z.number().positive().describe('Price per unit in rupees') },
         async (input: any) => {
-            const holding = await accountFromRef(userId, input.account, 'ASSET');
+            const holding = await accountFromRef(userId, input.account, 'ASSET', { write: true });
             const updated = await prisma.account.update({
                 where: { id: holding.id },
                 data: { lastMarketPrice: input.price, lastMarketUpdate: new Date() },

@@ -12,7 +12,7 @@ import {
     serialiseGoalDetail,
     updateGoal,
 } from '../../services/goals';
-import { accountFromRef, accountRef, isoDay, moneyInput, parseDate, rupeesToPaise, type ToolContext } from '../lib';
+import { accountFromRef, accountRef, confirmLargeAmountInput, confirmOverdraftInput, idempotencyKeyInput, isoDay, moneyInput, parseDate, rupeesToPaise, type ToolContext } from '../lib';
 
 const goalRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Goal id or name');
 
@@ -55,7 +55,7 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
             notes: z.string().trim().max(500).optional(),
         },
         async (input: any) => {
-            const linked = input.account !== undefined ? await accountFromRef(userId, input.account, 'ASSET') : null;
+            const linked = input.account !== undefined ? await accountFromRef(userId, input.account, 'ASSET', { write: true }) : null;
             const goal = await createGoal(userId, {
                 name: input.name,
                 targetAmountPaise: rupeesToPaise(input.target_amount),
@@ -81,7 +81,7 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
         async (input: any) => {
             const goal = await resolveGoal(userId, input.goal);
             if (!goal) throw new Error(`No goal matches "${String(input.goal)}"`);
-            const linked = input.account === undefined || input.account === null ? input.account : (await accountFromRef(userId, input.account, 'ASSET')).id;
+            const linked = input.account === undefined || input.account === null ? input.account : (await accountFromRef(userId, input.account, 'ASSET', { write: true })).id;
             const updated = await updateGoal(userId, goal.id, {
                 name: input.name,
                 targetAmountPaise: input.target_amount !== undefined ? rupeesToPaise(input.target_amount) : undefined,
@@ -113,15 +113,21 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
             amount: moneyInput,
             from_account: accountRef.optional().describe('Account the money comes from; required when the goal is linked'),
             date: isoDay.optional().describe('Posting date, allowed only for a linked goal'),
+            idempotency_key: idempotencyKeyInput,
+            confirm_large_amount: confirmLargeAmountInput,
+            confirm_overdraft: confirmOverdraftInput,
         },
         async (input: any) => {
             const goal = await resolveGoal(userId, input.goal);
             if (!goal) throw new Error(`No goal matches "${String(input.goal)}"`);
-            const from = input.from_account !== undefined ? await accountFromRef(userId, input.from_account, 'ASSET') : null;
+            const from = input.from_account !== undefined ? await accountFromRef(userId, input.from_account, 'ASSET', { write: true }) : null;
             const progress = await contributeToGoal(userId, goal.id, {
                 amountPaise: rupeesToPaise(input.amount),
                 fromAccountId: from?.id ?? null,
                 date: parseDate(input.date),
+                confirmLargeAmount: input.confirm_large_amount === true,
+                confirmOverdraft: input.confirm_overdraft === true,
+                idempotencyKey: input.idempotency_key ? `mcp:${input.idempotency_key}` : null,
             });
             return { ...serialiseGoal(progress), _summary: `contributed to ${goal.name}` };
         }
@@ -139,7 +145,7 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
         async (input: any) => {
             const goal = await resolveGoal(userId, input.goal);
             if (!goal) throw new Error(`No goal matches "${String(input.goal)}"`);
-            const from = await accountFromRef(userId, input.from_account, 'ASSET');
+            const from = await accountFromRef(userId, input.from_account, 'ASSET', { write: true });
             const scheduled = await scheduleGoalContribution(userId, goal.id, {
                 amountPaise: rupeesToPaise(input.amount),
                 dayOfMonth: input.day_of_month,

@@ -433,6 +433,8 @@ export async function contributeToGoal(userId: string, id: string, input: GoalCo
             idempotencyKey: input.idempotencyKey ?? null,
         });
     } catch (error) {
+        // Confirmation 409s keep their code/details so callers can re-ask and retry.
+        if (error instanceof LedgerError) throw error;
         const status = (error as { statusCode?: number }).statusCode ?? 400;
         throw new LedgerError(status, 'GOAL_CONTRIBUTION_FAILED', (error as Error).message);
     }
