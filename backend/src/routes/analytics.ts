@@ -163,7 +163,7 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
             SELECT period_key AS "bucket",
                    SUM(delta) OVER (ORDER BY period_key ASC)::bigint AS "balance"
             FROM (
-                SELECT to_char(t."date", ${formatPattern}) AS period_key,
+                SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, ${formatPattern}) AS period_key,
                        COALESCE(SUM(s."amount"), 0)::bigint AS delta
                 FROM "TransactionSplit" s
                 JOIN "Transaction" t ON t."id" = s."transactionId"

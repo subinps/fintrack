@@ -72,7 +72,6 @@ model User {
   mcpOAuthCodes        McpOAuthCode[]
   mcpOAuthRefreshes    McpOAuthRefreshToken[]
   otpChallenges        OtpChallenge[]
-  loginAttempts        LoginAttempt[]
 
   @@index([role])
   @@index([status])

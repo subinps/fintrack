@@ -317,6 +317,7 @@ export const useImportCommit = () => {
       skipDuplicates: boolean;
       rows: { date: string; description: string; amount: string; categoryAccountId?: number | null; matchSplitId?: number | null; externalId?: string | null }[];
       confirmLargeAmount?: boolean;
+      confirmOverdraft?: boolean;
     }) => (await api.post('/import/commit', input)).data,
     onSuccess: () => {
       invalidateLedgerCaches(queryClient);

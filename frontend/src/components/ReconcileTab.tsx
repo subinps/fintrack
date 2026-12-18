@@ -375,6 +375,8 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
   const commit = useImportCommit();
   const [result, setResult] = useState<{ posted: number; skipped: number; reconciled: number; failed: { index: number; error: string }[] } | null>(null);
   const [largeConfirmed, setLargeConfirmed] = useState(false);
+  const [overdraftWarning, setOverdraftWarning] = useState<string | null>(null);
+  const [overdraftConfirmed, setOverdraftConfirmed] = useState(false);
 
   const categoryAccounts = accounts;
 
@@ -383,6 +385,8 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
     try {
       const data = await previewMutation.mutateAsync({ file, accountId, mode });
       setLargeConfirmed(false);
+      setOverdraftWarning(null);
+      setOverdraftConfirmed(false);
       setPreview(data);
       if (data.rows.length === 0) toast.error('No rows found in that file.');
     } catch (error) {
@@ -406,11 +410,24 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
         externalId: row.externalId ?? null,
       }));
     try {
-      const data = await commit.mutateAsync({ accountId, mode, skipDuplicates: true, rows, ...(largeConfirmed ? { confirmLargeAmount: true } : {}) });
+      const data = await commit.mutateAsync({
+        accountId,
+        mode,
+        skipDuplicates: true,
+        rows,
+        ...(largeConfirmed ? { confirmLargeAmount: true } : {}),
+        ...(overdraftConfirmed ? { confirmOverdraft: true } : {}),
+      });
       setResult(data);
       toast.success(`Posted ${data.posted} entries${data.reconciled ? `, matched ${data.reconciled}` : ''}.`);
     } catch (error) {
-      toast.error((error as { response?: { data?: { error?: string } } }).response?.data?.error ?? 'Import failed.');
+      const body = (error as { response?: { data?: { error?: string; code?: string } } }).response?.data;
+      if (body?.code === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+        // P2-6: ask once, then the same Import button resends confirmed.
+        setOverdraftWarning(body.error ?? 'This import would take the account below zero.');
+        return;
+      }
+      toast.error(body?.error ?? 'Import failed.');
     }
   };
 
@@ -488,7 +505,7 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 <Button
                   size="sm"
                   onClick={handleCommit}
-                  disabled={commit.isPending || committableRows.length === 0 || (largeRows.length > 0 && !largeConfirmed)}
+                  disabled={commit.isPending || committableRows.length === 0 || (largeRows.length > 0 && !largeConfirmed) || (overdraftWarning !== null && !overdraftConfirmed)}
                   title={committableRows.length === 0 ? 'Every row is already posted or unreadable' : largeRows.length > 0 && !largeConfirmed ? 'Confirm the large amounts first' : undefined}
                 >
                   {commit.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="mr-1.5 h-3.5 w-3.5" />}
@@ -498,6 +515,15 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {overdraftWarning && (
+              <div role="alert" className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+                <p>{overdraftWarning}</p>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={overdraftConfirmed} onChange={(event) => setOverdraftConfirmed(event.target.checked)} />
+                  Post anyway — the account may go below zero
+                </label>
+              </div>
+            )}
             {largeRows.length > 0 && (
               <div role="alert" className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
                 <p>

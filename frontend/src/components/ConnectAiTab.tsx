@@ -857,15 +857,17 @@ export function ConnectAiTab() {
               size="sm"
               className="h-9 w-full gap-1.5"
               disabled={createOAuthClient.isPending}
-              onClick={() =>
-                createOAuthClient.mutate(undefined, {
-                  onSuccess: (client) => {
-                    setOauthClient(client);
-                    toast.success('OAuth client credentials generated');
-                  },
-                  onError: () => toast.error('Could not generate OAuth credentials'),
-                })
-              }
+              onClick={async () => {
+                try {
+                  const client = await stepUp.run({ action: 'mcp.oauth_client_create' }, (grant) =>
+                    createOAuthClient.mutateAsync(grant ? { stepUp: grant } : undefined),
+                  );
+                  setOauthClient(client);
+                  toast.success('OAuth client credentials generated');
+                } catch {
+                  toast.error('Could not generate OAuth credentials');
+                }
+              }}
             >
               {createOAuthClient.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
               Generate ChatGPT OAuth Client

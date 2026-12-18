@@ -478,7 +478,7 @@ export async function loadRuleMatcher(userId: string): Promise<ImportRuleMatcher
         orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
         include: { account: { select: { id: true, name: true } } },
     });
-    const compiled = rules.map((rule: { matchType: string; pattern: string }) => ({
+    const compiled = rules.map((rule) => ({
         rule,
         matches: compileRuleMatcher(rule),
     }));
@@ -536,7 +536,7 @@ export async function annotateRows(
         }),
     ]);
 
-    const compiledRules = rules.map((candidate: { matchType: string; pattern: string }) => ({
+    const compiledRules = rules.map((candidate) => ({
         candidate,
         matches: compileRuleMatcher(candidate),
     }));

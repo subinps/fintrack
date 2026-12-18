@@ -38,12 +38,12 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
     const pendingBinding = useRef<StepUpBinding>({ action: 'admin.step_up' });
     // Grants are bound to one action (+ target), so cache per binding.
     const cached = useRef(new Map<string, { token: string; expiresAt: number }>());
-    const bindingKey = (binding: StepUpBinding) => `${binding.action}:${binding.targetId ?? ''}`;
+    const bindingKey = useCallback((binding: StepUpBinding) => `${binding.action}:${binding.targetId ?? ''}`, []);
 
-    const validToken = (binding: StepUpBinding) => {
+    const validToken = useCallback((binding: StepUpBinding) => {
         const entry = cached.current.get(bindingKey(binding));
         return entry && entry.expiresAt > Date.now() ? entry.token : null;
-    };
+    }, [bindingKey]);
 
     const close = (error?: Error) => {
         setOpen(false);
@@ -85,7 +85,7 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
                 return action(fresh);
             }
         },
-        [prompt]
+        [prompt, validToken, bindingKey]
     );
 
     const submit = async (event: FormEvent) => {

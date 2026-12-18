@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { assertOwnedAccounts, emitTransactionPosted, LedgerError, postTransaction } from '../services/ledger';
+import { assertOwnedAccounts, emitTransactionPosted, LedgerError, overdraftWarnings, postTransaction } from '../services/ledger';
 import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, parseStatementAmount, MATCH_TOLERANCE_PAISE, type ColumnMapping, type ImportMode, type ParsedRow } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { canonicalSubType } from '../lib/categories';
@@ -495,6 +495,29 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     error: error instanceof Error ? error.message : 'Could not post this row.',
                     ...(error instanceof LedgerError ? { code: error.code } : {}),
                 });
+            }
+        }
+
+        // P2-6 at commit level: if posting these rows in order would take the
+        // target account below zero, surface one 409 for the whole import
+        // instead of letting every row fail silently inside the chunk loop.
+        if (!confirmOverdraft && prepared.length > 0) {
+            let running = 0n;
+            let minDelta = 0n;
+            for (const item of prepared) {
+                running += item.paise;
+                if (running < minDelta) minDelta = running;
+            }
+            if (minDelta < 0n) {
+                const warnings = await overdraftWarnings(prisma, userId, [{ accountId, amount: minDelta }]);
+                if (warnings.length > 0) {
+                    throw new LedgerError(
+                        409,
+                        'OVERDRAFT_CONFIRMATION_REQUIRED',
+                        'This import would take a cash/bank account below zero. Confirm to post anyway.',
+                        { warnings, confirmField: 'confirmOverdraft' },
+                    );
+                }
             }
         }
 

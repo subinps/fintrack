@@ -1683,11 +1683,18 @@ router.post('/refresh', authLimiter, async (req, res) => {
             const rotatedAt = session.rotatedAt ? new Date(session.rotatedAt).getTime() : now.getTime();
             const withinGrace = now.getTime() - rotatedAt <= REFRESH_ROTATION_GRACE_MS;
             if (withinGrace) {
-                const live = (await prisma.session.findFirst({
-                    where: { familyId, rotatedAt: null } as never,
-                    orderBy: { createdAt: 'desc' },
-                })) as unknown as SessionRow | null;
-                if (live) rotatedRefreshToken = await rotateFrom(live);
+                // Concurrent retries can also race each other for the live
+                // session's claim, and the winner's replacement session may
+                // not exist yet in the instant after its claim. Losing either
+                // race is still a retry, not reuse, so re-find and try again.
+                for (let attempt = 0; attempt < 6 && !rotatedRefreshToken; attempt += 1) {
+                    const live = (await prisma.session.findFirst({
+                        where: { familyId, rotatedAt: null } as never,
+                        orderBy: { createdAt: 'desc' },
+                    })) as unknown as SessionRow | null;
+                    if (live) rotatedRefreshToken = await rotateFrom(live);
+                    if (!rotatedRefreshToken) await new Promise((resolve) => setTimeout(resolve, 50));
+                }
             }
             if (!rotatedRefreshToken) {
                 // Reuse of a rotated-out token outside the grace window: treat

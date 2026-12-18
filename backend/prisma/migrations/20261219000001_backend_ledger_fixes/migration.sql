@@ -4,6 +4,19 @@ ALTER TABLE "Account" ADD COLUMN "deletedAt" TIMESTAMP(3);
 CREATE INDEX "Account_userId_deletedAt_idx" ON "Account"("userId", "deletedAt");
 ALTER TABLE "Account" ADD COLUMN "hardDeletedAt" TIMESTAMP(3);
 -- Partial unique index: one ACTIVE account per (userId, name, type); archived rows may repeat.
+-- Pre-index dedupe: rename exact duplicates (keep the lowest id) so index
+-- creation cannot fail on boot against a database that already has two
+-- active accounts with the same name+type. Renaming preserves history and
+-- references; case-only variants ("Cash" vs "cash") do not violate this
+-- index and remain a manual db:dedupe choice.
+UPDATE "Account" a
+SET "name" = a."name" || ' #' || a."id"
+FROM (
+    SELECT "id", ROW_NUMBER() OVER (PARTITION BY "userId", "name", "type" ORDER BY "id") AS rn
+    FROM "Account"
+    WHERE "deletedAt" IS NULL
+) d
+WHERE a."id" = d."id" AND d.rn > 1;
 CREATE UNIQUE INDEX "Account_userId_name_type_active_key" ON "Account"("userId", "name", "type") WHERE "deletedAt" IS NULL;
 
 ALTER TABLE "Transaction" ADD COLUMN "preVoidStatus" "TransactionStatus";

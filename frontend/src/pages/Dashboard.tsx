@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy, useRef } from 'react';
+import { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/system/ErrorBoundary';
@@ -321,7 +321,7 @@ export function Dashboard() {
   };
 
   /** Switch tabs and push ?tab= so Back walks tabs and links can be shared (M51). */
-  const navigateToTab = (id: string, options: { replace?: boolean; focus?: boolean } = {}) => {
+  const navigateToTab = useCallback((id: string, options: { replace?: boolean; focus?: boolean } = {}) => {
     pendingFocusRef.current = options.focus ?? true;
     setActiveTab(id);
     setSearchParams(
@@ -337,7 +337,7 @@ export function Dashboard() {
       { replace: options.replace ?? false },
     );
     setMobileNavOpen(false);
-  };
+  }, [setSearchParams]);
 
   const handleNavigate = (id: string) => navigateToTab(id);
 
@@ -521,7 +521,7 @@ export function Dashboard() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [navigateToTab]);
 
   const TabLoading = () => (
     <div className="space-y-6" aria-busy="true" aria-live="polite">

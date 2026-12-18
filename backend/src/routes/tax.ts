@@ -1,4 +1,5 @@
 import express from 'express';
+import { Prisma } from '@prisma/client';
 import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -58,7 +59,7 @@ router.put('/profile', authenticateToken, async (req: AuthRequest, res) => {
         data: {
             ...(parsed.data.fiscalYearStartMonth ? { fiscalYearStartMonth: parsed.data.fiscalYearStartMonth } : {}),
             ...(parsed.data.regime ? { regime: parsed.data.regime } : {}),
-            ...(parsed.data.deductions ? { deductions: normalizeDeductions(parsed.data.deductions) } : {}),
+            ...(parsed.data.deductions ? { deductions: normalizeDeductions(parsed.data.deductions) as unknown as Prisma.InputJsonValue } : {}),
             ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes ?? null } : {}),
         },
     });

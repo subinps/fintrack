@@ -232,7 +232,9 @@ export function balanceSheetFromBalances(rows: BalanceRow[]): BalanceSheetCore {
         if (row.amount === 0n) continue;
         if (row.type === 'ASSET') {
             if (row.amount > 0n) assets.push(row);
-            else liabilities.push({ ...row, type: 'LIABILITY', amount: -row.amount });
+            // Keep the raw signed amount: totals and presentation negate
+            // liability rows themselves, so flipping here double-negates.
+            else liabilities.push({ ...row, type: 'LIABILITY' });
         } else if (row.type === 'LIABILITY') {
             if (row.amount < 0n) liabilities.push(row);
             else assets.push({ ...row, type: 'ASSET', amount: row.amount });

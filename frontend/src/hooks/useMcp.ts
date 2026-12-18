@@ -233,7 +233,9 @@ export function useBulkTransactionAction() {
 
 export function useCreateMcpOAuthClient() {
   return useMutation({
-    mutationFn: async (payload?: { name?: string; redirectUris?: string[] }) =>
-      (await api.post('/mcp/oauth-clients', payload ?? {})).data.data as McpOAuthClientCreated,
+    mutationFn: async (input?: { name?: string; redirectUris?: string[]; stepUp?: StepUpGrant }) => {
+      const { stepUp, ...payload } = input ?? {};
+      return (await api.post('/mcp/oauth-clients', payload, { headers: stepUpHeaders(stepUp) })).data.data as McpOAuthClientCreated;
+    },
   });
 }

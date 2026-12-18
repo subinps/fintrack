@@ -45,7 +45,7 @@ export function parseRupeesToPaiseDetailed(
   const trimmed = input.trim();
   if (!trimmed) return { ok: false, reason: 'empty' };
   if (/^-/.test(trimmed.replace(/^[₹\s]+/, ''))) return { ok: false, reason: 'negative' };
-  const cleaned = trimmed.replace(/[₹,\s ]/g, '');
+  const cleaned = trimmed.replace(/[₹,\s\u00A0]/g, '');
   if (!cleaned) return { ok: false, reason: 'empty' };
   if (cleaned.startsWith('-')) return { ok: false, reason: 'negative' };
   if (/[^0-9.]/.test(cleaned)) return { ok: false, reason: 'non-numeric' };

@@ -1,12 +1,13 @@
 import express from 'express';
 import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { canonicalLabel, canonicalSubType, isSystemCategory } from '../lib/categories';
 import { strictLimiter } from '../lib/validation';
-import { diffTransactionSnapshots, postTransaction } from '../services/ledger';
+import { assertBalanced, diffTransactionSnapshots, resolvePostDate, resolveUserTimeZone } from '../services/ledger';
 import { resetUserFinancialData } from '../lib/reset-user-data';
 import multer from 'multer';
 
@@ -817,7 +818,7 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                                 dueDate,
                                 status: occ.status ?? 'PENDING',
                                 amountPaise: occ.amountPaise ?? null,
-                                lines: occ.lines == null ? null : (remapTemplateAccounts(occ.lines, accountIdMap) as never),
+                                lines: occ.lines == null ? Prisma.DbNull : (remapTemplateAccounts(occ.lines, accountIdMap) as never),
                                 retryCount: occ.retryCount ?? 0,
                                 lastAttemptAt: toDate(occ.lastAttemptAt),
                                 note: occ.note ?? null,
@@ -844,7 +845,10 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                 }
             }
 
-            // 6. Transactions through the ledger service (invariants + history rows)
+            // 6. Transactions in bulk (invariants checked in memory; history
+            // rows written alongside). Per-row postTransaction() here cost
+            // ~5 sequential queries per transaction and timed the restore
+            // transaction out at backup scale (RPERF-02).
             const existingKeys = new Map<string, number>();
             const keyRows = await tx.transaction.findMany({
                 where: { userId, idempotencyKey: { not: null } },
@@ -857,6 +861,15 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                 return occurrenceIdMap.get(sourceId) ?? goalIdMap.get(sourceId) ?? sourceId;
             };
 
+            const restoreTimeZone = await resolveUserTimeZone(tx, userId);
+            type PreparedTx = {
+                item: (typeof data.transactions)[number];
+                key: string;
+                date: Date;
+                postStatus: (typeof data.transactions)[number]['status'];
+                lines: { accountId: number; amount: bigint; units: string | number | null; reconciledAt: Date | null; statementRunId: string | null }[];
+            };
+            const preparedTxs: PreparedTx[] = [];
             const voidedLinksToRemap: { newTxId: number; raw: unknown }[] = [];
             for (let index = 0; index < data.transactions.length; index += 1) {
                 const item = data.transactions[index];
@@ -867,69 +880,116 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                     counts.transactionsDeduped += 1;
                     continue;
                 }
-                const postStatus = item.status === 'VOIDED' ? (item.preVoidStatus ?? 'COMPLETED') : item.status;
-                const created = await postTransaction({
-                    userId,
-                    description: item.description,
-                    date: new Date(item.date).toISOString().slice(0, 10),
-                    status: postStatus,
-                    source: item.source ?? 'IMPORT',
-                    sourceId: remapSourceId(item.sourceId),
-                    tags: item.tags ?? [],
-                    idempotencyKey: key,
-                    actor: 'SYSTEM',
-                    lines: item.splits.map((s) => ({
-                        accountId: accountIdMap.get(s.accountId)!,
-                        amount: s.amount,
-                        units: s.units ?? undefined,
-                    })),
-                    client: tx,
-                    confirmLargeAmount: true,
-                    confirmOverdraft: true,
+                const lines = item.splits.map((split) => ({
+                    accountId: accountIdMap.get(split.accountId)!,
+                    amount: split.amount,
+                    units: split.units ?? null,
+                    reconciledAt: toDate(split.reconciledAt),
+                    statementRunId: split.statementRunId ?? null,
+                }));
+                assertBalanced(lines);
+                preparedTxs.push({
+                    item,
+                    key,
+                    date: resolvePostDate(new Date(item.date).toISOString().slice(0, 10), restoreTimeZone),
+                    postStatus: item.status === 'VOIDED' ? (item.preVoidStatus ?? 'COMPLETED') : item.status,
+                    lines,
                 });
-                existingKeys.set(key, created.id);
-                if (item.id != null) txIdMap.set(item.id, created.id);
-                counts.transactionsPosted += 1;
+                // Claim the key now so a duplicate later in the file dedupes
+                // exactly like the sequential path did.
+                existingKeys.set(key, -1);
+            }
 
-                // Reconciliation marks ride on splits; restore them by (account, amount) order.
-                const createdSplits = [...created.splits];
-                for (const split of item.splits) {
-                    const newAccountId = accountIdMap.get(split.accountId)!;
-                    const matchIndex = createdSplits.findIndex((s: { accountId: number; amount: bigint }) => s.accountId === newAccountId && s.amount === split.amount);
-                    if (matchIndex < 0) continue;
-                    const [createdSplit] = createdSplits.splice(matchIndex, 1);
-                    if (split.reconciledAt || split.statementRunId) {
-                        await tx.transactionSplit.update({
-                            where: { id: createdSplit.id },
-                            data: { reconciledAt: toDate(split.reconciledAt), statementRunId: split.statementRunId ?? null },
+            const RESTORE_CHUNK = 500;
+            for (let offset = 0; offset < preparedTxs.length; offset += RESTORE_CHUNK) {
+                const chunk = preparedTxs.slice(offset, offset + RESTORE_CHUNK);
+                await tx.transaction.createMany({
+                    data: chunk.map(({ item, key, date, postStatus }) => ({
+                        userId,
+                        description: item.description,
+                        date,
+                        status: item.status === 'VOIDED' ? 'VOIDED' : postStatus,
+                        source: item.source ?? 'IMPORT',
+                        sourceId: remapSourceId(item.sourceId),
+                        idempotencyKey: key,
+                        tags: item.tags ?? [],
+                        ...(item.status === 'VOIDED'
+                            ? {
+                                  deletedAt: toDate(item.deletedAt) ?? new Date(),
+                                  voidReason: item.voidReason ?? null,
+                                  preVoidStatus: item.preVoidStatus ?? postStatus,
+                              }
+                            : {}),
+                    })),
+                });
+                const createdRows = await tx.transaction.findMany({
+                    where: { userId, idempotencyKey: { in: chunk.map((c) => c.key) } },
+                    select: { id: true, idempotencyKey: true },
+                });
+                const idByKey = new Map(createdRows.map((row) => [row.idempotencyKey as string, row.id]));
+                const splitRows: Prisma.TransactionSplitCreateManyInput[] = [];
+                const historyRows: Prisma.TransactionHistoryCreateManyInput[] = [];
+                for (const prepared of chunk) {
+                    const newId = idByKey.get(prepared.key);
+                    if (!newId) throw new Error(`Restore lost transaction for key ${prepared.key}`);
+                    existingKeys.set(prepared.key, newId);
+                    if (prepared.item.id != null) txIdMap.set(prepared.item.id, newId);
+                    counts.transactionsPosted += 1;
+                    for (const line of prepared.lines) {
+                        splitRows.push({
+                            transactionId: newId,
+                            accountId: line.accountId,
+                            amount: line.amount,
+                            units: line.units === null || line.units === '' ? null : line.units,
+                            reconciledAt: line.reconciledAt,
+                            statementRunId: line.statementRunId,
                         });
                     }
-                }
-
-                if (item.status === 'VOIDED') {
-                    await tx.transaction.update({
-                        where: { id: created.id },
-                        data: {
-                            status: 'VOIDED',
-                            deletedAt: toDate(item.deletedAt) ?? new Date(),
-                            voidReason: item.voidReason ?? null,
-                            preVoidStatus: item.preVoidStatus ?? postStatus,
-                        },
+                    historyRows.push({
+                        transactionId: newId,
+                        userId,
+                        action: 'CREATE',
+                        before: Prisma.JsonNull,
+                        after: Prisma.JsonNull,
+                        actor: 'SYSTEM',
                     });
-                    const voided = await tx.transaction.findUniqueOrThrow({ where: { id: created.id }, include: { splits: true } });
-                    const diff = diffTransactionSnapshots(created, voided);
-                    await tx.transactionHistory.create({
-                        data: {
-                            transactionId: created.id,
+                    if (prepared.item.status === 'VOIDED') {
+                        const snapshotSplits = prepared.lines.map((line) => ({ accountId: line.accountId, amount: line.amount, units: line.units }));
+                        const diff = diffTransactionSnapshots(
+                            {
+                                description: prepared.item.description,
+                                date: prepared.date,
+                                status: prepared.postStatus,
+                                source: prepared.item.source ?? 'IMPORT',
+                                sourceId: remapSourceId(prepared.item.sourceId),
+                                tags: prepared.item.tags ?? [],
+                                voidReason: null,
+                                splits: snapshotSplits,
+                            },
+                            {
+                                description: prepared.item.description,
+                                date: prepared.date,
+                                status: 'VOIDED',
+                                source: prepared.item.source ?? 'IMPORT',
+                                sourceId: remapSourceId(prepared.item.sourceId),
+                                tags: prepared.item.tags ?? [],
+                                voidReason: prepared.item.voidReason ?? null,
+                                splits: snapshotSplits,
+                            },
+                        );
+                        historyRows.push({
+                            transactionId: newId,
                             userId,
                             action: 'VOID',
                             before: diff.before as never,
                             after: diff.after as never,
                             actor: 'SYSTEM',
-                        },
-                    });
-                    if (item.voidedSplitLinks != null) voidedLinksToRemap.push({ newTxId: created.id, raw: item.voidedSplitLinks });
+                        });
+                        if (prepared.item.voidedSplitLinks != null) voidedLinksToRemap.push({ newTxId: newId, raw: prepared.item.voidedSplitLinks });
+                    }
                 }
+                await tx.transactionSplit.createMany({ data: splitRows });
+                await tx.transactionHistory.createMany({ data: historyRows });
             }
 
             // Link recurring occurrences to their imported transactions

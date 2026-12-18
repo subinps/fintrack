@@ -628,6 +628,10 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                     sourceId: automation.id,
                     idempotencyKey: `automation:${runKey}:${index}`,
                     actor: 'AUTOMATION',
+                    // Standing user-authored instruction, like a recurring
+                    // template: post and let the run log carry any warning
+                    // instead of failing on the overdraft confirmation.
+                    confirmOverdraft: true,
                 });
                 transactionIds.push(created.id);
             }

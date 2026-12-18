@@ -532,7 +532,7 @@ export async function evaluatePlanWarnings(userId: string, now: Date = new Date(
             where: { planId: plan.id, monthKey: status.monthKey },
             select: { lineId: true, level: true },
         });
-        const beforeSet = new Set(before.map((w: { lineId: string; level: string }) => `${w.lineId}:${w.level}`));
+        const beforeSet = new Set(before.map((w) => `${w.lineId}:${w.level}`));
         const result = await prisma.budgetWarning.createMany({ data: candidates, skipDuplicates: true });
         created += result.count;
         // Notify only rows this run actually inserted (M24).

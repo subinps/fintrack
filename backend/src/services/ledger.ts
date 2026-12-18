@@ -134,8 +134,11 @@ export async function assertOverdraftConfirmed(
     opts: { excludeTransactionId?: number; status?: string } = {},
 ): Promise<{ accountId: number; accountName: string; balanceAfterPaise: string }[]> {
     if (opts.status === 'DRAFT' || opts.status === 'VOIDED') return [];
+    // A confirmed posting discards the warnings anyway — skip the balance
+    // aggregates entirely (they are the quadratic term in bulk imports).
+    if (confirmOverdraft === true) return [];
     const warnings = await overdraftWarnings(client, userId, lines, opts);
-    if (warnings.length > 0 && confirmOverdraft !== true) {
+    if (warnings.length > 0) {
         throw new LedgerError(409, 'OVERDRAFT_CONFIRMATION_REQUIRED',
             'This entry would take a cash/bank account below zero. Confirm to post anyway.',
             { warnings, confirmField: 'confirmOverdraft' });
@@ -151,7 +154,7 @@ export async function assertOwnedAccounts(userId: string, accountIds: number[], 
     }
 }
 
-async function resolveUserTimeZone(
+export async function resolveUserTimeZone(
     client: Db,
     userId: string,
     explicit?: string | null,
@@ -167,7 +170,7 @@ async function resolveUserTimeZone(
     return DEFAULT_USER_TIMEZONE;
 }
 
-const resolvePostDate = (value: Date | string | null | undefined, timeZone: string): Date => {
+export const resolvePostDate = (value: Date | string | null | undefined, timeZone: string): Date => {
     const resolved = resolveUserTransactionDate(value, timeZone);
     if (Number.isNaN(resolved.getTime())) {
         throw new LedgerError(400, 'INVALID_DATE', 'Expected a valid ISO date or datetime');
