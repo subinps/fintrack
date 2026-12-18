@@ -195,28 +195,135 @@ export interface BalanceSheet {
     balanced: boolean;
 }
 
+/** One account's raw signed balance (debit-positive), the input to the pure statement builders. */
+export interface BalanceRow {
+    accountId: number;
+    name: string;
+    type: AccountType;
+    subType: string | null;
+    amount: bigint;
+}
+
+export interface BalanceSheetCore {
+    assets: BalanceRow[];
+    liabilities: BalanceRow[];
+    equity: BalanceRow[];
+    /** Natural-sign paise: assets debit-positive, liabilities/equity credit-positive. */
+    totalAssets: bigint;
+    totalLiabilities: bigint;
+    totalEquity: bigint;
+    retainedEarnings: bigint;
+    balanced: boolean;
+}
+
+/**
+ * Signed balance-sheet core. Totals are signed sums, never absolute values: an
+ * overpaid liability (debit balance — money owed *to* the user) is reclassified
+ * as an asset, and an overdrawn asset (credit balance) as a liability, so the
+ * sheet stays balanced and net worth moves the right way.
+ */
+export function balanceSheetFromBalances(rows: BalanceRow[]): BalanceSheetCore {
+    const assets: BalanceRow[] = [];
+    const liabilities: BalanceRow[] = [];
+    const equity: BalanceRow[] = [];
+    let incomeTotal = 0n;
+    let expenseTotal = 0n;
+    for (const row of rows) {
+        if (row.amount === 0n) continue;
+        if (row.type === 'ASSET') {
+            if (row.amount > 0n) assets.push(row);
+            else liabilities.push({ ...row, type: 'LIABILITY', amount: -row.amount });
+        } else if (row.type === 'LIABILITY') {
+            if (row.amount < 0n) liabilities.push(row);
+            else assets.push({ ...row, type: 'ASSET', amount: row.amount });
+        } else if (row.type === 'EQUITY') {
+            equity.push(row);
+        } else if (row.type === 'INCOME') {
+            incomeTotal += -row.amount;
+        } else if (row.type === 'EXPENSE') {
+            expenseTotal += row.amount;
+        }
+    }
+    const totalAssets = assets.reduce((total, row) => total + row.amount, 0n);
+    const totalLiabilities = liabilities.reduce((total, row) => total + -row.amount, 0n);
+    const totalEquity = equity.reduce((total, row) => total + -row.amount, 0n);
+    const retainedEarnings = incomeTotal - expenseTotal;
+    return {
+        assets,
+        liabilities,
+        equity,
+        totalAssets,
+        totalLiabilities,
+        totalEquity,
+        retainedEarnings,
+        balanced: totalAssets === totalLiabilities + totalEquity + retainedEarnings,
+    };
+}
+
+export interface TrialBalanceCore {
+    rows: { accountId: number; name: string; type: AccountType; debit: bigint; credit: bigint }[];
+    totalDebit: bigint;
+    totalCredit: bigint;
+    balanced: boolean;
+}
+
+/** Trial balance from raw signed balances: debits equal credits on a healthy ledger. */
+export function trialBalanceFromBalances(rows: BalanceRow[]): TrialBalanceCore {
+    let debit = 0n;
+    let credit = 0n;
+    const out = rows
+        .filter((row) => row.amount !== 0n)
+        .map((row) => {
+            if (row.amount > 0n) debit += row.amount;
+            else credit += -row.amount;
+            return {
+                accountId: row.accountId,
+                name: row.name,
+                type: row.type,
+                debit: row.amount > 0n ? row.amount : 0n,
+                credit: row.amount < 0n ? -row.amount : 0n,
+            };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    return { rows: out, totalDebit: debit, totalCredit: credit, balanced: debit === credit };
+}
+
+const balanceRowsFrom = (splits: RawSplit[]): BalanceRow[] => {
+    const map = new Map<number, BalanceRow>();
+    for (const split of splits) {
+        const current = map.get(split.accountId) ?? {
+            accountId: split.accountId,
+            name: split.accountName,
+            type: split.accountType,
+            subType: split.accountSubType,
+            amount: 0n,
+        };
+        current.amount += split.amount;
+        map.set(split.accountId, current);
+    }
+    return [...map.values()];
+};
+
+const statementLines = (rows: BalanceRow[], naturalSign: 1n | -1n): StatementLine[] =>
+    rows
+        .map((row) => ({
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            subType: row.subType,
+            amount: formatPaise(row.amount * naturalSign),
+        }))
+        .sort((a, b) => Math.abs(Number(b.amount)) - Math.abs(Number(a.amount)));
+
 export async function balanceSheet(userId: string, asOf: Date): Promise<BalanceSheet> {
     const start = new Date('1970-01-01T00:00:00Z');
     const splits = await loadSplits(userId, start, new Date(`${iso(asOf)}T23:59:59Z`));
-    const assetMap = totalsByAccount(splits, 'ASSET');
-    const liabilityMap = totalsByAccount(splits, 'LIABILITY');
-    const equityMap = totalsByAccount(splits, 'EQUITY');
-    const incomeMap = totalsByAccount(splits, 'INCOME');
-    const expenseMap = totalsByAccount(splits, 'EXPENSE');
+    const core = balanceSheetFromBalances(balanceRowsFrom(splits));
 
-    const assets = linesFrom(assetMap, 'ASSET');
-    const liabilities = linesFrom(liabilityMap, 'LIABILITY').map((line) => ({ ...line, amount: formatPaise(-rupeesToPaise(line.amount)) }));
-    const equity = linesFrom(equityMap, 'EQUITY').map((line) => ({ ...line, amount: formatPaise(-rupeesToPaise(line.amount)) }));
-
-    const sum = (map: Map<number, { amount: bigint }>) => [...map.values()].reduce((total, value) => total + value.amount, 0n);
-    const incomeTotal = -sum(incomeMap);
-    const expenseTotal = sum(expenseMap);
-    const retained = incomeTotal - expenseTotal;
-
-    const totalAssets = assets.reduce((total, line) => total + rupeesToPaise(line.amount), 0n);
-    const totalLiabilities = liabilities.reduce((total, line) => total + rupeesToPaise(line.amount), 0n);
-    const totalEquity = equity.reduce((total, line) => total + rupeesToPaise(line.amount), 0n);
-    const totalLiabilitiesAndEquity = totalLiabilities + totalEquity + retained;
+    const assets = statementLines(core.assets, 1n);
+    const liabilities = statementLines(core.liabilities, -1n);
+    const equity = statementLines(core.equity, -1n);
+    const totalLiabilitiesAndEquity = core.totalLiabilities + core.totalEquity + core.retainedEarnings;
 
     return {
         asOf: iso(asOf),
@@ -226,12 +333,12 @@ export async function balanceSheet(userId: string, asOf: Date): Promise<BalanceS
         assetGroups: groupLines(assets),
         liabilityGroups: groupLines(liabilities),
         equityGroups: groupLines(equity),
-        totalAssets: formatPaise(totalAssets),
-        totalLiabilities: formatPaise(totalLiabilities),
-        totalEquity: formatPaise(totalEquity),
-        retainedEarnings: formatPaise(retained),
+        totalAssets: formatPaise(core.totalAssets),
+        totalLiabilities: formatPaise(core.totalLiabilities),
+        totalEquity: formatPaise(core.totalEquity),
+        retainedEarnings: formatPaise(core.retainedEarnings),
         totalLiabilitiesAndEquity: formatPaise(totalLiabilitiesAndEquity),
-        balanced: totalAssets === totalLiabilitiesAndEquity,
+        balanced: core.balanced,
     };
 }
 
@@ -350,26 +457,18 @@ export interface TrialBalance {
 
 export async function trialBalance(userId: string, asOf: Date): Promise<TrialBalance> {
     const splits = await loadSplits(userId, new Date('1970-01-01T00:00:00Z'), new Date(`${iso(asOf)}T23:59:59Z`));
-    const map = new Map<number, { name: string; type: AccountType; amount: bigint }>();
-    for (const split of splits) {
-        const current = map.get(split.accountId) ?? { name: split.accountName, type: split.accountType, amount: 0n };
-        current.amount += split.amount;
-        map.set(split.accountId, current);
-    }
-    let debit = 0n;
-    let credit = 0n;
-    const rows = [...map.entries()]
-        .map(([accountId, value]) => {
-            if (value.amount >= 0n) debit += value.amount;
-            else credit += -value.amount;
-            return {
-                accountId,
-                name: value.name,
-                type: value.type,
-                debit: value.amount > 0n ? formatPaise(value.amount) : '0',
-                credit: value.amount < 0n ? formatPaise(-value.amount) : '0',
-            };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
-    return { asOf: iso(asOf), rows, totalDebit: formatPaise(debit), totalCredit: formatPaise(credit), balanced: debit === credit };
+    const core = trialBalanceFromBalances(balanceRowsFrom(splits));
+    return {
+        asOf: iso(asOf),
+        rows: core.rows.map((row) => ({
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            debit: formatPaise(row.debit),
+            credit: formatPaise(row.credit),
+        })),
+        totalDebit: formatPaise(core.totalDebit),
+        totalCredit: formatPaise(core.totalCredit),
+        balanced: core.balanced,
+    };
 }
