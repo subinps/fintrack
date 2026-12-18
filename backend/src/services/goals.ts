@@ -3,6 +3,7 @@ import { RRule } from 'rrule';
 import { prisma } from '../lib/prisma';
 import { LedgerError, postTransaction } from './ledger';
 import { startOfUtcDay } from './recurring';
+import { calendarDay, normalizeTimeZone } from '../lib/dates';
 
 export interface GoalProgress {
     id: string;
@@ -36,6 +37,7 @@ function buildGoalProgress(
     now: Date,
     accountName: string | null,
     progress: bigint,
+    pacePaise: bigint = 0n,
 ): GoalProgress {
     const target = goal.targetAmount;
     const remaining = target - progress;
@@ -55,8 +57,11 @@ function buildGoalProgress(
             requiredMonthly = remaining > 0n ? (remaining + BigInt(monthsLeft) - 1n) / BigInt(monthsLeft) : 0n;
         }
         if (!done && monthsLeft === 0 && remaining > 0n) status = 'BEHIND';
+        // M25: pace-based BEHIND — saving slower than required is behind now,
+        // not only in the deadline month. Goals younger than a month have no pace yet.
         if (!done && monthsLeft > 0 && requiredMonthly != null && requiredMonthly > 0n) {
-            status = 'ON_TRACK';
+            const ageMonths = Math.floor((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000));
+            status = ageMonths >= 1 && pacePaise < requiredMonthly ? 'BEHIND' : 'ON_TRACK';
         }
     }
 
@@ -80,6 +85,31 @@ function buildGoalProgress(
     };
 }
 
+/** M25: progress above the link-time baseline; legacy goals (no baseline) keep balance-as-progress. */
+export function linkedProgress(balance: bigint, baseline: bigint | null | undefined): bigint {
+    if (baseline == null) return balance;
+    const progress = balance - baseline;
+    return progress > 0n ? progress : 0n;
+}
+
+/** Average monthly contribution pace over the months the goal has existed (max 6). */
+export async function goalPacePaise(goal: Goal, now: Date = new Date()): Promise<bigint> {
+    const ageMonths = Math.max(1, Math.min(6, Math.ceil((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000))));
+    const windowStart = new Date(now.getTime() - ageMonths * 30 * 86_400_000);
+    const entries = await prisma.transaction.findMany({
+        where: {
+            userId: goal.userId,
+            status: 'COMPLETED',
+            deletedAt: null,
+            date: { gte: windowStart },
+            OR: [{ sourceId: goal.id }, ...(goal.recurringRuleId ? [{ sourceId: goal.recurringRuleId }] : [])],
+        },
+        select: { splits: { where: goal.linkedAccountId ? { accountId: goal.linkedAccountId } : undefined, select: { amount: true } } },
+    });
+    const total = entries.reduce((sum, e) => sum + e.splits.reduce((s, sp) => s + (sp.amount > 0n ? sp.amount : 0n), 0n), 0n);
+    return total > 0n ? total / BigInt(ageMonths) : 0n;
+}
+
 export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<GoalProgress> {
     let progress = goal.savedPaise;
     let accountName: string | null = null;
@@ -91,11 +121,12 @@ export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<
         });
         if (account) {
             accountName = account.name;
-            progress = await accountBalance(goal.linkedAccountId);
+            progress = linkedProgress(await accountBalance(goal.linkedAccountId), goal.baselineBalancePaise);
         }
     }
 
-    return buildGoalProgress(goal, now, accountName, progress);
+    const pace = goal.targetDate ? await goalPacePaise(goal, now) : 0n;
+    return buildGoalProgress(goal, now, accountName, progress, pace);
 }
 
 export async function goalList(userId: string, now: Date = new Date()): Promise<GoalProgress[]> {
@@ -126,17 +157,20 @@ export async function goalList(userId: string, now: Date = new Date()): Promise<
     const nameMap = new Map(accounts.map((a) => [a.id, a.name]));
     const balanceMap = new Map(balances.map((b) => [b.accountId, b._sum.amount ?? 0n]));
 
-    return goals.map((goal) => {
+    const withPace = await Promise.all(goals.map(async (goal) => {
+        const pace = goal.targetDate ? await goalPacePaise(goal, now) : 0n;
         if (goal.linkedAccountId && nameMap.has(goal.linkedAccountId)) {
             return buildGoalProgress(
                 goal,
                 now,
                 nameMap.get(goal.linkedAccountId) ?? null,
-                balanceMap.get(goal.linkedAccountId) ?? 0n,
+                linkedProgress(balanceMap.get(goal.linkedAccountId) ?? 0n, goal.baselineBalancePaise),
+                pace,
             );
         }
-        return buildGoalProgress(goal, now, null, goal.savedPaise);
-    });
+        return buildGoalProgress(goal, now, null, goal.savedPaise, pace);
+    }));
+    return withPace;
 }
 
 export interface GoalHistoryEntry {
@@ -177,9 +211,16 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
         const entries = await prisma.transaction.findMany({
             where: {
                 userId: goal.userId,
-                description: `Goal · ${goal.name}`,
                 status: 'COMPLETED',
                 deletedAt: null,
+                // M25: history keys on sourceId (goal id / its recurring rule), so
+                // renames keep history and same-name goals stay disjoint. The
+                // description clause only catches pre-sourceId legacy rows.
+                OR: [
+                    { sourceId: goal.id },
+                    ...(goal.recurringRuleId ? [{ sourceId: goal.recurringRuleId }] : []),
+                    { sourceId: null, description: `Goal · ${goal.name}` },
+                ],
             },
             select: { date: true, splits: { where: { accountId: goal.linkedAccountId }, select: { amount: true } } },
             orderBy: { date: 'asc' },
@@ -234,7 +275,9 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
     const recentTotal = history
         .filter((entry) => recentMonths.has(entry.date.slice(0, 7)))
         .reduce((sum, entry) => sum + entry.amountPaise, 0n);
-    const paceWindowMonths = recentMonths.size;
+    // Divide by the months the goal actually existed in the window, not always 6 (M25).
+    const ageMonths = Math.max(1, Math.min(6, Math.ceil((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000))));
+    const paceWindowMonths = ageMonths;
     const pacePaise = recentTotal > 0n ? recentTotal / BigInt(paceWindowMonths) : 0n;
 
     let projectedDate: Date | null = null;
@@ -267,8 +310,20 @@ async function assertLinkedAccount(userId: string, accountId: number | null | un
     if (!account) throw new LedgerError(400, 'ACCOUNT_NOT_FOUND', 'That account does not belong to you');
 }
 
+/** M25: two active goals must not both claim one account's whole balance. */
+async function assertAccountNotShared(userId: string, accountId: number | null | undefined, exceptGoalId?: string) {
+    if (!accountId) return;
+    const other = await prisma.goal.findFirst({
+        where: { userId, linkedAccountId: accountId, archivedAt: null, ...(exceptGoalId ? { id: { not: exceptGoalId } } : {}) },
+        select: { id: true, name: true },
+    });
+    if (other) throw new LedgerError(409, 'GOAL_ACCOUNT_SHARED', `Account is already linked to the active goal "${other.name}". Link a different account or archive that goal first.`);
+}
+
 export async function createGoal(userId: string, input: GoalInput): Promise<GoalProgress> {
     await assertLinkedAccount(userId, input.linkedAccountId);
+    await assertAccountNotShared(userId, input.linkedAccountId);
+    const baseline = input.linkedAccountId ? await accountBalance(input.linkedAccountId) : null;
     const goal = await prisma.goal.create({
         data: {
             userId,
@@ -276,6 +331,8 @@ export async function createGoal(userId: string, input: GoalInput): Promise<Goal
             targetAmount: input.targetAmountPaise,
             targetDate: input.targetDate ? startOfUtcDay(input.targetDate) : null,
             linkedAccountId: input.linkedAccountId ?? null,
+            baselineBalancePaise: baseline,
+            baselineAt: baseline != null ? new Date() : null,
             notes: input.notes ?? null,
         },
     });
@@ -294,6 +351,9 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
     const goal = await findGoal(userId, id);
     if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
     await assertLinkedAccount(userId, patch.linkedAccountId);
+    await assertAccountNotShared(userId, patch.linkedAccountId, goal.id);
+    const relinking = patch.linkedAccountId !== undefined && patch.linkedAccountId !== goal.linkedAccountId;
+    const baseline = relinking && patch.linkedAccountId ? await accountBalance(patch.linkedAccountId) : undefined;
     const updated = await prisma.goal.update({
         where: { id: goal.id },
         data: {
@@ -301,6 +361,7 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
             targetAmount: patch.targetAmountPaise ?? undefined,
             targetDate: patch.targetDate === undefined ? undefined : patch.targetDate ? startOfUtcDay(patch.targetDate) : null,
             linkedAccountId: patch.linkedAccountId === undefined ? undefined : patch.linkedAccountId,
+            ...(relinking ? { baselineBalancePaise: baseline ?? null, baselineAt: baseline != null ? new Date() : null } : {}),
             notes: patch.notes === undefined ? undefined : patch.notes,
         },
     });
@@ -310,16 +371,22 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
 export async function archiveGoal(userId: string, id: string): Promise<void> {
     const goal = await findGoal(userId, id);
     if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
-    await prisma.goal.update({ where: { id: goal.id }, data: { archivedAt: new Date() } });
-    if (goal.recurringRuleId) {
-        await prisma.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } }).catch(() => null);
-    }
+    // M15: archiving and rule deactivation succeed or fail together.
+    await prisma.$transaction(async (tx) => {
+        await tx.goal.update({ where: { id: goal.id }, data: { archivedAt: new Date() } });
+        if (goal.recurringRuleId) {
+            await tx.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } });
+        }
+    });
 }
 
 export interface GoalContributionInput {
     amountPaise: bigint;
     fromAccountId?: number | null;
     date?: Date | null;
+    confirmLargeAmount?: boolean;
+    confirmOverdraft?: boolean;
+    idempotencyKey?: string | null;
 }
 
 /**
@@ -361,6 +428,9 @@ export async function contributeToGoal(userId: string, id: string, input: GoalCo
                 { accountId: goal.linkedAccountId, amount },
                 { accountId: input.fromAccountId, amount: -amount },
             ],
+            confirmLargeAmount: input.confirmLargeAmount,
+            confirmOverdraft: input.confirmOverdraft,
+            idempotencyKey: input.idempotencyKey ?? null,
         });
     } catch (error) {
         const status = (error as { statusCode?: number }).statusCode ?? 400;
@@ -394,8 +464,14 @@ export async function scheduleGoalContribution(userId: string, id: string, input
     }
     await assertLinkedAccount(userId, input.fromAccountId);
 
-    const rule = new RRule({ freq: RRule.MONTHLY, bymonthday: input.dayOfMonth, dtstart: startOfUtcDay(new Date()) });
-    const nextRunAt = rule.after(new Date(), true) ?? startOfUtcDay(new Date());
+    // M47: a 31st anchor means month-end; BYMONTHDAY=-1 fires every month.
+    const monthEnd = input.dayOfMonth >= 31;
+    const rruleText = monthEnd ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`;
+    const userRow = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+    const today = calendarDay(new Date(), normalizeTimeZone(userRow?.timezone));
+    const rule = new RRule({ freq: RRule.MONTHLY, bymonthday: monthEnd ? -1 : input.dayOfMonth, dtstart: today });
+    // Inclusive: a schedule created on its day runs today, not next month.
+    const nextRunAt = rule.after(today, true) ?? today;
     const template = {
         description: `Goal · ${goal.name}`,
         lines: [
@@ -404,31 +480,38 @@ export async function scheduleGoalContribution(userId: string, id: string, input
         ],
     };
 
-    const saved = goal.recurringRuleId
-        ? await prisma.recurringRule.update({
-            where: { id: goal.recurringRuleId },
-            data: {
-                name: `Goal · ${goal.name}`,
-                template,
-                rrule: `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`,
-                nextRunAt,
-                isActive: true,
-                deletedAt: null,
-            },
-        })
-        : await prisma.recurringRule.create({
-            data: {
-                userId,
-                name: `Goal · ${goal.name}`,
-                template,
-                rrule: `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`,
-                startDate: startOfUtcDay(new Date()),
-                nextRunAt,
-                mode: 'AUTO_POST',
-            },
-        });
-
-    const updated = await prisma.goal.update({ where: { id: goal.id }, data: { recurringRuleId: saved.id } });
+    // M15: rule creation + goal link in one transaction, serialised on the goal
+    // row so concurrent schedules cannot orphan an AUTO_POST rule.
+    const { saved, updated } = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Goal" WHERE id = ${goal.id} AND "userId" = ${userId} FOR UPDATE`;
+        const fresh = await tx.goal.findFirst({ where: { id: goal.id, userId } });
+        if (!fresh) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+        const ruleRow = fresh.recurringRuleId
+            ? await tx.recurringRule.update({
+                where: { id: fresh.recurringRuleId },
+                data: {
+                    name: `Goal · ${fresh.name}`,
+                    template,
+                    rrule: rruleText,
+                    nextRunAt,
+                    isActive: true,
+                    deletedAt: null,
+                },
+            })
+            : await tx.recurringRule.create({
+                data: {
+                    userId,
+                    name: `Goal · ${fresh.name}`,
+                    template,
+                    rrule: rruleText,
+                    startDate: today,
+                    nextRunAt,
+                    mode: 'AUTO_POST',
+                },
+            });
+        const linked = await tx.goal.update({ where: { id: fresh.id }, data: { recurringRuleId: ruleRow.id } });
+        return { saved: ruleRow, updated: linked };
+    });
     return {
         goal: await goalProgress(updated),
         rule: { id: saved.id, nextRunAt: saved.nextRunAt, rrule: saved.rrule, isActive: saved.isActive },
@@ -438,10 +521,12 @@ export async function scheduleGoalContribution(userId: string, id: string, input
 export async function cancelGoalContribution(userId: string, id: string): Promise<GoalProgress> {
     const goal = await findGoal(userId, id);
     if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
-    if (goal.recurringRuleId) {
-        await prisma.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } }).catch(() => null);
-    }
-    const updated = await prisma.goal.update({ where: { id: goal.id }, data: { recurringRuleId: null } });
+    const updated = await prisma.$transaction(async (tx) => {
+        if (goal.recurringRuleId) {
+            await tx.recurringRule.update({ where: { id: goal.recurringRuleId }, data: { isActive: false } });
+        }
+        return tx.goal.update({ where: { id: goal.id }, data: { recurringRuleId: null } });
+    });
     return goalProgress(updated);
 }
 
