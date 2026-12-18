@@ -12,7 +12,9 @@ import {
     serialiseGoalDetail,
     updateGoal,
 } from '../../services/goals';
-import { accountFromRef, accountRef, isoDay, moneyInput, parseDate, rupeesToPaise, type ToolContext } from '../lib';
+import { assertAccountWritable, isDraftToken, accountFromRef, accountRef, isoDay, moneyInput, parseDate, rupeesToPaise, type ToolContext } from '../lib';
+import { postTransaction } from '../../services/ledger';
+import { prisma } from '../../lib/prisma';
 
 const goalRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Goal id or name');
 
@@ -27,7 +29,7 @@ async function resolveGoal(userId: string, ref: string | number) {
     return findGoal(userId, matches[0].id);
 }
 
-export function registerGoalTools({ userId, read, write }: ToolContext) {
+export function registerGoalTools({ userId, token, read, write }: ToolContext) {
     read('list_goals', 'Every active goal with target, saved, progress, remaining and required monthly saving.', {}, async () => {
         const goals = await goalList(userId);
         return goals.map(serialiseGoal);
@@ -118,8 +120,38 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
             const goal = await resolveGoal(userId, input.goal);
             if (!goal) throw new Error(`No goal matches "${String(input.goal)}"`);
             const from = input.from_account !== undefined ? await accountFromRef(userId, input.from_account, 'ASSET') : null;
+            const amountPaise = rupeesToPaise(input.amount);
+            if (from) assertAccountWritable(token, from.id, from.name);
+            if (isDraftToken(token)) {
+                // DRAFT tokens stage the contribution as a DRAFT transfer (C2);
+                // an unlinked goal's running total has no draft equivalent.
+                if (!goal.linkedAccountId) {
+                    throw new Error('This token is draft-only: contributions to an unlinked goal change its total directly. Link an account, or use a DIRECT token.');
+                }
+                if (!from) throw new Error('Choose the account the money comes from');
+                if (from.id === goal.linkedAccountId) throw new Error('Choose a different account to contribute from');
+                const draft = await postTransaction({
+                    userId,
+                    description: `Goal \u00b7 ${goal.name}`,
+                    date: input.date ?? undefined,
+                    source: 'MCP',
+                    sourceId: goal.id,
+                    status: 'DRAFT',
+                    lines: [
+                        { accountId: goal.linkedAccountId, amount: amountPaise },
+                        { accountId: from.id, amount: -amountPaise },
+                    ],
+                });
+                return {
+                    draftTransactionId: draft.id,
+                    status: draft.status,
+                    goal: goal.name,
+                    note: 'Contribution saved as a draft; approve it in fynd.money to move the money.',
+                    _summary: `drafted contribution to ${goal.name}`,
+                };
+            }
             const progress = await contributeToGoal(userId, goal.id, {
-                amountPaise: rupeesToPaise(input.amount),
+                amountPaise,
                 fromAccountId: from?.id ?? null,
                 date: parseDate(input.date),
             });
@@ -140,14 +172,20 @@ export function registerGoalTools({ userId, read, write }: ToolContext) {
             const goal = await resolveGoal(userId, input.goal);
             if (!goal) throw new Error(`No goal matches "${String(input.goal)}"`);
             const from = await accountFromRef(userId, input.from_account, 'ASSET');
+            assertAccountWritable(token, from.id, from.name);
             const scheduled = await scheduleGoalContribution(userId, goal.id, {
                 amountPaise: rupeesToPaise(input.amount),
                 dayOfMonth: input.day_of_month,
                 fromAccountId: from.id,
             });
+            if (isDraftToken(token)) {
+                // The goal scheduler mints AUTO_POST rules; a draft-only token
+                // may only leave a CONFIRM rule behind (C2).
+                await prisma.recurringRule.update({ where: { id: scheduled.rule.id }, data: { mode: 'CONFIRM' } });
+            }
             return {
                 goal: serialiseGoal(scheduled.goal),
-                rule: { id: scheduled.rule.id, nextRunAt: scheduled.rule.nextRunAt, rrule: scheduled.rule.rrule },
+                rule: { id: scheduled.rule.id, nextRunAt: scheduled.rule.nextRunAt, rrule: scheduled.rule.rrule, mode: isDraftToken(token) ? 'CONFIRM' : 'AUTO_POST' },
                 _summary: `scheduled ${String(input.amount)} into ${goal.name}`,
             };
         }

@@ -9,6 +9,7 @@ import { monthKeyOf } from '../services/budget-plans';
 import { emitLedgerEvent } from '../lib/events';
 import { LedgerError } from '../services/ledger';
 import { safeExternalFetch, validateSafeExternalUrl } from '../lib/ssrf';
+import { decryptSecretValue, encryptSecretValue } from '../services/automation';
 import {
     assertAccountsOwned,
     computePlanStatus,
@@ -364,7 +365,26 @@ function sign(secret: string, timestamp: string, body: string): string {
     return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
 
-async function deliverWebhook(endpoint: { id: string; url: string; secretHash: string }, event: string, payload: unknown): Promise<number> {
+async function deliverWebhook(endpoint: { id: string; url: string; secretEncrypted: string; secretIv?: string | null }, event: string, payload: unknown): Promise<number> {
+    // The signing secret is stored AES-256-GCM encrypted (M8); legacy rows
+    // with no iv hold plaintext and are re-encrypted on first delivery.
+    let secret: string;
+    try {
+        secret = decryptSecretValue(endpoint.secretEncrypted, endpoint.secretIv ?? null, `webhook:${endpoint.id}`);
+    } catch {
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { lastStatus: 0, lastErrorAt: new Date() },
+        }).catch(() => undefined);
+        return 0;
+    }
+    if (!endpoint.secretIv) {
+        const upgraded = encryptSecretValue(secret, `webhook:${endpoint.id}`);
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { secretEncrypted: upgraded.encrypted, secretIv: upgraded.iv } as never,
+        }).catch(() => undefined);
+    }
     const body = JSON.stringify({ event, payload });
     const timestamp = Math.floor(Date.now() / 1000).toString();
     try {
@@ -375,7 +395,7 @@ async function deliverWebhook(endpoint: { id: string; url: string; secretHash: s
                 'x-fynd-event': event,
                 'x-fynd-event-id': `${endpoint.id}:${timestamp}`,
                 'x-fynd-timestamp': timestamp,
-                'x-fynd-signature': sign(endpoint.secretHash, timestamp, body),
+                'x-fynd-signature': sign(secret, timestamp, body),
             },
             body,
             timeoutMs: 5000,
@@ -416,7 +436,19 @@ router.post('/webhooks', writeLimiter, async (req: AuthRequest, res) => {
     });
     if (existing) return badRequest(res, 'This URL is already registered', 'VALIDATION_ERROR');
     const endpoint = await prisma.webhookEndpoint.create({
-        data: { userId: req.user!.id, url: parsed.data.url, secretHash: secret, events: parsed.data.events },
+        data: {
+            userId: req.user!.id,
+            url: parsed.data.url,
+            // Encrypted at rest (M8); the raw secret is returned once below.
+            secretEncrypted: '',
+            secretIv: null,
+            events: parsed.data.events,
+        } as never,
+    });
+    const encryptedSecret = encryptSecretValue(secret, `webhook:${endpoint.id}`);
+    await prisma.webhookEndpoint.update({
+        where: { id: endpoint.id },
+        data: { secretEncrypted: encryptedSecret.encrypted, secretIv: encryptedSecret.iv } as never,
     });
     // The secret is returned once; only its HMAC use lives on the server.
     res.status(201).json({ webhook: { id: endpoint.id, url: endpoint.url, events: endpoint.events, secret } });

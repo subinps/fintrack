@@ -31,6 +31,10 @@ import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { isValidTimeZone, normalizeTimeZone } from '../lib/dates';
+import { bumpTokenVersion, currentTokenVersion, revokeAllCredentials } from '../lib/token-version';
+import { checkLoginGate, clearLoginFailures, recordLoginFailureDb } from '../lib/login-attempts';
+import { issueBoundStepUpToken, USER_STEP_UP_HEADER } from '../lib/stepup';
+import { logger } from '../lib/logger';
 
 const router = createAsyncRouter();
 function getJwtSecret(): string {
@@ -132,26 +136,64 @@ router.post('/register', authLimiter, async (req, res) => {
         await assertSignupAllowed();
         const { name, email, password, timezone } = parsed.data;
 
-        // Check if user exists (case-insensitive / Gmail dot-canonical so Google users don't duplicate)
+        // Hash first (cost 12) so existing and new addresses cost the same work.
+        const hashedPassword = await bcrypt.hash(password, 12);
+
+        // Uniform response (M4): whether the email is new, already registered,
+        // or Google-only, the caller sees the same 201 and the same message.
+        // The distinguishing guidance travels by email to the address owner.
+        const uniformMessage = 'If this email can be registered, a verification mail is on its way.';
         const existingUser = await findUserByEmail(email);
 
         if (existingUser) {
             if (!existingUser.hasPassword) {
-                return res.status(409).json({
-                    error: 'This email is already linked to Google Sign-In. Create a password to also sign in with email.',
-                    code: 'PASSWORD_NOT_SET',
+                const setupToken = crypto.randomBytes(32).toString('hex');
+                await prisma.user.update({
+                    where: { id: existingUser.id },
+                    data: {
+                        resetToken: hashToken(setupToken),
+                        resetTokenExpiry: new Date(Date.now() + 60 * 60 * 1000),
+                    },
                 });
+                const setupLink = `${webOrigin(req)}/reset-password?token=${setupToken}&mode=setup`;
+                await queueEmail(
+                    existingUser.email,
+                    'Create your fynd.money password',
+                    renderAuthEmail({
+                        badge: 'Create password',
+                        preheader: 'Create a fynd.money password to sign in with email alongside Google.',
+                        title: 'Create your fynd.money password',
+                        greeting: `Hi ${existingUser.name},`,
+                        paragraphs: [
+                            'Someone tried to register with this email address, which already signs in with Google. If that was you, use the button below to create a password so you can also sign in directly with your email and password.',
+                        ],
+                        buttonText: 'Create Password',
+                        buttonUrl: setupLink,
+                        expiryNotice: 'This setup link expires in 1 hour and works once.',
+                    }),
+                );
+            } else {
+                await queueEmail(
+                    existingUser.email,
+                    'You already have a fynd.money account',
+                    renderAuthEmail({
+                        badge: 'Account notice',
+                        preheader: 'A registration was attempted with your email address.',
+                        title: 'You already have an account',
+                        greeting: `Hi ${existingUser.name},`,
+                        paragraphs: [
+                            'Someone tried to register a new fynd.money account with this email address. You already have an account \u2014 just sign in. If this was not you, no action is needed and your password is unchanged.',
+                        ],
+                        buttonText: 'Sign in',
+                        buttonUrl: `${webOrigin(req)}/login`,
+                    }),
+                );
             }
-            return res.status(409).json({
-                error: 'An account with this email already exists. Try signing in instead.',
-                code: 'EMAIL_EXISTS',
-            });
+            return res.status(201).json({ message: uniformMessage });
         }
 
-        // Hash password (cost 12)
-        const hashedPassword = await bcrypt.hash(password, 12);
-
-        // Create user
+        // Create user. Only sha256(token) is stored (H2); the raw token exists
+        // solely in the emailed link.
         const verificationToken = crypto.randomBytes(32).toString('hex');
         const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
 
@@ -162,7 +204,7 @@ router.post('/register', authLimiter, async (req, res) => {
                 password: hashedPassword,
                 hasPassword: true,
                 timezone: normalizeTimeZone(timezone),
-                verificationToken,
+                verificationToken: hashToken(verificationToken),
                 verificationTokenExpiry,
                 isVerified: false
             },
@@ -190,22 +232,15 @@ router.post('/register', authLimiter, async (req, res) => {
         await queueEmail(email, 'Verify your fynd.money email address', emailHtml);
 
 
-        res.status(201).json({
-            message: 'User created. Please check your email to verify your account.',
-            user: {
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                timezone: user.timezone,
-            },
-    });
+        res.status(201).json({ message: uniformMessage });
     } catch (error) {
         if (error instanceof SignupDisabledError) {
             return res.status(error.statusCode).json({ error: error.message, code: error.code });
         }
         // Two sign-ups for the same address can race past the existence check above.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-            return res.status(409).json({ error: 'User already exists' });
+            // Lost a registration race: same uniform answer as any existing email (M4).
+            return res.status(201).json({ message: 'If this email can be registered, a verification mail is on its way.' });
         }
         console.error('Registration error:', error);
         res.status(500).json(safeError(error));
@@ -278,33 +313,66 @@ router.post('/login', authLimiter, async (req, res) => {
         }
         const { email, password } = parsed.data;
         const accountKey = normalizeEmail(email);
+        const clientIp = extractClientIp(req);
 
-        if (loginLocked(accountKey)) {
-            return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED' });
+        // DB-backed (email, IP) backoff (M3); the in-memory map remains only
+        // as a fallback if the attempt store is unreachable.
+        const gate = await checkLoginGate(accountKey, clientIp);
+        if (!gate.allowed || loginLocked(accountKey)) {
+            const retryAfterSeconds = Math.max(1, Math.ceil(gate.retryAfterMs / 1000));
+            res.setHeader('Retry-After', String(retryAfterSeconds));
+            return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED', retryAfterSeconds });
         }
 
         // Check user (case-insensitive / Gmail dot-canonical)
         const user = await findUserByEmail(email);
 
-        if (user && !user.hasPassword) {
-            return res.status(403).json({
-                error: 'This account uses Google Sign-In and does not have a password yet. Create a password to sign in with email.',
-                code: 'PASSWORD_NOT_SET',
-            });
-        }
-
-        // Compare against a dummy hash when the account does not exist so response time
-        // does not reveal whether an email is registered.
-        const validPassword = await bcrypt.compare(password, user?.password ?? TIMING_GUARD_HASH);
+        // Uniform credential failure (M4): unknown email, wrong password,
+        // Google-only account and unverified account are indistinguishable.
+        // Compare against a dummy hash when there is no password to check so
+        // response time does not reveal whether an email is registered.
+        const validPassword =
+            user && user.hasPassword
+                ? await bcrypt.compare(password, user.password)
+                : await bcrypt.compare(password, TIMING_GUARD_HASH).then(() => false);
 
         if (!user || !validPassword) {
             recordLoginFailure(accountKey);
+            await recordLoginFailureDb(accountKey, clientIp);
             return res.status(401).json({ error: 'Invalid email or password' });
         }
 
         if (!user.isVerified) {
             recordLoginFailure(accountKey);
-            return res.status(403).json({ error: 'Please verify your email first.' });
+            await recordLoginFailureDb(accountKey, clientIp);
+            // Correct password, unverified mailbox: resend the verification
+            // link by email instead of distinguishing the response (M4).
+            const verificationToken = crypto.randomBytes(32).toString('hex');
+            await prisma.user.update({
+                where: { id: user.id },
+                data: {
+                    verificationToken: hashToken(verificationToken),
+                    verificationTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                },
+            });
+            const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
+            await queueEmail(
+                user.email,
+                'Verify your fynd.money email address',
+                renderAuthEmail({
+                    badge: 'Email verification',
+                    preheader: 'Confirm your email address to activate your fynd.money account.',
+                    title: 'Verify your email address',
+                    greeting: `Hi ${user.name},`,
+                    paragraphs: [
+                        'You tried to sign in before verifying this email address. Confirm it below to activate your account.',
+                    ],
+                    buttonText: 'Verify Email Address',
+                    buttonUrl: verificationLink,
+                    expiryNotice: 'This verification link expires in 24 hours.',
+                }),
+            );
+            return res.status(401).json({ error: 'Invalid email or password' });
         }
 
         if (user.status !== 'ACTIVE') {
@@ -314,6 +382,7 @@ router.post('/login', authLimiter, async (req, res) => {
             });
         }
         failedLogins.delete(accountKey);
+        await clearLoginFailures(accountKey, clientIp);
 
         return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
@@ -335,7 +404,7 @@ async function issueSessionForUser(
     ).catch(() => undefined);
 
     const accessToken = jwt.sign(
-        { id: user.id, email: user.email, type: 'access' },
+        { id: user.id, email: user.email, type: 'access', tv: await currentTokenVersion(user.id) },
         getJwtSecret(),
         { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
     );
@@ -353,7 +422,9 @@ async function issueSessionForUser(
             token: hashToken(refreshToken),
             device: deviceName,
             ip: String(ip),
-        },
+            // Rotation family (M1); cast until the client is regenerated.
+            familyId: crypto.randomUUID(),
+        } as never,
     });
 
     res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
@@ -417,10 +488,10 @@ router.get('/google/start', (req, res) => {
     }
     const rawChallenge = typeof req.query.code_challenge === 'string' ? req.query.code_challenge.trim() : '';
     const rawMethod = typeof req.query.code_challenge_method === 'string' ? req.query.code_challenge_method.trim() : '';
-    if (rawChallenge || rawMethod) {
-        if (rawMethod !== 'S256' || !isValidPkceChallenge(rawChallenge)) {
-            return res.status(400).json({ error: 'Invalid PKCE code challenge (only S256 is supported)' });
-        }
+    // PKCE is mandatory (L1): the exchange token travels in a redirect URL, so
+    // possession of the URL alone must never be enough to mint a session.
+    if (rawMethod !== 'S256' || !isValidPkceChallenge(rawChallenge)) {
+        return res.status(400).json({ error: 'A PKCE code challenge (S256) is required for Google sign-in' });
     }
     const rawTimezone = typeof req.query.timezone === 'string' ? req.query.timezone.trim() : '';
     const stateTimezone = rawTimezone && isValidTimeZone(rawTimezone) ? rawTimezone : undefined;
@@ -429,7 +500,7 @@ router.get('/google/start', (req, res) => {
             type: 'google_state',
             redirect,
             nonce: crypto.randomBytes(12).toString('hex'),
-            ...(rawChallenge ? { codeChallenge: rawChallenge } : {}),
+            codeChallenge: rawChallenge,
             ...(stateTimezone ? { timezone: stateTimezone } : {}),
         },
         getJwtSecret(),
@@ -534,7 +605,8 @@ router.get('/google/callback', async (req, res) => {
                 type: 'google_exchange',
                 userId: user.id,
                 email: user.email,
-                ...(decodedState.codeChallenge ? { codeChallenge: decodedState.codeChallenge } : {}),
+                jti: crypto.randomUUID(),
+                codeChallenge: decodedState.codeChallenge,
             },
             getJwtSecret(),
             { algorithm: 'HS256', expiresIn: '60s' },
@@ -555,28 +627,49 @@ router.post('/google/exchange', authLimiter, async (req, res) => {
         if (!exchange) {
             return res.status(400).json({ error: 'Exchange token is required' });
         }
-        let decoded: { type?: string; userId?: string; codeChallenge?: string };
+        let decoded: { type?: string; userId?: string; codeChallenge?: string; jti?: string };
         try {
             decoded = jwt.verify(exchange, getJwtSecret(), { algorithms: ['HS256'] }) as {
                 type?: string;
                 userId?: string;
                 codeChallenge?: string;
+                jti?: string;
             };
         } catch {
             return res.status(401).json({ error: 'Google sign-in token expired. Please try again.' });
         }
-        if (decoded.type !== 'google_exchange' || !decoded.userId) {
+        if (decoded.type !== 'google_exchange' || !decoded.userId || !decoded.jti || !decoded.codeChallenge) {
             return res.status(401).json({ error: 'Invalid exchange token' });
         }
-        if (decoded.codeChallenge) {
-            const verifier = typeof req.body?.code_verifier === 'string' ? req.body.code_verifier : '';
-            if (!verifyGooglePkceChallenge(decoded.codeChallenge, verifier)) {
-                return res.status(401).json({ error: 'Invalid or missing PKCE code verifier' });
+        const verifier = typeof req.body?.code_verifier === 'string' ? req.body.code_verifier : '';
+        if (!verifyGooglePkceChallenge(decoded.codeChallenge, verifier)) {
+            return res.status(401).json({ error: 'Invalid or missing PKCE code verifier' });
+        }
+        // Single-use claim (L1): the jti row is created already-consumed, so a
+        // replayed exchange URL collides on the primary key and dies here.
+        try {
+            await prisma.otpChallenge.create({
+                data: {
+                    id: decoded.jti,
+                    userId: decoded.userId,
+                    purpose: 'google_exchange',
+                    codeHash: hashToken(decoded.jti),
+                    consumedAt: new Date(),
+                    expiresAt: new Date(Date.now() + 60 * 1000),
+                },
+            });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+                return res.status(401).json({ error: 'Google sign-in token already used. Please try again.' });
             }
+            throw error;
         }
         const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
         if (!user) {
             return res.status(401).json({ error: 'User not found' });
+        }
+        if (user.status !== 'ACTIVE') {
+            return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
         }
         return res.json(await issueSessionForUser(user, req, res));
     } catch (error) {
@@ -619,6 +712,9 @@ router.post('/google', authLimiter, async (req, res) => {
         }
         const rawTimezone = typeof req.body?.timezone === 'string' ? req.body.timezone.trim() : undefined;
         const user = await findOrCreateGoogleUser(info.email, info.name, info.sub, rawTimezone);
+        if (user.status !== 'ACTIVE') {
+            return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
+        }
         await claimPendingSplitInvitesForUser(user.id, user.email, {
             apiOrigin: apiOrigin(req),
             webOrigin: webOrigin(req),
@@ -653,7 +749,7 @@ router.post('/resend-verification', authLimiter, async (req, res) => {
 
         await prisma.user.update({
             where: { id: user.id },
-            data: { verificationToken, verificationTokenExpiry }
+            data: { verificationToken: hashToken(verificationToken), verificationTokenExpiry }
         });
 
         const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
@@ -693,7 +789,7 @@ router.get('/verify', async (req, res) => {
         }
 
         const user = await prisma.user.findFirst({
-            where: { verificationToken: token },
+            where: { verificationToken: hashToken(token) },
         });
 
         if (!user) {
@@ -754,7 +850,7 @@ router.post('/verify/resend', express.urlencoded({ extended: false }), authLimit
         }
 
         const user = await prisma.user.findFirst({
-            where: { verificationToken: token },
+            where: { verificationToken: hashToken(token) },
         });
         if (!user) {
             return res.status(400).type('html').send(
@@ -775,7 +871,7 @@ router.post('/verify/resend', express.urlencoded({ extended: false }), authLimit
         const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
         await prisma.user.update({
             where: { id: user.id },
-            data: { verificationToken, verificationTokenExpiry },
+            data: { verificationToken: hashToken(verificationToken), verificationTokenExpiry },
         });
 
         const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
@@ -898,10 +994,15 @@ router.post('/logout', authenticateToken, async (req: AuthRequest, res) => {
         );
 
         if (presented.length > 0) {
+            // Scoped by userId (L2): a presented token can only ever kill its
+            // owner's sessions, even under a future identity bug.
             await prisma.session.deleteMany({
-                where: { token: { in: presented.map(hashToken) } }
+                where: { userId: req.user!.id, token: { in: presented.map(hashToken) } }
             });
         }
+        // Outstanding access tokens die with the session (M2); other devices
+        // recover transparently through their refresh tokens.
+        await bumpTokenVersion(req.user!.id).catch(() => undefined);
 
         res.clearCookie(REFRESH_COOKIE, { path: '/api/auth' });
         res.json({ message: 'Logged out successfully' });
@@ -1022,6 +1123,8 @@ router.delete('/sessions/others', authenticateToken, authLimiter, async (req: Au
         await prisma.session.deleteMany({
             where: { userId, token: { not: currentHashedToken } }
         });
+        // Access tokens of revoked sessions die immediately via the version bump (M2).
+        await bumpTokenVersion(userId).catch(() => undefined);
         res.json({ message: 'All other sessions revoked' });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
@@ -1046,6 +1149,7 @@ router.delete('/sessions/:id', authenticateToken, async (req: AuthRequest, res) 
         await prisma.session.delete({
             where: { id: sessionId }
     });
+        await bumpTokenVersion(userId).catch(() => undefined);
 
         res.json({ message: 'Session revoked' });
     } catch (error) {
@@ -1259,7 +1363,7 @@ router.post('/request-password-setup', authLimiter, async (req, res) => {
 
             await prisma.user.update({
                 where: { id: user.id },
-                data: { resetToken, resetTokenExpiry },
+                data: { resetToken: hashToken(resetToken), resetTokenExpiry },
             });
 
             const setupLink = `${webOrigin(req)}/reset-password?token=${resetToken}&mode=setup`;
@@ -1304,7 +1408,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
 
         await prisma.user.update({
             where: { id: user.id },
-            data: { resetToken, resetTokenExpiry }
+            data: { resetToken: hashToken(resetToken), resetTokenExpiry }
         });
 
         const isSetup = !user.hasPassword;
@@ -1367,7 +1471,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
 
         const user = await prisma.user.findFirst({
             where: {
-                resetToken: token,
+                resetToken: hashToken(token),
                 resetTokenExpiry: { gt: new Date() }
             }
         });
@@ -1380,23 +1484,23 @@ router.post('/reset-password', authLimiter, async (req, res) => {
         // hashes keep verifying at their original cost while new ones get 12.
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        // A reset is a recovery action: sessions that existed before it may belong to
-        // whoever had the account, so they are revoked in the same transaction.
-        await prisma.$transaction([
-            prisma.user.update({
-                where: { id: user.id },
-                data: {
-                    password: hashedPassword,
-                    hasPassword: true,
-                    isVerified: true,
-                    verificationToken: null,
-                    verificationTokenExpiry: null,
-                    resetToken: null,
-                    resetTokenExpiry: null
-                }
-            }),
-            prisma.session.deleteMany({ where: { userId: user.id } })
-        ]);
+        // A reset is a recovery action: every credential that predates it may
+        // belong to whoever had the account, so sessions, PATs and OAuth
+        // refresh tokens are all revoked and access tokens version-killed (H4).
+        await prisma.user.update({
+            where: { id: user.id },
+            data: {
+                password: hashedPassword,
+                hasPassword: true,
+                isVerified: true,
+                verificationToken: null,
+                verificationTokenExpiry: null,
+                resetToken: null,
+                resetTokenExpiry: null
+            }
+        });
+        await revokeAllCredentials(user.id);
+        await clearLoginFailures(normalizeEmail(user.email), extractClientIp(req));
 
         res.json({ message: user.hasPassword ? 'Password reset successfully' : 'Password created successfully' });
     } catch (error) {
@@ -1442,18 +1546,14 @@ const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) 
         const currentHashedToken = presentedRefreshToken ? hashToken(presentedRefreshToken) : null;
 
         if (isChangingExisting) {
-            await prisma.$transaction([
-                prisma.user.update({
-                    where: { id: user.id },
-                    data: { password: hashedPassword, hasPassword: true },
-                }),
-                prisma.session.deleteMany({
-                    where: {
-                        userId: user.id,
-                        ...(currentHashedToken ? { token: { not: currentHashedToken } } : {}),
-                    },
-                }),
-            ]);
+            await prisma.user.update({
+                where: { id: user.id },
+                data: { password: hashedPassword, hasPassword: true },
+            });
+            // Every other credential dies with the old password (H4); the
+            // current session's refresh token survives so this device stays
+            // signed in, but its access token is version-killed and refreshed.
+            await revokeAllCredentials(user.id, { keepSessionTokenHash: currentHashedToken });
         } else {
             await prisma.user.update({
                 where: { id: user.id },
@@ -1471,7 +1571,30 @@ const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) 
 router.post('/set-password', authenticateToken, authLimiter, handleSetPassword);
 router.post('/change-password', authenticateToken, authLimiter, handleSetPassword);
 
-// Refresh Token - Get new access token using refresh token
+// Refresh Token - Get new access token using refresh token.
+//
+// Rotation with reuse detection on every client (M1): each refresh mints a new
+// refresh token in the same family and marks the presented one rotated. A
+// rotated token presented again inside the grace window is treated as an
+// in-flight retry and rotated from the family's live session; presented after
+// the grace window it is token reuse — the whole family is revoked and the
+// access-token version bumped, so a stolen token's replay kills the session
+// for thief and owner alike instead of silently renewing access.
+const REFRESH_ROTATION_GRACE_MS = 30 * 1000;
+
+type SessionRow = {
+    id: string;
+    userId: string;
+    token: string;
+    device: string | null;
+    ip: string | null;
+    familyId: string | null;
+    rotatedAt: Date | null;
+};
+
+const sessionByTokenHash = async (tokenHash: string): Promise<SessionRow | null> =>
+    (await prisma.session.findUnique({ where: { token: tokenHash } })) as unknown as SessionRow | null;
+
 router.post('/refresh', authLimiter, async (req, res) => {
     try {
         const presentedToken = readRefreshToken(req);
@@ -1492,21 +1615,17 @@ router.post('/refresh', authLimiter, async (req, res) => {
             return res.status(401).json({ error: 'Invalid or expired refresh token' });
         }
 
-        if (decoded.type !== 'refresh') {
+        if (decoded.type !== 'refresh' || typeof decoded.id !== 'string' || !decoded.id) {
             return res.status(401).json({ error: 'Invalid token type' });
         }
 
-        // Check if session exists in database
         const hashedToken = hashToken(presentedToken);
-        const session = await prisma.session.findUnique({
-            where: { token: hashedToken }
-        });
+        const session = await sessionByTokenHash(hashedToken);
 
-        if (!session) {
+        if (!session || session.userId !== decoded.id) {
             return res.status(401).json({ error: 'Session expired or revoked' });
         }
 
-        // Check if user still exists
         const user = await prisma.user.findUnique({
             where: { id: decoded.id },
             select: { id: true, email: true, status: true }
@@ -1517,72 +1636,226 @@ router.post('/refresh', authLimiter, async (req, res) => {
         }
 
         if (user.status !== 'ACTIVE') {
-            await prisma.session.deleteMany({ where: { userId: user.id } });
+            await revokeAllCredentials(user.id).catch(() => undefined);
             return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
         }
 
-        // Generate new access token
+        const familyId = session.familyId ?? session.id;
+        const now = new Date();
+
+        // Rotate the family's live session and return the fresh pair. The
+        // claim (rotatedAt null -> now) is atomic: exactly one concurrent
+        // refresh wins it, the loser falls into the grace path below.
+        const rotateFrom = async (live: SessionRow) => {
+            const claimed = await prisma.session.updateMany({
+                where: { id: live.id, rotatedAt: null } as never,
+                data: { rotatedAt: now } as never,
+            });
+            if (claimed.count !== 1) return null;
+            const rotatedRefreshToken = jwt.sign(
+                { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
+                getRefreshSecret(),
+                { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
+            );
+            await prisma.session.create({
+                data: {
+                    userId: user.id,
+                    token: hashToken(rotatedRefreshToken),
+                    device: live.device,
+                    ip: live.ip,
+                    familyId,
+                } as never,
+            });
+            return rotatedRefreshToken;
+        };
+
+        let rotatedRefreshToken: string | null = null;
+        if (!session.rotatedAt) {
+            rotatedRefreshToken = await rotateFrom(session);
+        }
+        if (!rotatedRefreshToken) {
+            // Presented token was already rotated (or lost a concurrent claim).
+            const rotatedAt = session.rotatedAt ? new Date(session.rotatedAt).getTime() : now.getTime();
+            const withinGrace = now.getTime() - rotatedAt <= REFRESH_ROTATION_GRACE_MS;
+            if (withinGrace) {
+                const live = (await prisma.session.findFirst({
+                    where: { familyId, rotatedAt: null } as never,
+                    orderBy: { createdAt: 'desc' },
+                })) as unknown as SessionRow | null;
+                if (live) rotatedRefreshToken = await rotateFrom(live);
+            }
+            if (!rotatedRefreshToken) {
+                // Reuse of a rotated-out token outside the grace window: treat
+                // as theft. Revoke the family and version-kill access tokens.
+                await prisma.session.deleteMany({ where: { familyId } as never });
+                await bumpTokenVersion(user.id).catch(() => undefined);
+                logger.warn(
+                    { userId: user.id, familyId, alert: 'refresh_token_reuse' },
+                    'refresh token reuse detected; session family revoked',
+                );
+                return res.status(401).json({ error: 'Session expired or revoked', code: 'REFRESH_TOKEN_REUSE' });
+            }
+        }
+
         const accessToken = jwt.sign(
-            { id: user.id, email: user.email, type: 'access' },
+            { id: user.id, email: user.email, type: 'access', tv: await currentTokenVersion(user.id) },
             getJwtSecret(),
             { algorithm: 'HS256', expiresIn: ACCESS_TOKEN_EXPIRY }
         );
 
         const parsedDevice = parseSessionDeviceName(req);
-        const nextDevice =
-            !session.device ||
-            session.device === 'Unknown Device' ||
-            (typeof req.headers['x-device-name'] === 'string' && parsedDevice !== 'Unknown Device')
-                ? parsedDevice
-                : session.device;
         const parsedIp = extractClientIp(req);
-        const nextIp = parsedIp !== 'Unknown IP' ? parsedIp : cleanIpDisplay(session.ip);
+        await prisma.session.updateMany({
+            where: { token: hashToken(rotatedRefreshToken) },
+            data: {
+                lastActive: now,
+                ...(!session.device || session.device === 'Unknown Device' ? { device: parsedDevice } : {}),
+                ...(parsedIp !== 'Unknown IP' ? { ip: parsedIp } : {}),
+            },
+        }).catch(() => undefined);
 
-        if (!fromCookie) {
-            // Bearer clients (the Expo app): keep the session as-is and return only the
-            // access token, which is exactly what those clients expect today.
-            await prisma.session.update({
-                where: { id: session.id },
-                data: { lastActive: new Date(), device: nextDevice, ip: nextIp }
-            });
+        if (fromCookie) {
+            res.cookie(REFRESH_COOKIE, rotatedRefreshToken, refreshCookieOptions());
             return res.json({ accessToken, expiresIn: 900 });
         }
-
-        // Browser path: rotate the refresh token and revoke the old session.
-        const rotatedRefreshToken = jwt.sign(
-            { id: user.id, email: user.email, type: 'refresh', jti: crypto.randomUUID() },
-            getRefreshSecret(),
-            { algorithm: 'HS256', expiresIn: REFRESH_TOKEN_EXPIRY }
-        );
-
-        try {
-            await prisma.$transaction([
-                prisma.session.delete({ where: { id: session.id } }),
-                prisma.session.create({
-                    data: {
-                        userId: user.id,
-                        token: hashToken(rotatedRefreshToken),
-                        device: nextDevice,
-                        ip: nextIp,
-                    },
-                }),
-            ]);
-        } catch (error) {
-            // A refresh sent in parallel with this one already rotated the cookie away
-            // (the delete finds nothing left). That is a revoked session, not a server
-            // fault, so answer 401 like any other stale token.
-            if ((error as { code?: string }).code === 'P2025') {
-                return res.status(401).json({ error: 'Session expired or revoked' });
-            }
-            throw error;
-        }
-
-        res.cookie(REFRESH_COOKIE, rotatedRefreshToken, refreshCookieOptions());
-        return res.json({ accessToken, expiresIn: 900 });
+        // Bearer clients receive the rotated refresh token and must store it;
+        // the presented one is dead outside the grace window.
+        return res.json({ accessToken, refreshToken: rotatedRefreshToken, expiresIn: 900 });
     } catch (error) {
         console.error('Refresh token error:', error);
         res.status(500).json({ error: 'Server error' });
     }
+});
+
+/* ------------------------------------------------------------------ step-up */
+
+// User step-up (M6): re-authenticate for one named sensitive action (MCP token
+// creation/escalation) and receive a bound, single-use token for X-Step-Up.
+export const USER_STEP_UP_ACTIONS = new Set([
+    'mcp.token_create',
+    'mcp.token_escalate',
+    'mcp.token_delete',
+    'mcp.oauth_client_create',
+]);
+
+const USER_STEP_UP_OTP_PURPOSE = 'user_stepup';
+const USER_STEP_UP_OTP_MAX_ATTEMPTS = 5;
+const hashUserStepUpOtp = (userId: string, code: string): string =>
+    crypto.createHash('sha256').update(`${getJwtSecret()}:user-stepup:${userId}:${code}`).digest('hex');
+
+const userStepUpSchema = z.object({
+    password: z.string().min(1).max(200).optional(),
+    otp: z.string().trim().min(4).max(10).optional(),
+    challengeId: z.string().uuid().optional(),
+    action: z.string().trim().min(1).max(80),
+    targetId: z.string().trim().max(120).optional(),
+});
+
+router.post('/step-up/otp', authenticateToken, otpSendLimiter, async (req: AuthRequest, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, name: true } });
+    if (!user) return res.status(401).json({ error: 'Unknown account' });
+    const code = String(crypto.randomInt(100000, 1000000));
+    // A fresh code kills older live ones (L16).
+    await prisma.otpChallenge.updateMany({
+        where: { userId: user.id, purpose: USER_STEP_UP_OTP_PURPOSE, consumedAt: null },
+        data: { consumedAt: new Date() },
+    });
+    const challenge = await prisma.otpChallenge.create({
+        data: {
+            userId: user.id,
+            purpose: USER_STEP_UP_OTP_PURPOSE,
+            codeHash: hashUserStepUpOtp(user.id, code),
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        },
+        select: { id: true },
+    });
+    await queueEmail(
+        user.email,
+        'Your fynd.money verification code',
+        renderAuthEmail({
+            badge: 'Security check',
+            preheader: 'Your fynd.money verification code',
+            title: 'Verify this action',
+            greeting: `Hi ${user.name},`,
+            paragraphs: [`Your code is ${code}. It expires in 10 minutes.`],
+            securityNote: 'If this was not you, change your password and review your API tokens.',
+        }),
+    );
+    res.json({ challengeId: challenge.id, expiresInSeconds: 600 });
+});
+
+router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
+    const parsed = userStepUpSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid step-up details', code: 'VALIDATION_ERROR' });
+    if (!USER_STEP_UP_ACTIONS.has(parsed.data.action)) {
+        return res.status(400).json({ error: 'Unknown step-up action', code: 'VALIDATION_ERROR' });
+    }
+    const user = await prisma.user.findUnique({
+        where: { id: req.user!.id },
+        select: { id: true, email: true, password: true, hasPassword: true },
+    });
+    if (!user) return res.status(401).json({ error: 'Unknown account' });
+
+    const clientIp = extractClientIp(req);
+    const gate = await checkLoginGate(normalizeEmail(user.email), clientIp);
+    if (!gate.allowed) {
+        return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED' });
+    }
+
+    let verified = false;
+    if (parsed.data.password) {
+        if (!user.hasPassword) {
+            return res.status(400).json({ error: 'This account signs in with Google. Use the emailed code instead.', code: 'STEP_UP_USE_OTP' });
+        }
+        verified = await bcrypt.compare(parsed.data.password, user.password);
+    } else if (parsed.data.otp) {
+        const clean = parsed.data.otp.replace(/\s+/g, '');
+        if (/^\d{6}$/.test(clean)) {
+            const record = await prisma.otpChallenge.findFirst({
+                where: {
+                    userId: user.id,
+                    purpose: USER_STEP_UP_OTP_PURPOSE,
+                    consumedAt: null,
+                    expiresAt: { gt: new Date() },
+                    ...(parsed.data.challengeId ? { id: parsed.data.challengeId } : {}),
+                },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true, codeHash: true, attempts: true },
+            });
+            if (record && record.attempts < USER_STEP_UP_OTP_MAX_ATTEMPTS) {
+                const expected = Buffer.from(record.codeHash);
+                const actual = Buffer.from(hashUserStepUpOtp(user.id, clean));
+                const matches = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+                if (matches) {
+                    const claimed = await prisma.otpChallenge.updateMany({
+                        where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
+                        data: { consumedAt: new Date() },
+                    });
+                    verified = claimed.count === 1;
+                } else {
+                    // Atomic attempt accounting: parallel guesses cannot race past the cap.
+                    await prisma.otpChallenge.updateMany({
+                        where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
+                        data: { attempts: { increment: 1 } },
+                    });
+                }
+            }
+        }
+    }
+
+    if (!verified) {
+        recordLoginFailure(normalizeEmail(user.email));
+        await recordLoginFailureDb(normalizeEmail(user.email), clientIp);
+        return res.status(403).json({ error: 'That password or code is not correct.', code: 'STEP_UP_FAILED' });
+    }
+
+    await clearLoginFailures(normalizeEmail(user.email), clientIp);
+    const { token, expiresAt } = await issueBoundStepUpToken('user-stepup', user.id, {
+        action: parsed.data.action,
+        targetId: parsed.data.targetId ?? '',
+        singleUse: true,
+    });
+    res.json({ stepUpToken: token, expiresAt, header: USER_STEP_UP_HEADER });
 });
 
 export default router;

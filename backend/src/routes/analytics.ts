@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { zonedDateParts } from '../lib/dates';
@@ -137,8 +138,8 @@ router.post('/net-worth-history/snapshot', authenticateToken, async (req: AuthRe
 
 router.get('/balance-history/:accountId', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const accountId = Number.parseInt(req.params.accountId, 10);
-        if (!Number.isInteger(accountId) || accountId <= 0) {
+        const accountId = parsePositiveIntId(req.params.accountId);
+        if (accountId === null) {
             return res.status(400).json({ error: 'Invalid account id' });
         }
         const period = req.query.period === 'month' ? 'month' : 'day';

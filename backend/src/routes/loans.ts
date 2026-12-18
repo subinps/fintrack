@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
@@ -30,7 +31,8 @@ router.get('/cards', authenticateToken, async (req: AuthRequest, res) => {
 
 router.get('/:accountId/schedule', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const accountId = Number.parseInt(req.params.accountId, 10);
+        const accountId = parsePositiveIntId(req.params.accountId);
+        if (accountId === null) return res.status(400).json({ error: 'Invalid account id' });
         const extra = req.query.extra ? rupeesToPaise(String(req.query.extra)) : 0n;
         const plan = await loanSchedule(req.user!.id, accountId, extra);
         res.json({
@@ -74,7 +76,8 @@ router.patch('/:accountId', authenticateToken, async (req: AuthRequest, res) => 
     try {
         const parsed = termsSchema.safeParse(req.body);
         if (!parsed.success) return res.status(400).json({ error: 'Check the loan details.', details: parsed.error.flatten() });
-        const accountId = Number.parseInt(req.params.accountId, 10);
+        const accountId = parsePositiveIntId(req.params.accountId);
+        if (accountId === null) return res.status(400).json({ error: 'Invalid account id' });
         const account = await prisma.account.findFirst({ where: { id: accountId, userId: req.user!.id }, select: { id: true } });
         if (!account) return res.status(404).json({ error: 'Account not found.' });
         const data = parsed.data;

@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
 import { Account, Prisma, TransactionSplit } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -330,8 +331,8 @@ const marketPriceSchema = z.object({
 // Update market price
 router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const accountId = Number.parseInt(req.params.id, 10);
-        if (!Number.isInteger(accountId) || accountId <= 0) {
+        const accountId = parsePositiveIntId(req.params.id);
+        if (accountId === null) {
             return res.status(400).json({ error: 'Invalid account ID' });
         }
 

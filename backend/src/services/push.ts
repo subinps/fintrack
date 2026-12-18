@@ -154,6 +154,13 @@ export async function updatePushPreferences(
     return next;
 }
 
+export class PushTokenOwnershipError extends Error {
+    constructor() {
+        super('This push token is registered to another account');
+        this.name = 'PushTokenOwnershipError';
+    }
+}
+
 export async function registerPushToken(
     userId: string,
     input: { token: string; platform?: string; deviceName?: string | null }
@@ -161,6 +168,25 @@ export async function registerPushToken(
     const token = input.token.trim();
     if (!isExpoPushToken(token)) {
         throw new Error('Invalid Expo push token format');
+    }
+
+    // Possession of the token string is not ownership proof (L5): a token
+    // already registered to a different user is never silently reassigned.
+    // The previous owner is notified of the attempt instead.
+    const existing = await prisma.pushToken.findUnique({ where: { token }, select: { userId: true } });
+    if (existing && existing.userId !== userId) {
+        await prisma.notification
+            .create({
+                data: {
+                    userId: existing.userId,
+                    type: 'security',
+                    title: 'Push token reassignment blocked',
+                    body: 'Another account tried to register your device push token. Your notifications were not moved. If you signed in on a new device, sign in again there to move them.',
+                    href: '/settings',
+                },
+            })
+            .catch(() => undefined);
+        throw new PushTokenOwnershipError();
     }
 
     return prisma.pushToken.upsert({
@@ -174,7 +200,6 @@ export async function registerPushToken(
             lastError: null,
         },
         update: {
-            userId,
             platform: (input.platform || 'unknown').slice(0, 32),
             deviceName: input.deviceName?.slice(0, 120) ?? null,
             enabled: true,

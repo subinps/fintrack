@@ -2,7 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { decryptSecrets, encryptSecrets } from '../src/services/automation';
+import { decryptSecrets, encryptSecrets, SecretsDecryptError } from '../src/services/automation';
 import { signSplitInviteToken, verifySplitInviteToken } from '../src/lib/split-invite-token';
 import { validateRuntimeEnv } from '../src/lib/env';
 
@@ -30,7 +30,8 @@ describe('secret handling & key separation (SEC-08)', () => {
         delete process.env.ENCRYPTION_KEY;
         process.env.JWT_SECRET = 'jwt-secret-still-present-32-characters-long';
         assert.throws(() => encryptSecrets({ apiKey: 'secret-1' }), /ENCRYPTION_KEY/);
-        assert.deepEqual(decryptSecrets('AAAA', 'BBBB'), {});
+        // L20: decrypt failure is loud, never a silent {}.
+        assert.throws(() => decryptSecrets('AAAA', 'BBBB'), SecretsDecryptError);
     });
 
     it('separates ENCRYPTION_KEY from JWT_SECRET so rotating JWT_SECRET preserves encrypted secrets', () => {
@@ -55,8 +56,11 @@ describe('secret handling & key separation (SEC-08)', () => {
         const body = Buffer.concat([cipher.update(JSON.stringify({ apiKey: 'legacy-key' }), 'utf8'), cipher.final()]);
         const tag = cipher.getAuthTag();
 
-        const decrypted = decryptSecrets(Buffer.concat([body, tag]).toString('base64'), iv.toString('base64'));
-        assert.deepEqual(decrypted, {});
+        // L20: legacy-key ciphertexts are rejected loudly, not as {}.
+        assert.throws(
+            () => decryptSecrets(Buffer.concat([body, tag]).toString('base64'), iv.toString('base64')),
+            SecretsDecryptError,
+        );
     });
 
     it('refuses dev-secret fallback and legacy raw JWT verification in split invite tokens', () => {

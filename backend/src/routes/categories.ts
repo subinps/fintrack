@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { CATEGORY_TYPES } from '../lib/default-categories';
@@ -84,7 +85,8 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
 // Edit category: rename and/or change type. Accounts using the old name follow the rename.
 router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const id = parseInt(req.params.id);
+        const id = parsePositiveIntId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'Invalid category id' });
         const { name, type } = req.body;
         const userId = req.user!.id;
 

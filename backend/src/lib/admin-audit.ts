@@ -71,25 +71,45 @@ export function sanitizeAuditMetadata(input: Record<string, unknown> | undefined
     return output as Prisma.InputJsonValue;
 }
 
+/** Structural client so both the root client and a $transaction tx satisfy it. */
+type AuditClient = { adminAuditLog: { create(args: { data: Record<string, unknown> }): Promise<unknown> } };
+
+function auditData(input: AuditEntryInput) {
+    return {
+        actorId: input.actor.id,
+        actorEmail: input.actor.email,
+        action: input.action,
+        targetType: input.targetType ?? null,
+        targetId: input.targetId ?? null,
+        targetUserId: input.targetUserId ?? null,
+        targetEmail: input.targetEmail ?? null,
+        metadata: sanitizeAuditMetadata(input.metadata) ?? Prisma.JsonNull,
+        ip: input.req ? extractClientIp(input.req) : null,
+        userAgent: input.req ? String(input.req.headers['user-agent'] ?? '').slice(0, 255) || null : null,
+    };
+}
+
+/**
+ * Writes the audit row and THROWS on failure (L10). Callers running inside a
+ * $transaction pass their tx client so the action and its audit record commit
+ * or roll back together — there is no crash window with an unaudited action.
+ */
+export async function recordAdminAuditTx(client: AuditClient, input: AuditEntryInput): Promise<void> {
+    await client.adminAuditLog.create({ data: auditData(input) as Record<string, unknown> });
+}
+
 export async function recordAdminAudit(input: AuditEntryInput): Promise<void> {
     try {
-        await prisma.adminAuditLog.create({
-            data: {
-                actorId: input.actor.id,
-                actorEmail: input.actor.email,
-                action: input.action,
-                targetType: input.targetType ?? null,
-                targetId: input.targetId ?? null,
-                targetUserId: input.targetUserId ?? null,
-                targetEmail: input.targetEmail ?? null,
-                metadata: sanitizeAuditMetadata(input.metadata) ?? Prisma.JsonNull,
-                ip: input.req ? extractClientIp(input.req) : null,
-                userAgent: input.req ? String(input.req.headers['user-agent'] ?? '').slice(0, 255) || null : null,
-            },
-        });
+        await recordAdminAuditTx(prisma as unknown as AuditClient, input);
     } catch (error) {
-        // An audit write must never take the action down with it, but it must be loud.
-        logger.error({ err: error, action: input.action, actorId: input.actor.id }, 'admin audit write failed');
+        // Non-transactional callers only (step-up outcomes, metrics flush):
+        // mutating handlers use recordAdminAuditTx inside their transaction,
+        // where a failure rolls the action back. This path stays loud with an
+        // alertable log line carrying the full action identity.
+        logger.error(
+            { err: error, action: input.action, actorId: input.actor.id, targetUserId: input.targetUserId, alert: 'admin_audit_write_failed' },
+            'admin audit write failed',
+        );
     }
 }
 

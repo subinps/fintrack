@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validation';
-import { issueToken } from '../services/tokens';
+import { hashToken, issueToken } from '../services/tokens';
+import { requireUserStepUp } from '../middleware/stepup';
+import { createNotification } from '../services/notifications';
 import { resolveApiOrigin, resolveRequestOrigin } from '../lib/request-origin';
 import { mcpToolCatalog } from '../mcp/server';
 
@@ -20,7 +22,7 @@ const createTokenSchema = z.object({
     scopes: scopesSchema.default(['read']),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
-    expiresInDays: z.union([z.coerce.number().int().min(1).max(3650), z.null()]).optional(),
+    expiresInDays: z.union([z.coerce.number().int().min(1).max(365), z.null()]).optional(),
 });
 
 const updateTokenSchema = z
@@ -29,7 +31,7 @@ const updateTokenSchema = z
         scopes: scopesSchema.optional(),
         writeMode: z.enum(['DRAFT', 'DIRECT']).optional(),
         accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
-        expiresInDays: z.union([z.coerce.number().int().min(1).max(3650), z.null()]).optional(),
+        expiresInDays: z.union([z.coerce.number().int().min(1).max(365), z.null()]).optional(),
     })
     .refine((data) => Object.values(data).some((value) => value !== undefined), {
         message: 'Provide at least one field to update',
@@ -38,6 +40,14 @@ const updateTokenSchema = z
 const updateSettingsSchema = z.object({
     auditEnabled: z.boolean(),
 });
+
+/** Tokens always expire: 90 days by default, 365 at most (M6). */
+export const TOKEN_DEFAULT_EXPIRY_DAYS = 90;
+export const TOKEN_MAX_EXPIRY_DAYS = 365;
+export function tokenExpiryFrom(days: number | null | undefined, now = Date.now()): Date {
+    const effective = Math.min(TOKEN_MAX_EXPIRY_DAYS, Math.max(1, days ?? TOKEN_DEFAULT_EXPIRY_DAYS));
+    return new Date(now + effective * 86_400_000);
+}
 
 const tokenSelect = {
     id: true,
@@ -86,7 +96,7 @@ router.get('/tokens', readLimiter, async (req: AuthRequest, res) => {
     res.json({ data: tokens });
 });
 
-router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
+router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () => ''), async (req: AuthRequest, res) => {
     const parsed = parseBody(createTokenSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
@@ -96,7 +106,7 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
     }
 
     const issued = issueToken();
-    const expiresAt = parsed.data.expiresInDays ? new Date(Date.now() + parsed.data.expiresInDays * 86_400_000) : null;
+    const expiresAt = tokenExpiryFrom(parsed.data.expiresInDays);
 
     const created = await prisma.personalAccessToken.create({
         data: {
@@ -110,6 +120,16 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
             expiresAt,
         },
     });
+
+    // The account holder hears about every new token (M6): in-app + push + email.
+    await createNotification({
+        userId: req.user!.id,
+        type: 'security',
+        title: 'New AI access token created',
+        body: `A token "${created.name}" (${created.writeMode}, scopes: ${created.scopes.join(', ')}) was created and expires ${expiresAt.toISOString().slice(0, 10)}. Revoke it in Settings if this was not you.`,
+        href: '/settings',
+        email: true,
+    }).catch(() => undefined);
 
     const origin = requestOrigin(req);
     res.status(201).json({
@@ -127,7 +147,35 @@ router.post('/tokens', writeLimiter, async (req: AuthRequest, res) => {
     });
 });
 
-router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
+router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) => {
+    const parsed = parseBody(updateTokenSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+
+    const token = await prisma.personalAccessToken.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!token) return res.status(404).json({ error: 'Token not found', code: 'TOKEN_NOT_FOUND' });
+    if (token.revokedAt) return badRequest(res, 'Revoked keys cannot be edited', 'TOKEN_REVOKED');
+
+    // Escalation needs step-up (M6): broader scopes, DRAFT -> DIRECT, a wider
+    // account allowlist, or a later expiry. Narrowing a token is always free.
+    const scopeRank = (scopes: string[]) => (scopes.includes('write:transactions') ? 2 : 1);
+    const allowWidened =
+        parsed.data.accountAllowList !== undefined &&
+        (parsed.data.accountAllowList.length === 0
+            ? token.accountAllowList.length > 0
+            : parsed.data.accountAllowList.some((id) => !token.accountAllowList.includes(id)));
+    const expiryExtended =
+        parsed.data.expiresInDays !== undefined &&
+        tokenExpiryFrom(parsed.data.expiresInDays).getTime() > (token.expiresAt?.getTime() ?? 0);
+    const escalates =
+        (parsed.data.scopes !== undefined && scopeRank(parsed.data.scopes) > scopeRank(token.scopes)) ||
+        (parsed.data.writeMode === 'DIRECT' && token.writeMode !== 'DIRECT') ||
+        allowWidened ||
+        expiryExtended;
+    if (escalates) {
+        return requireUserStepUp('mcp.token_escalate', () => token.id)(req, res, next);
+    }
+    next();
+}, async (req: AuthRequest, res) => {
     const parsed = parseBody(updateTokenSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
@@ -147,10 +195,8 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
     if (parsed.data.writeMode !== undefined) data.writeMode = parsed.data.writeMode;
     if (allowList !== undefined) data.accountAllowList = allowList;
     if (parsed.data.expiresInDays !== undefined) {
-        data.expiresAt =
-            parsed.data.expiresInDays === null
-                ? null
-                : new Date(Date.now() + parsed.data.expiresInDays * 86_400_000);
+        // Expiry can move but never disappear (M6).
+        data.expiresAt = tokenExpiryFrom(parsed.data.expiresInDays);
     }
 
     const updated = await prisma.personalAccessToken.update({
@@ -161,7 +207,11 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
     res.json({ data: updated });
 });
 
-router.delete('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
+router.delete('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) => {
+    const permanent = req.query.permanent === 'true' || req.query.permanent === '1';
+    if (permanent) return requireUserStepUp('mcp.token_delete', () => String(req.params.id))(req, res, next);
+    next();
+}, async (req: AuthRequest, res) => {
     const token = await prisma.personalAccessToken.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
     if (!token) return res.status(404).json({ error: 'Token not found', code: 'TOKEN_NOT_FOUND' });
 
@@ -178,7 +228,7 @@ router.delete('/tokens/:id', writeLimiter, async (req: AuthRequest, res) => {
 router.get('/audit', readLimiter, async (req: AuthRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50) || 50));
     const logs = await prisma.mcpAuditLog.findMany({
-        where: { userId: req.user!.id },
+        where: { userId: req.user!.id, deletedAt: null } as never,
         orderBy: { createdAt: 'desc' },
         take: limit,
         include: { token: { select: { name: true, prefix: true } } },
@@ -197,15 +247,33 @@ router.get('/audit', readLimiter, async (req: AuthRequest, res) => {
     });
 });
 
+/**
+ * Audit rows are never hard-deleted by the audited user (M5). DELETE
+ * tombstones them: tool, status and time survive for reconstruction, the
+ * argument payload is redacted, and the tombstoning itself is audited.
+ * Only the admin retention sweep removes rows, past the retention floor.
+ */
 router.delete('/audit', writeLimiter, async (req: AuthRequest, res) => {
-    const result = await prisma.mcpAuditLog.deleteMany({ where: { userId: req.user!.id } });
-    res.json({ data: { ok: true, deletedCount: result.count } });
+    const result = await prisma.mcpAuditLog.updateMany({
+        where: { userId: req.user!.id, deletedAt: null } as never,
+        data: { args: {}, summary: null, error: null, deletedAt: new Date() } as never,
+    });
+    await prisma.mcpAuditLog.create({
+        data: {
+            userId: req.user!.id,
+            tool: 'audit.tombstone',
+            args: { tombstonedCount: result.count },
+            status: 'OK',
+            summary: `Audit log tombstoned (${result.count} rows)`,
+        },
+    });
+    res.json({ data: { ok: true, tombstonedCount: result.count } });
 });
 
 router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
     const [account, auditCount] = await Promise.all([
         prisma.user.findUnique({ where: { id: req.user!.id }, select: { mcpAuditEnabled: true } }),
-        prisma.mcpAuditLog.count({ where: { userId: req.user!.id } }),
+        prisma.mcpAuditLog.count({ where: { userId: req.user!.id, deletedAt: null } as never }),
     ]);
     res.json({ data: { auditEnabled: account?.mcpAuditEnabled ?? true, auditCount } });
 });
@@ -214,11 +282,21 @@ router.patch('/settings', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(updateSettingsSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
+    // The toggle itself is always audited, before it takes effect (M5).
+    await prisma.mcpAuditLog.create({
+        data: {
+            userId: req.user!.id,
+            tool: 'audit.settings',
+            args: { auditEnabled: parsed.data.auditEnabled },
+            status: 'OK',
+            summary: `MCP audit ${parsed.data.auditEnabled ? 'enabled' : 'disabled'} for read tools (writes are always audited)`,
+        },
+    });
     await prisma.user.update({
         where: { id: req.user!.id },
         data: { mcpAuditEnabled: parsed.data.auditEnabled },
     });
-    const auditCount = await prisma.mcpAuditLog.count({ where: { userId: req.user!.id } });
+    const auditCount = await prisma.mcpAuditLog.count({ where: { userId: req.user!.id, deletedAt: null } as never });
     res.json({ data: { auditEnabled: parsed.data.auditEnabled, auditCount } });
 });
 
@@ -250,7 +328,7 @@ const createOAuthClientSchema = z.object({
         .default(['https://chatgpt.com/connector_platform_oauth_redirect']),
 });
 
-router.post('/oauth-clients', writeLimiter, async (req: AuthRequest, res) => {
+router.post('/oauth-clients', writeLimiter, requireUserStepUp('mcp.oauth_client_create', () => ''), async (req: AuthRequest, res) => {
     const parsed = parseBody(createOAuthClientSchema, req.body ?? {});
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
@@ -262,7 +340,8 @@ router.post('/oauth-clients', writeLimiter, async (req: AuthRequest, res) => {
     await prisma.mcpOAuthClient.create({
         data: {
             clientId,
-            clientSecret,
+            // Only sha256(secret) is stored (M7); the raw secret is returned once below.
+            clientSecretHash: hashToken(clientSecret),
             clientSecretExpiresAt: 0,
             clientIdIssuedAt: issuedAt,
             redirectUris: parsed.data.redirectUris,

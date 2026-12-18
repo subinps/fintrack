@@ -65,40 +65,138 @@ function hkdfKey(secret: string): Buffer {
     return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), HKDF_SALT, HKDF_INFO, 32));
 }
 
-function encryptionKey(): Buffer {
+/**
+ * Secrets encryption (L20): AES-256-GCM with HKDF-SHA256, now with
+ *  - AAD binding each ciphertext to its record context (`user:<id>`,
+ *    `automation:<id>`, `webhook:<id>`...), so a ciphertext copied into
+ *    another row fails decryption instead of swapping credentials;
+ *  - key versioning: ciphertexts carry `v2:<keyId>:` and retired keys stay
+ *    decryptable via ENCRYPTION_KEY_PREVIOUS="oldId:oldKey,..." during rotation;
+ *  - loud failure: decrypt errors throw SecretsDecryptError and log an
+ *    alertable line instead of silently returning {}.
+ * Legacy v1 ciphertexts (no prefix, no AAD) still decrypt.
+ */
+export class SecretsDecryptError extends Error {
+    constructor(message = 'Stored secrets could not be decrypted') {
+        super(message);
+        this.name = 'SecretsDecryptError';
+    }
+}
+
+function keyRing(): Map<string, Buffer> {
     const ikm = process.env.ENCRYPTION_KEY;
     if (!ikm) {
         throw new Error('ENCRYPTION_KEY environment variable is required');
     }
-    return hkdfKey(ikm);
+    const ring = new Map<string, Buffer>();
+    ring.set(currentKeyId(), hkdfKey(ikm));
+    for (const entry of (process.env.ENCRYPTION_KEY_PREVIOUS ?? '').split(',')) {
+        const trimmed = entry.trim();
+        if (!trimmed) continue;
+        const sep = trimmed.indexOf(':');
+        if (sep > 0) ring.set(trimmed.slice(0, sep), hkdfKey(trimmed.slice(sep + 1)));
+    }
+    return ring;
 }
 
-export function encryptSecrets(plain: Record<string, string>): { encryptedSecrets: string; secretsIv: string } {
+function currentKeyId(): string {
+    return (process.env.ENCRYPTION_KEY_ID ?? 'v1').trim() || 'v1';
+}
+
+function encryptionKey(): Buffer {
+    return keyRing().get(currentKeyId())!;
+}
+
+const aadFor = (context: string) => Buffer.from(`fynd-secrets:${context}`, 'utf8');
+
+export function encryptSecrets(
+    plain: Record<string, string>,
+    context = 'global',
+): { encryptedSecrets: string; secretsIv: string } {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
+    cipher.setAAD(aadFor(context));
     const body = Buffer.concat([cipher.update(JSON.stringify(plain), 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
     return {
-        encryptedSecrets: Buffer.concat([body, tag]).toString('base64'),
+        encryptedSecrets: `v2:${currentKeyId()}:${Buffer.concat([body, tag]).toString('base64')}`,
         secretsIv: iv.toString('base64'),
     };
 }
 
-export function decryptSecrets(encrypted: string | null, iv: string | null): Record<string, string> {
+function tryDecrypt(key: Buffer, ivBuf: Buffer, raw: Buffer, aad: Buffer | null): string {
+    const tag = raw.subarray(raw.length - 16);
+    const body = raw.subarray(0, raw.length - 16);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, ivBuf, { authTagLength: 16 });
+    if (aad) decipher.setAAD(aad);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
+}
+
+export function decryptSecrets(
+    encrypted: string | null,
+    iv: string | null,
+    context = 'global',
+): Record<string, string> {
     if (!encrypted || !iv) return {};
     try {
-        const raw = Buffer.from(encrypted, 'base64');
         const ivBuf = Buffer.from(iv, 'base64');
-        const tag = raw.subarray(raw.length - 16);
-        const body = raw.subarray(0, raw.length - 16);
-        const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), ivBuf, { authTagLength: 16 });
-        decipher.setAuthTag(tag);
-        const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
-        return JSON.parse(plain);
+        const v2 = /^v2:([^:]+):(.+)$/.exec(encrypted);
+        if (v2) {
+            const key = keyRing().get(v2[1]);
+            if (!key) throw new Error(`unknown encryption key id ${v2[1]}`);
+            const raw = Buffer.from(v2[2], 'base64');
+            return JSON.parse(tryDecrypt(key, ivBuf, raw, aadFor(context)));
+        }
+        // Legacy v1: no key id, no AAD. Try every key in the ring.
+        const raw = Buffer.from(encrypted, 'base64');
+        let lastError: unknown = null;
+        for (const key of keyRing().values()) {
+            try {
+                return JSON.parse(tryDecrypt(key, ivBuf, raw, null));
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        throw lastError instanceof Error ? lastError : new Error('decrypt failed');
     } catch (error) {
-        logger.error({ err: error }, 'could not decrypt encrypted secrets');
-        return {};
+        logger.error(
+            { err: error, context, alert: 'secrets_decrypt_failed' },
+            'could not decrypt encrypted secrets',
+        );
+        throw new SecretsDecryptError();
     }
+}
+
+/** Tries several AAD contexts (record id first, then owner) for migrated rows. */
+export function decryptSecretsAny(
+    encrypted: string | null,
+    iv: string | null,
+    contexts: string[],
+): Record<string, string> {
+    if (!encrypted || !iv) return {};
+    let lastError: unknown = null;
+    for (const context of contexts) {
+        try {
+            return decryptSecrets(encrypted, iv, context);
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError instanceof Error ? lastError : new SecretsDecryptError();
+}
+
+/** Single-value variant for webhook signing secrets (M8). */
+export function encryptSecretValue(value: string, context: string): { encrypted: string; iv: string } {
+    const { encryptedSecrets, secretsIv } = encryptSecrets({ value }, context);
+    return { encrypted: encryptedSecrets, iv: secretsIv };
+}
+
+export function decryptSecretValue(encrypted: string, iv: string | null, context: string): string {
+    if (!iv) return encrypted; // legacy plaintext row from before M8; caller re-encrypts
+    const out = decryptSecrets(encrypted, iv, context);
+    if (typeof out.value !== 'string') throw new SecretsDecryptError();
+    return out.value;
 }
 
 async function accountSnapshot(userId: string) {
@@ -423,7 +521,7 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
             buildScriptEnv(
                 {
                     vars: (automation.variables ?? {}) as Record<string, string | number>,
-                    secrets: decryptSecrets(automation.encryptedSecrets, automation.secretsIv),
+                    secrets: decryptSecretsAny(automation.encryptedSecrets, automation.secretsIv, [`automation:${automation.id}`, `user:${automation.userId}`, 'global']),
                     accounts,
                     budgets: budgetStatuses,
                     transactions,

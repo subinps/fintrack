@@ -6,6 +6,7 @@ import { resolveAccount } from '../services/account-resolver';
 import { liquidSubTypes } from '../lib/categories';
 import { rangeForMonth, type DateRange } from '../services/reports';
 import { startOfUtcDay } from '../services/recurring';
+import { canWriteAccount, type AuthenticatedToken } from '../services/tokens';
 
 export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
@@ -128,9 +129,117 @@ export async function defaultCashAccount(userId: string) {
 export type ToolHandler = (args: any) => Promise<unknown>;
 export type Register = (name: string, description: string, inputSchema: Record<string, z.ZodType>, handler: ToolHandler) => void;
 
-/** What a tool module needs from the server: the user, and the audited registrars. */
+/** What a tool module needs from the server: the user, the token, and the audited registrars. */
 export interface ToolContext {
     userId: string;
+    token: AuthenticatedToken;
     read: Register;
     write: Register;
+}
+
+/* ------------------------------------------------------------------ write policy (C2, H3) */
+
+/**
+ * The write-mode and allowlist contract, enforced in the shared write path
+ * rather than per-tool convention:
+ *  - DRAFT tokens may only create DRAFT transactions (or CONFIRM-mode
+ *    recurring rules and non-AUTO split activity) and edit DRAFTs. They can
+ *    never complete, void or edit a COMPLETED transaction, create AUTO_POST
+ *    rules or AUTO split groups, run rules now, or mutate budgets/goals/
+ *    accounts directly.
+ *  - The per-token account allowlist gates every money-out leg (a negative
+ *    ledger line) of every write, including replacement lines on update.
+ */
+
+export function isDraftToken(token: AuthenticatedToken): boolean {
+    return token.writeMode !== 'DIRECT';
+}
+
+/** Transaction status a token's writes land in. */
+export function postingStatus(token: AuthenticatedToken): 'DRAFT' | 'COMPLETED' {
+    return isDraftToken(token) ? 'DRAFT' : 'COMPLETED';
+}
+
+export interface PolicyLine {
+    accountId: number;
+    amount: bigint;
+    name?: string;
+}
+
+/** Throws unless every money-out (negative) leg is on the token's allowlist. */
+export function assertMoneyOutAllowed(token: AuthenticatedToken, lines: PolicyLine[]): void {
+    for (const line of lines) {
+        if (line.amount < 0n && !canWriteAccount(token, line.accountId)) {
+            throw new Error(`This token may not take money from ${line.name ?? `account ${line.accountId}`}`);
+        }
+    }
+}
+
+export function assertAccountWritable(token: AuthenticatedToken, accountId: number, name?: string): void {
+    if (!canWriteAccount(token, accountId)) {
+        throw new Error(`This token may not take money from ${name ?? `account ${accountId}`}`);
+    }
+}
+
+/** Tools a DRAFT token may never call, whatever the arguments. */
+export const DRAFT_DENIED_TOOLS = new Set([
+    'delete_transaction',
+    'run_recurring_now',
+    'resume_recurring',
+    'delete_recurring',
+    'record_split_settlement',
+    'update_account',
+    'set_investment_price',
+    'create_budget',
+    'update_budget',
+    'set_budget_lines',
+    'set_budget_limit',
+    'delete_budget',
+    'create_goal',
+    'update_goal',
+    'delete_goal',
+]);
+
+/**
+ * Returns a denial reason when a DRAFT token calls this tool with these
+ * arguments, or null when the call may proceed (handlers still apply the
+ * state-dependent checks: transaction status, group posting mode, rule mode).
+ */
+export function draftDenial(token: AuthenticatedToken, tool: string, args: unknown): string | null {
+    if (!isDraftToken(token)) return null;
+    if (DRAFT_DENIED_TOOLS.has(tool)) {
+        return `This token is draft-only: ${tool} would change posted data directly. Ask the account holder to approve in fynd.money, or use a DIRECT token.`;
+    }
+    const input = (args ?? {}) as Record<string, unknown>;
+    if (tool === 'update_recurring' && input.mode === 'AUTO_POST') {
+        return 'This token is draft-only: it cannot switch a recurring rule to AUTO_POST.';
+    }
+    if (tool === 'create_shared_group' && input.posting === 'AUTO') {
+        return 'This token is draft-only: it cannot create AUTO-posting split groups.';
+    }
+    if (tool === 'update_transaction' && (input.status === 'COMPLETED' || input.status === 'VOIDED')) {
+        return 'This token is draft-only: it cannot complete or void transactions. A human approves drafts in fynd.money.';
+    }
+    return null;
+}
+
+/** State-dependent DRAFT guard for update_transaction (pure, unit-tested). */
+export function assertDraftMayUpdate(
+    token: AuthenticatedToken,
+    existingStatus: string,
+    requestedStatus: string | undefined,
+): void {
+    if (!isDraftToken(token)) return;
+    if (existingStatus !== 'DRAFT') {
+        throw new Error('This token is draft-only: it cannot edit a completed or voided transaction.');
+    }
+    if (requestedStatus && requestedStatus !== 'DRAFT') {
+        throw new Error('This token is draft-only: it cannot complete or void transactions.');
+    }
+}
+
+/** Recurring mode a token may create: DRAFT tokens get CONFIRM, never AUTO_POST. */
+export function effectiveRecurringMode(token: AuthenticatedToken, requested: string | undefined): 'AUTO_POST' | 'CONFIRM' {
+    if (isDraftToken(token)) return 'CONFIRM';
+    return requested === 'CONFIRM' ? 'CONFIRM' : 'AUTO_POST';
 }

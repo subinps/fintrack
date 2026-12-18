@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { isSuspendedCached } from '../lib/admin-access';
+import { isTokenVersionStale } from '../lib/token-version';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -27,6 +28,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
             id: string;
             email: string;
             type?: string;
+            tv?: number;
             iat: number
         };
 
@@ -49,6 +51,13 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
         // Suspension must bite on the next request, not when the access token expires.
         if (isSuspendedCached(verified.id)) {
             return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
+        }
+
+        // Token version (M2): password change/reset, suspension and credential
+        // revocation bump the version, killing outstanding access tokens now
+        // instead of at their 15-minute expiry.
+        if (await isTokenVersionStale(verified.id, verified.tv)) {
+            return res.status(401).json({ error: 'Session revoked. Please sign in again.', code: 'TOKEN_REVOKED' });
         }
 
         req.user = { id: verified.id, email: verified.email };

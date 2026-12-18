@@ -9,9 +9,13 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { authenticateToken, type AuthRequest } from '../middleware/auth';
 import { adminIpAllowlist, adminLimiter, adminSensitiveLimiter, requireAdmin, requireStepUp } from '../middleware/admin';
-import { recordAdminAudit, listAdminAudit } from '../lib/admin-audit';
+import { recordAdminAudit, recordAdminAuditTx, listAdminAudit } from '../lib/admin-audit';
 import { markReactivated, markRole, markSuspended } from '../lib/admin-access';
-import { issueStepUpToken, STEP_UP_HEADER } from '../lib/admin-stepup';
+import { adminBinding, issueStepUpToken, STEP_UP_HEADER } from '../lib/admin-stepup';
+import { revokeAllCredentials } from '../lib/token-version';
+import { checkLoginGate, clearLoginFailures, recordLoginFailureDb } from '../lib/login-attempts';
+import { normalizeEmail } from '../lib/auth-users';
+import rateLimit from 'express-rate-limit';
 import {
     APP_VERSIONS_KEY,
     MAINTENANCE_MODE_KEY,
@@ -107,13 +111,38 @@ async function latestSession(userId: string) {
  * Step-up: password (or email OTP for Google-only admins). Returns a token the
  * client must send as X-Admin-Step-Up on the sensitive action itself.
  */
+/** Step-up issuance is strictly rate-limited per admin (M9). */
+const stepUpIssuanceLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === 'test',
+    keyGenerator: (req) => (req as AuthRequest).user?.id ?? 'anonymous',
+    validate: { keyGeneratorIpFallback: false },
+    message: { error: 'Too many verification codes requested. Try again later.', code: 'RATE_LIMITED' },
+});
+const stepUpAttemptLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: () => process.env.NODE_ENV === 'test',
+    keyGenerator: (req) => (req as AuthRequest).user?.id ?? 'anonymous',
+    validate: { keyGeneratorIpFallback: false },
+    message: { error: 'Too many step-up attempts. Try again later.', code: 'RATE_LIMITED' },
+});
+
 const stepUpSchema = z.object({
     password: z.string().min(1).max(200).optional(),
     otp: z.string().trim().min(4).max(10).optional(),
     challengeId: z.string().uuid().optional(),
+    // The token is bound to exactly this action and target (M10, L9).
+    action: z.string().trim().min(1).max(80),
+    targetId: z.string().trim().max(120).optional(),
 });
 
-router.post('/step-up', async (req: AuthRequest, res) => {
+router.post('/step-up', stepUpAttemptLimiter, async (req: AuthRequest, res) => {
     const actor = admin(req);
     const parsed = stepUpSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, 'Invalid step-up details', 'VALIDATION_ERROR');
@@ -123,6 +152,12 @@ router.post('/step-up', async (req: AuthRequest, res) => {
         select: { id: true, email: true, password: true, hasPassword: true },
     });
     if (!user) return error(res, 401, 'Unknown account', 'UNAUTHORIZED');
+
+    const clientIp = extractClientIp(req);
+    const gate = await checkLoginGate(normalizeEmail(actor.email), clientIp);
+    if (!gate.allowed) {
+        return error(res, 429, 'Too many failed attempts. Try again in a few minutes.', 'LOCKED');
+    }
 
     let verified = false;
     if (parsed.data.password) {
@@ -135,6 +170,8 @@ router.post('/step-up', async (req: AuthRequest, res) => {
     }
 
     if (!verified) {
+        // Step-up password guessing counts toward the shared login lockout (M9).
+        await recordLoginFailureDb(normalizeEmail(actor.email), clientIp);
         await recordAdminAudit({
             actor,
             action: 'admin.step_up',
@@ -160,14 +197,20 @@ router.post('/step-up', async (req: AuthRequest, res) => {
         metadata: { outcome: 'success', method: parsed.data.password ? 'password' : 'email_otp' },
         req,
     });
-    const { token, expiresAt } = issueStepUpToken(actor.id);
-    res.json({ stepUpToken: token, expiresAt, header: STEP_UP_HEADER });
+    await clearLoginFailures(normalizeEmail(actor.email), clientIp);
+    const binding = adminBinding(parsed.data.action, parsed.data.targetId ?? '');
+    const { token, expiresAt } = await issueStepUpToken(actor.id, binding);
+    res.json({ stepUpToken: token, expiresAt, header: STEP_UP_HEADER, action: binding.action, targetId: binding.targetId });
 });
 
 /** Request a 6-digit step-up code by email (for admins without a password). */
-router.post('/step-up/otp', async (req: AuthRequest, res) => {
+router.post('/step-up/otp', stepUpIssuanceLimiter, async (req: AuthRequest, res) => {
     const actor = admin(req);
     const code = String(crypto.randomInt(100000, 1000000));
+    await prisma.otpChallenge.updateMany({
+        where: { userId: actor.id, purpose: OTP_PURPOSE, consumedAt: null },
+        data: { consumedAt: new Date() },
+    });
     const challenge = await prisma.otpChallenge.create({
         data: {
             userId: actor.id,
@@ -203,16 +246,25 @@ async function verifyOtp(userId: string, code: string, challengeId?: string): Pr
             ...(challengeId ? { id: challengeId } : {}),
         },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, codeHash: true, attempts: true },
+        select: { id: true, codeHash: true },
     });
-    if (!record || record.attempts >= OTP_MAX_ATTEMPTS) return false;
-    const matches = crypto.timingSafeEqual(Buffer.from(record.codeHash), Buffer.from(hashOtp(userId, clean)));
-    if (!matches) {
-        await prisma.otpChallenge.update({ where: { id: record.id }, data: { attempts: { increment: 1 } } });
-        return false;
-    }
-    await prisma.otpChallenge.update({ where: { id: record.id }, data: { consumedAt: new Date() } });
-    return true;
+    if (!record) return false;
+    // Claim the attempt atomically BEFORE comparing (M9): the conditional
+    // increment is the cap, so parallel guesses cannot race past it.
+    const claimed = await prisma.otpChallenge.updateMany({
+        where: { id: record.id, consumedAt: null, attempts: { lt: OTP_MAX_ATTEMPTS } },
+        data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count !== 1) return false;
+    const expected = Buffer.from(record.codeHash);
+    const actual = Buffer.from(hashOtp(userId, clean));
+    const matches = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+    if (!matches) return false;
+    const consumed = await prisma.otpChallenge.updateMany({
+        where: { id: record.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+    });
+    return consumed.count === 1;
 }
 
 function maskEmail(email: string): string {
@@ -612,100 +664,132 @@ async function adminCount(excludeUserId?: string): Promise<number> {
     return prisma.user.count({ where: { role: 'ADMIN', ...(excludeUserId ? { id: { not: excludeUserId } } : {}) } });
 }
 
+/**
+ * Serialises last-admin decisions (L11): the count check and the mutation run
+ * under one advisory lock inside one transaction, so two admins concurrently
+ * demoting/suspending each other cannot both pass and leave zero admins.
+ * The audit row is written in the same transaction (L10).
+ */
+async function withAdminSetLock<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('fynd-admin-set'))`;
+        return fn(tx);
+    });
+}
+
+async function adminCountTx(tx: Prisma.TransactionClient, excludeUserId?: string): Promise<number> {
+    return tx.user.count({ where: { role: 'ADMIN', ...(excludeUserId ? { id: { not: excludeUserId } } : {}) } });
+}
+
 const reasonSchema = z.object({ reason: z.string().trim().max(280).optional() });
 
-router.post('/users/:id/suspend', async (req: AuthRequest, res) => {
+router.post('/users/:id/suspend', adminSensitiveLimiter, requireStepUp('user.suspend'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
     const parsed = reasonSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, 'Invalid reason', 'VALIDATION_ERROR');
     if (targetId === actor.id) return error(res, 400, 'You cannot suspend your own account.', 'SELF_ACTION');
 
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true, status: true } });
-    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-    if (target.status === 'SUSPENDED') return res.json({ ok: true, status: 'SUSPENDED' });
-    if (target.role === 'ADMIN' && (await adminCount(target.id)) === 0) {
-        return error(res, 409, 'You cannot suspend the only admin.', 'LAST_ADMIN');
-    }
-
-    await prisma.$transaction([
-        prisma.user.update({
+    const outcome = await withAdminSetLock(async (tx) => {
+        const target = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true, status: true } });
+        if (!target) return { kind: 'not_found' as const };
+        if (target.status === 'SUSPENDED') return { kind: 'already' as const, target };
+        if (target.role === 'ADMIN' && (await adminCountTx(tx, target.id)) === 0) {
+            return { kind: 'last_admin' as const, target };
+        }
+        await tx.user.update({
             where: { id: target.id },
             data: { status: 'SUSPENDED', suspendedAt: new Date(), suspendedReason: parsed.data.reason ?? null },
-        }),
-        prisma.session.deleteMany({ where: { userId: target.id } }),
-    ]);
-    markSuspended(target.id);
-    await recordAdminAudit({
-        actor,
-        action: 'user.suspend',
-        targetType: 'user',
-        targetId: target.id,
-        targetUserId: target.id,
-        targetEmail: target.email,
-        metadata: { reason: parsed.data.reason ?? '' },
-        req,
+        });
+        await recordAdminAuditTx(tx, {
+            actor,
+            action: 'user.suspend',
+            targetType: 'user',
+            targetId: target.id,
+            targetUserId: target.id,
+            targetEmail: target.email,
+            metadata: { reason: parsed.data.reason ?? '' },
+            req,
+        });
+        return { kind: 'done' as const, target };
     });
+    if (outcome.kind === 'not_found') return error(res, 404, 'User not found', 'NOT_FOUND');
+    if (outcome.kind === 'last_admin') return error(res, 409, 'You cannot suspend the only admin.', 'LAST_ADMIN');
+    if (outcome.kind === 'done') {
+        markSuspended(outcome.target.id);
+        // Every credential dies with the suspension: sessions, PATs, OAuth
+        // refresh tokens and access-token version (H4).
+        await revokeAllCredentials(outcome.target.id);
+    }
     res.json({ ok: true, status: 'SUSPENDED' });
 });
 
-router.post('/users/:id/reactivate', async (req: AuthRequest, res) => {
+router.post('/users/:id/reactivate', adminSensitiveLimiter, requireStepUp('user.reactivate'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, status: true } });
-    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-
-    await prisma.user.update({ where: { id: target.id }, data: { status: 'ACTIVE', suspendedAt: null, suspendedReason: null } });
-    markReactivated(target.id);
-    await recordAdminAudit({
-        actor,
-        action: 'user.reactivate',
-        targetType: 'user',
-        targetId: target.id,
-        targetUserId: target.id,
-        targetEmail: target.email,
-        req,
+    const target = await prisma.$transaction(async (tx) => {
+        const found = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, status: true } });
+        if (!found) return null;
+        await tx.user.update({ where: { id: found.id }, data: { status: 'ACTIVE', suspendedAt: null, suspendedReason: null } });
+        await recordAdminAuditTx(tx, {
+            actor,
+            action: 'user.reactivate',
+            targetType: 'user',
+            targetId: found.id,
+            targetUserId: found.id,
+            targetEmail: found.email,
+            req,
+        });
+        return found;
     });
+    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
+    markReactivated(target.id);
     res.json({ ok: true, status: 'ACTIVE' });
 });
 
 const roleSchema = z.object({ role: z.enum(['USER', 'ADMIN']) });
 
-router.post('/users/:id/role', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+router.post('/users/:id/role', adminSensitiveLimiter, requireStepUp('user.role_change'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
     const parsed = roleSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, 'Role must be USER or ADMIN', 'VALIDATION_ERROR');
 
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true } });
-    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-    if (target.role === parsed.data.role) return res.json({ ok: true, role: target.role });
-    if (target.role === 'ADMIN' && (await adminCount(target.id)) === 0) {
-        return error(res, 409, 'You cannot demote the only admin.', 'LAST_ADMIN');
-    }
-
-    await prisma.user.update({ where: { id: target.id }, data: { role: parsed.data.role } });
-    markRole(target.id, parsed.data.role);
-    await recordAdminAudit({
-        actor,
-        action: 'user.role_change',
-        targetType: 'user',
-        targetId: target.id,
-        targetUserId: target.id,
-        targetEmail: target.email,
-        metadata: { from: target.role, to: parsed.data.role },
-        req,
+    const outcome = await withAdminSetLock(async (tx) => {
+        const target = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true } });
+        if (!target) return { kind: 'not_found' as const };
+        if (target.role === parsed.data.role) return { kind: 'already' as const, target };
+        if (target.role === 'ADMIN' && parsed.data.role !== 'ADMIN' && (await adminCountTx(tx, target.id)) === 0) {
+            return { kind: 'last_admin' as const, target };
+        }
+        await tx.user.update({ where: { id: target.id }, data: { role: parsed.data.role } });
+        await recordAdminAuditTx(tx, {
+            actor,
+            action: 'user.role_change',
+            targetType: 'user',
+            targetId: target.id,
+            targetUserId: target.id,
+            targetEmail: target.email,
+            metadata: { from: target.role, to: parsed.data.role },
+            req,
+        });
+        return { kind: 'done' as const, target };
     });
+    if (outcome.kind === 'not_found') return error(res, 404, 'User not found', 'NOT_FOUND');
+    if (outcome.kind === 'last_admin') return error(res, 409, 'You cannot demote the only admin.', 'LAST_ADMIN');
+    if (outcome.kind === 'done') markRole(outcome.target.id, parsed.data.role);
     res.json({ ok: true, role: parsed.data.role });
 });
 
-router.post('/users/:id/revoke-sessions', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+router.post('/users/:id/revoke-sessions', adminSensitiveLimiter, requireStepUp('user.sessions_revoked'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
     const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true } });
     if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
 
-    const result = await prisma.session.deleteMany({ where: { userId: target.id } });
+    const before = await prisma.session.count({ where: { userId: target.id } });
+    // Sessions, PATs, OAuth refresh tokens and the access-token version (H4).
+    await revokeAllCredentials(target.id);
     await recordAdminAudit({
         actor,
         action: 'user.sessions_revoked',
@@ -713,65 +797,71 @@ router.post('/users/:id/revoke-sessions', adminSensitiveLimiter, requireStepUp, 
         targetId: target.id,
         targetUserId: target.id,
         targetEmail: target.email,
-        metadata: { revoked: result.count },
+        metadata: { revoked: before },
         req,
     });
-    res.json({ ok: true, revoked: result.count });
+    res.json({ ok: true, revoked: before });
 });
 
-router.post('/users/:id/verify', async (req: AuthRequest, res) => {
+router.post('/users/:id/verify', adminSensitiveLimiter, requireStepUp('user.verify'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, isVerified: true } });
+    const target = await prisma.$transaction(async (tx) => {
+        const found = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, isVerified: true } });
+        if (!found) return null;
+        if (!found.isVerified) {
+            await tx.user.update({
+                where: { id: found.id },
+                data: { isVerified: true, verificationToken: null, verificationTokenExpiry: null },
+            });
+            await recordAdminAuditTx(tx, {
+                actor,
+                action: 'user.verify',
+                targetType: 'user',
+                targetId: found.id,
+                targetUserId: found.id,
+                targetEmail: found.email,
+                req,
+            });
+        }
+        return found;
+    });
     if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-
-    if (!target.isVerified) {
-        await prisma.user.update({
-            where: { id: target.id },
-            data: { isVerified: true, verificationToken: null, verificationTokenExpiry: null },
-        });
-        await recordAdminAudit({
-            actor,
-            action: 'user.verify',
-            targetType: 'user',
-            targetId: target.id,
-            targetUserId: target.id,
-            targetEmail: target.email,
-            req,
-        });
-    }
     res.json({ ok: true, isVerified: true });
 });
 
 const automationsToggleSchema = z.object({ paused: z.boolean() });
 
-router.post('/users/:id/automations', async (req: AuthRequest, res) => {
+router.post('/users/:id/automations', adminSensitiveLimiter, requireStepUp('user.automations_toggle'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
     const parsed = automationsToggleSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, 'paused boolean is required', 'VALIDATION_ERROR');
 
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, automationPaused: true } });
+    const target = await prisma.$transaction(async (tx) => {
+        const found = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, automationPaused: true } });
+        if (!found) return null;
+        await tx.user.update({
+            where: { id: found.id },
+            data: { automationPaused: parsed.data.paused },
+        });
+        await recordAdminAuditTx(tx, {
+            actor,
+            action: 'user.automations_toggle',
+            targetType: 'user',
+            targetId: found.id,
+            targetUserId: found.id,
+            targetEmail: found.email,
+            metadata: { paused: parsed.data.paused },
+            req,
+        });
+        return found;
+    });
     if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-
-    await prisma.user.update({
-        where: { id: target.id },
-        data: { automationPaused: parsed.data.paused },
-    });
-    await recordAdminAudit({
-        actor,
-        action: 'user.automations_toggle',
-        targetType: 'user',
-        targetId: target.id,
-        targetUserId: target.id,
-        targetEmail: target.email,
-        metadata: { paused: parsed.data.paused },
-        req,
-    });
     res.json({ ok: true, automationPaused: parsed.data.paused });
 });
 
-router.delete('/users/:id', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+router.delete('/users/:id', adminSensitiveLimiter, requireStepUp('user.deleted'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const targetId = String(req.params.id);
     if (targetId === actor.id) return error(res, 400, 'You cannot delete your own account here.', 'SELF_ACTION');
@@ -873,15 +963,27 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
     const parsed = settingsSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, parsed.error.issues[0]?.message ?? 'Invalid settings', 'VALIDATION_ERROR');
     const body = parsed.data;
-    const touchesSensitive = Object.keys(body).some((key) => SENSITIVE_SETTING_KEYS.has(key));
-    if (touchesSensitive) {
-        return requireStepUp(req, res, next);
+    const sensitiveKeys = Object.keys(body).filter((key) => SENSITIVE_SETTING_KEYS.has(key));
+    // Shrinking retention shrinks the audit trail itself: step-up, single-use (M10).
+    let retentionDecrease = false;
+    if (body.retention) {
+        const current = await getRetention();
+        retentionDecrease =
+            (body.retention.auditDays !== undefined && body.retention.auditDays < current.auditDays) ||
+            (body.retention.metricsDays !== undefined && body.retention.metricsDays < current.metricsDays);
+    }
+    if (retentionDecrease) {
+        return requireStepUp('settings.retention_decrease', () => 'retention')(req, res, next);
+    }
+    if (sensitiveKeys.length > 0) {
+        return requireStepUp('settings.update', () => sensitiveKeys.sort().join(','))(req, res, next);
     }
     next();
 }, async (req: AuthRequest, res) => {
     const actor = admin(req);
     const body = req.body as z.infer<typeof settingsSchema>;
     const changed: string[] = [];
+    const auditMetadata: Record<string, unknown> = {};
 
     if (body.signupMode) {
         await setSetting(SIGNUP_MODE_KEY, body.signupMode, actor.id);
@@ -903,8 +1005,15 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
     }
     if (body.retention) {
         const current = await getRetention();
-        await setSetting(RETENTION_KEY, { ...current, ...body.retention }, actor.id);
+        const nextRetention = { ...current, ...body.retention };
+        await setSetting(RETENTION_KEY, nextRetention, actor.id);
         changed.push('retention');
+        auditMetadata.retentionFrom = current;
+        auditMetadata.retentionTo = nextRetention;
+        auditMetadata.severity =
+            nextRetention.auditDays < current.auditDays || nextRetention.metricsDays < current.metricsDays
+                ? 'high'
+                : 'normal';
     }
 
     await recordAdminAudit({
@@ -912,7 +1021,7 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
         action: 'settings.update',
         targetType: 'settings',
         targetId: changed.join(','),
-        metadata: { changed },
+        metadata: { changed, ...auditMetadata },
         req,
     });
     res.json({ ok: true, changed });
@@ -923,7 +1032,7 @@ const retentionRunSchema = z.object({
 });
 
 /** Run retention & DB hygiene now instead of waiting for the nightly sweep. */
-router.post('/retention/run', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+router.post('/retention/run', adminSensitiveLimiter, requireStepUp('retention.run', () => 'retention'), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const parsed = retentionRunSchema.safeParse(req.body ?? {});
     if (!parsed.success) return error(res, 400, 'Invalid retention scopes', 'VALIDATION_ERROR');
@@ -1006,7 +1115,7 @@ router.post('/metrics/flush', async (req: AuthRequest, res) => {
     res.json({ ok: true, flushed });
 });
 
-router.post('/queues/:name/trigger', adminSensitiveLimiter, requireStepUp, async (req: AuthRequest, res) => {
+router.post('/queues/:name/trigger', adminSensitiveLimiter, requireStepUp('queue.trigger', (req) => String(req.params.name ?? '')), async (req: AuthRequest, res) => {
     const actor = admin(req);
     const name = String(req.params.name);
     const validQueues = new Set<string>(Object.values(QUEUES));

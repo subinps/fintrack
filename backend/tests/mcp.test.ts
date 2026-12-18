@@ -742,7 +742,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         assert.deepEqual(patched.body.data.scopes, ['read', 'write:transactions']);
         assert.equal(patched.body.data.writeMode, 'DIRECT');
         assert.deepEqual(patched.body.data.accountAllowList, [user.accounts.bank]);
-        assert.equal(patched.body.data.expiresAt, null);
+        assert.notEqual(patched.body.data.expiresAt, null, 'expiry can be extended but never removed (M6)');
 
         const foreignPatch = await api(`/api/mcp/tokens/${id}`, {
             method: 'PATCH',
@@ -814,7 +814,13 @@ describe('mcp key editing, deletion, and audit log controls', () => {
 
         const cleared = await api('/api/mcp/audit', { method: 'DELETE', token: user.token });
         assert.equal(cleared.status, 200);
-        assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 0);
+        // M5: clearing tombstones — payloads are wiped but rows (and the
+        // tombstone record itself) remain as evidence.
+        const visible = await prisma.mcpAuditLog.count({ where: { userId: user.id, deletedAt: null } });
+        assert.equal(visible, 1, 'only the audit.tombstone record stays visible');
+        const tombstoned = await prisma.mcpAuditLog.findMany({ where: { userId: user.id, deletedAt: { not: null } } });
+        assert.ok(tombstoned.length > 0);
+        assert.ok(tombstoned.every((row) => JSON.stringify(row.args) === '{}'));
         assert.equal(await prisma.mcpAuditLog.count({ where: { userId: other.id } }), otherLogsBefore);
 
         const disabled = await api('/api/mcp/settings', {
@@ -828,7 +834,8 @@ describe('mcp key editing, deletion, and audit log controls', () => {
         const handle = await connect(token);
         try {
             await handle.client.callTool({ name: 'list_accounts', arguments: {} });
-            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 0);
+            // The toggle itself is audited (M5); reads are not while disabled.
+            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id, deletedAt: null } }), 2);
 
             const reenabled = await api('/api/mcp/settings', {
                 method: 'PATCH',
@@ -839,7 +846,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
             assert.equal(reenabled.body.data.auditEnabled, true);
 
             await handle.client.callTool({ name: 'list_accounts', arguments: {} });
-            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id } }), 1);
+            assert.equal(await prisma.mcpAuditLog.count({ where: { userId: user.id, deletedAt: null } }), 4);
         } finally {
             await handle.close();
         }
