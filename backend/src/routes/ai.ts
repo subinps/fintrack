@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
-import { decryptSecrets, encryptSecrets } from '../services/automation';
+import { decryptSecretsAny, encryptSecrets } from '../services/automation';
 import { callProviderTurn, listAvailableProviderModels, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
 import {
     executeUserMcpTool,
@@ -101,7 +101,7 @@ async function loadDecryptedAiSettings(userId: string): Promise<z.infer<typeof s
         select: { aiConfigEncrypted: true, aiConfigIv: true },
     });
     if (!user?.aiConfigEncrypted || !user?.aiConfigIv) return null;
-    const raw = decryptSecrets(user.aiConfigEncrypted, user.aiConfigIv) as Record<string, unknown>;
+    const raw = decryptSecretsAny(user.aiConfigEncrypted, user.aiConfigIv, [`user:${userId}`, 'global']) as Record<string, unknown>;
     const parsed = syncedAiSettingsSchema.safeParse(raw);
     if (!parsed.success) return null;
     return {
@@ -214,6 +214,7 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
         };
         const { encryptedSecrets, secretsIv } = encryptSecrets(
             payload as unknown as Record<string, string>,
+            `user:${req.user!.id}`,
         );
         await prisma.user.update({
             where: { id: req.user!.id },

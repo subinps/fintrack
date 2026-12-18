@@ -6,7 +6,7 @@ import { logger } from '../lib/logger';
 import { extractClientIp } from '../lib/session-device';
 import { isAdminCached, isSuspendedCached } from '../lib/admin-access';
 import { getCachedMaintenanceMode } from '../lib/admin-settings';
-import { STEP_UP_HEADER, verifyStepUpToken } from '../lib/admin-stepup';
+import { STEP_UP_HEADER, adminBinding, verifyStepUpToken } from '../lib/admin-stepup';
 import type { AuthRequest } from './auth';
 
 /**
@@ -46,18 +46,31 @@ export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction
     })();
 }
 
-/** Sensitive actions must carry a fresh step-up token from POST /api/admin/step-up. */
-export function requireStepUp(req: AuthRequest, res: Response, next: NextFunction): void {
-    const header = req.headers[STEP_UP_HEADER];
-    const token = Array.isArray(header) ? header[0] : header;
-    if (!req.user?.id || !verifyStepUpToken(token, req.user.id)) {
-        res.status(403).json({
-            error: 'Confirm your identity again to continue.',
-            code: 'STEP_UP_REQUIRED',
-        });
-        return;
-    }
-    next();
+/**
+ * Sensitive actions must carry a fresh step-up token from POST /api/admin/step-up,
+ * bound to this exact action and target (M10, L9). The 403 names the binding the
+ * client must request, so the panel can re-authenticate for precisely this action.
+ */
+export function requireStepUp(action: string, targetOf?: (req: AuthRequest) => string | null | undefined) {
+    return (req: AuthRequest, res: Response, next: NextFunction): void => {
+        const header = req.headers[STEP_UP_HEADER];
+        const token = Array.isArray(header) ? header[0] : header;
+        const targetId = targetOf ? targetOf(req) ?? '' : String(req.params?.id ?? '');
+        void (async () => {
+            const ok = req.user?.id
+                ? await verifyStepUpToken(token, req.user.id, adminBinding(action, targetId)).catch(() => false)
+                : false;
+            if (!ok) {
+                res.status(403).json({
+                    error: 'Confirm your identity again to continue.',
+                    code: 'STEP_UP_REQUIRED',
+                    stepUp: { action, targetId },
+                });
+                return;
+            }
+            next();
+        })();
+    };
 }
 
 function ipv4ToInt(ip: string): number | null {

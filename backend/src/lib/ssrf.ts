@@ -112,6 +112,18 @@ export function isPrivateOrSpecialIp(rawIp: string, options?: { allowLoopback?: 
         return isPrivateIpv4Tuple(a, b, c, d, false);
     }
 
+    // NAT64 well-known prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48 embed
+    // an IPv4 address in the low 32 bits; a private embedded address is a
+    // private target on networks that route NAT64 (L19).
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 1) return true; // local-use NAT64 /48
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0) {
+        const a = (groups[6] >> 8) & 0xff;
+        const b = groups[6] & 0xff;
+        const c = (groups[7] >> 8) & 0xff;
+        const d = groups[7] & 0xff;
+        return isPrivateIpv4Tuple(a, b, c, d, false);
+    }
+
     // 6to4 2002::/16 (embeds IPv4 in groups[1], groups[2])
     if (groups[0] === 0x2002) {
         const a = (groups[1] >> 8) & 0xff;
@@ -263,6 +275,14 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
 
     const activeFetch = fetchImpl ?? globalThis.fetch;
     if (activeFetch && activeFetch !== NATIVE_FETCH) {
+        // The injected-fetch seam skips DNS pinning; it exists for tests and
+        // must never be reachable in production (L19).
+        if (process.env.NODE_ENV === 'production' && fetchImpl) {
+            throw new Error('Injected fetch implementations are not permitted in production.');
+        }
+        // Even on the test seam, resolve-and-validate so private targets are
+        // rejected before the injected fetch ever sees the URL.
+        await resolveAndPinExternalHost(parsed.hostname, { allowLoopback, lookupFn });
         const res = await activeFetch(rawUrl, {
             ...init,
             redirect: 'error',
@@ -350,7 +370,15 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
                             outHeaders.set(key, val);
                         }
                     }
-                    resolve(new Response(Buffer.concat(chunks), { status, statusText: res.statusMessage ?? '', headers: outHeaders }));
+                    // 204/205/304 must not carry a body; the Response constructor throws otherwise (L19).
+                    const nullBody = status === 204 || status === 205 || status === 304;
+                    resolve(
+                        new Response(nullBody ? null : Buffer.concat(chunks), {
+                            status,
+                            statusText: res.statusMessage ?? '',
+                            headers: outHeaders,
+                        }),
+                    );
                 });
                 res.on('error', doneError);
             },

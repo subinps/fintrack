@@ -7,7 +7,7 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import {
-    decryptSecrets,
+    decryptSecretsAny,
     encryptSecrets,
     invalidateScheduleAutomationCache,
     isCronExpression,
@@ -90,6 +90,7 @@ const json = (value: Record<string, unknown> | Record<string, string | number>):
 
 type AutomationRow = {
     id: string;
+    userId: string;
     name: string;
     description: string | null;
     triggerType: string;
@@ -105,6 +106,18 @@ type AutomationRow = {
     updatedAt: Date;
 };
 
+function secretKeysOf(row: AutomationRow): string[] {
+    try {
+        return Object.keys(
+            decryptSecretsAny(row.encryptedSecrets, row.secretsIv, [`automation:${row.id}`, `user:${row.userId}`, 'global']),
+        );
+    } catch {
+        // Decrypt failure is logged as an alert inside decryptSecrets (L20);
+        // the row stays listed so the user can re-enter its secrets.
+        return [];
+    }
+}
+
 const serialise = (row: AutomationRow, lastRun?: { status: string; createdAt: Date } | null) => ({
     id: row.id,
     name: row.name,
@@ -113,7 +126,7 @@ const serialise = (row: AutomationRow, lastRun?: { status: string; createdAt: Da
     triggerConfig: row.triggerConfig ?? {},
     script: row.script,
     variables: row.variables ?? {},
-    secretKeys: Object.keys(decryptSecrets(row.encryptedSecrets, row.secretsIv)),
+    secretKeys: secretKeysOf(row),
     isActive: row.isActive,
     failCount: row.failCount,
     lastRunAt: row.lastRunAt?.toISOString() ?? null,
@@ -574,7 +587,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     if (!check.ok) return badRequest(res, check.error, 'INVALID_SCRIPT', { field: 'script' });
 
     const secretSource = parsed.data.triggerType === 'WEBHOOK' ? crypto.randomBytes(24).toString('base64url') : null;
-    const encrypted = Object.keys(parsed.data.secrets).length ? encryptSecrets(parsed.data.secrets) : null;
+    const encrypted = Object.keys(parsed.data.secrets).length ? encryptSecrets(parsed.data.secrets, `user:${req.user!.id}`) : null;
 
     const created = await prisma.automation.create({
         data: {
@@ -650,7 +663,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         parsed.data.triggerConfig !== undefined ||
         parsed.data.triggerType !== undefined;
 
-    const encrypted = parsed.data.secrets !== undefined ? encryptSecrets(parsed.data.secrets) : null;
+    const encrypted = parsed.data.secrets !== undefined ? encryptSecrets(parsed.data.secrets, `automation:${existing.id}`) : null;
 
     const updated = await prisma.automation.update({
         where: { id: existing.id },

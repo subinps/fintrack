@@ -71,7 +71,7 @@ async function resolveUserBackend(
     for (const connection of connections) {
         if (!isStorageProvider(connection.provider)) continue;
         try {
-            const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv);
+            const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
             return { backend: backendFor(connection.provider, creds), connectionId: connection.id };
         } catch {
             // Try the next active connection; a broken row falls back to platform storage.

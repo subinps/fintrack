@@ -16,8 +16,10 @@ model User {
   name                    String
   createdAt               DateTime  @default(now())
   isVerified              Boolean   @default(false)
+  /// sha256(raw token) hex only - the raw token exists solely in the emailed link (H2)
   verificationToken       String?
   verificationTokenExpiry DateTime?
+  /// sha256(raw token) hex only (H2)
   resetToken              String?
   resetTokenExpiry        DateTime?
   timezone                String    @default("Asia/Kolkata")
@@ -38,6 +40,9 @@ model User {
   status                  String    @default("ACTIVE")
   suspendedAt             DateTime?
   suspendedReason         String?
+  /// Bumped on password change/reset, suspension and credential revocation;
+  /// access tokens carry it as `tv` and die the moment it moves (M2).
+  tokenVersion            Int       @default(0)
 
   sessions             Session[]
   adminAuditAsActor    AdminAuditLog[]        @relation("AdminAuditActor")
@@ -67,6 +72,7 @@ model User {
   mcpOAuthCodes        McpOAuthCode[]
   mcpOAuthRefreshes    McpOAuthRefreshToken[]
   otpChallenges        OtpChallenge[]
+  loginAttempts        LoginAttempt[]
 
   @@index([role])
   @@index([status])
@@ -85,6 +91,23 @@ model OtpChallenge {
 
   @@index([userId, purpose])
   @@index([expiresAt])
+}
+
+/// DB-backed login failure accounting keyed by (email, ip) so lockout survives
+/// restarts and multiple instances, and one IP cannot lock a victim out (M3).
+model LoginAttempt {
+  id          String    @id @default(uuid())
+  email       String
+  ip          String
+  failures    Int       @default(0)
+  lockedUntil DateTime?
+  lastFailure DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([email, ip])
+  @@index([lastFailure])
+  @@index([lockedUntil])
 }
 
 model PersonalAccessToken {
@@ -119,6 +142,8 @@ model McpAuditLog {
   error      String?
   ip         String?
   durationMs Int                  @default(0)
+  /// Tombstone: user-requested redaction keeps tool/status/time, drops args (M5)
+  deletedAt  DateTime?
   createdAt  DateTime             @default(now())
 
   @@index([userId, createdAt])
@@ -127,7 +152,8 @@ model McpAuditLog {
 
 model McpOAuthClient {
   clientId                String   @id
-  clientSecret            String?
+  /// sha256(client secret) hex; the raw secret is shown once at registration (M7)
+  clientSecretHash        String?
   clientSecretExpiresAt   Int?
   clientIdIssuedAt        Int
   redirectUris            String[]
@@ -138,7 +164,8 @@ model McpOAuthClient {
 }
 
 model McpOAuthCode {
-  code          String    @id
+  /// sha256(authorization code) hex; raw codes are never stored (L18)
+  codeHash      String    @id
   clientId      String
   userId        String
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -162,6 +189,8 @@ model McpOAuthRefreshToken {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   patId     String?
+  /// Rotation family: replaying a revoked token revokes the whole family (L18)
+  familyId  String?
   scopes    String[]  @default(["read"])
   writeMode String    @default("DRAFT")
   expiresAt DateTime
@@ -170,6 +199,7 @@ model McpOAuthRefreshToken {
 
   @@index([userId, revokedAt])
   @@index([patId])
+  @@index([familyId])
   @@index([expiresAt])
 }
 
@@ -370,8 +400,9 @@ model WebhookEndpoint {
   userId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   url         String
-  /// HMAC secret; plaintext shown once at create
-  secretHash  String
+  /// AES-256-GCM ciphertext of the HMAC secret (shown once at create) (M8)
+  secretEncrypted String
+  secretIv        String?
   events      String[]  @default(["budget.threshold"])
   enabled     Boolean   @default(true)
   lastStatus  Int?
@@ -413,9 +444,14 @@ model Session {
   createdAt        DateTime  @default(now())
   /// Last password/OTP re-verification (step-up) on this session
   lastStrongAuthAt DateTime?
+  /// Refresh-token rotation family; reuse of a rotated token revokes it (M1)
+  familyId         String?
+  /// Set when this session's refresh token was rotated out; kept for the grace window
+  rotatedAt        DateTime?
 
   @@index([userId])
   @@index([lastActive])
+  @@index([familyId])
 }
 
 model Account {
