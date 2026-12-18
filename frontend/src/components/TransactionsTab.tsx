@@ -273,13 +273,7 @@ export function TransactionsTab({
     }
   };
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(value);
-  };
+  const formatCurrency = (value: number) => formatINR(Math.round(value * 100));
 
   if (transactionsLoading && !hasNextPage && !isFiltered) { // Only show full skeleton if initial load
     return (

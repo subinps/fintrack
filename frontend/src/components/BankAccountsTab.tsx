@@ -151,11 +151,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
   };
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(value / 100);
+    return formatINR(value);
   };
 
   if (isLoading) {

@@ -1,5 +1,6 @@
 import type { Account, NetWorthSnapshot, Transaction } from '../hooks/useQueries';
 import { liabilityCycle, type LiabilityCycle } from './liability-due';
+import { changePctOrNull, formatPaiseINR, formatPctValue } from './money';
 import { calendarDay, dayKey } from './utils';
 
 export type { NetWorthSnapshot };
@@ -27,26 +28,26 @@ const num = (value?: string | number | null) => {
 
 export const toPaise = num;
 
-export const formatINR = (paise: number, options: { compact?: boolean; signed?: boolean; decimals?: number } = {}) => {
-  const { compact = false, signed = false, decimals = 0 } = options;
-  const rupees = paise / 100;
-  const abs = Math.abs(rupees);
-  const sign = signed ? (rupees > 0 ? '+' : rupees < 0 ? '−' : '') : rupees < 0 ? '−' : '';
-  if (compact) {
-    if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(abs >= 1e8 ? 1 : 2).replace(/\.0+$/, '')}Cr`;
-    if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(abs >= 1e6 ? 1 : 2).replace(/\.0+$/, '')}L`;
-    if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(0)}k`;
-  }
-  return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: decimals, minimumFractionDigits: decimals })}`;
-};
+/**
+ * Shared INR formatter (H18): delegates to lib/money so paise are shown
+ * whenever the paise part is non-zero (₹499.50), whole rupees otherwise.
+ * Accepts number | bigint | integer-string paise (L24).
+ */
+export const formatINR = (
+  paise: number | bigint | string,
+  options: { compact?: boolean; signed?: boolean; decimals?: number } = {},
+) => formatPaiseINR(paise, options);
 
-export const formatPct = (value: number, decimals = 1) =>
-  `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(decimals)}%`;
+export const formatPct = (value: number, decimals = 1) => formatPctValue(value, decimals);
 
-export const changePct = (current: number, previous: number) => {
-  if (!previous) return current === 0 ? 0 : 100;
-  return ((current - previous) / Math.abs(previous)) * 100;
-};
+/**
+ * Percentage change. A zero base with a non-zero current value has no
+ * meaningful percentage; numeric callers get 0 and must use
+ * formatChangePct/changePctOrNull for display ("new", never a fake 100%).
+ */
+export const changePct = (current: number, previous: number) => changePctOrNull(current, previous) ?? 0;
+
+export { changePctOrNull, formatChangePct, formatPctCapped, formatRatioPct } from './money';
 
 /** Height of one trend bar in pixels of a `track` tall chart, clamped to a 4px minimum so an empty or flat month still draws. */
 export const trendBarHeight = (value: number, max: number, track: number, minimum = 4) => {

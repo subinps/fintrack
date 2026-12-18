@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,17 +42,9 @@ import {
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { FIELD_HELP } from '@/lib/page-help';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const signed = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n) || n === 0) return money(0);
-  return `${n < 0 ? '−' : '+'}${money(n)}`;
-};
+const signed = (value: string | number | null | undefined) => formatRupeeAmount(value, { signed: true });
 
 const today = () => new Date().toISOString().slice(0, 10);
 

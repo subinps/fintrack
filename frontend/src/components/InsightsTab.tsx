@@ -1,4 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { formatRupeeAmount } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,12 +11,7 @@ import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { ProgressMeterBar, SectionPageHeader } from '@/components/system/SurfacePrimitives';
 import { FIELD_HELP } from '@/lib/page-help';
 
-const money = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  const sign = signed && n > 0 ? '+' : n < 0 ? '-' : '';
-  return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => formatRupeeAmount(value, { signed });
 
 const compactMoney = (value: string | number | null | undefined, { signed = false }: { signed?: boolean } = {}) => {
   const n = typeof value === 'string' ? Number(value) : value ?? 0;

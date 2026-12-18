@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -7,17 +8,9 @@ import { AlertTriangle, Layers, LineChart, PieChart } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePortfolioAnalytics } from '../hooks/useFinance';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const signedMoney = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n) || n === 0) return money(0);
-  return `${n < 0 ? '−' : '+'}${money(n)}`;
-};
+const signedMoney = (value: string | number | null | undefined) => formatRupeeAmount(value, { signed: true });
 
 const pct = (value: number | null | undefined) => (value === null || value === undefined ? '-' : `${value > 0 ? '+' : ''}${value.toFixed(1)}%`);
 

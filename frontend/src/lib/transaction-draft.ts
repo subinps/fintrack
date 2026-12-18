@@ -1,4 +1,14 @@
 import { startOfDay } from 'date-fns';
+import { parseRupeesToPaiseDetailed, toPaiseBigInt } from './money';
+
+export {
+  parseRupeesToPaise,
+  parseRupeesToPaiseDetailed,
+  parseRupeesToPaiseString,
+  PARSE_RUPEES_MESSAGES,
+  type ParseRupeesReason,
+  type ParseRupeesResult,
+} from './money';
 
 export type DraftSplit = {
   accountId: string;
@@ -9,27 +19,21 @@ export type DraftSplit = {
 
 export const emptySplit = (): DraftSplit => ({ accountId: '', debit: '', credit: '', units: '' });
 
-/** Rupees as typed by a person ("1,250.5", "₹1 250") to integer paise. Null when unusable. */
-export function parseRupeesToPaise(input: string): number | null {
-  const cleaned = input.replace(/[₹,\s]/g, '');
-  if (!cleaned) return null;
-  if (!/^\d*\.?\d{0,2}$/.test(cleaned)) return null;
-  const value = Number(cleaned);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  return Math.round(value * 100);
-}
-
-/** Integer paise to the rupees string a split field expects. */
-export function paiseToField(paise: number): string {
-  if (!paise) return '';
-  return (paise / 100).toFixed(2).replace(/\.00$/, '');
+/** Integer paise to the rupees string a split field expects (string arithmetic, L24). */
+export function paiseToField(paise: number | bigint | string): string {
+  const value = toPaiseBigInt(paise);
+  if (value === 0n) return '';
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const rupees = (abs / 100n).toString();
+  const frac = Number(abs % 100n);
+  const body = frac === 0 ? rupees : `${rupees}.${String(frac).padStart(2, '0')}`;
+  return negative ? `-${body}` : body;
 }
 
 function lenientPaise(input: string): number {
-  const cleaned = input.replace(/[₹,\s]/g, '');
-  if (!cleaned || !/^\d*\.?\d{0,2}$/.test(cleaned)) return 0;
-  const value = Number(cleaned);
-  return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : 0;
+  const result = parseRupeesToPaiseDetailed(input);
+  return result.ok ? Number(result.paise) : 0;
 }
 
 export type SplitTotals = {
@@ -55,23 +59,58 @@ export function splitTotals(splits: DraftSplit[]): SplitTotals {
   };
 }
 
-export type Remainder = { index: number; field: 'debit' | 'credit'; paise: number };
+export type Remainder = {
+  index: number;
+  field: 'debit' | 'credit';
+  paise: number;
+  /** 'fill' writes an empty row; 'adjust' changes the largest same-side posting; 'add' appends a row. */
+  action: 'fill' | 'adjust' | 'add';
+};
 
-/** The first blank row that would balance the sheet, or null when it already balances. */
+/**
+ * How to balance the sheet whenever |difference| > 0 (P2-11): fill an
+ * empty posting if one exists, otherwise adjust the largest posting on
+ * the short side (or append a posting when no same-side row can absorb
+ * the difference without going negative). Null only when balanced.
+ */
 export function balanceRemainder(splits: DraftSplit[]): Remainder | null {
   const { differencePaise } = splitTotals(splits);
   if (differencePaise === 0) return null;
   const field: 'debit' | 'credit' = differencePaise < 0 ? 'debit' : 'credit';
-  const index = splits.findIndex((split) => !lenientPaise(split.debit) && !lenientPaise(split.credit));
-  if (index === -1) return null;
-  return { index, field, paise: Math.abs(differencePaise) };
+  const paise = Math.abs(differencePaise);
+  const emptyIndex = splits.findIndex((split) => !lenientPaise(split.debit) && !lenientPaise(split.credit));
+  if (emptyIndex !== -1) return { index: emptyIndex, field, paise, action: 'fill' };
+  // Adjust the largest posting on the side that must grow.
+  let best = -1;
+  let bestValue = -1;
+  splits.forEach((split, index) => {
+    const value = lenientPaise(split[field]);
+    if (value > bestValue) { bestValue = value; best = index; }
+  });
+  if (best !== -1 && bestValue > 0) {
+    return { index: best, field, paise: bestValue + paise, action: 'adjust' };
+  }
+  // No same-side posting to grow (e.g. shrink the opposite side instead):
+  // reduce the largest opposite-side posting when it stays positive.
+  const opposite: 'debit' | 'credit' = field === 'debit' ? 'credit' : 'debit';
+  let oppBest = -1;
+  let oppValue = -1;
+  splits.forEach((split, index) => {
+    const value = lenientPaise(split[opposite]);
+    if (value > oppValue) { oppValue = value; oppBest = index; }
+  });
+  if (oppBest !== -1 && oppValue > paise) {
+    return { index: oppBest, field: opposite, paise: oppValue - paise, action: 'adjust' };
+  }
+  return { index: splits.length, field, paise, action: 'add' };
 }
 
-/** Fills the balancing leg. Used by the "Put it here" helper next to the imbalance note. */
+/** Applies the balancing action. Used by the "Balance it" helper next to the imbalance note. */
 export function applyRemainder(splits: DraftSplit[]): DraftSplit[] {
   const remainder = balanceRemainder(splits);
   if (!remainder) return splits;
   const next = splits.map((split) => ({ ...split }));
+  if (remainder.action === 'add') next.push(emptySplit());
   next[remainder.index][remainder.field] = paiseToField(remainder.paise);
   if (remainder.field === 'debit') next[remainder.index].credit = '';
   if (remainder.field === 'credit') next[remainder.index].debit = '';

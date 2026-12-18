@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,17 +14,9 @@ import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { calendarDay } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const signed = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n) || n === 0) return money(0);
-  return `${n < 0 ? '−' : ''}${money(n)}`;
-};
+const signed = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 

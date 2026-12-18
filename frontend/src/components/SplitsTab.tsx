@@ -126,18 +126,12 @@ interface MemberDraft {
 const emptyMember = (): MemberDraft => ({ name: '', email: '', accountMode: 'new', accountId: null });
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
+import { formatINR } from '@/lib/finance';
+import { parseRupeesToPaiseString } from '@/lib/money';
 
-const money = (paise: string | number | null | undefined) => {
-  const n = typeof paise === 'string' ? Number(paise) : paise ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.round(Math.abs(n) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (paise: string | number | null | undefined) => formatINR(paise ?? 0);
 
-const toPaise = (rupees: string) => {
-  const value = Number(rupees.replace(/[^0-9.]/g, ''));
-  if (!Number.isFinite(value) || value <= 0) return '0';
-  return String(Math.round(value * 100));
-};
+const toPaise = (rupees: string) => parseRupeesToPaiseString(rupees);
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -667,7 +661,7 @@ function GroupExpenseDialog({
   const isIncome = entryType === 'INCOME';
   const payerId = paidById || me?.id || '';
   const selected = (included ?? members.map((member) => member.id)).filter((id) => members.some((m) => m.id === id));
-  const total = Number(toPaise(amount));
+  const total = Number(toPaise(amount) ?? 0);
 
   const sourceAccounts = useMemo(
     () => (accounts ?? []).filter((account: any) => account.type === 'ASSET' || account.type === 'LIABILITY'),
@@ -692,7 +686,7 @@ function GroupExpenseDialog({
   const customShares = useMemo(() => {
     const shares = new Map<string, number>();
     for (const member of members) {
-      const value = Number(toPaise(custom[member.id] ?? ''));
+      const value = Number(toPaise(custom[member.id] ?? '') ?? 0);
       if (value > 0) shares.set(member.id, value);
     }
     return shares;
@@ -1653,7 +1647,7 @@ export function SettleUpDialog({
   }, [paymentAccounts, myPostAccountId]);
   const [accountId, setAccountId] = useState<number | null>(defaultAccountId);
 
-  const amountPaise = toPaise(amount);
+  const amountPaise = toPaise(amount) ?? '0';
   const received = Number(amountPaise);
   const chosen = paymentAccounts.find((account) => account.id === accountId) ?? null;
   const short = received <= 0;
@@ -2119,7 +2113,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
               myNet > 0 ? 'text-success' : myNet < 0 ? 'text-destructive' : 'text-foreground'
             )}
           >
-            {myNet === 0 ? '₹0' : `${myNet > 0 ? '+' : '−'}${money(String(Math.abs(myNet)))}`}
+            {money(String(myNet))}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {myNet > 0 ? 'Owed to you overall' : myNet < 0 ? 'You owe overall' : 'All settled in this group'}
@@ -2836,7 +2830,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                           net > 0 ? 'text-success' : net < 0 ? 'text-destructive' : 'text-muted-foreground'
                         )}
                       >
-                        {net === 0 ? 'Even' : `${net > 0 ? '+' : '−'}${money(String(Math.abs(net)))}`}
+                        {net === 0 ? 'Even' : formatINR(String(net), { signed: true })}
                       </span>
                       <p className="text-[10px] text-muted-foreground">
                         {net > 0 ? 'gets back' : net < 0 ? 'owes' : 'settled'}

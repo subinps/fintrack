@@ -443,11 +443,7 @@ export function ChartOfAccountsTab() {
     };
 
     const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
+        return formatINR(value);
     };
 
     const accountTypes = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'];

@@ -29,6 +29,7 @@ import { describeCycle, type LiabilityCycle } from '../lib/liability-due';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { DatePicker } from '@/components/system/DatePicker';
 import { LoansPanel } from './LoansPanel';
+import { formatINR } from '../lib/finance';
 
 export function DebtsTab() {
   const { data: debts, isLoading: debtsLoading } = useGetDebts();
@@ -157,11 +158,7 @@ export function DebtsTab() {
   };
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(value / 100);
+    return formatINR(value);
   };
 
   if (debtsLoading || receivablesLoading) {

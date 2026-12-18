@@ -307,7 +307,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         .map<InsightBar>((account) => ({
           label: account.name,
           value: Math.abs(Number(account.balance ?? 0)),
-          display: formatINR(Math.abs(Number(account.balance ?? 0))),
+          // Liabilities read as amounts owed (negated ledger balance); assets keep their sign.
+          display: formatINR(kind === 'liability' ? -Number(account.balance ?? 0) : Number(account.balance ?? 0)),
           note: [account.subType ?? account.type, account.symbol].filter(Boolean).join(' · ') || undefined,
           tone: kind === 'asset' ? 'neutral' : 'warning',
         }))
@@ -408,15 +409,17 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         })
         .map<InsightBar>((account) => ({
           label: account.name,
-          value: Math.max(0, Number(account.balance ?? 0)),
-          display: formatINR(Math.max(0, Number(account.balance ?? 0))),
+          value: Math.abs(Number(account.balance ?? 0)),
+          display: formatINR(Number(account.balance ?? 0)),
           tone: 'positive',
         }))
         .sort((a, b) => b.value - a.value),
     [marketAccounts]
   );
 
-  const liquidTotal = liquidBars.reduce((sum, bar) => sum + bar.value, 0);
+  const liquidTotal = marketAccounts
+    .filter((account) => account.type === 'ASSET' && ['bank', 'cash', 'wallet', 'savings', 'current'].includes((account.subType ?? '').toLowerCase()))
+    .reduce((sum, account) => sum + Number(account.balance ?? 0), 0);
   const monthsOfCash = current?.expense ? liquidTotal / current.expense : 0;
 
   const loading = accountsQuery.isLoading || overviewQuery.isLoading;

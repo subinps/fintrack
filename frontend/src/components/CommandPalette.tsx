@@ -16,6 +16,7 @@ import { ResizableDialog } from '@/components/system/ResizableDialog';
 import { useGetAccounts, useGetTransactionPage } from '@/hooks/useQueries';
 import { filterItems, stepIndex } from '@/lib/palette-search';
 import { cn } from '@/lib/utils';
+import { formatINR } from '@/lib/finance';
 
 export type PaletteSection = {
   id: string;
@@ -46,16 +47,11 @@ const reports = [
   { id: 'trial', label: 'Trial balance', hint: 'Every account, debits against credits' },
 ];
 
-const inr = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
+const money = (value: string | number | null | undefined) => formatINR(value ?? 0);
 
-const money = (value: string | number | null | undefined) => {
-  const numeric = Number(value ?? 0);
-  return Number.isFinite(numeric) ? inr.format(numeric) : '-';
-};
+/** Transaction magnitude: the largest leg, never the (always-zero) split sum. */
+const transactionMagnitude = (splits: Array<{ amount?: string | number | null }> | undefined) =>
+  (splits ?? []).reduce((max, split) => Math.max(max, Math.abs(Number(split.amount ?? 0))), 0);
 
 export function CommandPalette({
   open,
@@ -173,7 +169,7 @@ export function CommandPalette({
   const transactionItems = useMemo<PaletteItem[]>(() => {
     if (!needle) return [];
     return (transactionsQuery.data?.data ?? []).map((transaction) => {
-      const amount = (transaction.splits ?? []).reduce((total, split) => total + Number(split.amount ?? 0), 0);
+      const amount = transactionMagnitude(transaction.splits);
       const date = transaction.date ? transaction.date.slice(0, 10) : '';
       return {
         id: `tx-${transaction.id}`,

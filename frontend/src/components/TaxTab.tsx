@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -13,11 +14,7 @@ import { useCapitalGains, useTaxSummary, useUpdateTaxProfile, type CapitalGainsS
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { FIELD_HELP } from '@/lib/page-help';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 

@@ -35,6 +35,7 @@ const TICKER_EXAMPLES = ['RELIANCE.NS', 'BTC-USD', '0P0000YWL1.BO'];
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { PortfolioPanel } from './PortfolioPanel';
+import { formatINR } from '../lib/finance';
 
 export function InvestmentsTab() {
   const { data: investments, isLoading } = useGetInvestments();
@@ -272,11 +273,7 @@ export function InvestmentsTab() {
 
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(value / 100);
+    return formatINR(value);
   };
 
   const getMarketPrice = (symbol: string) => {

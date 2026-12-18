@@ -5,6 +5,7 @@ import { useGetAccountBalanceHistory } from '../hooks/useQueries';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
+import { formatINR } from '../lib/finance';
 
 interface AccountBalanceHistoryDialogProps {
     accountId: number | null;
@@ -18,11 +19,7 @@ export function AccountBalanceHistoryDialog({ accountId, accountName, isOpen, on
     const { data: history, isLoading } = useGetAccountBalanceHistory(accountId || 0, period);
 
     const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
+        return formatINR(value);
     };
 
     const formatDate = (dateStr: string) => {
